@@ -48,6 +48,15 @@ static partial class FBoundStarProjectionErasure
             var selected = context.Owners["Box"];
             var prototype = InterfaceSlotSource(method, "$proposal", "Box", context);
             Reject(() => context.Bindings.GetCapturedSource(prototype));
+            var inherited = (BirFunctionDeclaration)method.DeepClone();
+            inherited.DeclarationId = default;
+            inherited.Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } };
+            var inheritedSlot = InterfaceSlotSource(inherited, null, "Box", context);
+            var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("Box", new[] { "selected-base" });
+            Require(!inheritedSlot.DeclarationId.HasValue
+                && inheritedSlot.RoundtripDeclarationIdentity.Value.DeclarationId.Value == ExistentialSlotIdentity(inheritedId, "Box")
+                && inheritedSlot.RoundtripMemberOrigin.Value.SourceDeclaration.Value == inheritedId,
+                "unrenamed inherited carrier lost its physical ID or selected source association");
             SynthesizeSource(selected, context);
             var row = context.Declarations.Slots(selected).Values.Single();
             var carrier = (BirInterfaceDefinition)root.Types.Value[1];

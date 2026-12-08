@@ -379,6 +379,10 @@ sealed partial class ReferenceMetadataIndex
                 foreach (var parameter in new[] { argument.MakeArrayType(), typeof(string) })
                     owner.DefineMethod("Select", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [parameter])
                         .GetILGenerator().Emit(OpCodes.Ret);
+                foreach (var discriminator in new[] { typeof(Action<int>), typeof(Action<string>) })
+                    owner.DefineMethod("Callback", MethodAttributes.Public | MethodAttributes.Static, CallingConventions.Standard,
+                        typeof(void), null, null, [typeof(Func<object, object>)], null, [[discriminator]])
+                        .GetILGenerator().Emit(OpCodes.Ret);
                 owner.CreateType();
             }
             var path = Path.Combine(directory.FullName, name + ".dll");
@@ -406,6 +410,27 @@ sealed partial class ReferenceMetadataIndex
                 [Parameter(scope)], owner, null, out _, out _, out _, out _);
             if (!Accepts(first) || Accepts(second))
                 throw new InvalidOperationException("Selected MethodDef validation lost the array element's declaring assembly");
+
+            var callbacks = owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(method => method.Name == "Callback").ToArray();
+            var callback = callbacks.Single(method => index.LinkMethodSignature(method, required: true).Parameters[0]
+                is TypeNode.Mod { M: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Int32" }] } });
+            var sibling = callbacks.Single(method => method.MetadataToken != callback.MetadataToken);
+            const string callbackId = "selected-callback";
+            var callbackBinding = binding with { Name = callback.Name, DeclarationSourceName = callback.Name,
+                MetadataToken = callback.MetadataToken, DeclarationId = callbackId,
+                DeclarationSemanticParams = [new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), [new TypeNode.Fqn("kotlin.Int")])] };
+            index._declarationById.Add(callbackId, callbackBinding);
+            index._declarationFamilyCounts.Add(DeclarationFamilyOf(callbackBinding), 2);
+            var exact = index.LinkMethodSignature(callback, required: true).Parameters[0];
+            var other = index.LinkMethodSignature(sibling, required: true).Parameters[0];
+            var value = new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"), [new TypeNode.Fqn("System.Object")]);
+            bool SelectsCallback(TypeNode use) => index.TryDeclarationIdentityMethod(null, callbackId, 0, true,
+                [use], owner, null, out var signature, out var linked, out _, out _)
+                && linked.MetadataToken == callback.MetadataToken && TypeNodeDataEquality.Equal(signature[0], exact);
+            if (!SelectsCallback(exact) || !SelectsCallback(value) || SelectsCallback(other)
+                || SelectsCallback(value with { Params = [new TypeNode.Fqn("System.String")] }))
+                throw new InvalidOperationException("Selected MethodDef validation confused a value slot with its modified declaration signature");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -633,6 +658,22 @@ sealed partial class ReferenceMetadataIndex
                 || method.Name != "ReadImplementation"
                 || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
                 throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
+            var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
+            using var scoped = Build([typeof(object).Assembly.Location, reference, runtime, unrelated]);
+            TypeNode.Fqn scope = new("CarrierScanSubject");
+            const string physicalId = "selected-callable";
+            bool Selects(string assembly, string name)
+            {
+                var selected = scope with { Assembly = assembly };
+                return scoped.HasPublishedMethodDefinition(selected, physicalId)
+                    && scoped.TryDeclarationIdentityMethod(null, physicalId, 0, true, [],
+                        scoped.ResolveRefTypeIn(scope.Name, assembly), null, out _, out var definition, out _, out _)
+                    && definition.Name == name && definition.Module.Assembly.GetName().Name == assembly;
+            }
+            if (scoped.TryDeclarationIdentity(physicalId, out _, out _, out _, out _)
+                || scoped.HasPublishedMethodDefinition(scope, physicalId)
+                || !Selects("DotKt.Private.Stdlib", "Read") || !Selects("OtherProducer", "ReadAlternate"))
+                throw new InvalidOperationException("Published MethodDef identity entered the source index or lost its exact declaring scope");
             try
             {
                 ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Literal"), owner, null);
@@ -657,7 +698,7 @@ sealed partial class ReferenceMetadataIndex
                 marked: true, generated: true, subjectName: "ReferenceOnly", fields: [],
                 physicalMethod: ("ReadNamesake", "namesake-callable"), physicalType: "runtime-namesake"));
             using var namesake = Build([typeof(object).Assembly.Location, reference, namesakePath]);
-            if (namesake.TryResolveStaticMemberSignature("ReferenceOnly", "ReadNamesake", 0, true, [], out _))
+            if (namesake.TryResolveStaticMemberSignature(new TypeNode.Fqn("ReferenceOnly"), "ReadNamesake", 0, true, [], out _, out _))
                 throw new InvalidOperationException("A member miss substituted an unrelated same-named TypeDef");
         }
         finally { directory.Delete(recursive: true); }

@@ -104,18 +104,35 @@ static partial class ClrMemberResolution
             var referencedMethod = new BirNewDelegate { CalleeOwner = Named("System.Array"), Method = "Empty", MemberRef = arrayReference,
                 Sig = Array.Empty<TypeNode>(), TypeArgs = new TypeNode[] { text },
                 FuncType = new TypeNode.Fn(false, erased, Array.Empty<TypeNode>(), Clr: "System.Func") };
+            var unresolvedForeign = new BirNewDelegate {
+                CalleeOwner = Named("System.Array") with { KotlinAssembly = "Producer" }, Method = "unresolved",
+                Sig = Array.Empty<TypeNode>(), FuncType = action,
+            };
+            var unresolvedSnapshot = unresolvedForeign.DeepClone();
             var externalRoot = new BirFileDeclaration { Methods = new[] { Method("external", none) with { Body = new IBirStatement[] {
-                Evaluate(referenced), Evaluate(referencedMethod) } } } };
+                Evaluate(referenced), Evaluate(referencedMethod), Evaluate(unresolvedForeign) } } },
+                Types = new IBirTypeDeclaration[] {
+                    new BirClassDefinition { Name = "System.Collections.Generic.IReadOnlyList", Methods = new[] { Method("get_Item", none, integer) } },
+                    new BirClassDefinition { Name = "System.Array", Methods = new[] { Method("Empty", none) with {
+                        TypeParams = new[] { new BirTypeParameter { Name = "T" } } } } },
+                } };
             ResolvePhysicalLocalDelegateTargets(new[] { externalRoot }, refs);
             Need(ReferenceEquals(referenced.MemberRef.Value, reference) && reference.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
                 && referenced.FuncType.Value == BirTypeLowering.PhysicalDelegate(unit, new TypeNode[] { integer })
                 && referenced.DotktDelegateSlot.Value == Named("System.Action", integer)
                 && ReferenceEquals(referencedMethod.MemberRef.Value, arrayReference)
-                && referencedMethod.FuncType.Value == BirTypeLowering.PhysicalDelegate(new TypeNode.Array(text), Array.Empty<TypeNode>()),
+                && referencedMethod.FuncType.Value == BirTypeLowering.PhysicalDelegate(new TypeNode.Array(text), Array.Empty<TypeNode>())
+                && unresolvedForeign.StructurallyEquals(unresolvedSnapshot),
                 "selected referenced open owner/method frames or exact MemberRef identity changed");
             var modified = new TypeNode.Mod(true, Named("Marker"), new TypeNode.Mod(false, Named("OptionalMarker"), methodVariable));
             Need(PhysicalReferencedDelegateSlot(modified, new TypeNode[] { integer }, new TypeNode[] { unit }) == unit,
                 "physical reference modifiers were not removed before method-frame closing");
+
+            var scoped = new TypeNode.Array(Named("Shared.Box", ownerVariable, methodVariable) with { Assembly = "Producer" }, 2, false);
+            var callerVariable = new TypeNode.Tv("method", 0);
+            var expected = new TypeNode.Array(Named("Shared.Box", callerVariable, text) with { Assembly = "Producer" }, 2, false);
+            Need(PhysicalReferencedDelegateSlot(scoped, [callerVariable], [text]) == expected,
+                "signature closing changed nominal scope, array rank or the frame of an inserted caller variable");
 
             var duplicate = new BirNewDelegate { CalleeOwner = Named("Ambiguous"), Method = "same", Sig = Array.Empty<TypeNode>() };
             var ambiguous = new BirFileDeclaration { FileClass = "Ambiguous", Methods = new[] { Method("same", none), Method("same", text),

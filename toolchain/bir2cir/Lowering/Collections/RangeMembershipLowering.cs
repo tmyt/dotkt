@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -11,18 +12,18 @@ static class RangeMembershipLowering
     static int _counter;
     static readonly HashSet<string> RangeOwners = new(System.StringComparer.Ordinal)
     { "kotlin.ranges.IntRange", "kotlin.ranges.LongRange", "kotlin.ranges.CharRange" };
-    static readonly HashSet<string> PrimReceivers = new(System.StringComparer.Ordinal)
-    { "kotlin.Byte", "kotlin.Short", "kotlin.Int", "kotlin.Long", "kotlin.Char" };
+    public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, string, bool> selectsStdlibMember,
+        Func<TypeNode.Fqn, bool> selectsStdlibType)
+        => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, selectsStdlibMember, selectsStdlibType));
 
-    public static BirFileDeclaration Apply(BirFileDeclaration root, ISet<string> localTopLevelFns, bool appBuild)
-        => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, localTopLevelFns, appBuild));
-
-    static BirGraphValue Rewrite(BirGraphValue node, ISet<string> localTopLevelFns, bool appBuild)
+    static BirGraphValue Rewrite(BirGraphValue node, Func<string, string, bool> selectsStdlibMember,
+        Func<TypeNode.Fqn, bool> selectsStdlibType)
     {
         if (node is not BirCallInstance call || call.Method.OrDefault() != "contains"
             || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || !RangeOwners.Contains(owner.Name)
+            || call.DeclarationId.OrDefault() is not { } selected || !selectsStdlibMember(selected, owner.Name) || !selectsStdlibType(owner)
             || call.Args.OrDefault() is not { Length: 1 } args || args[0] == null
-            || ExtractBounds(call.Recv.OrDefault(), localTopLevelFns, appBuild) is not { } bounds)
+            || ExtractBounds(call.Recv.OrDefault(), selectsStdlibMember) is not { } bounds)
             return node;
         var statements = new List<IBirStatement>();
         var site = System.Threading.Interlocked.Increment(ref _counter);
@@ -58,20 +59,18 @@ static class RangeMembershipLowering
 
     readonly record struct Bounds(IBirExpression Lo, IBirExpression Hi, TypeNode LoType, TypeNode HiType, string Comparison);
 
-    static Bounds? ExtractBounds(IBirExpression receiver, ISet<string> localTopLevelFns, bool appBuild)
+    static Bounds? ExtractBounds(IBirExpression receiver, Func<string, string, bool> selectsStdlibMember)
     {
-        if (receiver is BirCallInstance member && member.Method.OrDefault() is "rangeTo" or "rangeUntil"
-            && member.OwnerType.OrDefault() is TypeNode.Fqn owner && PrimReceivers.Contains(owner.Name)
+        if (receiver is BirCallInstance member && RangeConstructionLowering.IntrinsicRange(member, selectsStdlibMember) != null
             && member.Recv.HasValue && member.Args.OrDefault() is { Length: 1 } args && args[0] != null)
-            return new(member.Recv.Value, args[0], owner,
+            return new(member.Recv.Value, args[0], member.OwnerType.Value,
                 member.Sig.OrDefault() is { Length: > 0 } signature ? signature[0] : null,
                 member.Method.Value == "rangeUntil" ? "<" : "<=");
-        if (receiver is BirCallStatic extension && !extension.Owner.HasValue && extension.Method.OrDefault() == "until"
-            && !(appBuild && localTopLevelFns.Contains("until"))
-            && extension.Sig.OrDefault() is { Length: > 0 } slots
-            && slots[0] is TypeNode.Fqn first && PrimReceivers.Contains(first.Name)
+        if (receiver is BirCallStatic extension && extension.Method.OrDefault() == "until"
+            && extension.DeclarationId.OrDefault() is { } id && selectsStdlibMember(id, ForInLowering.RangesFacade)
+            && extension.Sig.OrDefault() is { Length: 2 } slots
             && extension.Args.OrDefault() is { Length: 2 } values && values[0] != null && values[1] != null)
-            return new(values[0], values[1], slots[0], slots.Length > 1 ? slots[1] : null, "<");
+            return new(values[0], values[1], slots[0], slots[1], "<");
         return null;
     }
 

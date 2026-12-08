@@ -132,6 +132,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // allocation for a trusted accessor bridge. No hierarchy/default-body inference is performed here.
     readonly Dictionary<MethodDefOrigin, List<MethodImplBinding>> _methodImplsByBody = new();
     readonly Dictionary<string, MemberBinding> _declarationById = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Dictionary<DeclaringReference, MemberBinding>> _publishedMethodById = new(StringComparer.Ordinal);
+
+    bool TryPublishedMethodDefinition(Type owner, string id, out MemberBinding binding)
+    {
+        binding = null;
+        return owner != null && id != null && _publishedMethodById.TryGetValue(id, out var definitions)
+            && definitions.TryGetValue(DeclaringReference.Of(ClrDeclarationMatching.SafeDef(owner)), out binding);
+    }
+
+    internal bool HasPublishedMethodDefinition(TypeNode.Fqn owner, string id) =>
+        owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
+            && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
     readonly Dictionary<string, DeclaringReference> _constructorOwnerById = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingConstructorOwners = new(StringComparer.Ordinal);
     readonly Dictionary<(string Owner, string SourceName, int MethodArity, bool IsStatic, int ParamCount), int>
@@ -268,6 +280,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return _universe.ResolveType(name,
             HasExactOwnerPunctuation(name) ? 0 : type.Args?.Length ?? 0, out ambiguous, throwOnAmbiguity: false);
     }
+
+    // A linked signature can explicitly name a TypeDef that exists only in the shipped image.
+    // Do not send that physical assembly identity through the compile-side stdlib alias first.
+    internal Type LinkedSlotDefinition(TypeNode.Fqn type) =>
+        type.Assembly is { } assembly && _universe.PhysicalStdlib is { } physical
+            && string.Equals(physical.GetName().Name, assembly, StringComparison.OrdinalIgnoreCase)
+            && physical.GetType(type.Name, throwOnError: false) is { } definition
+            ? definition : CallerDefinition(type);
 
     internal MetadataInterfaceOwner MetadataBaseOwner(MetadataInterfaceOwner owner)
     {
@@ -572,7 +592,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         declaringOwner = null;
         failure = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding))
+        if (id == null || (!_declarationById.TryGetValue(id, out var binding)
+            && !TryPublishedMethodDefinition(callOwner, id, out binding)))
         {
             failure = "has no trusted physical binding";
             return false;
@@ -625,10 +646,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
 
         var selected = matches[0];
-        var selectedSignature = selected.GetParameters()
-            .Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray();
-        bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
-            DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
+        // Link with the selected MethodDef's complete signature. A call can
+        // also state only a value type, which carries no signature modifiers.
+        var selectedSignature = LinkMethodSignature(selected, required: true).Parameters;
+        TypeNode[] selectedValues = null;
+        TypeNode[] Values() => selectedValues ??= selectedSignature.Select(SignatureValueTypes.Of).ToArray();
+        bool MatchesSlots(TypeNode declarationSlot, TypeNode useSlot, bool valueShape) =>
+            ClrMemberResolution.SelectedPhysicalSlotKey(declarationSlot, this, linkedDefinition: true, valueShape)
+                == ClrMemberResolution.SelectedPhysicalSlotKey(useSlot, this, linkedDefinition: true, valueShape)
+            || DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
+        bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) => MatchesSlots(declarationSlot, useSlot, valueShape: false);
+        bool ValueSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
+            TypeNodeDataEquality.Equal(useSlot, SignatureValueTypes.Of(useSlot))
+                && MatchesSlots(declarationSlot, useSlot, valueShape: true);
+        bool SelectedSlotMatches(int index) => PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index])
+            || ValueSlotMatches(Values()[index], completedCallSignature[index]);
         // A scalar identity already resolves a sole declaration completely. Parameter-shape validation is needed
         // only where a same-source-name declaration family actually has a sibling of the same callable shape; that
         // is the boundary at which falling back to structural overload selection could bind the wrong MethodDef.
@@ -640,7 +672,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // still validate in the exact physical frame; do not turn different generic positions into wildcards.
         var physicalMatches = selectedSignature.All(type => type != null)
             && selectedSignature.Select((type, index) =>
-                PhysicalSlotMatches(type, completedCallSignature[index])
+                SelectedSlotMatches(index)
                 || IsExistentialValueParameter(type)
                     && SemanticDeclarationDescribesCall(type, completedCallSignature[index])).All(matchesCall => matchesCall);
         // A super call can carry the selected declaration's constructed signature rather than its open
@@ -649,7 +681,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!physicalMatches && selectedSignature.All(type => type != null)
             && ClrMemberReferences.DeclaringTypeRef(this, localTypes, selected, callOwner, ownerArguments) is TypeNode.Fqn constructed)
             physicalMatches = ConstructedDeclarationDescribesCall(selectedSignature, completedCallSignature,
-                constructed.Args ?? Array.Empty<TypeNode>(), PhysicalSlotMatches);
+                constructed.Args ?? Array.Empty<TypeNode>(), PhysicalSlotMatches)
+                || ConstructedDeclarationDescribesCall(Values(), completedCallSignature,
+                    constructed.Args ?? Array.Empty<TypeNode>(), ValueSlotMatches);
         // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
         // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
         // validator for this physical call shape.
@@ -670,8 +704,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var parameterCarriersMatch = binding.KotlinParameterTypes?.Length == callSignature.Count
             && binding.KotlinParameterTypes.Select((type, index) =>
                 SemanticDeclarationDescribesCall(type, callSignature[index])
-                || selectedSignature[index] != null
-                    && PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index]))
+                || selectedSignature[index] != null && SelectedSlotMatches(index))
                 .All(matchesCall => matchesCall);
         var signatureMatches = !requiresParameterValidation || semanticMatches || physicalMatches || parameterCarriersMatch;
         if (selectedSignature.Any(type => type == null) || !signatureMatches)
@@ -1065,6 +1098,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     var family = DeclarationFamilyOf(m);
                     _declarationFamilyCounts[family] = _declarationFamilyCounts.TryGetValue(family, out var count)
                         ? count + 1 : 1;
+                }
+                if (m.PublishedPhysicalId is { } published && m.DeclaringReference is { } physicalDeclaring)
+                {
+                    if (!_publishedMethodById.TryGetValue(published, out var physicalDefinitions))
+                        _publishedMethodById.Add(published, physicalDefinitions = new());
+                    if (!physicalDefinitions.TryAdd(physicalDeclaring, m)
+                        && !SameDeclarationBinding(physicalDefinitions[physicalDeclaring], m))
+                        throw new InvalidOperationException($"Conflicting published MethodDef identity '{published}' on '{physicalDeclaring.MetadataName}'");
                 }
                 if (!_membersByOwner.TryGetValue(m.Owner, out var list))
                     _membersByOwner[m.Owner] = list = new List<MemberBinding>();
@@ -1854,6 +1895,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source) =>
         ClrDefinitionType(ResolveSelectedType(source)) with { Classifier = source.Classifier };
 
+    internal TypeNode.Fqn CompilerRuntimeDeclaration(string name) => new(name) {
+        KotlinAssembly = (_metadataBuild || _runtimeStdlibBuild) && IsLocalEmittedType(name)
+            ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
+    };
+
     // A projected generic whose Kotlin classifier is a trusted @ClrTypeAlias is physically just as external as a
     // classifier authored directly in a CLR assembly: the already-emitted aliased TypeDef cannot implement a DotKt
     // existential carrier. Resolve that physical definition here while keeping ordinary DotKt-authored generics on
@@ -2491,7 +2537,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool UsesShippedImage(Type declaringDef)
     {
         var assembly = declaringDef.Assembly.GetName().Name;
-        return !_metadataBuild && !_runtimeStdlibBuild && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly;
+        // The actual producer has no shipped image of itself in its inputs.
+        // Runtime-mode lowering with an explicitly supplied twin is still a
+        // consumer for the selected external declarations in that twin.
+        return !_metadataBuild && (!_runtimeStdlibBuild || _compileRefs.PhysicalStdlibPath != null)
+            && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly;
     }
 
     // A source-only interface can be present in the reference graph without
@@ -3372,7 +3422,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 && m.SourcePropertyName == selectedSourceMember && m.AccessorKind == selectedAccessorKind
                 && DescribesSelectedDeclaration(m)).ToList();
         }
-        else if (declarations[0].DeclarationId is string selectedIdentity)
+        else if ((declarations[0].DeclarationId ?? declarations[0].PublishedPhysicalId) is string selectedIdentity)
         {
             // The selected source and its allocated existential MethodDef share an authored edge, even when
             // intrinsic/indexer lowering gave them different names. A known declaration ID is never a name lookup.
@@ -3396,7 +3446,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         erasedOwner = BindingOwner(candidates[0]) ?? candidateOwner;
         erasedMember = candidates[0].Name;
         erasedSignature = candidates[0].SignatureParameters ?? candidates[0].ParamTypeNodes ?? Array.Empty<TypeNode>();
-        selection = (declarations[0].DeclarationId, candidates[0].DeclarationId);
+        selection = (declarations[0].DeclarationId ?? declarations[0].PublishedPhysicalId,
+            candidates[0].DeclarationId ?? candidates[0].PublishedPhysicalId);
         declarationResult = declarations[0].NullableGenericRet
             ?? declarations[0].SuspendReturnType
             ?? declarations[0].KotlinReturnType
@@ -4036,8 +4087,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return callOwner != null;
 
         bool MatchesAccessorUse(TypeNode expected, TypeNode actual) =>
-            DeclarationDescribesCallCore(expected, actual, false, SameScope, exactArrayShape: true)
-            || DeclarationDescribesCallCore(actual, expected, false, SameScope, exactArrayShape: true);
+            DeclarationDescribesCallCore(expected, actual, false, SameScope)
+            || DeclarationDescribesCallCore(actual, expected, false, SameScope);
         bool SameScope(TypeNode.Fqn left, TypeNode.Fqn right) =>
             left.DeclarationAssembly == null && right.DeclarationAssembly == null
             || CallerDefinition(left) is { } definition && definition == CallerDefinition(right);
@@ -4206,35 +4257,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Resolve the declaration signature of an already-attributed referenced static call while its frontend Kotlin
     // descriptor is still available. That descriptor can differ from the metadata declaration at an intentional
     // erasure seam (`generateSequence(seed: T?, next: (T)->T?)` reflects as `T, Func<T,object>`). Method generic arity
-    // + parameter count normally identify one overload; when several remain, accept an exact/ABI-equivalent semantic
-    // shape only. Identical duplicate declarations collapse to one structural shape. No first-pick is performed.
-    public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, out TypeNode[] declarationSignature) =>
-        TryResolveStaticMemberSignature(ownerFqn, name, methodArity, isStatic, callSignature, null,
-            out declarationSignature, out _, out _);
-
-    /// <summary>
-    /// As above, and also hands back the DECLARATION it selected (#370). The parameter vector was the only
-    /// thing this ever returned, which left the caller describing a member it had in its hand — and a
-    /// description has to be turned back into a member by whoever reads it.
-    /// </summary>
-    public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner) =>
-        TryResolveStaticMemberSignature(ownerFqn == null ? null : new TypeNode.Fqn(ownerFqn, ownerTypeArguments),
-            name, methodArity, isStatic, callSignature, ownerTypeArguments,
-            out declarationSignature, out declaration, out declaringOwner);
-
+    // + parameter count restrict the search. The descriptor must match in the declaration frame or the constructed
+    // owner frame, and repeated views of one MethodDef do not create additional candidates.
     public bool TryResolveStaticMemberSignature(TypeNode.Fqn ownerToken, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner, bool requireExactDeclaration = false)
+        IReadOnlyList<TypeNode> callSignature, out MethodInfo declaration, out Type declaringOwner,
+        bool requireExactDeclaration = false)
     {
-        declarationSignature = null;
         declaration = null;
         declaringOwner = null;
         if (ownerToken == null || name == null || callSignature == null)
             return false;
         var ownerFqn = ownerToken.Name;
+        var ownerTypeArguments = ownerToken.Args;
         var bareOwner = BareOwnerFqn(ownerFqn);
         var ownerArity = ownerTypeArguments is { Length: > 0 }
             ? ownerTypeArguments.Length
@@ -4267,28 +4301,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Instance as well as static: a call on a referenced Kotlin owner — every method on an `object`, reached
         // through its INSTANCE — is as external as a static one, and the receiver rides the node's `recv` rather
         // than the signature, so the two searches differ only in which members they look at.
-        var candidates = owner.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
-                | BindingFlags.Static | BindingFlags.Instance)
+        List<(MethodInfo method, TypeNode[] ps)> Candidates(IEnumerable<MethodInfo> methods) => methods
             .Where(m => m.IsStatic == isStatic && m.Name == name && m.GetGenericArguments().Length == methodArity
                 && m.GetParameters().Length == callSignature.Count
                 && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-            .Select(m => (method: m, ps: m.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray()))
+            .Select(m => (method: m, ps: m.GetParameters().Select(p => SelectedDeclarationTypeNode(p.ParameterType, this)).ToArray()))
             .Where(c => c.ps.All(p => p != null))
             .ToList();
+        const BindingFlags memberFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var candidates = Candidates(owner.GetMethods(memberFlags));
         // A member the owner reaches through an interface it implements is declared on that interface, not on the
         // owner — ArrayDeque<T> states addLast itself but Add, Insert, RemoveAt and set_Item come from IList<T>.
         // The reference is to the declaring type either way, so when the owner answers for nothing, ask the
         // interfaces it implements. Only when the owner itself has no candidate, so an owner-declared member is
         // never displaced by an interface one.
         if (candidates.Count == 0)
-            candidates = owner.GetInterfaces()
-                .SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.Instance))
-                .Where(m => m.IsStatic == isStatic && m.Name == name && m.GetGenericArguments().Length == methodArity
-                    && m.GetParameters().Length == callSignature.Count
-                    && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-                .Select(m => (method: m, ps: m.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray()))
-                .Where(c => c.ps.All(p => p != null))
-                .ToList();
+            candidates = Candidates(owner.GetInterfaces().SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.Instance)));
         // The call may already have been renamed to its PHYSICAL spelling while the reference surface still
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
@@ -4297,133 +4325,88 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && shipped != owner)
         {
             owner = shipped;
-            candidates = shipped.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
-                    | BindingFlags.Static | BindingFlags.Instance)
-                .Where(m => m.IsStatic == isStatic && m.Name == name && m.GetGenericArguments().Length == methodArity
-                    && m.GetParameters().Length == callSignature.Count
-                    && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-                .Select(m => (method: m, ps: m.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray()))
-                .Where(c => c.ps.All(p => p != null))
-                .ToList();
+            candidates = Candidates(shipped.GetMethods(memberFlags));
         }
         if (candidates.Count == 0)
             return false;
 
-        if (requireExactDeclaration)
-        {
-            // A MethodDef used as a runtime operand cannot be chosen by an
-            // assembly-blind descriptor or by the last remaining arity match.
-            var signature = callSignature.ToList();
-            var matching = candidates.Where(candidate => ClrDeclarationMatching.Match(this,
-                    candidate.method.GetParameters(), signature, ownerTypeArguments, selectedDeclaration: true)
-                    == ClrDeclarationMatching.MatchKind.Exact)
-                .DistinctBy(candidate => (candidate.method.Module, candidate.method.MetadataToken, candidate.method.DeclaringType))
-                .ToArray();
-            var own = matching.Where(candidate => candidate.method.DeclaringType == owner).ToArray();
-            var selected = own.Length > 0 ? own : matching;
-            if (selected.Length != 1) return false;
-            declarationSignature = selected[0].ps;
-            declaration = selected[0].method;
-            declaringOwner = owner;
-            return true;
-        }
-
-        TypeNode[] ConstructedParameters((MethodInfo method, TypeNode[] ps) candidate) =>
+        TypeNode[] ConstructedParameters(TypeNode[] parameters) =>
             ownerTypeArguments == null
-                ? candidate.ps
-                : candidate.ps.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerTypeArguments)).ToArray();
+                ? parameters
+                : parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerTypeArguments)).ToArray();
         // Depending on which frontend/reference path produced the call, its vector can remain in the declaration
         // frame (`type#0`) or already be closed by the constructed owner (`String`). Both exactly describe the same
         // MethodDef. Preserve declaration-frame lookup when it already selects a candidate; only close the owner
         // frame when that lookup answers for nothing. Combining both result sets can make different overloads look
         // equally applicable even though the incoming vector unambiguously uses the declaration frame.
-        var exact = candidates.Where(c => c.ps.SequenceEqual(callSignature)).ToList();
-        if (exact.Count == 0)
-            exact = candidates.Where(c => ConstructedParameters(c).SequenceEqual(callSignature)).ToList();
-        var compatible = exact;
-        if (compatible.Count == 0)
-            compatible = candidates.Where(c => c.ps
-                .Select((p, i) => DeclarationDescribesCall(p, callSignature[i])).All(x => x)).ToList();
-        if (compatible.Count == 0)
-            compatible = candidates.Where(c => ConstructedParameters(c)
-                .Select((p, i) => DeclarationDescribesCall(p, callSignature[i])).All(x => x)).ToList();
-        var source = compatible.Count > 0 ? compatible : candidates;
+        bool SameDescriptorScope(TypeNode.Fqn declared, TypeNode.Fqn supplied)
+        {
+            if (declared.DeclarationAssembly == null && supplied.DeclarationAssembly == null) return true;
+            // During initial selection an unscoped nominal must resolve uniquely
+            // and denote the candidate's TypeDef; it is not a scope wildcard.
+            return LinkedSlotDefinition(declared) is { } definition && definition == LinkedSlotDefinition(supplied);
+        }
+        bool DescribesCall(TypeNode[] parameters) => parameters.Select((parameter, i) =>
+            DeclarationDescribesCallCore(parameter, callSignature[i], true, SameDescriptorScope,
+                type => LinkedSlotDefinition(type)?.IsValueType ?? IsValueType(type))).All(match => match);
+        // A generated edge can already state a physical signature, including modifiers that the
+        // reflection value types do not express. Compare the actual metadata slot before its Kotlin view.
+        var keys = callSignature.Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this, linkedDefinition: true)).ToArray();
+        bool HasPhysicalSignature(TypeNode[] parameters) => parameters != null && parameters
+            .Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this, linkedDefinition: true)).SequenceEqual(keys);
+        TypeNode[] MetadataParameters(MethodInfo method, bool linked = false)
+        {
+            MethodBase signatureOwner = method;
+            if (linked)
+            {
+                var definition = ClrMemberReferences.OpenDeclarationOf(method);
+                if (ReadMethodDefinitionId(definition) == null) return null;
+                signatureOwner = PhysicalTwinOf(definition, requireCounterpart: false);
+                if (signatureOwner == null) return null;
+            }
+            var parameters = LinkMethodSignature(signatureOwner, required: true).Parameters;
+            if (method.DeclaringType is not { IsConstructedGenericType: true } declaredOn) return parameters;
+            var arguments = declaredOn.GetGenericArguments().Select(argument => SelectedDeclarationTypeNode(argument, this)).ToArray();
+            return parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, arguments)).ToArray();
+        }
+        var physical = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method))).ToArray();
+        var source = physical.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();
+        if (source.Count == 0 && !requireExactDeclaration)
+            source = candidates.Where(c => c.ps.SequenceEqual(callSignature)).ToList();
+        if (source.Count == 0 && ownerTypeArguments != null)
+            source = physical.Where(c => c.Parameters != null && HasPhysicalSignature(ConstructedParameters(c.Parameters)))
+                .Select(c => c.Candidate).ToList();
+        if (source.Count == 0 && !requireExactDeclaration)
+            source = candidates.Where(c => ConstructedParameters(c.ps).SequenceEqual(callSignature)).ToList();
+        if (source.Count == 0 && !requireExactDeclaration)
+            source = candidates.Where(c => DescribesCall(c.ps)).ToList();
+        if (source.Count == 0 && !requireExactDeclaration)
+            source = candidates.Where(c => DescribesCall(ConstructedParameters(c.ps))).ToList();
+        if (source.Count == 0 && !_metadataBuild)
+        {
+            // The stdlib's compile and shipped MethodDefs can express different representations.
+            // Compare the exact runtime twin of each candidate, not a new name lookup on the runtime type.
+            var linked = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method, linked: true)))
+                .Where(candidate => candidate.Parameters != null).ToArray();
+            source = linked.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();
+            if (source.Count == 0 && ownerTypeArguments != null)
+                source = linked.Where(c => HasPhysicalSignature(ConstructedParameters(c.Parameters))).Select(c => c.Candidate).ToList();
+        }
         // Type.GetMethods includes inherited declarations.  When this exact owner declares a matching member, normal
         // CLR member lookup selects that declaration (including a `new` forwarding slot) rather than treating the
         // hidden base member as a second overload.  Keep inherited candidates only when the stated owner has no
         // matching declaration of its own.  This choice is based on metadata ownership, not source names or order.
         var declaredHere = source.Where(c => c.method.DeclaringType == owner).ToList();
         if (declaredHere.Count > 0) source = declaredHere;
-        // Declarations that are the SAME MEMBER collapse to one — the duplicate expect/actual rows a merged
-        // stdlib produces. Sameness is judged on the physical metadata identity, not on the rendered parameter
-        // vector: that vector strips generic arity, flattens `+` nesting, drops array rank and knows nothing of
-        // custom modifiers, so grouping by it would merge declarations that ARE different members and then
-        // hand one of them over as an exact identity. Two distinct members still refuse, which is the point.
-        var shapes = source
-            .GroupBy(c => c.method.DeclaringType?.FullName + "|" + MetadataSignatureKey(c.method), StringComparer.Ordinal)
-            .Select(g => g.First())
-            .ToList();
-        if (shapes.Count != 1)
+        // Reflection can expose the same MethodDef more than once. Its constructed declaring Type matters too:
+        // IFoo<A>.Read and IFoo<B>.Read are different slots even when the two closed signatures look alike.
+        var matches = source.DistinctBy(c => (c.method.Module, c.method.MetadataToken, c.method.DeclaringType))
+            .Take(2).ToArray();
+        if (matches.Length != 1)
             return false;
-        declarationSignature = shapes[0].ps;
-        declaration = shapes[0].method;
+        declaration = matches[0].method;
         declaringOwner = owner;
         return true;
-    }
-
-    // A member's physical signature as metadata states it: the parameter and return types by their own names,
-    // with by-ref, pointer, array rank and custom modifiers intact. Used to decide whether two declarations are
-    // one member; the document's rendered vector cannot answer that because it is lossy in exactly those places.
-    static string MetadataSignatureKey(MethodInfo method)
-    {
-        var sb = new StringBuilder();
-        // The calling convention is part of the signature: a vararg member is not the fixed-arity one beside it.
-        sb.Append(method.Name).Append('`').Append(method.GetGenericArguments().Length)
-          .Append('[').Append(method.CallingConvention).Append("](");
-        foreach (var p in method.GetParameters())
-        {
-            AppendMetadataSlot(sb, p.ParameterType, p.GetRequiredCustomModifiers(), p.GetOptionalCustomModifiers());
-            sb.Append(',');
-        }
-        sb.Append("):");
-        // The RETURN carries modifiers too — `ref readonly` is modreq(InAttribute) there and nowhere else — so
-        // omitting them merges a member with the one it differs from only in that.
-        var ret = method.ReturnParameter;
-        AppendMetadataSlot(sb, method.ReturnType,
-            ret?.GetRequiredCustomModifiers() ?? Type.EmptyTypes,
-            ret?.GetOptionalCustomModifiers() ?? Type.EmptyTypes);
-        return sb.ToString();
-    }
-
-    static void AppendMetadataSlot(StringBuilder sb, Type t, Type[] required, Type[] optional)
-    {
-        AppendMetadataType(sb, t);
-        foreach (var m in required) sb.Append(" modreq(").Append(m.FullName).Append(')');
-        foreach (var m in optional) sb.Append(" modopt(").Append(m.FullName).Append(')');
-    }
-
-    static void AppendMetadataType(StringBuilder sb, Type t)
-    {
-        if (t == null) { sb.Append("<null>"); return; }
-        if (t.IsByRef) { AppendMetadataType(sb, t.GetElementType()); sb.Append('&'); return; }
-        if (t.IsPointer) { AppendMetadataType(sb, t.GetElementType()); sb.Append('*'); return; }
-        if (t.IsArray)
-        {
-            AppendMetadataType(sb, t.GetElementType());
-            int rank; try { rank = t.GetArrayRank(); } catch { rank = 1; }
-            bool sz; try { sz = t.IsSZArray; } catch { sz = rank == 1; }
-            // `T[]` and `T[*]` are different types at the same rank, so the key has to say which.
-            sb.Append(sz ? "[]" : "[*" + rank + "]");
-            return;
-        }
-        if (t.IsGenericParameter) { sb.Append(t.DeclaringMethod != null ? "!!" : "!").Append(t.GenericParameterPosition); return; }
-        sb.Append(t.FullName ?? t.Name);
-        if (t.IsGenericType && !t.IsGenericTypeDefinition)
-        {
-            sb.Append('<');
-            foreach (var a in t.GetGenericArguments()) { AppendMetadataType(sb, a); sb.Append(','); }
-            sb.Append('>');
-        }
     }
 
     // BIR's resolved Kotlin descriptor can retain semantic nullability that the metadata-only ref declaration has
@@ -4439,10 +4422,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         || DeclarationDescribesCallCore(candidate, declaration, false);
 
     static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure,
-        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null, bool exactArrayShape = false)
+        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null, Func<TypeNode.Fqn, bool> isValueType = null)
     {
-        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure,
-            compatibleScopes, exactArrayShape);
+        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure, compatibleScopes, isValueType);
         if (declaration == call) return true;
         // A star projection states no bound, so it describes whatever the declaration says — the erasure the
         // reference twin shows as `object` is one such answer, not a different type. Without this a
@@ -4481,15 +4463,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             // must not let an intrinsic `f(Int)` capture a frontend-selected real-body `f(Int?)`. Type variables keep
             // the historical erasure seam (`T?` may be reflected as T), and arrays are reference types even when their
             // element is a value type.
-            if (declaration is not TypeNode.Nullable && !IsValueKey(ParamKey(cNull.Of)))
+            if (declaration is not TypeNode.Nullable && !IsValueKey(ParamKey(cNull.Of))
+                && (cNull.Of is not TypeNode.Fqn concrete || isValueType?.Invoke(concrete) != true))
                 return Describes(declaration, cNull.Of);
         }
         // A Kotlin primitive-array CLASS and the CLR array it IS are one type under two spellings, and which one
         // arrives here depends only on how far the call has been lowered — a call still stating kotlin.IntArray
         // meets a declaration the reference twin reflects as int[]. The kinds differ, so no same-kind arm below
         // can see them, and ParamKey is already the single place that knows the two are the same type.
-        if (declaration is TypeNode.Array != call is TypeNode.Array && ParamKey(declaration) == ParamKey(call))
-            return !exactArrayShape || (declaration as TypeNode.Array ?? (TypeNode.Array)call) is { Rank: 1, SzArray: true };
+        if (declaration is TypeNode.Array != call is TypeNode.Array)
+        {
+            var array = (declaration as TypeNode.Array ?? (TypeNode.Array)call);
+            return array is { Rank: 1, SzArray: true } && ParamKey(declaration) == ParamKey(call);
+        }
         if (declaration is TypeNode.Fqn dfqn && call is TypeNode.Fqn cfqn)
         {
             if (ParamKey(dfqn) != ParamKey(cfqn) || compatibleScopes?.Invoke(dfqn, cfqn) == false) return false;
@@ -4500,7 +4486,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (declaration is TypeNode.Nullable dn && call is TypeNode.Nullable cn)
             return Describes(dn.Of, cn.Of);
         if (declaration is TypeNode.Array da && call is TypeNode.Array ca)
-            return (!exactArrayShape || da.Rank == ca.Rank && da.SzArray == ca.SzArray) && Describes(da.Elem, ca.Elem);
+            return da.Rank == ca.Rank && da.SzArray == ca.SzArray && Describes(da.Elem, ca.Elem);
         if (declaration is TypeNode.ByRef db && call is TypeNode.ByRef cb)
             return Describes(db.Of, cb.Of);
         if (declaration is TypeNode.Fn dfn && call is TypeNode.Fn cfn)
@@ -5373,7 +5359,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     declaration.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
                     implementation.DeclarationOwner.Args);
                 result.Add(new ReferencedMethodImpl(
-                    source.Name,
+                    SelectedReferenceMethod(source),
                     implementation.DeclarationOwner,
                     declaration,
                     bridge.ParamTypeNodes,
@@ -5955,6 +5941,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static void SelfTest()
     {
         CarrierScanSelfTest();
+        ScopedGeneratedMethodLookupSelfTest();
         SelectedSourceConstraintShapeSelfTest();
         NativePropertyAssociationSelfTest();
         SelectedReflectedDeclaringOwnerSelfTest();
@@ -6552,6 +6539,7 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public DeclaringReference DeclaringReference { get; init; }
     public TypeNode[] SignatureParameters { get; init; }
     public string SourceMethodDeclaration { get; init; }
+    public string PublishedPhysicalId { get; init; }
     public int[] ReflectedWitnessIndices { get; init; }
     public string ValueAdapter { get; init; }
     public string ValueSlot { get; init; }
@@ -6591,7 +6579,7 @@ readonly record struct MethodDefOrigin(string AssemblyName, Guid ModuleVersionId
 sealed record MethodImplBinding(MethodDefOrigin Body, TypeNode.Fqn DeclarationOwner,
     string DeclarationMember, int DeclarationToken);
 
-sealed record ReferencedMethodImpl(string SourceMember, TypeNode.Fqn DeclarationOwner, MethodInfo Declaration,
+sealed record ReferencedMethodImpl(MethodInfo SourceDeclaration, TypeNode.Fqn DeclarationOwner, MethodInfo Declaration,
     TypeNode[] Parameters, TypeNode Return, BirTypeParameter[] TypeParams)
 {
     public string DeclarationMember => Declaration.Name;

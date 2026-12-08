@@ -13,6 +13,7 @@ import Probe.StructuralEnumeration.RawFirstEnumerable
 import Probe.StructuralEnumeration.ForeignRange
 import Probe.StructuralEnumeration.IForeignRange
 import explicitslotprobe.downTo as foreignDownTo
+import explicitslotprobe.until as foreignUntil
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resume
@@ -184,6 +185,7 @@ fun main() {
     checkSuspendingEnumeration()
     checkProgressionIdentity()
     checkCountedEndpoints()
+    checkRangeMembershipIdentity()
     val both = BothIndependentFaces()
     val legacy: LegacyIndependentFace = both
     val generic: IIndependentFace<Int> = both
@@ -265,6 +267,17 @@ private fun checkCountedEndpoints() {
         check(value == Int.MAX_VALUE)
     }
     check(count == 1)
+}
+
+private fun checkRangeMembershipIdentity() {
+    check(101L in (1L foreignUntil 3L))
+    val order = mutableListOf<Int>()
+    fun operand(mark: Int, value: Int): Int {
+        order.add(mark)
+        return value
+    }
+    check(operand(3, 2) in (operand(1, 1) until operand(2, 3)))
+    check(order == listOf(1, 2, 3))
 }
 
 private operator fun StringBuilder.iterator(): Iterator<Int> = listOf(1, 2).iterator()

@@ -72,10 +72,13 @@ static partial class ClrMemberResolution
         var plan = new ReferencedCallPlan(ClearIdentity: property, PropertySelected: property,
             PropertyName: propertyName, PropertyKind: propertyKind, PhysicalName: name, SetVirtual: setVirtual);
         if (!refs.TryResolveStaticMemberSignature(owner, name, call.MethodArity, isStatic, signature,
-            owner.Args ?? Array.Empty<TypeNode>(), out var physicalSignature, out var declaration, out var declaringOwner))
+            out var declaration, out var declaringOwner))
             return plan;
-        return plan with { Signature = physicalSignature,
-            Reference = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method, declaringOwner, owner.Args),
-            Declaration = declaration, DelegateOwnerArguments = owner.Args ?? Array.Empty<TypeNode>() };
+        // Use the selected declaring view, not the receiver's first view of this open interface.
+        // Both the call and MemberRef must use the selected linked MethodDef's signature.
+        var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method,
+            declaringOwner, owner.Args, exactSignature: true, useSelectedDeclaringView: true);
+        return plan with { Signature = linked.ParameterTypes, Reference = linked, Declaration = declaration,
+            DelegateOwnerArguments = (linked.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>() };
     }
 }

@@ -217,7 +217,7 @@ static partial class CapturedGenericInvocation
             new TypeNode.Array(type), new TypeNode.Array(any), new TypeNode.Array(new TypeNode.Nullable(type)),
             new TypeNode.Nullable(new TypeNode.Array(type)), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray"))];
-        if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, helperName, 0, true, lookup, null, out _, out var helper, out var declaring))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), helperName, 0, true, lookup, out var helper, out var declaring))
             throw new InvalidOperationException($"Projected address call has no runtime binding for '{helperName}'");
         var member = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, helper, "method", declaring, null));
         IBirExpression definition = facets.Length == 0 && scalarNulls == null ? Null()

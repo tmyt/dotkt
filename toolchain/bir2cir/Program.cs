@@ -429,7 +429,7 @@ sealed class Pipeline
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
-        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases);
+        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarationOwners: !appBuild);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
@@ -567,8 +567,8 @@ sealed class Pipeline
         {
             if (!referenceBuild) KClassMemberBinding.Apply(source, refs);
             valueRepresentations.BindOperations(source);
-            ReifiedNullabilityWitnessLowering.Apply(source, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
         }
+        ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
         // Ingredients become actual declarations in this same owning graph.
         // Preserve the source vectors and append synthesized types only after
         // every file's witness preparation has completed.
@@ -588,11 +588,17 @@ sealed class Pipeline
         // Classify source loops, realize range access, then consume membership
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
+        bool SelectsStdlibMember(string id, string owner) => appBuild
+            ? !sourceIndex.DeclarationIds.Contains(id) && refs.SelectsStdlibMember(id, owner)
+            : sourceIndex.SelectsLocalDeclaration(id, owner);
+        bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
+        bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
+            : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
         foreach (var source in captured)
         {
-            ForInLowering.Apply(source, !appBuild, refs);
+            ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
             RangeForLowering.Apply(source, !appBuild, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null));
-            RangeMembershipLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
+            RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
             RangeConstructionLowering.Apply(source, name => appBuild ? refs.SelectedStdlibKotlinType(name, null) : new TypeNode.Fqn(name));
         }
         var enumRuntimeLookup = false;
@@ -1065,15 +1071,16 @@ sealed class Pipeline
             // Finish exact referenced selection while Kotlin descriptors still
             // distinguish declarations with the same physical erasure. Hidden
             // witnesses complete the already selected declaration signature.
+            // Stdlib mode does not make every helper local: runtime-mode input
+            // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
             ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source);
             DeclarationIdentityBinding.BindReferenced(source, refs,
-                physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: appBuild);
-            if (appBuild)
-                ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
-                    physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
-                    physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
-                    OutputNameFor(inputsWithSources[sourcePosition].Path));
+                physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
+            ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
+                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                OutputNameFor(inputsWithSources[sourcePosition].Path));
 
             // Record source identity and NRT before stripping reference-nullable
             // wrappers. Nullable Unit retains its distinct value-returning ABI.
@@ -1150,8 +1157,6 @@ sealed class Pipeline
         listGetters.CompletePhysical();
         completeSourceInsert?.Invoke();
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
-        ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
-            localCarriers: localExistentialOwners);
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
@@ -1209,6 +1214,11 @@ sealed class Pipeline
                 OutputNameFor(inputsWithSources[index].Path));
         if (!referenceBuild)
             foreach (var source in captured) ExactExternalDeclarationIdentity.Apply(source, refs);
+
+        // Delegate construction consumes the selected physical target, including
+        // references that first bind at this clock in a stdlib build.
+        ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
+            localCarriers: localExistentialOwners);
 
         // Capture current raw-ID membership before metadata consumes it. Grant
         // only these actual declarations; later CGI helpers stay unmarked.

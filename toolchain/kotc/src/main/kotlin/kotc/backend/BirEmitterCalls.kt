@@ -1398,9 +1398,9 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// range receiver (`callInstance <range>.contains(x)`) by identity — NO comparison synthesis and NO FQN gate,
 	// so a USER type with `operator fun rangeTo`+`contains` stays a real method dispatch (the bare-name lowering
 	// here MISCOMPILED it to primitive comparisons). bir2cir (RangeMembershipLowering) lowers `x in a..b` /
-	// `x in a until b` to the short-circuit `(x >= a && x <op> b)` fast path FQN-keyed — only when the range is an
-	// un-materialized primitive `kotlin.<Prim>.rangeTo/rangeUntil` — binding the two bounds and the subject ONCE
-	// EACH, in that (Kotlin) order, so the short circuit neither skips a bound nor reads the subject early.
+	// `x in a until b` only for the selected stdlib `contains` and a proven stdlib `until` or primitive range
+	// intrinsic. It binds both bounds and the subject ONCE EACH, in that (Kotlin) order, so the short circuit
+	// neither skips a bound nor reads the subject early.
 	// The Kotlin<->CLR range relation lives in bir2cir.
 
 	// Enum entries already uses the selected static-property accessor path above. Ordinary same-named

@@ -748,6 +748,8 @@ static class ReferenceMetadataReader
                             innerConstructorFactory?.TypeArguments,
                             SemanticMethodTypeParameters(method, dotKtAuthored, declarationIdentity?.NullableFrame), declarationIdentity?.NullableFrame)
                         {
+                            PublishedPhysicalId = dotKtAuthored && DeclarationIdentityRecord(method) is { PhysicalOnly: true } published
+                                ? published.Id : null,
                             SourceMethodDeclaration = sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             IsFinal = method.IsFinal,

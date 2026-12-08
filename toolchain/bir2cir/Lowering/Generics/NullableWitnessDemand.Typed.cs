@@ -39,7 +39,7 @@ sealed partial class NullableWitnessDemand
             {
                 changed = false;
                 var analyzer = new NullableWitnessDemand(Freeze(demands), references) { reflectedOnly = reflection };
-                var generated = roots.Select(analyzer.TypedGeneratedFrames).ToArray();
+                var generated = analyzer.TypedGeneratedFrames(roots);
                 foreach (var (identity, method) in methods)
                     foreach (var index in analyzer.AnalyzeTyped(method, generated).Where(variable => variable.Scope == "method")
                         .Select(variable => variable.Index).Distinct().OrderBy(index => index))
@@ -74,29 +74,31 @@ sealed partial class NullableWitnessDemand
     internal sealed record TypedFrameDemands(IReadOnlyDictionary<string, int[]> Types, IReadOnlyDictionary<string, int[]> Targets,
         TypedFrameDemands Reflected = null);
 
-    internal TypedFrameDemands AnalyzeGeneratedFrames(BirFileDeclaration file)
+    internal TypedFrameDemands AnalyzeGeneratedFrames(IReadOnlyList<BirFileDeclaration> files)
     {
-        var frames = TypedGeneratedFrames(file);
+        var frames = TypedGeneratedFrames(files);
         if (Reflected == null) return frames;
-        var reflected = Reflected.TypedGeneratedFrames(file);
+        var reflected = Reflected.TypedGeneratedFrames(files);
         return new(Join(frames.Types, reflected.Types), Join(frames.Targets, reflected.Targets), reflected);
     }
 
     internal int[] MaterializedFrameIndices(BirGraphValue frame, TypeNode[] typeArguments,
         TypedFrameDemands generated, bool dense = false) => ResolveFramePositions(
-            AnalyzeTyped(frame, new[] { generated }).Union(Reflected?.AnalyzeTyped(frame, new[] { generated.Reflected }) ?? []), typeArguments, "materialized frame",
+            AnalyzeTyped(frame, generated).Union(Reflected?.AnalyzeTyped(frame, generated.Reflected) ?? []), typeArguments, "materialized frame",
             dense || ClosureSynthesis.HasPreboundFrame(frame));
 
-    TypedFrameDemands TypedGeneratedFrames(BirFileDeclaration file)
+    TypedFrameDemands TypedGeneratedFrames(IReadOnlyList<BirFileDeclaration> files)
     {
+        // A splice can move a selected use to a different file, not to a different module.
         var referencedTargets = new HashSet<string>(StringComparer.Ordinal);
-        file.Visit(node => {
-            if (node is BirNewDelegate target && SelectedLocalStaticCallable.Id(target) is { } id)
-                referencedTargets.Add(id);
-        });
+        foreach (var file in files)
+            file.Visit(node => {
+                if (node is BirNewDelegate target && SelectedLocalStaticCallable.Id(target) is { } id)
+                    referencedTargets.Add(id);
+            });
         var types = new Dictionary<string, (BirGraphValue Node, int Arity)>(StringComparer.Ordinal);
         var targets = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-        foreach (var owner in TypedOwners(file))
+        foreach (var owner in files.SelectMany(TypedOwners))
         {
             foreach (var method in TypedMethods(owner))
                 if (method.Generated.OrDefault() && method.Static.OrDefault() && method.DeclarationId.OrDefault() is { } id
@@ -120,7 +122,7 @@ sealed partial class NullableWitnessDemand
             changed = false;
             var frame = new TypedFrameDemands(Freeze(typeDemands), Freeze(targetDemands));
             foreach (var (name, type) in types)
-                foreach (var index in AnalyzeTyped(type.Node, new[] { frame }).Where(variable => variable.Scope == "type")
+                foreach (var index in AnalyzeTyped(type.Node, frame).Where(variable => variable.Scope == "type")
                     .Select(variable => variable.Index).Distinct())
                 {
                     if (index < 0 || index >= type.Arity)
@@ -128,7 +130,7 @@ sealed partial class NullableWitnessDemand
                     if (typeDemands[name].Add(index)) changed = true;
                 }
             foreach (var (id, target) in targets)
-                foreach (var index in AnalyzeTyped(target, new[] { frame }).Where(variable => variable.Scope == "method")
+                foreach (var index in AnalyzeTyped(target, frame).Where(variable => variable.Scope == "method")
                     .Select(variable => variable.Index).Distinct())
                 {
                     if (index < 0 || index >= target.TypeParams.OrEmpty().Length)
@@ -139,7 +141,7 @@ sealed partial class NullableWitnessDemand
         return new(Freeze(typeDemands), Freeze(targetDemands));
     }
 
-    HashSet<TypeVariable> AnalyzeTyped(BirGraphValue root, IReadOnlyList<TypedFrameDemands> frames)
+    HashSet<TypeVariable> AnalyzeTyped(BirGraphValue root, TypedFrameDemands frames)
     {
         var required = new HashSet<TypeVariable>();
         void Require(TypeNode operand)
@@ -151,9 +153,8 @@ sealed partial class NullableWitnessDemand
                 });
             else if (KotlinTypeWitness.Variable(operand) is { } tv) required.Add(new(tv.Scope, tv.I));
         }
-        int[] GeneratedDemand(string name, bool target) => frames.Select(frame =>
-            (target ? frame.Targets : frame.Types).TryGetValue(name, out var demand) ? demand : null)
-            .FirstOrDefault(demand => demand != null) ?? Array.Empty<int>();
+        int[] GeneratedDemand(string name, bool target) =>
+            (target ? frames.Targets : frames.Types).GetValueOrDefault(name) ?? Array.Empty<int>();
         void Map(IEnumerable<int> positions, IReadOnlyList<TypeNode> arguments, string context)
         {
             foreach (var index in positions)
@@ -192,7 +193,7 @@ sealed partial class NullableWitnessDemand
                     if (SelectedLocalStaticCallable.Id(target) is { } id)
                         Map(GeneratedDemand(id, true), target.TypeArgs.OrEmpty(), $"generated delegate '{id}'");
                     return;
-                case BirNew { Type.Value: TypeNode.Fqn constructed } construction:
+                case BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } constructed } construction:
                     construction.VisitChildren(Walk);
                     Map(GeneratedDemand(constructed.Name, false), constructed.Args ?? Array.Empty<TypeNode>(), $"generated type '{constructed.Name}'");
                     return;
