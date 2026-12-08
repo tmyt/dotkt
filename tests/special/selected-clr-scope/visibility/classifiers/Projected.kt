@@ -15,3 +15,4 @@ typealias PeerAlias = AliasTarget
 
 fun makePeer(): Peer = Peer()
 fun makeNested(): Peer.Nested = Peer.Nested()
+fun makeAliased(): PeerAlias = AliasTarget()

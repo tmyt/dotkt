@@ -107,3 +107,14 @@ done
 for order in ordinary-first selected-first; do
     cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/$order/Consumer.bir.json"
 done
+
+# Local declarations win unqualified source lookup, but cannot rebind a
+# projected function's already-selected return classifier or typealias.
+DOTKT_DECLARATION_MODULE=LocalNamesake "$KOTC" "$classifiers/LocalNamesake.kt" -no-stdlib \
+    -classpath "$FE_KLIB:$output/classifiers/ordinary.klib:$output/classifiers/selected.klib" \
+    -d "$output/classifiers/local-namesake" -P plugin:dotkt:bir-format=json
+jq -e '[.. | objects | select(.method? == "local" or .method? == "selected") | .ownerType + {method}]
+    | group_by(.method) as $calls
+    | all($calls[]; ([.[].name] | sort) == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer.Nested"])
+      and all($calls[][]; .kotlinAssembly == (if .method == "selected" then "SelectedClassifiers" else null end))
+      and ([$calls[][]] | length) == 6' "$output/classifiers/local-namesake/LocalNamesake.bir.json" >/dev/null
