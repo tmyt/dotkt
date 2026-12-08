@@ -65,7 +65,9 @@ def physical_type(value):
     if isinstance(value, list):
         return [physical_type(child) for child in value]
     return value
-assert physical_type(call["calleeParams"]) == physical_type([parameter["type"] for parameter in slot["params"]])
+# The producer declares scoped parameters. Compare the selected MemberRef's
+# declaration signature, not the caller's auxiliary callee parameter view.
+assert physical_type(call["memberRef"]["parameterTypes"]) == physical_type([parameter["type"] for parameter in slot["params"]])
 assert call["memberRef"]["parameterTypes"][-1].get("name") in ("object", "System.Object")
 selected_descriptor = {key: call.get(key) for key in
                        ("ownerType", "memberRef", "sig", "calleeParams", "typeArgs", "ret", "dynRet", "sty")}

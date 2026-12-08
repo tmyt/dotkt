@@ -20,6 +20,7 @@ internal static class CharSequenceSupertypeInspector
             .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); }).ToArray();
         var fragment = fragments.Single(fragment => Name(fragment, fragment.Package.PackageFqName) == Package);
         var character = Fqn("kotlin.CharSequence");
+        character["kotlinAssembly"] = "DotKt.Stdlib";
         var nullableCharacter = new JsonObject { ["t"] = "nullable", ["of"] = character.DeepClone() };
         var reader = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
             md.GetString(type.Namespace) == Package && md.GetString(type.Name).Split('`')[0] == "TextReader");
