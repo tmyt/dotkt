@@ -288,8 +288,7 @@ static partial class FBoundStarProjectionErasure
             && (f.DeclarationAssembly != null || !Preparation.SourceSupertypes.ContainsKey(f.Name))
             ? References.WitnessConstraintKey(bound) : bound;
 
-        bool IsTrivialBound(TypeNode bound) => StripSourceNullability(bound) is TypeNode.Fqn named
-            && IsReferenceRoot(named, References, physicalTypes: true);
+        bool IsTrivialBound(TypeNode bound) => IsReferenceRoot(bound, References, physicalTypes: true);
 
         string BoundKind(TypeNode.Fqn bound)
         {

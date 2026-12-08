@@ -232,9 +232,9 @@ static partial class FBoundStarProjectionErasure
             : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
     }
 
-    internal static bool IsReferenceRoot(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
-        IsObjectish(type) && (type.DeclarationAssembly == null
-            || ResolveOpenReferenceType(type, refs, physicalTypes, out _) is { FullName: "System.Object" } root
+    internal static bool IsReferenceRoot(TypeNode type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
+        StripSourceNullability(type) is TypeNode.Fqn named && IsObjectish(named) && (named.DeclarationAssembly == null
+            || ResolveOpenReferenceType(named, refs, physicalTypes, out _) is { FullName: "System.Object" } root
                 && refs.IsCoreSignaturePrimitive(root));
 
     internal static Type ResolveClosedReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false)

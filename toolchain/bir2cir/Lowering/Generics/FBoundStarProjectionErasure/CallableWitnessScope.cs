@@ -60,12 +60,12 @@ readonly record struct CallableWitnessScope(BirTypeParameter[] Parameters, Proje
     // A reference-only source and its nullable view have the same CLR
     // value representation, not necessarily the same nominal class proof.
     internal static TypeNode.Tv ReferenceValue(TypeNode argument, CallableWitnessScope owner, CallableWitnessScope method,
-        Func<TypeNode.Fqn,bool> isClass)
+        Func<TypeNode.Fqn,bool> provesReference)
     {
         if (argument is not TypeNode.Tv v || SplitNullable(v, owner, method) is not { } nullable) return null;
         var row = (v.Scope == "method" ? method : owner).Parameters[v.I];
-        return row.SpecialConstraints.OrEmpty().Contains("class") || row.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(b =>
-            !FBoundStarProjectionErasure.IsObjectish(b) && b.Name is not ("System.ValueType" or "System.Enum") && isClass(b))
+        return row.SpecialConstraints.OrEmpty().Contains("class")
+            || row.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(provesReference)
             ? nullable : null;
     }
 

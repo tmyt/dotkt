@@ -173,6 +173,13 @@ sealed partial class ReferenceMetadataIndex
                 parameter.SetBaseTypeConstraint(defined);
                 parameter.SetInterfaceConstraints(typeof(IDisposable));
                 contract.CreateType();
+                var dependent = module.DefineType("VarianceScope.Dependent`2",
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                var formals = dependent.DefineGenericParameters("Child", "Parent");
+                formals[0].SetBaseTypeConstraint(formals[1]);
+                dependent.CreateType();
+                module.DefineType("System.ValueType", TypeAttributes.Public).CreateType();
+                module.DefineType("System.Enum", TypeAttributes.Public).CreateType();
             }
             var path = Path.Combine(directory.FullName, name + ".dll");
             assembly.Save(path);
@@ -296,6 +303,7 @@ sealed partial class ReferenceMetadataIndex
                 FBoundStarProjectionErasure.ScopedPhysicalProjectionSelfTest(metadata, @class,
                     unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null,
                     new TypeNode.Fqn("System.Object") { Assembly = objectScope });
+                ProjectedCallableEntries.ScopedReferenceBoundsSelfTest(metadata, objectScope);
             }
             foreach (var order in new[] { new[] { kotlinFile, constrainedFile }, new[] { constrainedFile, kotlinFile } })
             {
