@@ -111,11 +111,12 @@ static partial class SuspendColdLowering
             }
         }
 
-        List<IBirStatement> BridgePrelude(TypeNode tcs, TypeNode root) => new() {
+        List<IBirStatement> BridgePrelude(TypeNode tcs, TypeNode.Fqn root) => new() {
             new BirVariable { Name = TaskCompletionSourceLocal, Type = tcs,
                 Init = new BirNewClr { Type = tcs, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() } },
             new BirVariable { Name = RootContinuationLocal, Type = root,
-                Init = new BirNew { Type = root, ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
+                Init = new BirNew { Type = root, ConstructorDeclarationId = RootConstructorIdentity(root),
+                    ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
         };
 
         void FinishBridgeDeclaration(BirFunctionDeclaration method, TypeNode.Fqn taskReturn)
