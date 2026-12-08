@@ -27,6 +27,20 @@ if (args[0] == "generate")
     var overloads = root["methods"]!.AsArray().Where(m => m!["name"]!.GetValue<string>() == "Select").ToArray();
     var constructorRows = new JsonArray();
     var ownerGenericMethods = new JsonArray();
+    JsonObject Marker(string name, string? message = null)
+    {
+        var type = Named(name);
+        var parameters = message == null ? new JsonArray() : new JsonArray(Named("System.String"));
+        return new JsonObject {
+            ["attr"] = type.DeepClone(), ["attrExternal"] = true, ["argTypes"] = parameters.DeepClone(),
+            ["args"] = message == null ? new JsonArray() : new JsonArray(new JsonObject { ["a"] = "text", ["value"] = message }),
+            ["memberRef"] = new JsonObject {
+                ["kind"] = "ctor", ["assembly"] = "System.Runtime", ["declaringType"] = type,
+                ["name"] = ".ctor", ["genericArity"] = 0, ["returnType"] = Named("void"),
+                ["callingConvention"] = "instance", ["parameterTypes"] = parameters,
+            },
+        };
+    }
     for (var i = 0; i < overloads.Length; i++)
     {
         var original = overloads[i]!;
@@ -60,6 +74,9 @@ if (args[0] == "generate")
             ["t"] = "mod", ["req"] = false, ["m"] = original["params"]![0]!["type"]!["m"]!.DeepClone(),
             ["of"] = original["ret"]!.DeepClone()
         };
+        returnOverload["attrs"] = new JsonArray(Marker("System.ObsoleteAttribute", "return overload " + (i + 1)));
+        if (i == 0)
+            returnOverload["retAttrs"] = new JsonArray(Marker("System.Diagnostics.CodeAnalysis.MaybeNullAttribute"));
         root["methods"]!.AsArray().Add(returnOverload);
         root["properties"]!.AsArray().Add(new JsonObject {
             ["name"] = "Selected", ["type"] = returnOverload["ret"]!.DeepClone(),
@@ -286,6 +303,13 @@ var returnMethods = emitted.GetMethods().Where(m => m.Name == "ReturnSelect").To
 if (returnMethods.Length != 2 || returnMethods.Sum(m => (int)m.Invoke(null, null)!) != 3
     || !returnMethods.Select(m => m.ReturnParameter.GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("Return-position custom modifiers were not preserved");
+foreach (var method in returnMethods)
+{
+    var result = (int)method.Invoke(null, null)!;
+    if (method.GetCustomAttribute<ObsoleteAttribute>()?.Message != "return overload " + result
+        || method.ReturnParameter.IsDefined(typeof(System.Diagnostics.CodeAnalysis.MaybeNullAttribute)) != (result == 1))
+        throw new Exception("Method and return attributes landed on a different MethodDef than the body");
+}
 var constructors = emitted.Assembly.GetType("ModifiedConstructors")!.GetConstructors();
 if (constructors.Length != 2
     || !constructors.Select(c => c.GetParameters()[0].GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))

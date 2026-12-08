@@ -13,8 +13,7 @@ sealed partial class Emitter
         {
             if (!method.ClrInterfaceImpls.HasValue) continue;
             var name = PhysicalMethodName(method);
-            if (!type.MethodsBySig.TryGetValue(DefinitionSigKey(name, method), out var body))
-                throw new InvalidOperationException($"ilemit: interface MethodImpl body '{type.TB}.{name}' is absent");
+            var body = type.DeclaredMethods[method];
             _curMethodParams = _methodTypeParams.GetValueOrDefault(body);
             try
             {

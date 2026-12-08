@@ -310,9 +310,7 @@ sealed partial class Emitter
             {
                 if (!m.ClrBaseImpls.HasValue) continue;
                 var bridgeName = PhysicalMethodName(m);
-                if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(bridgeName, m), out var bridge))
-                    throw new InvalidOperationException(
-                        $"ilemit: resolved base MethodImpl body {ti.TB.Name}.{SigKey(bridgeName, m)} is absent");
+                var bridge = ti.DeclaredMethods[m];
                 // A GENERIC slot's descriptor states its parameter vector in the BRIDGE's own vocabulary, so a
                 // method-scope `tv` in it names one of the bridge's own type parameters. Install that exact method
                 // frame while consuming the descriptor; resolving it against the enclosing type would cross ownership.
@@ -416,15 +414,7 @@ sealed partial class Emitter
                     bool hasA = mattrs.Length > 0;
                     bool hasR = rattrs.Length > 0;
                     if (!hasA && !hasR) continue;
-                    // Resolve the target MethodBuilder by SIGNATURE first (MethodsBySig), name-only second — overloaded
-                    // methods (sin(Double)+sin(Float), append(...), println(...)) share a name, so a name-only lookup
-                    // collides on the last-declared overload: every def's attrs land on that ONE builder while the other
-                    // overloads get NONE (this dropped @ClrIntrinsic from all-but-last overloads in the ref.dll, which
-                    // bir2cir reads as its binding source).
-                    var mname = PhysicalMethodName(m);
-                    if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(mname, m), out var mb))
-                        throw new InvalidOperationException(
-                            $"ilemit: attributed MethodDef {ti.TB.FullName}.{SigKey(mname, m)} is absent");
+                    var mb = ti.DeclaredMethods[m];
                     if (hasA)
                         StampMemberAttrs(mb.SetCustomAttribute, m.Attrs);
                     // Return-position attrs ride the return parameter (position 0), defined once.
@@ -780,10 +770,7 @@ sealed partial class Emitter
         // out of the re-imported Kotlin surface. This is a direct CIR flag -> metadata mapping, not name inference.
         if (m.Generated.OrDefault())
             StampCompilerGenerated(mb);
-        if (m.LocalMethodDefinitionSlot.HasValue
-            && (m.LocalMethodDefinitionSlot.Value < 0
-                || !_localMethodDefinitions.TryAdd(m.LocalMethodDefinitionSlot.Value, mb)))
-            throw new InvalidOperationException("ilemit: invalid or duplicate local method definition slot");
+        RecordMethodDefinition(ti, m, mb);
         ti.Methods[name] = mb;
         if (ti.IsFileClass && m.EntryPoint.OrDefault())
         {
@@ -798,7 +785,7 @@ sealed partial class Emitter
         AddMethodAlias(ti, SigKey(name, m), mb);
         // Calls whose frontend declaration identity is not yet transported through an erased overload set remain #395.
         // Preserve the first declaration's logical lookup without changing the emitted MethodDef name; exact bir2cir-
-        // authored calls and all MethodImpl descriptors use the physical key above.
+        // authored calls and local declaration descriptors use the physical key above.
         ti.Methods.TryAdd(logicalName, mb);
         ti.MethodsBySig.TryAdd(dupKey with { Name = logicalName }, mb);
         AddMethodAlias(ti, dupKey with { Name = logicalName, Return = null }, mb);
@@ -831,6 +818,15 @@ sealed partial class Emitter
         // a too-large method. Skip abstract slots (no body to inline). ilemit adds no Kotlin knowledge — it stamps a flag.
         if (m.Mods.OrDefault()?.InlineOnly.OrDefault() == true && (attrs & MethodAttributes.Abstract) == 0)
             mb.SetImplementationFlags(mb.GetMethodImplementationFlags() | MethodImplAttributes.AggressiveInlining);
+    }
+
+    void RecordMethodDefinition(TypeInfo owner, CirMethod declaration, MethodBuilder builder)
+    {
+        owner.DeclaredMethods.Add(declaration, builder);
+        if (declaration.LocalMethodDefinitionSlot.HasValue
+            && (declaration.LocalMethodDefinitionSlot.Value < 0
+                || !_localMethodDefinitions.TryAdd(declaration.LocalMethodDefinitionSlot.Value, builder)))
+            throw new InvalidOperationException("ilemit: invalid or duplicate local method definition slot");
     }
 
     // Define a type's constructors from its CIR (idempotent). Normally runs in pass 3, but BuildAttribute pulls it EARLY when
