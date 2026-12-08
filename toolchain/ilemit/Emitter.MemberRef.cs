@@ -320,21 +320,18 @@ sealed partial class Emitter
             ? (member.IsStatic ? MemberRefNode.VarargStatic : MemberRefNode.VarargInstance)
             : (member.IsStatic ? MemberRefNode.Static : MemberRefNode.Instance);
         if (!string.Equals(convention, reference.CallingConvention, StringComparison.Ordinal)) return false;
-        // The reflection modifier arrays cannot identify an ordered CLR slot.
-        // Decode the MethodDef inside this selected owner when the reference
-        // distinguishes declarations by the modifier sequence.
-        if (HasOrderedSlots(reference))
+        // Ordered modifiers and function pointers require the exact MethodDef
+        // reader. Compare type spellings by their physical definition in both cases.
+        var exactModifiers = HasOrderedSlots(reference);
+        var exact = exactModifiers ? NativeSignatures.TryExactMethod(member) : NativeSignatures.Method(member);
+        if (exactModifiers && exact == null) return false;
+        if (exact is { } actual)
         {
             var requested = reference.ParameterTypes ?? [];
-            if (member.GetParameters().Length != requested.Length || NativeSignatures.TryExactMethod(member) is not { } actual)
-                return false;
             string Key(TypeNode type) => DefinitionSigCanon(type, ExternalSignatureTypeDefinition);
             return actual.Parameters.Select(Key).SequenceEqual(requested.Select(Key))
                 && (member is ConstructorInfo || Key(actual.Return) == Key(reference.ReturnType));
         }
-        if (NativeSignatures.Method(member) is { } native)
-            return native.Parameters.SequenceEqual(reference.ParameterTypes ?? [])
-                && (member is ConstructorInfo || native.Return == reference.ReturnType);
         var parameters = member.GetParameters();
         var declared = reference.ParameterTypes ?? System.Array.Empty<TypeNode>();
         if (parameters.Length != declared.Length) return false;
