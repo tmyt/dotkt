@@ -79,3 +79,24 @@ if "$KOTC" "$fixture/IncompleteChoice.kt" -classpath "$base:$friend:$public" \
     die "when incorrectly considered exhaustive after projecting a sealed classifier"
 fi
 grep -Eq 'exhaustive.*SecondChoice' "$output/incomplete-choice.log"
+
+# A selected projected classifier can legitimately keep its logical FIR key.
+# An earlier ordinary metadata KLIB must not be another declaration for that key.
+classifiers="$fixture/classifiers"
+mkdir -p "$output/classifiers"
+java -cp "${KOTC%/bin/kotc}/lib/*" org.jetbrains.kotlin.cli.metadata.KotlinMetadataCompiler \
+    -Xmetadata-klib -module-name OrdinaryClassifiers -classpath "$FE_KLIB" \
+    -d "$output/classifiers/ordinary.klib" "$classifiers/Ordinary.kt"
+DOTKT_BUILD_KLIB=1 DOTKT_DECLARATION_MODULE=SelectedClassifiers "$KOTC" "$classifiers/Projected.kt" \
+    -no-stdlib -module-name SelectedClassifiers -classpath "$FE_KLIB" -d "$output/classifiers/selected.klib"
+for first in ordinary selected; do
+    if [[ "$first" == ordinary ]]; then second=selected; else second=ordinary; fi
+    "$KOTC" "$classifiers/Consumer.kt" -no-stdlib \
+        -classpath "$FE_KLIB:$output/classifiers/$first.klib:$output/classifiers/$second.klib" \
+        -d "$output/classifiers/$first-first" -P plugin:dotkt:bir-format=json
+    jq -e '[.. | objects | select(.method? == "selected") | .ownerType.name] | sort
+        | . == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer",
+            "scope.classifiers.Peer.Nested", "scope.classifiers.Peer.Nested"]' \
+        "$output/classifiers/$first-first/Consumer.bir.json" >/dev/null
+done
+cmp "$output/classifiers/"{ordinary,selected}-first/Consumer.bir.json

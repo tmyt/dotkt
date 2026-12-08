@@ -162,18 +162,27 @@ private class ClrKlibSymbolProvider(
         // name row. Give just that declaration's occurrence a private string
         // index; other uses of the same string-table value stay unchanged.
         val packageProto: ProtoBuf.Package by lazy {
-            var renamed: ProtoBuf.Package.Builder? = null
             val assembly = scopes?.assembly
-            if (assembly != null) for ((i, alias) in fragment.`package`.typeAliasList.withIndex()) {
+            val original = fragment.`package`
+            val aliases = original.typeAliasList.mapNotNull { alias ->
                 val logical = ClassId.topLevel(packageName.child(Name.identifier(rawNames.getString(alias.name))))
-                val scoped = referenceId(logical, assembly)
-                if (logical == scoped) continue
-                val builder = renamed ?: fragment.`package`.toBuilder().also { renamed = it }
-                val name = rawNames.strings.stringCount + scopedAliasNames.size
-                scopedAliasNames.add(scoped.shortClassName.asString())
-                builder.setTypeAlias(i, alias.toBuilder().setName(name))
+                if (assembly == null) {
+                    // The stock alias cache indexes package parts by the resulting
+                    // FIR key. Do not give an unselected alias that same key.
+                    val index = classifierIndex(packageName)
+                    val entry = if (namespaceCollision(logical, index)) sourceEntry(logical, index) else null
+                    return@mapNotNull alias.takeIf { entry == null || entry.part === this && entry.alias === alias }
+                }
+                val key = referenceId(logical, assembly)
+                if (logical == key) alias
+                else {
+                    val name = rawNames.strings.stringCount + scopedAliasNames.size
+                    scopedAliasNames.add(key.shortClassName.asString())
+                    alias.toBuilder().setName(name).build()
+                }
             }
-            renamed?.build() ?: fragment.`package`
+            if (original.typeAliasList == aliases) original
+            else original.toBuilder().clearTypeAlias().addAllTypeAlias(aliases).build()
         }
         val names: NameResolver = object : NameResolver by rawNames {
             private val scopedNames = mutableMapOf<Int, String>()
@@ -187,8 +196,12 @@ private class ClrKlibSymbolProvider(
             }
         }
     }
-    private data class ClassifierEntry(val part: Part, val flags: Int, val klass: ProtoBuf.Class? = null)
+    private data class ClassifierEntry(val part: Part, val flags: Int,
+        val klass: ProtoBuf.Class? = null, val alias: ProtoBuf.TypeAlias? = null)
     private val parts = mutableMapOf<FqName, List<Part>>()
+    private val scopedEntries = mutableMapOf<ClrFirClassifierIds.Identity, ClassifierEntry>()
+    private val boundEntries = mutableMapOf<ClassId, ClassifierEntry>()
+    private val sourceEntries = mutableMapOf<ClassId, ClassifierEntry>()
 
     private fun parts(packageName: FqName): List<Part> = parts.getOrPut(packageName) {
         librariesByPackage[packageName.asString()].orEmpty().flatMap { library ->
@@ -212,16 +225,23 @@ private class ClrKlibSymbolProvider(
     private val classifierIndexes = mutableMapOf<FqName, Map<ClassId, List<ClassifierEntry>>>()
     private fun classifierIndex(packageName: FqName) = classifierIndexes.getOrPut(packageName) {
         buildMap<ClassId, MutableList<ClassifierEntry>> {
-            fun put(id: ClassId, entry: ClassifierEntry) = getOrPut(id) { mutableListOf() }.add(entry)
+            fun put(id: ClassId, entry: ClassifierEntry) {
+                getOrPut(id) { mutableListOf() }.add(entry)
+                entry.part.scopes?.assembly?.let { assembly ->
+                    check(scopedEntries.putIfAbsent(ClrFirClassifierIds.Identity(id, assembly), entry) == null) {
+                        "KLIB authority '$assembly' declares classifier '$id' more than once"
+                    }
+                }
+            }
             for (part in parts(packageName)) {
                 fun name(alias: ProtoBuf.TypeAlias) = Name.identifier(part.rawNames.getString(alias.name))
                 for (alias in part.fragment.`package`.typeAliasList)
-                    put(ClassId.topLevel(packageName.child(name(alias))), ClassifierEntry(part, alias.flags))
+                    put(ClassId.topLevel(packageName.child(name(alias))), ClassifierEntry(part, alias.flags, alias = alias))
                 for (proto in part.fragment.class_List) {
                     val id = part.rawNames.getClassId(proto.fqName)
                     put(id, ClassifierEntry(part, proto.flags, proto))
                     for (alias in proto.typeAliasList)
-                        put(id.createNestedClassId(name(alias)), ClassifierEntry(part, alias.flags))
+                        put(id.createNestedClassId(name(alias)), ClassifierEntry(part, alias.flags, alias = alias))
                 }
             }
         }
@@ -234,6 +254,7 @@ private class ClrKlibSymbolProvider(
 
     private fun referenceId(logical: ClassId, assembly: String): ClassId {
         val index = classifierIndex(logical.packageFqName)
+        val entry = scopedEntries[ClrFirClassifierIds.Identity(logical, assembly)]
         // The ordinary source winner may retain its logical FIR ClassId, which
         // Kotlin and compiler plugins also use as a semantic name. A metadata
         // edge may use that key only if it denotes the very same declaration.
@@ -241,17 +262,21 @@ private class ClrKlibSymbolProvider(
         // do not mix nested declarations from different assembly owners.
         val root = generateSequence(logical) { it.outerClassId }.last()
         val canonical = if (classifierIds.hasSourceRoot(root)) null else sourceEntry(root, index)?.part
-        if (canonical?.scopes?.assembly == assembly && index[logical].orEmpty().any {
-            it.part.library === canonical.library && it.part.scopes?.assembly == assembly
-        }) {
+        val key = if (entry != null && canonical?.scopes?.assembly == assembly && entry.part.library === canonical.library) {
             classifierIds.useCanonicalRoot(root)
-            return logical
-        }
-        return classifierIds.scoped(logical, assembly, index::containsKey)
+            logical
+        } else classifierIds.scoped(logical, assembly, index::containsKey)
+        if (entry != null) bindEntry(key, entry)
+        return key
     }
 
     private fun declarationId(logical: ClassId, entry: ClassifierEntry): ClassId =
-        entry.part.scopes?.assembly?.let { referenceId(logical, it) } ?: logical
+        entry.part.scopes?.assembly?.let { referenceId(logical, it) } ?: logical.also { bindEntry(it, entry) }
+
+    private fun bindEntry(key: ClassId, entry: ClassifierEntry) {
+        val previous = boundEntries.putIfAbsent(key, entry)
+        check(previous == null || previous === entry) { "FIR classifier key '$key' has conflicting KLIB declarations" }
+    }
 
     private fun accessible(entry: ClassifierEntry): Boolean = when (Flags.VISIBILITY.get(entry.flags)) {
         ProtoBuf.Visibility.PUBLIC, ProtoBuf.Visibility.PROTECTED -> true
@@ -260,29 +285,32 @@ private class ClrKlibSymbolProvider(
     }
 
     private fun sourceEntry(logical: ClassId, index: Map<ClassId, List<ClassifierEntry>>): ClassifierEntry? {
+        sourceEntries[logical]?.let { return it }
         val choices = index[logical].orEmpty()
         val ownerId = logical.outerClassId
         val eligible = if (ownerId != null && namespaceCollision(ownerId, index)) {
             val owner = sourceEntry(ownerId, index) ?: return null
             choices.filter { it.part.library === owner.part.library }
         } else choices
-        return eligible.firstOrNull(::accessible) ?: eligible.firstOrNull()
+        return (eligible.firstOrNull(::accessible) ?: eligible.firstOrNull())?.also { sourceEntries[logical] = it }
     }
 
     override fun getClassLikeSymbolByClassId(classId: ClassId): FirClassLikeSymbol<*>? {
         // The import sees ordinary names. Metadata type tags can directly name
         // their private IDs and do not go through the import visibility policy.
-        if (classifierIds.identity(classId) == null) {
+        var key = classId
+        if (classifierIds.identity(classId) == null && classId !in boundEntries) {
             val index = classifierIndex(classId.packageFqName)
             if (index[classId]?.any { it.part.scopes != null } == true || namespaceCollision(classId, index)) {
                 val entry = sourceEntry(classId, index) ?: return null
-                val symbol = super.getClassLikeSymbolByClassId(declarationId(classId, entry))
-                if (entry.klass == null && symbol != null)
-                    entry.part.scopes?.assembly?.let { classifierIds.bind(symbol, classId, it) }
-                return symbol
+                key = declarationId(classId, entry)
             }
         }
-        return super.getClassLikeSymbolByClassId(classId)
+        val symbol = super.getClassLikeSymbolByClassId(key)
+        val alias = boundEntries[key]?.takeIf { it.alias != null }
+        if (symbol != null && alias != null)
+            alias.part.scopes?.assembly?.let { classifierIds.bind(symbol, classifierIds.logical(key), it) }
+        return symbol
     }
 
     override fun computePackagePartsInfos(packageFqName: FqName) = parts(packageFqName).map { part ->
@@ -308,25 +336,35 @@ private class ClrKlibSymbolProvider(
     }
 
     override fun extractClassMetadata(classId: ClassId, parentContext: FirDeserializationContext?): ClassMetadataFindResult? {
-        val logical = classifierIds.logical(classId)
-        for (entry in classifierIndex(logical.packageFqName)[logical].orEmpty()) {
-            val proto = entry.klass ?: continue
-            val part = entry.part
-            if (declarationId(logical, entry) != classId) continue
-            return ClassMetadataFindResult.NoMetadata { symbol ->
-                part.scopes?.assembly?.let { classifierIds.bind(symbol, logical, it) }
-                deserializeClassToSymbol(classId, proto, symbol, part.names, session, part.module,
-                    annotationDeserializer, kdocDeserializer, flexibleTypes, kotlinScopeProvider,
-                    KlibMetadataSerializerProtocol, parentContext, part.source,
-                    origin = defaultDeserializationOrigin, deserializeNestedClass = this::getClass,
-                    deserializeNestedTypeAlias = this::getTypeAlias)
-                symbol.fir.klibSourceFile = sourceFile(part, proto, KlibMetadataProtoBuf.classFile)
-                symbol.fir.isNewPlaceForBodyGeneration = false
-                val annotations = fileAnnotations(part)
-                if (annotations.isNotEmpty()) symbol.fir.klibFileAnnotations = annotations
+        val identity = classifierIds.identity(classId)
+        val logical = identity?.logical ?: classId
+        val entry = boundEntries[classId] ?: run {
+            val index = classifierIndex(logical.packageFqName)
+            if (identity != null) {
+                // FIR can derive a nested key from an already scoped parent.
+                scopedEntries[identity]?.also { bindEntry(classId, it) }
+            } else {
+                // No selection yet: a plain Kotlin lookup chooses once.
+                val candidates = index[logical].orEmpty()
+                val selected = if (candidates.any { it.part.scopes != null } || namespaceCollision(logical, index))
+                    sourceEntry(logical, index) else candidates.firstOrNull { it.klass != null }
+                selected?.takeIf { declarationId(logical, it) == classId }
             }
+        } ?: return null
+        val proto = entry.klass ?: return null
+        val part = entry.part
+        return ClassMetadataFindResult.NoMetadata { symbol ->
+            part.scopes?.assembly?.let { classifierIds.bind(symbol, logical, it) }
+            deserializeClassToSymbol(classId, proto, symbol, part.names, session, part.module,
+                annotationDeserializer, kdocDeserializer, flexibleTypes, kotlinScopeProvider,
+                KlibMetadataSerializerProtocol, parentContext, part.source,
+                origin = defaultDeserializationOrigin, deserializeNestedClass = this::getClass,
+                deserializeNestedTypeAlias = this::getTypeAlias)
+            symbol.fir.klibSourceFile = sourceFile(part, proto, KlibMetadataProtoBuf.classFile)
+            symbol.fir.isNewPlaceForBodyGeneration = false
+            val annotations = fileAnnotations(part)
+            if (annotations.isNotEmpty()) symbol.fir.klibFileAnnotations = annotations
         }
-        return null
     }
 
     private fun fileAnnotations(part: Part) = loadAnnotationsFromMetadata(
