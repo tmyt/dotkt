@@ -238,8 +238,11 @@ sealed partial class ProjectedCallableEntries
         bool open = false;
         foreach (var (_, bound) in anchors) BirGraphNameFields.VisitTypeNodes(bound, t => open |= t is TypeNode.Tv { Scope: "method" });
         if (open) { DeferFallback(); return; }
-        BirFunctionDeclaration Operation(TypeNode.Fqn op, string name, BirTypeParameter[] parameters) =>
-            NewSlotForwarder(owner, method, descriptor with { Owner = op, Member = name, Arity = parameters.Length }, parameters, true);
+        BirFunctionDeclaration Operation(TypeNode.Fqn op, BirFunctionDeclaration slot, BirTypeParameter[] parameters) =>
+            NewSlotForwarder(owner, method, new BirMethodImpl {
+                Owner = op, Member = slot.Name, Arity = parameters.Length, Params = descriptor.Params, Ret = descriptor.Ret,
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
+            }, parameters, true);
         var exact = WithConstraintEvidence(files, owner, method, bridge, anchors, Operation, otherwise: bridge.Body.Value);
         DeferFallback();
         exact.HasProjectedAddressFrame = bridge.HasProjectedAddressFrame;

@@ -433,7 +433,8 @@ Notes:
 
 CIR attribute applications carry `attr`, the constructor argument types and values, and exactly one
 selected constructor: an external `memberRef` or a `localCtorIndex` in the emitted attribute TypeDef.
-The argument types describe encoding and do not select another MethodDef. Each named argument
+The local constructor declaration supplies the physical types for its encoded arguments;
+the argument types never select another MethodDef. Each named argument
 states `kind` (`field` or `property`), `name`, physical `type`, and `value`. Applications occur on
 assemblies, file/type declarations, methods, constructors, return positions, parameters, fields,
 properties, and enum entries; delegate declarations also carry parameter and return metadata.

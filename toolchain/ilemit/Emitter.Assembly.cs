@@ -562,8 +562,7 @@ sealed partial class Emitter
 
     LocalMethodDefinition RequiredMetadataAccessor(TypeInfo owner, int slot, string role)
     {
-        if (!_localMethodDefinitions.TryGetValue(slot, out var selected) || !ReferenceEquals(selected.Owner, owner)
-            || DeclaredMethodArity(selected.Declaration) != 0)
+        if (!_localMethodDefinitions.TryGetValue(slot, out var selected) || !ReferenceEquals(selected.Owner, owner))
             throw new InvalidOperationException($"ilemit: '{owner.TB.Name}' has no selected {role} accessor at slot {slot}");
         return selected;
     }
@@ -824,12 +823,19 @@ sealed partial class Emitter
             var cb = ti.TB.DefineConstructor(AccessOf(c.Vis), CallingConventions.Standard, ps,
                 slots.Select(slot => slot.Required).ToArray(), slots.Select(slot => slot.Optional).ToArray());
             if (slots.Any(slot => slot.HasModifiers)) _declaredConstructorSignatures[cb] = slots;
-            DefineParamNames(cb, c);   // ctor param NAMES + [Optional]/DefaultParameterValue (named-arg ctor calls)
-            StampMemberAttrs(cb.SetCustomAttribute, c.Attrs); // declaration carriers/annotations belong to the ctor row
             ti.Ctors.Add(cb);
             ti.CtorDefs.Add(c);
         }
         if (ti.Ctors.Count > 0) { ti.Ctor = ti.Ctors[0]; ti.CtorDef = ti.CtorDefs[0]; }
+        // A ctor or its parameter can carry an attribute selecting this very
+        // constructor, another one in this type, or one on a mutually annotated type.
+        for (var i = 0; i < ti.Ctors.Count; i++)
+        {
+            var cb = ti.Ctors[i];
+            var c = ti.CtorDefs[i];
+            DefineParamNames(cb, c);
+            StampMemberAttrs(cb.SetCustomAttribute, c.Attrs);
+        }
         _curTypeParams = saved;
     }
 

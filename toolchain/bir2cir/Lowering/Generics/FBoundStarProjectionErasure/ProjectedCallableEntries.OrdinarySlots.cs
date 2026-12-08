@@ -152,7 +152,9 @@ sealed partial class ProjectedCallableEntries
             .Concat(plan.ReferenceIndices.Select(i => contract?.ReferencePosition(Position(i)) is >= 0 and var r
                 ? (TypeNode)Var(r) : new TypeNode.Fqn("System.Object")))
             .Concat(plan.UpperArguments((i, material) => (TypeNode)Var(inputs[material ? ((TypeNode.Tv)plan.NativeArgument(Var(i))).I : i]))).ToArray();
-        var weak = Bridge(selectedOwner, slot.Name, weakRows);
+        var selectedSlot = projectedSlot == null ? local.Method : localSlots.GetValueOrDefault(id).Method;
+        var weak = Bridge(selectedOwner, slot.Name, weakRows,
+            selectedSlot == null ? null : RuntimeMethodDefinitions.IdentityOf(selectedSlot));
         if (NeedsTaskView(target, ret, Arguments()))
         {
             weak.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) :
@@ -272,8 +274,11 @@ sealed partial class ProjectedCallableEntries
             return caller;
         }
         BirFunctionDeclaration Step(BirFunctionDeclaration caller, (int Position, TypeNode Bound)[] anchors, int upper = -1, TypeNode own = null) =>
-            WithConstraintEvidence(files, owner, target, caller, anchors, Bridge, upper, own);
-        BirFunctionDeclaration Bridge(TypeNode.Fqn slotOwner, string member, BirTypeParameter[] parameters)
+            WithConstraintEvidence(files, owner, target, caller, anchors, OperationBridge, upper, own);
+        BirFunctionDeclaration OperationBridge(TypeNode.Fqn slotOwner, BirFunctionDeclaration slot, BirTypeParameter[] parameters) =>
+            Bridge(slotOwner, slot.Name.Value, parameters, RuntimeMethodDefinitions.IdentityOf(slot));
+        BirFunctionDeclaration Bridge(TypeNode.Fqn slotOwner, string member, BirTypeParameter[] parameters,
+            MethodDefinitionIdentity selected = null)
         {
             var names = owner.Methods.Value.Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
             var prefix = target.Name.Value + "$forward";
@@ -282,6 +287,7 @@ sealed partial class ProjectedCallableEntries
             var bridge = new BirFunctionDeclaration { Name = name, TypeParams = parameters, Params = formals.Select(p => (BirParameter)p.DeepClone()).ToArray(),
                 Ret = ret, Static = false, Abstract = false, Virtual = slotOwner != null, ClrFinal = slotOwner != null, Vis = "private", Generated = true,
                 ClrInterfaceImpls = slotOwner == null ? default(OptionalField<BirMethodImpl[]>) : new[] { new BirMethodImpl { Owner = slotOwner, Member = member, Arity = parameters.Length,
+                    LocalMethodDefinition = selected,
                     Params = formals.Select(p => p.Type.Value).ToArray(), Ret = ret } } };
             owner.Methods = owner.Methods.Value.Append(bridge).ToArray();
             if (slotOwner != null && owner.Kind.OrDefault() == "interface") bridge.ClrInterfaceSlotBridge = true;
@@ -291,7 +297,7 @@ sealed partial class ProjectedCallableEntries
 
     BirFunctionDeclaration WithConstraintEvidence(BirFileDeclaration[] files, IBirTypeDeclaration owner, BirFunctionDeclaration target,
         BirFunctionDeclaration caller, (int Position, TypeNode Bound)[] anchors,
-        Func<TypeNode.Fqn, string, BirTypeParameter[], BirFunctionDeclaration> Bridge,
+        Func<TypeNode.Fqn, BirFunctionDeclaration, BirTypeParameter[], BirFunctionDeclaration> Bridge,
         int upper = -1, TypeNode own = null, IBirStatement[] otherwise = null)
     {
         var formals = caller.Params.Value;
@@ -338,7 +344,7 @@ sealed partial class ProjectedCallableEntries
             TypeParams = operationRows, Methods = new[] { invoke }, Interfaces = Array.Empty<TypeNode>() };
         file.Types = file.Types.Value.Append(op).ToArray();
         owner.Interfaces = owner.Interfaces.OrEmpty().Append(implemented).ToArray();
-        var implementation = Bridge(implemented, invoke.Name.Value, Strengthen(anchors.Select(a => a.Bound).ToArray()));
+        var implementation = Bridge(implemented, invoke, Strengthen(anchors.Select(a => a.Bound).ToArray()));
         var pass = Enumerable.Range(0, caller.TypeParams.Value.Length).Select(i => (TypeNode)Var(i)).ToArray();
         IBirStatement[] Through(TypeNode.Fqn view) => ForwardBody(view, new BirCast { Type = view, E = new BirThis(), Sty = view }, caller,
             invoke with { Params = formals, Ret = ret }, pass);
@@ -352,9 +358,11 @@ sealed partial class ProjectedCallableEntries
             for (int n = 0; kinds.ContainsKey(upperName) || !operationTypes.Add(upperName); n++) upperName = opName + "$upper" + n;
             var viaOwner = new TypeNode.Fqn(upperName, inContext.Append(own).ToArray());
             var viaUpper = new TypeNode.Fqn(upperName, inContext.Append(Var(upper)).ToArray());
-            file.Types = file.Types.Value.Append((BirInterfaceDefinition)op.DeepClone() with { Name = upperName }).ToArray();
+            var upperOperation = RuntimeMethodDefinitions.CloneForNewDefinitions(op);
+            upperOperation.Name = upperName;
+            file.Types = file.Types.Value.Append(upperOperation).ToArray();
             owner.Interfaces = owner.Interfaces.Value.Append(viaOwner).ToArray();
-            var proved = Bridge(viaOwner, invoke.Name.Value, Strengthen([own]));
+            var proved = Bridge(viaOwner, upperOperation.Methods.Value.Single(), Strengthen([own]));
             proved.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(owner, proved, implementation, pass);
             if (own is TypeNode.Tv { Scope: "type" } v)
                 upperOperations.Add(upperName, (v.I, anchors[0].Position, anchors[0].Bound));

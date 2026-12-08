@@ -487,7 +487,7 @@ dotnet "$ILEMIT_DLL" "$OUT/default-il" DefaultInterfaceConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-	"$OUT/default-cir/default-interface-consumer.cir.json"
+	"$OUT/default-cir/"*.cir.json
 write_runtimeconfig "$OUT/default-il" DefaultInterfaceConsumer
 cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/default-il/"
 default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
@@ -540,7 +540,7 @@ dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" \
 dotnet "$ILEMIT_DLL" "$OUT/conversion-il" ConversionShapesConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
-	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/conversion-cir/conversion-shapes.cir.json"
+	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/conversion-cir/"*.cir.json
 write_runtimeconfig "$OUT/conversion-il" ConversionShapesConsumer
 cp "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll" "$OUT/conversion-il/"
 [[ "$(dotnet "$OUT/conversion-il/ConversionShapesConsumer.dll")" == "CONVERSION_TARGET_SHAPES_OK" ]] \
@@ -566,8 +566,7 @@ dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF" "$explicit_ref" "$PROPERTY_SLOTS")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$STRUCTURAL_REF" "$explicit_impl" "$PROPERTY_SLOTS")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-	"$OUT/cir/000-dotkt-roundtrip-attrs.cir.json" \
-	"$OUT/cir/consumer.cir.json" "$OUT/cir/ClosedKotlinSlots.cir.json"
+	"$OUT/cir/"*.cir.json
 write_runtimeconfig "$OUT/il" Consumer
 cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$STRUCTURAL_REF" "$explicit_impl" "$PROPERTY_SLOTS" "$OUT/il/"
 
