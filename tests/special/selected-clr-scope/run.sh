@@ -21,6 +21,14 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '.methods | any(.[]; .name == "selectedStdlibRange"
+                and .ret.name == "kotlin.ranges.IntRange" and .ret.kotlinAssembly == "DotKt.Stdlib")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '([.methods[] | select(.name == "selectedStdlibRange" or .name == "selectedRangeNamesake")
+                | select(.ret.name == "kotlin.ranges.IntRange") | .ret.assembly] | sort) == ["DotKt.Stdlib", "ScopePublic"]
+                and any(.. | objects | .memberRef?; .name == "get_first" and .assembly == "DotKt.Stdlib"
+                    and .declaringType.name == "kotlin.ranges.IntProgression")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '[.methods[] | select(.name == "selectedClassifier" or .name == "keepPointer") | .ret]
                 | any(.[]; .name == "System.Object" and .assembly == null)
                     and any(.[]; .t == "ptr" and .of.name == "System.Int32")' \
