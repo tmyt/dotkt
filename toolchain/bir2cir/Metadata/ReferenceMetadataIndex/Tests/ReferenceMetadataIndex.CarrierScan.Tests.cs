@@ -579,6 +579,17 @@ sealed partial class ReferenceMetadataIndex
                         || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
                         throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
                 }
+                var declaration = refs.Assemblies.Single(reference => reference.Name == "CarrierLeft");
+                const string marker = "CarrierScope.Box";
+                declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
+                var captures = ValueRepresentationLowering.CreateSource([], refs, false,
+                    new([], refs, false), ValueRepresentationLowering.CaptureSource([]),
+                    new(refs.Aliases, refs));
+                var expected = left with { KotlinAssembly = null, Assembly = "CarrierLeft" };
+                refs.SetLocalEmittedTypes(new HashSet<string> { marker, name });
+                if (captures.CaptureConstruction(left) != expected || captures.CaptureConstruction(right) != null
+                    || captures.CaptureConstruction(expected) != null)
+                    throw new InvalidOperationException("Capture marker took its definition from a scoped namesake");
             }
         }
         finally { directory.Delete(recursive: true); }

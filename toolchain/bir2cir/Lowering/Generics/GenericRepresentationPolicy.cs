@@ -45,8 +45,8 @@ sealed partial class GenericRepresentationPolicy
     internal string BindingAlias(string owner) => owner == null ? null
         : _aliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner));
 
-    internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner) =>
-        _references?.ScopedApplicationFrame(owner);
+    internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner, bool retainPhysicalOrder) =>
+        _references?.ScopedApplicationFrame(owner, retainPhysicalOrder);
 
     // The late refresh consumes selected declaration vectors, not inferred
     // operand types. Keep its precedence independent of the early source reader.
@@ -306,11 +306,19 @@ sealed partial class GenericRepresentationPolicy
 
     internal static bool IsMutableListStorage(string binding) => binding == "System.Collections.Generic.List";
 
-    public bool UsesElementArguments(string owner) => BindingAlias(owner) is { } binding
-        && (IsMutableListStorage(binding) || binding == "System.Collections.ObjectModel.ReadOnlyCollection");
+    static bool IsElementStorageBinding(string binding) =>
+        IsMutableListStorage(binding) || binding == "System.Collections.ObjectModel.ReadOnlyCollection";
+    public bool UsesElementArguments(string owner) => IsElementStorageBinding(BindingAlias(owner));
 
     public NullableRepresentationFrame.Role ApplicationRole(string owner, NullableRepresentationFrame.Role role) =>
-        UsesElementArguments(owner) ? role switch {
+        ApplicationRoleFor(BindingAlias(owner), role);
+
+    internal NullableRepresentationFrame.Role ApplicationRole(TypeNode.Fqn owner, NullableRepresentationFrame.Role role) =>
+        ApplicationRoleFor(owner.DeclarationAssembly == null ? BindingAlias(owner.Name)
+            : owner.KotlinAssembly != null ? _references?.SelectedKotlinType(owner).Alias : null, role);
+
+    static NullableRepresentationFrame.Role ApplicationRoleFor(string binding, NullableRepresentationFrame.Role role) =>
+        IsElementStorageBinding(binding) ? role switch {
             NullableRepresentationFrame.Role.Ordinary => NullableRepresentationFrame.Role.Element,
             NullableRepresentationFrame.Role.Nullable => NullableRepresentationFrame.Role.NullableElement,
             _ => role,

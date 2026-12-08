@@ -3,12 +3,40 @@ using DotKt.Bir;
 
 sealed partial class ReferenceMetadataIndex
 {
+    internal ValueRepresentationBinding ScopedValueRepresentation(TypeNode.Fqn owner)
+    {
+        if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } producer
+            || KotlinMetadataName(producer, owner) is not { } exact) return null;
+        var binding = producer.ValueRepresentations.GetValueOrDefault(ReferenceMetadataReader.StripGenericArity(owner.Name))
+            ?? producer.ValueRepresentations.GetValueOrDefault(ReferenceMetadataReader.StripGenericArity(exact));
+        return binding?.SourceTypeDef == exact ? binding with { MarkerAssembly = LinkAssemblyName(scope) } : null;
+    }
+
+    internal TypeNode.Fqn LinkCaptureMarker(string marker, string declaringAssembly, TypeNode[] arguments)
+    {
+        var name = HasExactOwnerPunctuation(marker) ? marker : $"{marker}`{arguments.Length}";
+        var application = new TypeNode.Fqn(name, arguments) { Assembly = declaringAssembly };
+        if (ResolvePhysicalMemberOwner(application, declaringAssembly) is not { } definition
+            || definition.GetGenericArguments().Length != arguments.Length)
+            throw new InvalidOperationException($"bir2cir: selected capture marker '{name}' is not declared in '{declaringAssembly}'");
+        return application;
+    }
+
     bool IsExistentialValueParameter(TypeNode type) => type switch {
         TypeNode.Nullable nullable => IsExistentialValueParameter(nullable.Of),
         TypeNode.Oblivious oblivious => IsExistentialValueParameter(oblivious.Of),
         TypeNode.Fqn named => IsExistentialPhysicalOwner(named),
         _ => false,
     };
+
+    NullableRepresentationTypes CaptureParameterTypes(MemberBinding binding,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> frames)
+    {
+        var policy = new GenericRepresentationPolicy(_ownerAlias, this);
+        return new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
+            frames, IsValueType, policy: policy, nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)),
+            retainPhysicalOrder: true);
+    }
 
     // Value slots may be nominal carriers while a captured method still needs its source constructor's frame.
     // Consume the producer's type representation, not the carrier name or a method body.
@@ -20,9 +48,7 @@ sealed partial class ReferenceMetadataIndex
             .Project(_ownerNullableFrames, retainPhysicalOrder: true);
         foreach (var (semantic, named) in _physicalTypeBySemanticName)
             if (frames.TryGetValue(named, out var frame)) frames[semantic] = frame;
-        var policy = new GenericRepresentationPolicy(_ownerAlias, this);
-        var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
-            frames, IsValueType, policy: policy, nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)));
+        var types = CaptureParameterTypes(binding, frames);
         TypeNode.Fqn ProducerClassifier(TypeNode.Fqn classifier)
         {
             if (classifier.DeclarationAssembly != null || binding.DeclaringReference is not { } producer) return classifier;

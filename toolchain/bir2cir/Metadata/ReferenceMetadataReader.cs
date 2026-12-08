@@ -363,6 +363,7 @@ static class ReferenceMetadataReader
                     var representationSource = valueRepresentation == null ? ownerFqn
                         : (string)valueRepresentation.ConstructorArguments[4].Value;
                     if (representationSource == "") representationSource = ownerFqn;
+                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     if (valueRepresentation != null)
                         metadata.ValueRepresentations.Add(representationSource, new ValueRepresentationBinding(
                             (string)valueRepresentation.ConstructorArguments[0].Value,
@@ -370,8 +371,8 @@ static class ReferenceMetadataReader
                             (string)valueRepresentation.ConstructorArguments[2].Value,
                             (string)valueRepresentation.ConstructorArguments[3].Value,
                             (string)type.GetCustomAttributesData().SingleOrDefault(attribute =>
-                                attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value));
-                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
+                                attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value,
+                            SourceTypeDef: representationSource == ownerFqn ? exactPhysicalOwner : null));
                     // A dedicated carrier describes operational dispatch, not a Kotlin supertype or value view.
                     // Its slot vector explicitly maps the interface's physical frame into the source owner frame.
                     if (dotKtAuthored && TypeFacts(type)?.ManagedReference is { } referenceContract)
@@ -870,6 +871,9 @@ static class ReferenceMetadataReader
             }
             // An explicit value-representation binding can be declared on a carrier rather than
             // on its source classifier. Link it inside the producer after indexing all declarations.
+            foreach (var (source, binding) in metadata.ValueRepresentations.ToArray())
+                if (binding.SourceTypeDef == null && metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition))
+                    metadata.ValueRepresentations[source] = binding with { SourceTypeDef = definition };
             foreach (var (source, alias) in representationAliases)
             {
                 if (!metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition)) continue;

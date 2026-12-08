@@ -734,7 +734,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var policy = new GenericRepresentationPolicy(_ownerAlias, this);
         var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
             _ownerNullableFrames, IsValueType, policy: policy,
-            nativeOwnerSlots: policy.UsesNativeOwnerSlots(binding.Owner));
+            nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)));
         return binding.DeclarationSemanticParams.Length == signature.Count
             && binding.DeclarationSemanticParams.Select((type, index) =>
                 SemanticDeclarationDescribesCall(types.Slot(type), signature[index])).All(matches => matches);
