@@ -11,11 +11,16 @@ static partial class NullableTvErasureCallRealign
         if (!call.Method.HasValue) { SourceRealignArguments(call, null, null, null, null, context); return call; }
         var declared = call.OwnerType.OrDefault() as TypeNode.Fqn;
         var flowed = receiver is TypeNode.Fqn { Name: "object", Args: null } ? null : receiver as TypeNode.Fqn;
-        var owner = flowed != null && (declared == null || flowed.Name == declared.Name
-            && flowed.DeclarationAssembly == declared.DeclarationAssembly) ? flowed : declared;
+        var owner = declared ?? flowed;
         if (owner == null) { SourceRealignArguments(call, null, null, null, null, context); return call; }
-        if (declared != null && !owner.Equals(declared) && IsObjectErasureOf(owner, declared))
-            call.OwnerType = BirGraphValue.CopyType(owner);
+        // A variance conversion can give the receiver a different application
+        // of the same TypeDef. Only an erasure changes the application's slots,
+        // and the conversion and dispatch must then use the same new arguments.
+        if (declared != null && flowed != null && IsObjectErasureOf(flowed, declared))
+        {
+            owner = declared with { Args = flowed.Args };
+            if (!owner.Equals(declared)) call.OwnerType = BirGraphValue.CopyType(owner);
+        }
         if (SourceCoerce(call.Recv.OrDefault(), receiver, owner) is { } narrowed)
             call.Recv = OptionalField<IBirExpression>.Of(narrowed);
         var selection = ReadUseSelection(call);

@@ -93,8 +93,40 @@ static partial class NullableTvErasureCallRealign
         SourceUseVisibilitySelfTest();
         SourceUseReferencedOwnerSelfTest();
         SourceUseSelectedPropertySelfTest();
+        SourceUseSelectedOwnerApplicationSelfTest();
         SourceUseMaterializedSelfTest();
         Console.WriteLine("[typed nullable source uses] self-test OK (two-phase arguments, current frames, constructors, result projections, slots, loop flow and visibility clock)");
+    }
+
+    static void SourceUseSelectedOwnerApplicationSelfTest()
+    {
+        var variable = new TypeNode.Tv("type", 0);
+        var dog = new TypeNode.Fqn("Dog");
+        var animal = new TypeNode.Fqn("Animal");
+        var erased = new TypeNode.Fqn("object");
+        var none = new TypeNode.Fqn("void");
+        TypeNode.Fqn Sink(TypeNode type) => new("Sink", [type]);
+        var method = new BirFunctionDeclaration { Name = "accept", DeclarationId = "sink-accept",
+            Params = new[] { new BirParameter { Name = "value", Type = variable } }, Ret = none };
+        var definition = new BirClassDefinition { Name = "Sink", Kind = "interface",
+            Methods = new[] { method }, TypeParams = new[] { new BirTypeParameter { Name = "T", Variance = "in" } } };
+        foreach (var flowed in new[] { animal, erased })
+        {
+            var receiver = Sink(flowed);
+            var call = new BirCallInstance { OwnerType = Sink(dog), Method = "accept", DeclarationId = "sink-accept",
+                Recv = new BirLocal { Name = "sink", Sty = receiver },
+                Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = none };
+            var use = new BirFunctionDeclaration { Name = "use", Ret = none,
+                Params = new[] { new BirParameter { Name = "sink", Type = receiver } },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use },
+                Types = new IBirTypeDeclaration[] { definition } };
+            ApplySourceUses(file, CollectDeclaredMemberRets([file]), _ => false, null);
+            var matches = flowed == erased
+                ? call.OwnerType.Value == receiver && call.Args.Value[0] is BirLocal
+                : call.OwnerType.Value == Sink(dog) && call.Args.Value[0] is BirCast { Type.Value: var target } && target == dog;
+            if (!matches) throw new InvalidOperationException("Selected call used different owner arguments for conversion and dispatch");
+        }
     }
 
     static void SourceUseSelectedPropertySelfTest()

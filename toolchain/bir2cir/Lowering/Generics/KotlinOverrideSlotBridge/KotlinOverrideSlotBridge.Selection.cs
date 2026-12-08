@@ -56,7 +56,7 @@ static partial class KotlinOverrideSlotBridge
             // These declarations own Kotlin dispatch, not matching IDictionary MethodDefs.
             // The map capability and native-facade passes own the two independent obligations.
             if (!refBuild && KotlinCollectionSlotSynthesis.IsMapContractOwner(spec.Name)) continue;
-            if (!defs.TryGetValue(spec.Name, out var sup))
+            if (spec.DeclarationAssembly != null || !defs.TryGetValue(spec.Name, out var sup))
             {
                 // A referenced BASE CLASS reaches the same arm; only its wiring differs (a MethodImpl against the
                 // constructed base rather than the interface), and the emitter resolves that base externally.
@@ -68,7 +68,8 @@ static partial class KotlinOverrideSlotBridge
             var supArgs = SupertypeGraph.EffectiveArgs(spec, sup.Arity);
             if (supArgs == null) continue;
 
-            foreach (var slot in views.Owner(sup).Methods.ToList())
+            var superOwner = views.Owner(sup);
+            foreach (var slot in superOwner.Methods.ToList())
             {
                 // Physical MethodImpl bodies are not Kotlin declarations and therefore cannot introduce another
                 // source override slot in a derived type. Re-consuming one here can make a derived interface target
@@ -186,19 +187,19 @@ static partial class KotlinOverrideSlotBridge
                     slotRet = physicalRet;
                     slotReturnsValue = physicalRet is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null };
                 }
-                if (propertyName != null && refs != null
-                    && refs.TryExternalPropertyAccessor(spec.Name, propertyName, accessorKind,
-                        slotParams.Length, methodArity, slotParams, spec.Args ?? Array.Empty<TypeNode>(),
-                        out var physicalOwner, out _, out var externalAccessor))
+                if (propertyName != null && !refBuild && refs != null
+                    && superOwner.Source.Attrs.OrDefault()?.Any(attribute => attribute.Attr.OrDefault()
+                        is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic" }) == true)
                 {
-                    var currentPhysicalOwner = refs.ExactReflectedOwner(spec.Name, loweredDescriptorOwner.Args?.Length ?? 0);
-                    // Reflection reports the MethodSemantics method's DECLARING interface. A Kotlin interface may
-                    // redeclare a property while its CLR alias merely inherits that property (List.size over
-                    // IReadOnlyList<T> -> IReadOnlyCollection<T>.Count). Such a spec owns no CLR slot; its reachable
-                    // declaring supertype is visited separately and receives the one valid descriptor.
-                    if (physicalOwner != currentPhysicalOwner) continue;
-                    descriptorMember = externalAccessor;
-                    descriptorOwner = new TypeNode.Fqn(physicalOwner, loweredDescriptorOwner.Args);
+                    // Standard-library alias bodies consume their own reference
+                    // twin's declaration binding. A nominal local slot must
+                    // never ask the reference index to find its accessor.
+                    if (loweredDescriptorOwner == null
+                        || !refs.TrySelectedNullableDeclaration(spec, slot.DeclarationId, accessorKind,
+                            false, slotParams.Length, methodArity, out var selectedAccessor)
+                        || refs.SelectAliasedPropertyOverride(spec, loweredDescriptorOwner, selectedAccessor,
+                            out descriptorOwner, out _) is not { } nativeAccessor) continue;
+                    descriptorMember = nativeAccessor.Name;
                 }
                 // A generated existential slot carries its source-property association only as metadata; its
                 // compiler-assigned `$star$...` name is already the physical declaration and bypasses this ordinary
@@ -400,6 +401,11 @@ static partial class KotlinOverrideSlotBridge
                     && inheritedSignatures.TryGetValue(impl, out var inheritedSignature))
                     implementationSignature = inheritedSignature;
                 string selectedPhysicalMember = null;
+                var selectedAccessorId = accessorKind != null ? o.PhysicalDeclarationId ?? o.DeclarationId : null;
+                MemberBinding selectedAccessor = null;
+                if (selectedAccessorId != null && selectedSpec.Assembly == null
+                    && !refs.TrySelectedNullableDeclaration(selectedSpec, selectedAccessorId, accessorKind,
+                        isStatic: false, ps.Length, methodArity, out selectedAccessor)) continue;
                 BirTypeParameter[] selectedSlotTypeParams = null;
                 var slotReturnsValue = false;
                 TypeNode slotRet0;
@@ -509,14 +515,13 @@ static partial class KotlinOverrideSlotBridge
                 {
                     var selectedId = o.PhysicalDeclarationId ?? o.DeclarationId;
                     var foundSlot = accessorKind != null
-                        ? selectedId != null
-                            ? refs.TryNullableSlotsOfSelectedDeclaration(selectedSpec, selectedId, accessorKind, isStatic: false,
-                                ps.Length, methodArity, implementationSignature,
-                                out slotRet0, out slotParams0, out refused, includeClosedPropertyReturn: true)
+                        ? selectedAccessor != null
+                            ? refs.NullableSlotsOfSelectedDeclaration(selectedAccessor, property: true,
+                                includeClosedPropertyReturn: true, out slotRet0, out slotParams0, out refused)
                             : refs.TryNullableGenericPropertySlot(selectedSpec.Name, member, accessorKind, isStatic: false,
                             ps.Length, methodArity, implementationSignature, selectedArgs,
                             out slotRet0, out slotParams0, out refused, includeUnchanged: true)
-                        : refs.TrySelectedNullableGenericSlotByShape(selectedSlotSpec.Name, member, isStatic: false, ps.Length, methodArity,
+                        : refs.TrySelectedNullableGenericSlotByShape(selectedSlotSpec, member, isStatic: false, ps.Length, methodArity,
                             implementationSignature, bindingReturn,
                             lookupArgs,
                             MethodTypeParameterShapeKey(phase == Phase.DeclarationMoves ? AuthoredParameters(impl) : impl.TypeParameters, ownArgs,
@@ -558,8 +563,28 @@ static partial class KotlinOverrideSlotBridge
                 // member the interface actually declares.
                 var descriptorOwner = accessorKind != null ? physicalSelectedSpec : spec;
                 var selectedInterfaceMethod = nativeInterfaceSlot;
-                var descriptorMember = selectedPhysicalMember ?? ownName;
-                if (accessorKind != null && selectedSpec.Assembly == null)
+                var descriptorMember = selectedPhysicalMember ?? selectedAccessor?.Name ?? ownName;
+                if (selectedAccessor != null && refs.IsAliasedOwner(selectedSpec))
+                {
+                    var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true
+                        ? BirTypeLowering.LowerSlot(descriptorOwner, metadataProjection, BirTypeLowering.PhysicalSlotRole.Owner)
+                        : BirTypeLowering.LowerPhysicalType(descriptorOwner, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false));
+                    if (refs.SelectAliasedPropertyOverride(selectedSpec, projectedOwner, selectedAccessor, out descriptorOwner, out _)
+                            is not { } projectedAccessor) continue;
+                    descriptorMember = projectedAccessor.Name;
+                    if (phase == Phase.PhysicalBridges)
+                    {
+                        if (projectedAccessor.DeclaringType.IsInterface) selectedInterfaceMethod = projectedAccessor;
+                        var signature = refs.LinkMethodSignature(projectedAccessor, required: true);
+                        var projectedArgs = descriptorOwner.Args ?? [];
+                        slotParams = signature.Parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(
+                            SignatureValueTypes.Of(parameter), projectedArgs)).ToArray();
+                        slotRet = SupertypeGraph.SubstOwnerTvs(signature.Return, projectedArgs);
+                        signatureParameters = null;
+                        slotReturnsValue = !IsVoid(slotRet);
+                    }
+                }
+                else if (accessorKind != null && selectedSpec.Assembly == null && selectedAccessorId == null)
                 {
                     if (refs.TryExternalPropertyAccessor(selectedSpec.Name, member, accessorKind,
                             ps.Length, methodArity, implementationSignature, selectedArgs,
