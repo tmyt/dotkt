@@ -90,7 +90,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 publishMethods(root, type, appended);
             }
         if (adapterHost == null) return Array.Empty<BirClassDefinition>();
-        var adapter = AdapterSource(AdapterName, iteratorProtocol.Value);
+        var externalFunctionRuntime = !FunctionValueRepresentation.HasLocalRuntime(roots);
+        var adapter = AdapterSource(AdapterName, iteratorProtocol.Value, externalFunctionRuntime);
         adapterHost.Types = adapterHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
         publishTypes(adapterHost, new IBirTypeDeclaration[] { adapter });
         return new[] { adapter };
@@ -98,7 +99,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     // Fresh authored output only: no source declaration is represented by this
     // template. Callers attach the actual returned record before publication.
-    internal static BirClassDefinition AdapterSource(string name, KotlinIteratorPhysicalProtocol protocol)
+    internal static BirClassDefinition AdapterSource(string name, KotlinIteratorPhysicalProtocol protocol, bool externalFunctionRuntime)
     {
         var targetElement = Tv0;
         var wrapped = protocol.Carrier;
@@ -111,7 +112,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
             new BirIf { Branches = new[] { new BirBranch {
                 Cond = E(Wrapped("hasNext", boolean)), Body = new IBirStatement[] {
                     new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = "_cur",
-                        Value = E(FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null)) },
+                        Value = E(FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null,
+                            bindExternal: externalFunctionRuntime)) },
                     SourceReturn(new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(true) }),
                 },
             } } },

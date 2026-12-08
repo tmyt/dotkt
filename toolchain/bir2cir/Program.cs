@@ -114,6 +114,7 @@ static class Bir2Cir
                 ClrMemberResolution.SourceLocalDelegateTargetsSelfTest();
                 ClrMemberResolution.SourceLocalConstructorsSelfTest();
                 ClrMemberResolution.PhysicalLocalDelegateTargetsSourceSelfTest();
+                LocalRuntimeStaticCalls.SelfTest();
                 ClrMemberResolution.SourceInheritedExternalCallsSelfTest();
                 ClrMemberResolution.NativeCallsSourceSelfTest();
                 ClrMemberResolution.NativeStorageSourceSelfTest();
@@ -1506,7 +1507,7 @@ sealed class Pipeline
         }
 
         ClosureSynthesis.LowerClosureConstructions(pendingOutput.Select(file => file.Root));
-        var nextLocalMethodSlot = RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root));
+        var nextLocalMethodSlot = RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs);
 
         // #220: both stdlib twins define the canonical wide-delegate family. This is a physical CLR declaration,
         // authored directly as CIR after all source-semantic passes have completed; it is not a Kotlin source type

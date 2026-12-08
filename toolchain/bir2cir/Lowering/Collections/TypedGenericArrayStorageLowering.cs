@@ -43,14 +43,7 @@ static class TypedGenericArrayStorageLowering
 
     internal const string RuntimeOwner = "DotKt.Runtime.CompilerServices.ProjectedArrayStorageKt";
     internal static BirCallStatic Runtime(string method, TypeNode result, TypeNode[] signature, bool external, params IBirExpression[] operands)
-    {
-        var owner = Type(RuntimeOwner);
-        var call = new BirCallStatic { Owner = owner, Method = method, Sig = signature, Ret = result, Args = operands };
-        if (external) call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method",
-            DeclaringType = owner, Name = method, GenericArity = 0, CallingConvention = "static",
-            ParameterTypes = signature, ReturnType = result };
-        return call;
-    }
+        => LocalRuntimeStaticCalls.Call(RuntimeOwner, method, result, signature, external, operands);
 
     internal static BirCast Read(IBirExpression receiver, IBirExpression index, TypeNode result, bool external) => new() {
         Type = result, Sty = result, E = Runtime("readProjectedArray", Type("System.Object"),

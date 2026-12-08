@@ -97,12 +97,22 @@ static class RuntimeMethodDefinitions
         return ClrMemberReferences.MemberRefOf(refs, null, fromHandle, MemberRefNode.Kinds.Method, owner, null);
     }
 
-    internal static int BindLocalSlots(IEnumerable<BirFileDeclaration> roots)
+    internal static int BindLocalSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null)
     {
         var declarations = new Dictionary<MethodDefinitionIdentity, (string Owner, BirFunctionDeclaration Method)>();
         var operands = new List<BirGraphValue>();
         var ranges = new List<BirForRange>();
+        var runtimeCalls = new List<BirCallStatic>();
         foreach (var root in roots) Walk(root, root.FileClass.OrDefault());
+        if (runtimeCalls.Count != 0)
+        {
+            LocalRuntimeStaticCalls.Bind(roots, runtimeCalls, references, (owner, method, selection) => {
+                if (!declarations.TryAdd(selection, (owner, method)) &&
+                    !ReferenceEquals(declarations[selection].Method, method))
+                    throw new InvalidOperationException("bir2cir: a runtime method shares a different MethodDef's identity");
+            });
+            operands.AddRange(runtimeCalls);
+        }
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();
         int SlotOf(MethodDefinitionIdentity selection)
@@ -144,6 +154,7 @@ static class RuntimeMethodDefinitions
         void Walk(BirGraphValue node, string owner)
         {
             if (node is BirForRange { AccessOwner.HasValue: true } range) ranges.Add(range);
+            if (node is BirCallStatic { RuntimeStaticSlot: not null } runtimeCall) runtimeCalls.Add(runtimeCall);
             if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault() ?? owner;
             if (node.LocalMethodDefinition is { } selection)
             {

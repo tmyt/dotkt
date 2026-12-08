@@ -28,7 +28,7 @@ static partial class TypedPhysicalValueCoercion
             IsNativeReference = isNativeReference ?? (_ => false),
             ReferencedCarrier = referencedCarrier, References = references, LocalCarriers = localCarriers,
             DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
-            LocalFunctionRuntime = roots.Any(root => root.FileClass.OrDefault() == FunctionValueRepresentation.FunctionRuntime),
+            LocalFunctionRuntime = FunctionValueRepresentation.HasLocalRuntime(roots),
             LocalArrayRuntime = roots.Any(root => root.FileClass.OrDefault() == ArrayRuntime),
             LocalCollectionCopyRuntime = roots.Any(root => root.FileClass.OrDefault() == "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt"),
         };
@@ -535,14 +535,9 @@ static partial class TypedPhysicalValueCoercion
                 && callSite.Method.OrDefault() == "kotlinFunctionSlot" && callSite.Args.OrDefault() is [_, BirClassReference witness]
                 && witness.Type.OrDefault() == slot) return null;
             var original = from is TypeNode.Fn ? RuntimeFunctionCall(value, null, index) : value;
-            var owner = new TypeNode.Fqn(FunctionValueRepresentation.FunctionRuntime);
             TypeNode[] signature = [Object, new TypeNode.Fqn("System.Type")];
-            var call = new BirCallStatic { Owner = owner, Method = "kotlinFunctionSlot", Sig = signature, Ret = Object,
-                Args = new IBirExpression[] { Cast(original, Object), new BirClassReference { Type = slot } } };
-            if (!index.LocalFunctionRuntime) call.MemberRef = new BirMemberReference { Kind = "method",
-                Assembly = "DotKt.Stdlib", DeclaringType = owner, Name = "kotlinFunctionSlot", GenericArity = 0,
-                CallingConvention = "static", ParameterTypes = signature, ReturnType = Object };
-            return call;
+            return LocalRuntimeStaticCalls.Call(FunctionValueRepresentation.FunctionRuntime, "kotlinFunctionSlot",
+                Object, signature, !index.LocalFunctionRuntime, Cast(original, Object), new BirClassReference { Type = slot });
         }
         if (to is TypeNode.Fn { Suspend: false } function && from is TypeNode.Fqn or TypeNode.Tv)
             return RuntimeFunctionCall(value, function.DelegateParams.Count(), index);

@@ -122,7 +122,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && next.OwnerType.Value == carrier && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent
             && next.LocalMethodDefinition != null && ReferenceEquals(next.LocalMethodDefinition, localCarrier.Methods.Value[1].LocalMethodDefinition),
             "iterator protocol bypassed its selected physical slot/result or bound MemberRef before the genuine binder");
-        var independent = AdapterSource("IndependentAdapter", protocol.Value);
+        var independent = AdapterSource("IndependentAdapter", protocol.Value, externalFunctionRuntime: true);
         Need(!ReferenceEquals(independent, adapter) && !ReferenceEquals(independent.Fields.Value[0], adapter.Fields.Value[0])
             && !roots.SelectMany(root => root.Types.OrEmpty()).Any(type => ReferenceEquals(type, independent)),
             "AdapterSource reused an attached declaration/template instead of returning fresh unattached output");

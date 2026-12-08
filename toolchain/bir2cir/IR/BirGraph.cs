@@ -55,6 +55,9 @@ internal abstract record BirGraphValue
     // Shared by a selected method and its same-module uses.
     // Record copies retain the identity without owning a declaration graph edge.
     internal MethodDefinitionIdentity? LocalMethodDefinition { get; set; }
+    // An authored runtime ABI slot, before the compiler links the declaration
+    // emitted in this module. Ordinary source calls never acquire this fact.
+    internal LocalRuntimeStaticSlot? RuntimeStaticSlot { get; set; }
     // Assigned by the producer of a generated closure's invoke method.
     internal MethodDefinitionIdentity? ClosureInvokeDefinition { get; set; }
     internal LocalRangeAccessors? SelectedRangeAccessors { get; set; }
