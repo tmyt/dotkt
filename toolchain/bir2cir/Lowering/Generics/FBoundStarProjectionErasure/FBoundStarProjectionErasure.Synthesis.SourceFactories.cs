@@ -93,7 +93,7 @@ static partial class FBoundStarProjectionErasure
                 if (copy.Constraints.HasValue)
                     copy.Constraints = copy.Constraints.Value.Where(type => InnerConstraintIsRepresentable(row.index, type, captured, direct))
                         .Select(type => EraseOwnerTv(ProjectInnerFactoryType(type, captured, witnesses, methodIndex), context.Owners, context.References))
-                        .Where(type => !IsObjectish(type)).Select(BirGraphValue.CopyType).ToArray();
+                        .Where(type => !IsReferenceRoot(type, context.References)).Select(BirGraphValue.CopyType).ToArray();
                 return copy;
             }).ToArray();
     }

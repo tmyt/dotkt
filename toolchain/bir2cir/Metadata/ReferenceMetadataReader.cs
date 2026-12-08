@@ -363,6 +363,7 @@ static class ReferenceMetadataReader
                     var representationSource = valueRepresentation == null ? ownerFqn
                         : (string)valueRepresentation.ConstructorArguments[4].Value;
                     if (representationSource == "") representationSource = ownerFqn;
+                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     if (valueRepresentation != null)
                         metadata.ValueRepresentations.Add(representationSource, new ValueRepresentationBinding(
                             (string)valueRepresentation.ConstructorArguments[0].Value,
@@ -370,8 +371,8 @@ static class ReferenceMetadataReader
                             (string)valueRepresentation.ConstructorArguments[2].Value,
                             (string)valueRepresentation.ConstructorArguments[3].Value,
                             (string)type.GetCustomAttributesData().SingleOrDefault(attribute =>
-                                attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value));
-                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
+                                attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value,
+                            SourceTypeDef: representationSource == ownerFqn ? exactPhysicalOwner : null));
                     // A dedicated carrier describes operational dispatch, not a Kotlin supertype or value view.
                     // Its slot vector explicitly maps the interface's physical frame into the source owner frame.
                     if (dotKtAuthored && TypeFacts(type)?.ManagedReference is { } referenceContract)
@@ -513,10 +514,6 @@ static class ReferenceMetadataReader
                         // The struct-ness ORACLE for a TYPE VARIABLE (#37/#48): record each type-param's CLR constraint
                         // class from GenericParameterAttributes so a `T?` on a struct-constrained param stays Nullable<T>.
                         metadata.TypeParamConstraints[ownerFqn] = gargs.Select(GenericParamConstraintClass).ToArray();
-                        // The declared type-BOUND of each type param (`E : Element` -> Element), keyed by the DOTTED FQN
-                        // (nested `+` -> `.`) so bir2cir's dotted lookup (StarProjectionBoundLowering) matches. A star
-                        // projection `Key<*>` erased to `Key<object>` violates this bound and is repointed to `Key<Element>`.
-                        metadata.TypeParamBounds[DottedFqn(ownerFqn)] = gargs.Select(GenericParamBound).ToArray();
                     }
                     var classAlias = ClrAliasOf(type.GetCustomAttributesData());
                     if (classAlias != null)
@@ -874,6 +871,9 @@ static class ReferenceMetadataReader
             }
             // An explicit value-representation binding can be declared on a carrier rather than
             // on its source classifier. Link it inside the producer after indexing all declarations.
+            foreach (var (source, binding) in metadata.ValueRepresentations.ToArray())
+                if (binding.SourceTypeDef == null && metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition))
+                    metadata.ValueRepresentations[source] = binding with { SourceTypeDef = definition };
             foreach (var (source, alias) in representationAliases)
             {
                 if (!metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition)) continue;
@@ -2433,25 +2433,6 @@ static class ReferenceMetadataReader
     // (`kotlin.coroutines.CoroutineContext+Key`), while kotc/bir2cir speak dots everywhere. Converge onto dots so a
     // bound-index lookup keyed by kotc's `kotlin.coroutines.CoroutineContext.Key` matches.
     internal static string DottedFqn(string value) => value.Replace('+', '.');
-
-    // The declared type-BOUND of a generic parameter as a structured TypeNode (`E : Element` -> Fqn(Element)), or null
-    // when unconstrained / the sole bound is objectish (System.Object -> no useful restriction) / the bound is a
-    // self-referential F-bound. A gp-dependent constraint (`E : Enum<E>`, or a sibling-var bound) has no valid closed
-    // generic to substitute a `<*>` arg to, so it returns null — the objectish arg is left unchanged (symmetric with
-    // StarProjectionBoundLowering's local ContainsTypeVar skip). The special class/struct/new() constraints are
-    // irrelevant here (not a type identity a `<*>` arg can be repointed to). Nested `+` separators are normalized to dots.
-    static TypeNode GenericParamBound(Type gp)
-    {
-        foreach (var c in gp.GetGenericParameterConstraints())
-        {
-            if (c.IsGenericParameter) continue;                       // a bare sibling type-var bound: no type identity
-            if (c.IsConstructedGenericType && c.GetGenericArguments().Any(a => a.IsGenericParameter)) continue;  // F-bound / gp-dependent: no closed form
-            if (TypeNodeOf(c) is not TypeNode node) continue;
-            if (node is TypeNode.Fqn { Args: null } f && (f.Name is "object" or "System.Object" || DottedFqn(f.Name) == "kotlin.Any")) continue;
-            return NormalizeNestedNames(node);
-        }
-        return null;
-    }
 
     internal static BirTypeParameter GenericParamSourceDeclaration(Type gp) => GenericParamDeclaration(gp, native: false);
 

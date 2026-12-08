@@ -91,7 +91,7 @@ static partial class FBoundStarProjectionErasure
         if (!(IsDefinitelyClrReferenceType(source, context, physicalTypes)
                 || allowBoxing && IsBoxableValue(source, context, physicalTypes))
             || !IsDefinitelyClrReferenceType(target, context, physicalTypes)) return false;
-        if (target is TypeNode.Fqn { Args: null, Name: "kotlin.Any" or "System.Object" or "object" })
+        if (target is TypeNode.Fqn root && IsReferenceRoot(root, refs, physicalTypes))
             return true;
         if (source is TypeNode.Array sourceArray && target is TypeNode.Array targetArray)
             return sourceArray.Rank == targetArray.Rank && sourceArray.SzArray == targetArray.SzArray
@@ -108,7 +108,8 @@ static partial class FBoundStarProjectionErasure
         // dotkt$CharSequence interface and needs an adapter. Reflection above remains authoritative when both
         // endpoints are external; a local target cannot be inferred from the Kotlin hierarchy of an aliased source.
         if (reflectedSource != null && reflectedTarget == null
-            && refs.TryResolveClrOwner(sourceFqn.Name, out _, out _))
+            && (sourceFqn.DeclarationAssembly == null ? refs.TryResolveClrOwner(sourceFqn.Name, out _, out _)
+                : sourceFqn.KotlinAssembly != null && refs.DescribeSelectedType(sourceFqn).ClrAlias != null))
             return false;
 
         var projected = ProjectConstructedArguments(sourceFqn, targetFqn, context);
@@ -138,11 +139,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Array or TypeNode.Fn => true,
         TypeNode.Fqn f when f.DeclarationAssembly == null && context.Definition(f.Name) is { } local =>
             local.Kind is not ("struct" or "enum"),
-        TypeNode.Fqn f => (physicalTypes
-                ? context.References.PhysicalTypeForProof(f)
-                : f.Assembly != null ? context.References.ResolveNetType(f)
-                : context.References.ResolveNetType(context.References.Aliases.GetValueOrDefault(f.Name, f.Name),
-                    f.Args?.Length ?? 0)) is Type reflected
+        TypeNode.Fqn f => ResolveOpenReferenceType(f, context.References, physicalTypes, out _) is Type reflected
             && !reflected.IsValueType,
         _ => false,
     };

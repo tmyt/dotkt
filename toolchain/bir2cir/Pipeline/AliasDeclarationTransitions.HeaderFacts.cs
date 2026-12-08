@@ -25,6 +25,12 @@ sealed partial class AliasDeclarationTransitions
     // order, regardless of the replacement list's order. Facts and Name/Kind
     // selection are read live: no stale memo can hide a later producer change.
     readonly List<IBirTypeDeclaration> retiredLogicalOwners = new();
+    readonly Dictionary<IBirTypeDeclaration, IBirTypeDeclaration> logicalOwnersByHost = new(ReferenceEqualityComparer.Instance);
+
+    // The producer's emitted shell is not the alias declaration. Follow the
+    // recorded pair before reading Kotlin variance and source coordinates.
+    internal LogicalHeaderFacts ReadSelectedLogicalHeader(IBirTypeDeclaration occurrence) =>
+        ReadLogicalHeaderFacts(logicalOwnersByHost.GetValueOrDefault(occurrence) ?? occurrence);
 
     // The caller first checks the captured current-definition inventory. This
     // reader is only the retained logical-header leg of that existing precedence;

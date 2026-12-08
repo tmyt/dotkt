@@ -1043,7 +1043,7 @@ sealed class Pipeline
         // not a second capture of source eligibility or carrier demand.
         foreach (var source in captured) ClrMemberResolution.EnsurePlainCallDescriptors(source);
         ClrMemberResolution.ResolveLocalDelegateTargetsSource(captured, refs);
-        var starProjectionBounds = StarProjectionBoundLowering.CollectTypeParamBounds(captured);
+        var starProjectionBounds = StarProjectionBoundLowering.CollectTypeParamBounds(captured, refs);
         var declarationCollisionSources = new List<BirFileDeclaration>();
         var physicalPreparation = new PhysicalAbiPreparation(
             AnySlotRebind.CollectLocalTypes(captured).Keys.ToHashSet(StringComparer.Ordinal),

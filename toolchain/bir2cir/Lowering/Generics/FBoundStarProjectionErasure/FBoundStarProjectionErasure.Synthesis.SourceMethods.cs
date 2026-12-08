@@ -152,11 +152,11 @@ static partial class FBoundStarProjectionErasure
                         erased.Add(ProjectBound(original, classifier));
                     foreach (var consequence in ContainsOwnerTv(bound)
                         ? OwnerConstrainedMethodLowering.IndependentBounds(bound, ownerParameters) : Enumerable.Empty<TypeNode>())
-                        if (!IsObjectish(consequence) && !erased.Contains(consequence)) erased.Add(consequence);
+                        if (!IsReferenceRoot(consequence, context.References) && !erased.Contains(consequence)) erased.Add(consequence);
                     continue;
                 }
                 var result = physical ? bound : EraseOwnerTv(bound, context.Owners, context.References);
-                if (!IsObjectish(result)) erased.Add(ProjectBound(original, result));
+                if (!IsReferenceRoot(result, context.References, physicalTypes: physical)) erased.Add(ProjectBound(original, result));
             }
             foreach (var proof in context.NativeProofs.Bounds(binding, index).Where(proof => !ContainsOwnerTv(proof)))
                 if (!erased.Any(row => context.References.PhysicalConstraintType(row) == context.References.PhysicalConstraintType(proof))) erased.Add(proof);
