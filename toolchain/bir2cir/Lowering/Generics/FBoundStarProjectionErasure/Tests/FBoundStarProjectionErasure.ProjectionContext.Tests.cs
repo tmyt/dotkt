@@ -42,26 +42,33 @@ static partial class FBoundStarProjectionErasure
         var sameNameRetired = new BirClassDefinition { Name = "FrameOwner", Kind = "class",
             TypeParams = new[] { Parameter("A"), Parameter("B") },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(otherFrame) };
+        var hostedAlias = new BirInterfaceDefinition { Name = "HostedAlias", Kind = "interface",
+            TypeParams = new[] { Parameter("T", "out"), Parameter("Nullable") },
+            KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame) };
+        var host = new BirClassDefinition { Name = "HostedAlias", Kind = "class", Generated = true,
+            TypeParams = hostedAlias.TypeParams };
         const string referenceFace = "System.Collections.Generic.IEnumerable";
         var blocksReferenceVariance = new BirInterfaceDefinition { Name = referenceFace, Kind = "interface",
             TypeParams = new[] { Parameter("T") } };
         var original = new IBirTypeDeclaration[] { owned, frameOwner, laterPhysicalOccurrence,
-            earlierRetired, lastRetired, sameNameRetired, blocksReferenceVariance };
+            earlierRetired, lastRetired, sameNameRetired, blocksReferenceVariance, hostedAlias };
         var file = new BirFileDeclaration { FileClass = "ProjectionTests", Types = original };
         var aliases = new Dictionary<string, string>(refs.Aliases, StringComparer.Ordinal) {
             ["RetiredList"] = "System.Collections.Generic.List`1",
+            ["HostedAlias"] = "System.Collections.Generic.IReadOnlyCollection",
             ["kotlin.Any"] = "System.Object",
         };
         var values = GenericRepresentationPolicy.CreateSource(new[] { file }, aliases, refs);
         values.PrepareSourceLocations(new[] { file });
         var ledger = new AliasDeclarationTransitions();
-        file.Types = new IBirTypeDeclaration[] { owned, frameOwner, laterPhysicalOccurrence };
+        file.Types = new IBirTypeDeclaration[] { owned, frameOwner, laterPhysicalOccurrence, host };
         // Replacement-list order is not Original declaration order.
         ledger.Record(file, original, file.Types.Value, new[] {
             new AliasDeclarationTransitions.Replacement(blocksReferenceVariance, null, null),
             new AliasDeclarationTransitions.Replacement(sameNameRetired, null, null),
             new AliasDeclarationTransitions.Replacement(lastRetired, null, null),
             new AliasDeclarationTransitions.Replacement(earlierRetired, null, null),
+            new AliasDeclarationTransitions.Replacement(hostedAlias, host, null),
         });
         var bindings = PrepareCurrentDeclarations(new[] { file }, values, out var preparation);
         var proofs = PrepareNativeProofs(bindings, refs, values);
@@ -71,7 +78,11 @@ static partial class FBoundStarProjectionErasure
         var currentApplication = Use("FrameOwner", text, text);
         var retiredApplication = Use("RetiredList", text);
         var foreignApplication = Use(referenceFace, text);
+        var hostedApplication = Use("HostedAlias", text, text);
 
+        Require(source.RequiresOpaqueVariantAlias(hostedApplication)
+            && source.ClassApplicationLayout("HostedAlias") == null,
+            "a paired physical host displaced the logical alias frame used for ordinary values");
         Require(source.ProjectionCanChangeConstruction(currentApplication)
             && ReferenceEquals(source.OwnerFrame(demand.Owners["FrameOwner"]), ownerFrame)
             && !source.RequiresOpaqueVariantAlias(retiredApplication),

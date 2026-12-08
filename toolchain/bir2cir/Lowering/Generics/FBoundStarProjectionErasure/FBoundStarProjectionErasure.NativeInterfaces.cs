@@ -18,7 +18,7 @@ static partial class FBoundStarProjectionErasure
         var physicalParameters = new Dictionary<(string Assembly, string Name, int Arity), BirTypeParameter[]>();
         IBirTypeDeclaration Local(TypeNode.Fqn type) => type.DeclarationAssembly == null ? localDefinition(type) : null;
         bool IsClassBound(TypeNode type) => StripSourceNullability(type) is TypeNode.Fqn bound
-            && !IsObjectish(bound) && (Local(bound) is { } definition
+            && !IsReferenceRoot(bound, refs, physicalTypes: true) && (Local(bound) is { } definition
                 ? definition.Kind.OrDefault() == "class" : refs.IsClassType(bound));
         bool KeepClassArgument(TypeNode.Fqn application, int index, bool nativeRoot)
         {

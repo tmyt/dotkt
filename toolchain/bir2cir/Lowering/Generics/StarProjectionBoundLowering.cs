@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
+using DotKt.Cir;
 
 // STAR-PROJECTION BOUND LOWERING (#2): a `T<*>` on a SELF-REF-BOUNDED generic `interface Key<E : Element>` is lowered by
 // kotc to `Key<kotlin.Any>` (its `at == null -> OBJ` star-projection rule discards the bound), which then becomes
@@ -18,39 +19,39 @@ using DotKt.Bir;
 // so an objectish arg on a bounded param UNAMBIGUOUSLY came from a star projection — the rewrite is safe. A genuine
 // `List<Any>` is untouched (List's param is unconstrained -> no bound).
 //
-// It resolves the bound for BOTH a REFERENCED owner (app build, via ReferenceMetadataIndex.TvBound — the stdlib.ref.dll
-// generic-parameter constraint) AND the stdlib's OWN in-assembly owner (its self-build, via the type declarations'
-// typeParams[].constraints collected across all input BIR files). Runs in ALL builds, in BIR-space (dotted Kotlin FQNs,
-// kotlin.Any) BEFORE BirTypeLowering, so the ref.dll + rt.dll + app views of `Key<E>` agree.
+// Bound rows belong to the selected referenced TypeDef or the current local
+// declaration. This runs before BirTypeLowering, so the reference, runtime
+// and application views of `Key<E>` agree.
 //
 // F-BOUND TERMINATION: for a self-referential bound (`Enum<E : Enum<E>>`) there is no valid closed generic to substitute
 // to, and expanding the bound would only push the same `object` violation one level deeper. So a bound that REFERENCES a
 // type var (`Enum<E>` — ContainsTypeVar) is NOT substituted: the objectish arg is left exactly as kotc produced it
-// (`Enum<*>` stays `Enum<object>`, finite). The referenced-owner path skips it symmetrically — GenericParamBound returns
-// null for a gp-dependent constraint. Only a CONCRETE bound (`Element`, which does not reference `E`) is substituted, so
+// (`Enum<*>` stays `Enum<object>`, finite). The referenced-owner path also skips
+// generic-parameter-dependent bounds. Only a CONCRETE bound (`Element`, which does not reference `E`) is substituted, so
 // `Key<*>` -> `Key<Element>`. (Enum is separately collapsed to the non-generic `System.Enum` by BirTypeLowering, so its
 // residual `Enum<object>` never reaches a real reified instantiation.)
 static partial class StarProjectionBoundLowering
 {
     internal static void FunctionSelfTest()
     {
-        FunctionRewriteTests.Check("star bound rewrite", type => Subst(type,
-            new Dictionary<string, TypeNode[]>(), ReferenceMetadataIndex.Build(Array.Empty<string>())));
+        using var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        var bounds = SelectBounds(new Dictionary<string, TypeNode[]>(), references);
+        FunctionRewriteTests.Check("star bound rewrite", type => Subst(type, bounds, references));
         FunctionRewriteTests.Check("star bound substitution", type => CloseEarlierOwnerTypeVars(type,
             Array.Empty<TypeNode>(), 0));
     }
 
     // Repoint an objectish arg of a bounded generic to its type-param BOUND, recursively through nested generics /
     // nullable / array / byref / fn. NON-recursive on the bound itself (F-bound termination).
-    static TypeNode Subst(TypeNode t, IReadOnlyDictionary<string, TypeNode[]> localBounds, ReferenceMetadataIndex refs)
+    static TypeNode Subst(TypeNode t, Func<TypeNode.Fqn, int, TypeNode> boundFor, ReferenceMetadataIndex refs)
     {
         switch (t)
         {
             case TypeNode.Fqn { Args: { } args } f:
             {
-                var newArgs = args.Select(a => Subst(a, localBounds, refs)).ToArray();
+                var newArgs = args.Select(a => Subst(a, boundFor, refs)).ToArray();
                 for (var i = 0; i < newArgs.Length; i++)
-                    if (IsObjectish(newArgs[i]) && BoundFor(f.Name, i, localBounds, refs) is TypeNode bound)
+                    if (FBoundStarProjectionErasure.IsReferenceRoot(newArgs[i], refs) && boundFor(f, i) is TypeNode bound)
                     {
                         // A dependent bound may refer to an EARLIER owner parameter (`<B : Element, E : B>`).
                         // By this point that earlier star has already been closed to its own bound, so substitute it
@@ -61,26 +62,35 @@ static partial class StarProjectionBoundLowering
                     }
                 return f with { Args = newArgs };
             }
-            case TypeNode.Nullable n: return new TypeNode.Nullable(Subst(n.Of, localBounds, refs));
-            case TypeNode.Oblivious o: return new TypeNode.Oblivious(Subst(o.Of, localBounds, refs));
-            case TypeNode.Array a: return new TypeNode.Array(Subst(a.Elem, localBounds, refs));
-            case TypeNode.ByRef b: return new TypeNode.ByRef(Subst(b.Of, localBounds, refs));
-            case TypeNode.Fn fn: return new TypeNode.Fn(fn.Suspend, Subst(fn.Ret, localBounds, refs),
-                fn.Params.Select(p => Subst(p, localBounds, refs)).ToArray(),
-                fn.Recv == null ? null : Subst(fn.Recv, localBounds, refs), fn.Clr,
-                fn.Ctx?.Select(context => Subst(context, localBounds, refs)).ToArray());
+            case TypeNode.Nullable n: return new TypeNode.Nullable(Subst(n.Of, boundFor, refs));
+            case TypeNode.Oblivious o: return new TypeNode.Oblivious(Subst(o.Of, boundFor, refs));
+            case TypeNode.Array a: return new TypeNode.Array(Subst(a.Elem, boundFor, refs));
+            case TypeNode.ByRef b: return new TypeNode.ByRef(Subst(b.Of, boundFor, refs));
+            case TypeNode.Fn fn: return new TypeNode.Fn(fn.Suspend, Subst(fn.Ret, boundFor, refs),
+                fn.Params.Select(p => Subst(p, boundFor, refs)).ToArray(),
+                fn.Recv == null ? null : Subst(fn.Recv, boundFor, refs), fn.Clr,
+                fn.Ctx?.Select(context => Subst(context, boundFor, refs)).ToArray());
             default: return t;
         }
     }
 
-    // The non-objectish declared bound of `ownerFqn`'s type param at index `i`: the in-assembly declaration first (the
-    // stdlib self-build), then the referenced ref.dll generic-parameter constraint (the app build). Null when neither
-    // has a bound `object` would violate.
-    static TypeNode BoundFor(string ownerFqn, int i, IReadOnlyDictionary<string, TypeNode[]> localBounds, ReferenceMetadataIndex refs)
+    static Func<TypeNode.Fqn, int, TypeNode> SelectBounds(IReadOnlyDictionary<string, TypeNode[]> localBounds,
+        ReferenceMetadataIndex refs)
     {
-        if (localBounds.TryGetValue(ownerFqn, out var arr) && i >= 0 && i < arr.Length && arr[i] is TypeNode local)
-            return local;
-        return refs.TvBound(ownerFqn, i);
+        var referenced = new Dictionary<Type, TypeNode[]>();
+        return (owner, index) => {
+            if (owner.DeclarationAssembly == null && localBounds.TryGetValue(owner.Name, out var local))
+                return index < local.Length ? local[index] : null;
+            // This phase restores the selected declaration's bound, not evidence
+            // about another representation in its shipped implementation.
+            if (refs.ResolveRefType(owner) is not { IsGenericTypeDefinition: true } definition) return null;
+            if (!referenced.TryGetValue(definition, out var rows))
+                referenced[definition] = rows = refs.SelectedPhysicalOwnerTypeParameters(definition)
+                    .Select(row => row.Constraints.OrEmpty().FirstOrDefault(constraint =>
+                        !ContainsTypeVar(constraint) && !FBoundStarProjectionErasure.IsReferenceRoot(constraint, refs, physicalTypes: true)))
+                    .ToArray();
+            return rows.Length == owner.Args.Length ? rows[index] : null;
+        };
     }
 
     // True when a bound REFERENCES a type var (`E : Enum<E>` -> the `Enum<E>` bound contains a `tv`). Such an F-bound has
@@ -104,8 +114,8 @@ static partial class StarProjectionBoundLowering
     static TypeNode CloseEarlierOwnerTypeVars(TypeNode t, TypeNode[] args, int current) => t switch
     {
         TypeNode.Tv { Scope: "type", I: var i } when i >= 0 && i < current && i < args.Length => args[i],
-        TypeNode.Fqn { Args: { } nested } f => new TypeNode.Fqn(f.Name,
-            nested.Select(a => CloseEarlierOwnerTypeVars(a, args, current)).ToArray()),
+        TypeNode.Fqn { Args: { } nested } f => f with {
+            Args = nested.Select(a => CloseEarlierOwnerTypeVars(a, args, current)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(CloseEarlierOwnerTypeVars(n.Of, args, current)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(CloseEarlierOwnerTypeVars(o.Of, args, current)),
         TypeNode.Array a => new TypeNode.Array(CloseEarlierOwnerTypeVars(a.Elem, args, current)),
@@ -117,14 +127,4 @@ static partial class StarProjectionBoundLowering
         _ => t,
     };
 
-    // A star-projection / erased arg: `kotlin.Any`/`object`/`System.Object`, possibly nullable/oblivious-wrapped (a
-    // `Map<*,*>` projects each arg to `Any?`). `kotlin.Nothing` is deliberately EXCLUDED — a genuine `Foo<Nothing>` is
-    // valid Kotlin and must not be repointed.
-    static bool IsObjectish(TypeNode t) => t switch
-    {
-        TypeNode.Nullable n => IsObjectish(n.Of),
-        TypeNode.Oblivious o => IsObjectish(o.Of),
-        TypeNode.Fqn { Args: null } f => f.Name is "kotlin.Any" or "object" or "System.Object",
-        _ => false,
-    };
 }

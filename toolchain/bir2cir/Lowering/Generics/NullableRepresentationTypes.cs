@@ -16,6 +16,7 @@ sealed class NullableRepresentationTypes
     readonly ValueTypeOracle _isValue;
     readonly Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> _argumentHead;
     readonly GenericRepresentationPolicy _policy;
+    readonly bool _retainPhysicalOrder;
     internal NullableRepresentationFrame OwnerFrame => _owner;
     internal NullableRepresentationFrame DispatchOwnerFrame { get; }
     internal NullableRepresentationFrame ApplicationOwnerFrame { get; }
@@ -29,7 +30,8 @@ sealed class NullableRepresentationTypes
         IReadOnlyDictionary<string, NullableRepresentationFrame> types, ValueTypeOracle isValue,
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
         GenericRepresentationPolicy policy = null, NullableRepresentationFrame dispatchOwnerFrame = null,
-        NullableRepresentationFrame applicationOwnerFrame = null, bool nativeOwnerSlots = false)
+        NullableRepresentationFrame applicationOwnerFrame = null, bool nativeOwnerSlots = false,
+        bool retainPhysicalOrder = false)
     {
         _owner = owner;
         DispatchOwnerFrame = dispatchOwnerFrame ?? owner;
@@ -39,6 +41,7 @@ sealed class NullableRepresentationTypes
         _isValue = isValue;
         _argumentHead = argumentHead ?? (policy == null ? null : policy.ProjectArgumentHead);
         _policy = policy;
+        _retainPhysicalOrder = retainPhysicalOrder;
         NativeOwnerSlots = nativeOwnerSlots;
     }
 
@@ -202,9 +205,9 @@ sealed class NullableRepresentationTypes
     {
         var arguments = source.Args;
         var frame = source.DeclarationAssembly == null
-            ? _types.GetValueOrDefault(source.Name) : _policy?.ScopedApplicationFrame(source);
+            ? _types.GetValueOrDefault(source.Name) : _policy?.ScopedApplicationFrame(source, _retainPhysicalOrder);
         TypeNode MapArgument(TypeNode type, NullableRepresentationFrame.Role role) =>
-            ArgumentForRole(type, _policy?.ApplicationRole(source.Name, role) ?? role);
+            ArgumentForRole(type, _policy?.ApplicationRole(source, role) ?? role);
         var mapped = source with {
             Args = arguments == null ? null
                 : frame != null

@@ -4,6 +4,21 @@ using DotKt.Cir;
 
 static partial class StarProjectionBoundLowering
 {
+    internal static void ScopedReferenceBoundSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn constrained, TypeNode.Fqn unbounded)
+    {
+        var any = new TypeNode.Fqn("kotlin.Any");
+        var rootBound = ReferenceMetadataIndex.ClrDefinitionType(typeof(Exception));
+        var localBound = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
+        var local = constrained with { KotlinAssembly = null, Args = new TypeNode[] { any } };
+        var fields = new[] { constrained with { Args = local.Args }, unbounded with { Args = local.Args }, local }
+            .Select(type => new BirFieldDeclaration { Type = type }).ToArray();
+        var root = new BirFileDeclaration { Fields = fields };
+        Apply(root, new Dictionary<string, TypeNode[]> { [local.Name] = new TypeNode[] { localBound } }, refs);
+        var actual = fields.Select(field => ((TypeNode.Fqn)field.Type.Value).Args.Single()).ToArray();
+        if (!actual.SequenceEqual(new TypeNode[] { rootBound, any, localBound }))
+            throw new InvalidOperationException("Star-bound recovery read the wrong declaration: " + string.Join(", ", actual.Select(TypeNode.ToJson)));
+    }
+
     internal static void SourcePreparationSelfTest()
     {
         static void Check(bool condition, string message)
@@ -22,8 +37,9 @@ static partial class StarProjectionBoundLowering
             TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
         var roots = new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, plain } },
             new BirFileDeclaration { Types = new IBirTypeDeclaration[] { later } } };
-        var bounds = CollectTypeParamBounds(roots);
-        Check(bounds.Count == 1 && bounds["Snapshot.Carrier"].Length == 3
+        using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var bounds = CollectTypeParamBounds(roots, references);
+        Check(bounds.Count == 2 && bounds["Snapshot.Unbounded"] is [null] && bounds["Snapshot.Carrier"].Length == 3
             && TypeNodeDataEquality.Equal(bounds["Snapshot.Carrier"][0], captured)
             && TypeNodeDataEquality.Equal(bounds["Snapshot.Carrier"][1], own)
             && bounds["Snapshot.Carrier"][2] == null, "captured/own order, first concrete bound or first owner changed");
@@ -37,7 +53,7 @@ static partial class StarProjectionBoundLowering
         var application = new TypeNode.Fqn("Snapshot.Carrier", Enumerable.Repeat<TypeNode>(new TypeNode.Fqn("kotlin.Any"), 3).ToArray());
         var field = new BirFieldDeclaration { Name = "use", Type = application };
         var use = new BirFileDeclaration { Fields = new[] { field } };
-        Apply(use, bounds, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
+        Apply(use, bounds, references);
         var result = (TypeNode.Fqn)field.Type.Value;
         Check(TypeNodeDataEquality.Equal(result.Args[0], captured) && TypeNodeDataEquality.Equal(result.Args[1], own)
             && result.Args[2] is TypeNode.Fqn { Name: "kotlin.Any" }, "retained consumer ignored the prepared physical frame");

@@ -71,7 +71,7 @@ static partial class NullableRepresentationDemand
                             + $"but its declared nullable frame has source arity {frame.SourceArity}");
                     foreach (var slot in frame.Companions)
                         RequireRepresentation(arguments[slot.SourceIndex],
-                            policy?.ApplicationRole(named.Name, slot.Representation) ?? slot.Representation, result);
+                            policy?.ApplicationRole(named, slot.Representation) ?? slot.Representation, result);
                 }
                 break;
             case TypeNode.Array array:

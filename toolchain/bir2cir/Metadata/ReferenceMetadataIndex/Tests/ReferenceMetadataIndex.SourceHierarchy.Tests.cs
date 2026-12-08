@@ -72,6 +72,15 @@ sealed partial class ReferenceMetadataIndex
         if (!order.DeclarationArguments(scoped).SequenceEqual(new[] { 5, 3, 4, 0, 1, 2 }.Select(i => wideArguments[i]))
             || !order.DeclarationArguments(scoped with { KotlinAssembly = null, Assembly = "Selected" }).SequenceEqual(wideArguments))
             throw new InvalidOperationException("Inner application used a namesake's enclosing frame or reordered a CLR TypeSpec");
+        selected.PhysicalTypeShapes[scoped.Name] = new(6, "class", null, []);
+        selected.NullableFrames[scoped.Name] = new(6, []);
+        selected.NullableFrames["probe.Wide.Middle"] = new(3, []);
+        selected.NullableFrames["probe.Wide"] = new(1, []);
+        var captureTypes = index.CaptureParameterTypes(new MemberBinding("Producer", "Capture", 1, null, false, true),
+            new Dictionary<string, NullableRepresentationFrame>());
+        var witnessArguments = ((TypeNode.Fqn)captureTypes.Slot(scoped)).Args;
+        if (!witnessArguments.SequenceEqual(order.DeclarationArguments(scoped)))
+            throw new InvalidOperationException("Captured parameter type is not in the selected TypeDef's declaration order");
         Declare("probe.NullableOuter", "probe.NullableOuter`1", 1);
         Declare("probe.NullableOuter.Inner", "probe.NullableOuter`1+Inner`2", 3, "probe.NullableOuter", 1);
         const string nullableName = "probe.NullableOuter`1+Inner`2";

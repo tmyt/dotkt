@@ -344,6 +344,7 @@ sealed partial class ProjectedCallableEntries
 
     string BoundKind(TypeNode.Fqn bound)
     {
+        if (IsRootConstraint(bound)) return null;
         if (bound.DeclarationAssembly != null)
         {
             var selected = references.PhysicalTypeForProof(bound);
@@ -449,7 +450,7 @@ sealed partial class ProjectedCallableEntries
             // An otherwise unbounded, erased argument can use its nullable
             // witness directly. A nominal bound or an observable CLR signature
             // (for example List<B> as well as List<B?>) fixes B independently.
-            return parameters[ordinary.I].Constraints.OrEmpty().Any(c => c != nullable && !FBoundStarProjectionErasure.IsObjectish(c)) ||
+            return parameters[ordinary.I].Constraints.OrEmpty().Any(c => c != nullable && !IsRootConstraint(c)) ||
                 parameters[ordinary.I].SpecialConstraints.OrEmpty().Length != 0 ||
                 parameters.Any(p => p.Constraints.OrEmpty().Any(t => Mentions(t, ordinary))) ||
                 signature.Any(t => Mentions(t, ordinary));
@@ -474,8 +475,17 @@ sealed partial class ProjectedCallableEntries
         return frame;
     }
 
-    bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(b =>
-        !FBoundStarProjectionErasure.IsObjectish(b) && BoundKind(b) == "class");
+    bool IsRootConstraint(TypeNode bound) => FBoundStarProjectionErasure.IsReferenceRoot(bound, references, physicalTypes: true);
+
+    bool IsNominalClassBound(TypeNode.Fqn bound) => BoundKind(bound) == "class";
+
+    bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(IsNominalClassBound);
+
+    // The CLR's actual Enum and ValueType bounds do not establish that a
+    // generic argument has reference representation. A namesake class can.
+    bool ProvesReference(TypeNode.Fqn bound) => IsNominalClassBound(bound)
+        && !(bound.Name is "System.Enum" or "System.ValueType"
+            && (bound.DeclarationAssembly == null || references.ResolvesToCoreType(bound.Name, bound.DeclarationAssembly)));
 
     ProjectedMethodPlan DeclarationPlan(IBirTypeDeclaration owner, BirFunctionDeclaration method, ProjectedClassStorageFrame frame)
     {
@@ -866,7 +876,7 @@ sealed partial class ProjectedCallableEntries
                 ProjectClosureCreation(node, ownerScope, methodScope, allocate, generated);
             if (Bind(node, ownerScope, methodScope, locations != null)) return node;
             var dependency = invocations.BindMaterialArguments(node, ownerScope, methodScope, references);
-            dependency |= invocations.NeedsNullableRecovery(node, ownerScope, methodScope, references);
+            dependency |= invocations.NeedsNullableRecovery(node, ownerScope, methodScope, references, ProvesReference);
             if ((node.MethodWitnessFacts.HasValue || dependency) && CapturedGenericInvocation.Invocation.Admits(node) &&
                 invocations.FixedIntersection(new(node), owner?.Name.Value, owner == null ? [] : TypeParameterFrame.Declarations(owner).ToArray(),
                     references, null, generated, classScope: ownerScope, methodScope: methodScope,
@@ -883,14 +893,13 @@ sealed partial class ProjectedCallableEntries
         TypeNode[] closed = null;
         for (int i = 0; i < args.Length; i++)
         {
-            if (Scope.ReferenceValue(args[i], owner, method, b => b.DeclarationAssembly == null && kinds.TryGetValue(b.Name, out var kind)
-                ? kind == "class" : references.IsClassType(b)) is not { } value || !args.Contains(value)) continue;
+            if (Scope.ReferenceValue(args[i], owner, method, ProvesReference) is not { } value || !args.Contains(value)) continue;
             var key = (application.Name, application.DeclarationAssembly);
             if (!ownerConstraints.TryGetValue(key, out var rows))
                 ownerConstraints[key] = rows = application.DeclarationAssembly == null && classes.TryGetValue(application.Name, out var local)
                     ? TypeParameterFrame.Declarations(local).ToArray() : references.SelectedOwnerTypeParametersInPhysicalFrame(application, nativeNames: true);
             if (rows?.Length != args.Length || rows[i].SpecialConstraints.OrEmpty().Length != 0 ||
-                rows[i].Constraints.OrEmpty().Where(b => !FBoundStarProjectionErasure.IsObjectish(b)).ToArray() is not
+                rows[i].Constraints.OrEmpty().Where(b => !IsRootConstraint(b)).ToArray() is not
                     [TypeNode.Tv { Scope: "type" } upper] || args[upper.I] != value) continue;
             (closed ??= args.ToArray())[i] = value;
         }

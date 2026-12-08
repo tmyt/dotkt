@@ -152,13 +152,35 @@ sealed partial class ReferenceMetadataIndex
     {
         var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
         const string owner = "VarianceScope.Source`1";
-        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true)
+        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true, bool byRefLike = false,
+            string physicalName = owner, bool constrainedInterface = false)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-            var definition = assembly.DefineDynamicModule(name).DefineType(owner,
-                TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0));
-            definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
-            definition.CreateType();
+            var module = assembly.DefineDynamicModule(name);
+            var definition = module.DefineType(physicalName,
+                TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0)
+                    | (byRefLike ? TypeAttributes.Sealed : 0), byRefLike ? typeof(ValueType) : null);
+            if (byRefLike)
+                definition.SetCustomAttribute(new CustomAttributeBuilder(
+                    typeof(System.Runtime.CompilerServices.IsByRefLikeAttribute).GetConstructor(Type.EmptyTypes), []));
+            if (physicalName == owner) definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
+            var defined = definition.CreateType();
+            if (constrainedInterface)
+            {
+                var contract = module.DefineType("VarianceScope.RootContract`1",
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                var parameter = contract.DefineGenericParameters("T")[0];
+                parameter.SetBaseTypeConstraint(defined);
+                parameter.SetInterfaceConstraints(typeof(IDisposable));
+                contract.CreateType();
+                var dependent = module.DefineType("VarianceScope.Dependent`2",
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                var formals = dependent.DefineGenericParameters("Child", "Parent");
+                formals[0].SetBaseTypeConstraint(formals[1]);
+                dependent.CreateType();
+                module.DefineType("System.ValueType", TypeAttributes.Public).CreateType();
+                module.DefineType("System.Enum", TypeAttributes.Public).CreateType();
+            }
             var path = Path.Combine(directory.FullName, name + ".dll");
             assembly.Save(path);
             return path;
@@ -174,7 +196,14 @@ sealed partial class ReferenceMetadataIndex
             File.WriteAllBytes(kotlinFile, CarrierScanImage(producer, BirCarrier.MessagePackV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored, Hierarchy: hierarchy)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source"));
+            const string constrainedProducer = "VarianceConstrainedKotlin";
+            var constrainedFile = Path.Combine(directory.FullName, constrainedProducer + ".dll");
+            File.WriteAllBytes(constrainedFile, CarrierScanImage(constrainedProducer, BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
+                subjectClassConstraint: "Exception"));
             using var index = Build([typeof(object).Assembly.Location, first, second, kotlinFile]);
+            CapturedGenericInvocation.ScopedFixedFactsSelfTest(index);
             var variable = new TypeNode.Tv("type", 0);
             var unscoped = new TypeNode.Fqn(owner, [variable]);
             var covariant = unscoped with { Assembly = "VarianceCovariant" };
@@ -242,6 +271,11 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("Generic capture matched an argument against a different declaration with the same name");
             }
             var classPath = Emit("VarianceClass", GenericParameterAttributes.None, isInterface: false);
+            const string stackScope = "VarianceStack";
+            var stackPath = Emit(stackScope, GenericParameterAttributes.None, isInterface: false, byRefLike: true);
+            const string objectScope = "VarianceObjectNamesake";
+            var objectPath = Emit(objectScope, GenericParameterAttributes.None, isInterface: false,
+                physicalName: "System.Object", constrainedInterface: true);
             var @class = unscoped with { Assembly = "VarianceClass" };
             foreach (var order in new[] { new[] { first, classPath }, new[] { classPath, first } })
             {
@@ -262,6 +296,68 @@ sealed partial class ReferenceMetadataIndex
                         || !policy.HasNativeMethodSignature(false, false, [covariant]))
                         throw new InvalidOperationException("Storage and slot facts disagreed with the selected type declarations");
                 }
+            }
+            foreach (var paths in new[] { new[] { classPath, stackPath },
+                new[] { kotlinFile, classPath, stackPath }, new[] { stackPath, classPath, kotlinFile } })
+            {
+                using var metadata = Build([typeof(object).Assembly.Location, .. paths, objectPath]);
+                var objectNamesake = new TypeNode.Fqn("System.Object") { Assembly = objectScope };
+                FBoundStarProjectionErasure.ScopedPhysicalProjectionSelfTest(metadata, @class,
+                    unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null, objectNamesake);
+                FBoundStarProjectionErasure.ScopedSynthesisBoundsSelfTest(metadata, objectNamesake);
+                ProjectedCallableEntries.ScopedReferenceBoundsSelfTest(metadata, objectScope);
+            }
+            foreach (var order in new[] { new[] { kotlinFile, constrainedFile }, new[] { constrainedFile, kotlinFile } })
+            {
+                using var metadata = Build([typeof(object).Assembly.Location, .. order]);
+                FBoundStarProjectionErasure.ScopedNativeProofSelfTest(metadata,
+                    kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
+                StarProjectionBoundLowering.ScopedReferenceBoundSelfTest(metadata,
+                    kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
+            }
+            var privateBoundSurface = Path.Combine(directory.FullName, "private-bound-surface.dll");
+            File.WriteAllBytes(privateBoundSurface, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
+                subjectClassConstraint: "Exception"));
+            using (var referenceOnly = Build([typeof(object).Assembly.Location, kotlinFile, privateBoundSurface], metadataBuild: true))
+                StarProjectionBoundLowering.ScopedReferenceBoundSelfTest(referenceOnly,
+                    kotlin with { KotlinAssembly = "DotKt.Stdlib" }, kotlin);
+            using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile, objectPath]);
+            const string target = "System.Collections.Generic.List";
+            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
+            aliasIndex._ownerAlias[BareOwnerFqn(owner)] = target;
+            var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
+            var capturedAlias = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
+            aliasIndex._declarationById.Add("opaque-alias", new MemberBinding("CapturedAlias", "apply", 1, null, false, true,
+                KotlinParameterTypes: [capturedAlias]));
+            var opaque = aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single();
+            var foreignObject = new TypeNode.Fqn("System.Object") { Assembly = objectScope };
+            if (!opaque.StorageOnly || opaque.Construction is not TypeNode.Fqn { Args.Length: 1 }
+                || aliasIndex.CapturedParameterWitnesses("opaque-alias", [foreignObject]).Single() != (foreignObject, false))
+                throw new InvalidOperationException("Opaque parameter witness admitted a different Object TypeDef");
+            var nativeBound = @class with { Args = aliasBound.Args };
+            var nominalBound = aliasBound with { KotlinAssembly = constrainedProducer };
+            var boundRows = new[] { aliasBound, nativeBound, nominalBound }
+                .Select(bound => new BirTypeParameter { Constraints = new TypeNode[] { bound } }).ToArray();
+            FBoundStarProjectionErasure.EraseProjectedAliasConstraintsSource(
+                new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { TypeParams = boundRows } } }, aliasIndex);
+            if (boundRows[0].Constraints.Value.Single() != new TypeNode.Fqn("kotlin.Any")
+                || boundRows[1].Constraints.Value.Single() != nativeBound
+                || boundRows[2].Constraints.Value.Single() != nominalBound)
+                throw new InvalidOperationException("Alias constraint erasure did not follow the selected TypeDef");
+            var applicationType = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
+            var expectedList = aliasIndex.ResolveRefType(target, 1).MakeGenericType(aliasIndex.ResolveRefType("System.String"));
+            foreach (var localTypes in new[] { new HashSet<string>(), new HashSet<string> { target, owner } })
+            {
+                aliasIndex.SetLocalEmittedTypes(localTypes);
+                if (FBoundStarProjectionErasure.ResolveClosedReferenceType(applicationType, aliasIndex) != expectedList)
+                    throw new InvalidOperationException("Selected alias assignability did not consume the bound CLR application");
+                if (aliasIndex.ResolveForeignProjectionType(applicationType) != expectedList.GetGenericTypeDefinition())
+                    throw new InvalidOperationException("Selected alias eligibility consulted the local spelling of its CLR target");
+                if (!AliasVarianceRepresentation.RequiresErasure(applicationType, aliasIndex)
+                    || !aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single().StorageOnly)
+                    throw new InvalidOperationException("Selected opaque alias consulted the local spelling of its CLR target");
             }
         }
         finally { directory.Delete(recursive: true); }
@@ -469,6 +565,31 @@ sealed partial class ReferenceMetadataIndex
                 var right = left with { KotlinAssembly = "CarrierRight" };
                 FBoundStarProjectionErasure.ScopedCarrierNormalizationSelfTest(refs, left, right,
                     left with { KotlinAssembly = null, Assembly = "DotKt.Stdlib" });
+                var source = left with { Args = [new TypeNode.Tv("method", 0)] };
+                var carrier = new TypeNode.Fqn("CarrierScope.Box$star") { Assembly = "CarrierLeft" };
+                var foreignCarrier = carrier with { Assembly = "CarrierRight" };
+                foreach (var written in new[] { source, source with { KotlinAssembly = null } })
+                {
+                    refs._declarationById["captured-box"] = new MemberBinding(name, "apply", 1, null, false, true,
+                        MethodArity: 1, KotlinParameterTypes: [written], NullableFrame: new(1, [])) {
+                        DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
+                    };
+                    var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
+                    if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
+                        || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
+                        throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
+                }
+                var declaration = refs.Assemblies.Single(reference => reference.Name == "CarrierLeft");
+                const string marker = "CarrierScope.Box";
+                declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
+                var captures = ValueRepresentationLowering.CreateSource([], refs, false,
+                    new([], refs, false), ValueRepresentationLowering.CaptureSource([]),
+                    new(refs.Aliases, refs));
+                var expected = left with { KotlinAssembly = null, Assembly = "CarrierLeft" };
+                refs.SetLocalEmittedTypes(new HashSet<string> { marker, name });
+                if (captures.CaptureConstruction(left) != expected || captures.CaptureConstruction(right) != null
+                    || captures.CaptureConstruction(expected) != null)
+                    throw new InvalidOperationException("Capture marker took its definition from a scoped namesake");
             }
         }
         finally { directory.Delete(recursive: true); }
@@ -856,7 +977,8 @@ sealed partial class ReferenceMetadataIndex
         string subjectNamespace = null, string subjectName = "CarrierScanSubject",
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
-        (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false)
+        (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
+        string subjectClassConstraint = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -921,7 +1043,11 @@ sealed partial class ReferenceMetadataIndex
             Text(contractInterface || suspendProbe || genericSubject ? subjectName + "`1" : subjectName), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
         if (suspendProbe || genericSubject)
-            metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
+        {
+            var parameter = metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
+            if (subjectClassConstraint != null)
+                metadata.AddGenericParameterConstraint(parameter, CoreType("System", subjectClassConstraint));
+        }
         if (contractInterface)
         {
             metadata.AddGenericParameter(subject, typeMetadata!.Variance, Text("T"), 0);

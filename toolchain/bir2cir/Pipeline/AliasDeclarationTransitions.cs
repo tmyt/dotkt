@@ -38,6 +38,8 @@ sealed partial class AliasDeclarationTransitions
                 .Any(value => ReferenceEquals(value, declaration)))
             .Select(declaration => (replacement.Source.Name.OrDefault(), declaration))).ToArray();
         files.Add(new(file, original, continuing, replacements.ToArray(), retiredFields));
+        foreach (var replacement in replacements)
+            if (replacement.Host != null) logicalOwnersByHost.Add(replacement.Host, replacement.Source);
         foreach (var source in original)
             if (replacements.Any(row => ReferenceEquals(row.Source, source))) retiredLogicalOwners.Add(source);
     }
@@ -122,6 +124,12 @@ sealed partial class AliasDeclarationTransitions
         }
     }
 
-    internal void Release() { files.Clear(); retiredLogicalOwners.Clear(); retiredPhysicalOwners.Clear(); }
+    internal void Release()
+    {
+        files.Clear();
+        retiredLogicalOwners.Clear();
+        logicalOwnersByHost.Clear();
+        retiredPhysicalOwners.Clear();
+    }
     static InvalidOperationException Mismatch() => new("Alias representation does not match its reported source occurrences");
 }
