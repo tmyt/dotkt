@@ -4131,7 +4131,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         else
         {
             if (!(owner.DeclarationAssembly != null
-                    ? TryMembersOnExactInheritedOwner(owner, out var members)
+                    ? TryMembersOnExactOwner(owner, out var members)
                     : TryMembersByBirOwner(owner.Name, out members))) return false;
             candidates = members;
         }
@@ -5608,7 +5608,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments, bool sourceNames = false)
     {
         if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return null;
+            || !TryMembersOnExactOwner(ownerToken, out var list)) return null;
         // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
         var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
             && (sourceNames ? m.DeclarationSourceName ?? m.SourceMethodName ?? m.Name : m.Name) == memberName
@@ -5631,7 +5631,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
             || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return false;
+            || !TryMembersOnExactOwner(ownerToken, out var list)) return false;
         return list.Count(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity
             && m.ParamTypeNodes is { } ps && ps.Length == signature.Count
@@ -5653,7 +5653,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
             || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return false;
+            || !TryMembersOnExactOwner(ownerToken, out var list)) return false;
         var candidates = list.Where(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity && m.ParamCount == paramCount);
         if (signature != null)
@@ -5763,11 +5763,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool TryMembersByBirOwner(TypeNode.Fqn owner, out List<MemberBinding> members)
     {
         if (owner.DeclarationAssembly == null) return TryMembersByBirOwner(owner.Name, out members);
-        members = _membersByPhysicalOwner.GetValueOrDefault(owner.Name)?.Where(member => MemberIsOn(member, owner)).ToList();
-        return members is { Count: > 0 };
+        return TryMembersOnExactOwner(owner, out members);
     }
 
-    bool TryMembersOnExactInheritedOwner(TypeNode.Fqn owner, out List<MemberBinding> members)
+    bool TryMembersOnExactOwner(TypeNode.Fqn owner, out List<MemberBinding> members)
     {
         // A unique signature does not resolve an ambiguous owner TypeDef. The universe also collapses
         // a scoped facade to the defining PE before we obtain that definition's own methods.
