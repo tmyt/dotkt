@@ -211,12 +211,29 @@ static partial class FBoundStarProjectionErasure
         bool allowBoxing = false)
         => IsClrAssignable(source, target, CarrierTypeContext.ForSource(defs, refs), physicalTypes, allowBoxing);
 
+    static Type ResolveOpenReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes)
+    {
+        if (physicalTypes) return refs.PhysicalTypeForProof(type);
+        if (type.KotlinAssembly != null)
+        {
+            var selected = refs.DescribeSelectedType(type);
+            // The selected Kotlin declaration provides the binding. A collapsed
+            // alias still has a CLR value type even without a reified generic head.
+            return selected.ClrAlias is { } alias ? refs.ResolveNetType(alias, type.Args?.Length ?? 0) : selected.Definition;
+        }
+        return type.Assembly != null ? refs.ResolveNetType(type)
+            : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
+    }
+
+    static bool IsReferenceRoot(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
+        IsObjectish(type) && (type.DeclarationAssembly == null
+            || ResolveOpenReferenceType(type, refs, physicalTypes) is { FullName: "System.Object" } root
+                && refs.IsCoreSignaturePrimitive(root));
+
     internal static Type ResolveClosedReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false)
     {
         var arity = type.Args?.Length ?? 0;
-        var open = physicalTypes ? refs.PhysicalTypeForProof(type)
-            : type.Assembly != null ? refs.ResolveNetType(type)
-            : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), arity);
+        var open = ResolveOpenReferenceType(type, refs, physicalTypes);
         if (open == null) return null;
         if (arity == 0) return open;
         if (!open.IsGenericTypeDefinition) return null;

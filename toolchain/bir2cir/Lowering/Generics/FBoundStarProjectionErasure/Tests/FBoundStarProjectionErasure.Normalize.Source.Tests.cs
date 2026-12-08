@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     internal static void ScopedPhysicalProjectionSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn box,
-        TypeNode.Fqn stack, TypeNode.Fqn kotlin)
+        TypeNode.Fqn stack, TypeNode.Fqn kotlin, TypeNode.Fqn objectNamesake)
     {
         static TypeNode.Fqn Star(TypeNode.Fqn owner) => owner with { Args = [new TypeNode.Star()] };
         foreach (var localAlias in new[] { false, true })
@@ -32,6 +32,20 @@ static partial class FBoundStarProjectionErasure
             if (kotlin != null && (projection.Rewrite(Star(kotlin)) is not TypeNode.Fqn projected
                 || projected.KotlinAssembly != kotlin.KotlinAssembly))
                 throw new InvalidOperationException("A selected Kotlin TypeDef acquired a foreign namesake's projection");
+            if (kotlin != null)
+            {
+                TypeNode[] args = [ReferenceMetadataIndex.ClrDefinitionType(typeof(string))];
+                var source = kotlin with { Args = args };
+                var native = box with { Args = args };
+                var definitions = root.Types.OrEmpty().ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
+                var coreObject = ReferenceMetadataIndex.ClrDefinitionType(typeof(object));
+                if (!IsClrAssignable(source, coreObject, definitions, refs))
+                    throw new InvalidOperationException("The selected Kotlin class did not widen to its CLR root");
+                if (IsClrAssignable(source, native, definitions, refs))
+                    throw new InvalidOperationException("An unrelated same-named CLR TypeDef was assignable");
+                if (IsClrAssignable(native, objectNamesake, definitions, refs))
+                    throw new InvalidOperationException("A selected namesake acquired CLR root assignability");
+            }
         }
     }
 

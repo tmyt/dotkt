@@ -4,6 +4,25 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
+    internal static void ScopedNativeProofSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn constrained, TypeNode.Fqn plain)
+    {
+        var local = new BirClassDefinition { Name = constrained.Name, Kind = "class",
+            TypeParams = new BirTypeParameter[] { new() { Name = "T", Constraints = new TypeNode[] {
+                ReferenceMetadataIndex.ClrDefinitionType(typeof(Exception)),
+            } } },
+        };
+        foreach (var localTypes in new IBirTypeDeclaration[][] { [], [local] })
+        foreach (var first in new[] { true, false })
+        {
+            var root = new BirFileDeclaration { FileClass = "ScopedProof", Types = localTypes };
+            var plan = SourceSynthesisTestContext(root, refs).Demand.NativeProofs;
+            var cases = new[] { (constrained, true), (plain, false) };
+            foreach (var (owner, expected) in first ? cases : cases.Reverse())
+                if (plan.ExactTypeArgument(owner, 0) != expected)
+                    throw new InvalidOperationException($"Selected native proof did not use the physical rows of '{owner.KotlinAssembly}'");
+        }
+    }
+
     static void NativeProofSourceSelfTest()
     {
         static void Require(bool value, string message)
@@ -78,6 +97,8 @@ static partial class FBoundStarProjectionErasure
             memory, ownerTag, Array.Empty<TypeNode>(), new TypeNode[] { memory }) });
         var physicalMemory = ReferenceMetadataIndex.ClrDefinitionType(typeof(System.IO.MemoryStream));
         Require(plan.ReadRows(new[] { Parameter("T", memory) }, false).Count == 0
+            && plan.ReadRows(new[] { Parameter("T", physicalMemory) }, false).TryGetValue(0, out var selectedProof)
+            && selectedProof.Contains(physicalMemory)
             && plan.ReadRows(new[] { Parameter("T", memory) }, false, physicalDeclaration: true)[0].Contains(physicalMemory),
             "source and physical rows collapsed the selected CLR class into the local namesake");
         Require(plan.ReadRows(dependent, false, projectsBound: (index, bound) =>

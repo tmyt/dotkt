@@ -152,16 +152,17 @@ sealed partial class ReferenceMetadataIndex
     {
         var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
         const string owner = "VarianceScope.Source`1";
-        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true, bool byRefLike = false)
+        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true, bool byRefLike = false,
+            string physicalName = owner)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-            var definition = assembly.DefineDynamicModule(name).DefineType(owner,
+            var definition = assembly.DefineDynamicModule(name).DefineType(physicalName,
                 TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0)
                     | (byRefLike ? TypeAttributes.Sealed : 0), byRefLike ? typeof(ValueType) : null);
             if (byRefLike)
                 definition.SetCustomAttribute(new CustomAttributeBuilder(
                     typeof(System.Runtime.CompilerServices.IsByRefLikeAttribute).GetConstructor(Type.EmptyTypes), []));
-            definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
+            if (physicalName == owner) definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
             definition.CreateType();
             var path = Path.Combine(directory.FullName, name + ".dll");
             assembly.Save(path);
@@ -178,6 +179,12 @@ sealed partial class ReferenceMetadataIndex
             File.WriteAllBytes(kotlinFile, CarrierScanImage(producer, BirCarrier.MessagePackV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored, Hierarchy: hierarchy)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source"));
+            const string constrainedProducer = "VarianceConstrainedKotlin";
+            var constrainedFile = Path.Combine(directory.FullName, constrainedProducer + ".dll");
+            File.WriteAllBytes(constrainedFile, CarrierScanImage(constrainedProducer, BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
+                subjectClassConstraint: "Exception"));
             using var index = Build([typeof(object).Assembly.Location, first, second, kotlinFile]);
             var variable = new TypeNode.Tv("type", 0);
             var unscoped = new TypeNode.Fqn(owner, [variable]);
@@ -240,6 +247,8 @@ sealed partial class ReferenceMetadataIndex
             var classPath = Emit("VarianceClass", GenericParameterAttributes.None, isInterface: false);
             const string stackScope = "VarianceStack";
             var stackPath = Emit(stackScope, GenericParameterAttributes.None, isInterface: false, byRefLike: true);
+            const string objectScope = "VarianceObjectNamesake";
+            var objectPath = Emit(objectScope, GenericParameterAttributes.None, isInterface: false, physicalName: "System.Object");
             var @class = unscoped with { Assembly = "VarianceClass" };
             foreach (var order in new[] { new[] { first, classPath }, new[] { classPath, first } })
             {
@@ -264,9 +273,16 @@ sealed partial class ReferenceMetadataIndex
             foreach (var paths in new[] { new[] { classPath, stackPath },
                 new[] { kotlinFile, classPath, stackPath }, new[] { stackPath, classPath, kotlinFile } })
             {
-                using var metadata = Build([typeof(object).Assembly.Location, .. paths]);
+                using var metadata = Build([typeof(object).Assembly.Location, .. paths, objectPath]);
                 FBoundStarProjectionErasure.ScopedPhysicalProjectionSelfTest(metadata, @class,
-                    unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null);
+                    unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null,
+                    new TypeNode.Fqn("System.Object") { Assembly = objectScope });
+            }
+            foreach (var order in new[] { new[] { kotlinFile, constrainedFile }, new[] { constrainedFile, kotlinFile } })
+            {
+                using var metadata = Build([typeof(object).Assembly.Location, .. order]);
+                FBoundStarProjectionErasure.ScopedNativeProofSelfTest(metadata,
+                    kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
         }
         finally { directory.Delete(recursive: true); }
@@ -856,7 +872,8 @@ sealed partial class ReferenceMetadataIndex
         string subjectNamespace = null, string subjectName = "CarrierScanSubject",
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
-        (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false)
+        (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
+        string subjectClassConstraint = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -921,7 +938,11 @@ sealed partial class ReferenceMetadataIndex
             Text(contractInterface || suspendProbe || genericSubject ? subjectName + "`1" : subjectName), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
         if (suspendProbe || genericSubject)
-            metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
+        {
+            var parameter = metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
+            if (subjectClassConstraint != null)
+                metadata.AddGenericParameterConstraint(parameter, CoreType("System", subjectClassConstraint));
+        }
         if (contractInterface)
         {
             metadata.AddGenericParameter(subject, typeMetadata!.Variance, Text("T"), 0);
