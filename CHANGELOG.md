@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve ordered CLR custom modifiers in emitted method signatures and references, including generic calls and override slots (#2352).
 - Preserve CLR `in` signatures and their managed-reference locations on projected override bridges (#2342).
 - Preserve managed-reference locations through projected member calls and generated inner-constructor bridges (#2396, #2399).
 - Keep selected enum operations and their defining assembly across Kotlin and CLR references (#2368).

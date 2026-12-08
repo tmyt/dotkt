@@ -4,6 +4,61 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 
+if (args[0] == "consumer")
+{
+    var input = JsonNode.Parse(File.ReadAllText(args[1]))!;
+    var targets = input["types"]!.AsArray().Single(type => type!["name"]!.GetValue<string>() == "OrderedMethods")!["methods"]!.AsArray();
+    var calls = new JsonArray();
+    for (var i = 0; i < targets.Count; i++)
+    {
+        var target = targets[i]!;
+        var name = "CallOrdered" + i;
+        var caller = input["methods"]!.AsArray().Single(method => method!["name"]!.GetValue<string>() == name)!.DeepClone();
+        var expression = caller["body"]![0]!["value"]!;
+        expression["memberRef"] = new JsonObject {
+            ["kind"] = "method", ["assembly"] = "SignatureEmission",
+            ["declaringType"] = new JsonObject { ["t"] = "fqn", ["name"] = "OrderedMethods`1", ["assembly"] = "SignatureEmission",
+                ["args"] = new JsonArray(Named("System.Int32")) },
+            ["name"] = target["name"]!.DeepClone(), ["genericArity"] = 1, ["callingConvention"] = "static",
+            ["returnType"] = target["ret"]!.DeepClone(), ["parameterTypes"] = expression["sig"]!.DeepClone(),
+        };
+        calls.Add(caller);
+    }
+    var types = input["types"]!.AsArray();
+    var externalOverride = types.Single(type => type!["name"]!.GetValue<string>() == "ChooseSecond")!.DeepClone();
+    var baseOwner = externalOverride["base"]!;
+    baseOwner["name"] = "OverloadedBase`2";
+    baseOwner["assembly"] = "SignatureEmission";
+    var impl = externalOverride["methods"]![0]!["clrBaseImpls"]![0]!.AsObject();
+    impl.Remove("localMethodDefinitionSlot");
+    impl["owner"] = baseOwner.DeepClone();
+    var baseSlot = types.Single(type => type!["name"]!.GetValue<string>() == "OverloadedBase")!["methods"]![1]!;
+    impl["memberRef"] = new JsonObject {
+        ["kind"] = "method", ["assembly"] = "SignatureEmission", ["declaringType"] = baseOwner.DeepClone(),
+        ["name"] = "Choose", ["genericArity"] = 0, ["callingConvention"] = "instance",
+        ["returnType"] = baseSlot["ret"]!.DeepClone(), ["parameterTypes"] = new JsonArray(baseSlot["params"]![0]!["type"]!.DeepClone()),
+    };
+    File.WriteAllText(args[2], new JsonObject { ["fileClass"] = "OrderedConsumer", ["methods"] = calls,
+        ["types"] = new JsonArray(externalOverride), ["fields"] = new JsonArray(), ["wellKnownRefs"] = input["wellKnownRefs"]!.DeepClone() }.ToJsonString());
+    return;
+}
+if (args[0] == "verify-consumer")
+{
+    Assembly.LoadFrom(Path.GetFullPath(args[2]));
+    var assembly = Assembly.LoadFrom(Path.GetFullPath(args[1]));
+    var consumer = assembly.GetType("OrderedConsumer")!;
+    for (var i = 0; i < 2; i++)
+        if ((int)consumer.GetMethod("CallOrdered" + i)!.Invoke(null, null)! != i + 1)
+            throw new Exception("A reference assembly signature lost its selected modifier order");
+    var importedOverride = assembly.GetType("ChooseSecond")!;
+    var receiver = Activator.CreateInstance(importedOverride)!;
+    var baseMethods = importedOverride.BaseType!.GetMethods().Where(method => method.Name == "Choose").OrderBy(method => method.MetadataToken).ToArray();
+    if (!baseMethods.Select(method => (int)method.Invoke(receiver, [0])!).SequenceEqual([1, 42]))
+        throw new Exception("An external MethodImpl lost its selected modifier order");
+    Console.WriteLine("PASS: exact calls and MethodImpl survive a reference-assembly boundary");
+    return;
+}
+
 // Isolate physical signature emission from Kotlin representation decisions.
 if (args[0] == "generate")
 {
@@ -163,6 +218,9 @@ if (args[0] == "generate")
     {
         var constructor = constructorRows[i]!.DeepClone();
         constructor["params"] = ownerGenericMethods[i]!["params"]!.DeepClone();
+        var modifierSlot = ownerGenericMethods[0]!["params"]![0]!["type"]!;
+        var argumentType = modifierSlot["of"]!;
+        constructor["params"]![0]!["type"] = MixedSlot(i == 0, argumentType.DeepClone(), modifierSlot["m"]!.DeepClone());
         var openOwner = Named("GenericConstructors");
         openOwner["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 });
         constructor["body"] = new JsonArray(new JsonObject {
@@ -177,7 +235,7 @@ if (args[0] == "generate")
             ["params"] = new JsonArray(), ["ret"] = Named("System.Object"),
             ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
                 ["k"] = "new", ["type"] = closedOwner, ["localCtorIndex"] = i,
-                ["argTypes"] = new JsonArray(constructor["params"]![0]!["type"]!["of"]!.DeepClone()),
+                ["argTypes"] = new JsonArray(argumentType.DeepClone()),
                 ["args"] = new JsonArray(new JsonObject { ["k"] = "const", ["type"] = Named("System.Object"), ["value"] = new JsonObject { ["a"] = "null" } })
             } })
         });
@@ -302,16 +360,28 @@ if (args[0] == "generate")
             }
         }),
     };
-    var baseFirst = VirtualBody("Choose", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }, 1);
-    var baseSecond = VirtualBody("Choose", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 }, 2);
+    JsonObject Modifier(bool required, JsonNode modifier, JsonNode type) => new() {
+        ["t"] = "mod", ["req"] = required, ["m"] = modifier, ["of"] = type,
+    };
+    JsonObject MixedSlot(bool requiredFirst, JsonNode type, JsonNode optional)
+    {
+        var required = Named("System.Runtime.CompilerServices.IsReadOnlyAttribute");
+        return requiredFirst ? Modifier(true, required, Modifier(false, optional, type))
+            : Modifier(false, optional, Modifier(true, required, type));
+    }
+    var baseFirst = VirtualBody("Choose", MixedSlot(true, new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 },
+        Named("System.ObsoleteAttribute")), 1);
+    var baseSecond = VirtualBody("Choose", MixedSlot(false, new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 },
+        Named("System.ObsoleteAttribute")), 2);
     var baseSlot = nextMethodSlot++;
     baseSecond["localMethodDefinitionSlot"] = baseSlot;
     var baseType = Named("OverloadedBase");
     baseType["args"] = new JsonArray(Named("System.Int32"), Named("System.Int32"));
-    var bridge = VirtualBody("ChooseOverride", Named("System.Int32"), 42);
+    var bridgeParameter = MixedSlot(false, Named("System.Int32"), Named("System.ObsoleteAttribute"));
+    var bridge = VirtualBody("ChooseOverride", bridgeParameter, 42);
     bridge["clrBaseImpls"] = new JsonArray(new JsonObject {
         ["owner"] = baseType.DeepClone(), ["member"] = "Choose", ["arity"] = 0,
-        ["params"] = new JsonArray(Named("System.Int32")), ["ret"] = Named("System.Int32"),
+        ["params"] = new JsonArray(bridgeParameter.DeepClone()), ["ret"] = Named("System.Int32"),
         ["localMethodDefinitionSlot"] = baseSlot,
     });
     root["types"]!.AsArray().Add(new JsonObject {
@@ -320,6 +390,26 @@ if (args[0] == "generate")
     });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
+    });
+    // Two genuinely distinct native signatures on one open owner. The
+    // optional modifier itself carries an open generic parameter.
+    var orderedMethods = new JsonArray();
+    var orderedOwner = Named("OrderedMethods");
+    orderedOwner["args"] = new JsonArray(Named("System.Int32"));
+    for (var i = 0; i < 2; i++)
+    {
+        var optional = Named("System.Action");
+        optional["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 });
+        var parameter = MixedSlot(i == 0, Named("System.Object"), optional);
+        var target = VirtualBody("OrderedSelect", parameter, i + 1);
+        target["static"] = true;
+        target["virtual"] = false;
+        target["typeParams"] = TypeParameters("M");
+        orderedMethods.Add(target);
+        root["methods"]!.AsArray().Add(Call("CallOrdered" + i, orderedOwner, target, new JsonArray(Named("System.String"))));
+    }
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "OrderedMethods", ["kind"] = "class", ["typeParams"] = TypeParameters("T"), ["methods"] = orderedMethods,
     });
     File.WriteAllText(args[2], root.ToJsonString());
     return;
@@ -360,6 +450,23 @@ for (var i = 0; i < 2; i++)
             throw new Exception("Constructed generic call lost its modifier-selected declaration");
 if ((int)emitted.GetMethod("CallCombined")!.Invoke(null, null)! != 42)
     throw new Exception("Constructed owner and method generic argument frames were conflated");
+for (var i = 0; i < 2; i++)
+    if ((int)emitted.GetMethod("CallOrdered" + i)!.Invoke(null, null)! != i + 1)
+        throw new Exception("A constructed method reference lost its selected modifier order");
+using (var pe = new PEReader(File.OpenRead(emitted.Assembly.Location)))
+{
+    var reader = pe.GetMetadataReader();
+    var ordered = reader.MethodDefinitions.Select(reader.GetMethodDefinition)
+        .Where(method => reader.GetString(method.Name) == "OrderedSelect").ToArray();
+    var references = reader.MemberReferences.Select(reader.GetMemberReference)
+        .Where(member => reader.GetString(member.Name) == "OrderedSelect").ToArray();
+    // Header, generic arity, parameter count, primitive return type, then modifier.
+    var order = ordered.Select(method => reader.GetBlobBytes(method.Signature)[4]).Order().ToArray();
+    if (!order.SequenceEqual(new byte[] { 0x1f, 0x20 })
+        || !ordered.Select(method => Convert.ToHexString(reader.GetBlobBytes(method.Signature))).Order()
+            .SequenceEqual(references.Select(member => Convert.ToHexString(reader.GetBlobBytes(member.Signature))).Order()))
+        throw new Exception("MethodDefs and constructed MemberRefs must agree on exact custom modifier order");
+}
 for (var i = 0; i < 2; i++)
 {
     var constructed = emitted.GetMethod("CallConstructor" + i)!.Invoke(null, null)!;

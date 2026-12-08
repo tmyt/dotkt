@@ -241,6 +241,8 @@ sealed partial class Emitter
         MemberInfo found = reference.Kind == MemberRefNode.Kinds.Field
             ? MatchField(owner, reference)
             : (MemberInfo)MatchMethodBase(owner, reference);
+        if (found is MethodBase declaration)
+            RememberOrderedSignature(declaration, reference.ReturnType ?? new TypeNode.Fqn("void"), reference.ParameterTypes ?? []);
         return found;
     }
 
@@ -315,6 +317,17 @@ sealed partial class Emitter
             ? (member.IsStatic ? MemberRefNode.VarargStatic : MemberRefNode.VarargInstance)
             : (member.IsStatic ? MemberRefNode.Static : MemberRefNode.Instance);
         if (!string.Equals(convention, reference.CallingConvention, StringComparison.Ordinal)) return false;
+        // The reflection modifier arrays cannot identify an ordered CLR slot.
+        // Decode the MethodDef inside this selected owner when the reference
+        // distinguishes declarations by the modifier sequence.
+        if (HasOrderedSlots(reference))
+        {
+            var actual = NativeSignatures.ExactMethod(member);
+            var requested = reference.ParameterTypes ?? [];
+            return actual.Parameters.Length == requested.Length
+                && actual.Parameters.Select(DefinitionSigCanon).SequenceEqual(requested.Select(DefinitionSigCanon))
+                && (member is ConstructorInfo || DefinitionSigCanon(actual.Return) == DefinitionSigCanon(reference.ReturnType));
+        }
         if (NativeSignatures.Method(member) is { } native)
             return native.Parameters.SequenceEqual(reference.ParameterTypes ?? [])
                 && (member is ConstructorInfo || native.Return == reference.ReturnType);

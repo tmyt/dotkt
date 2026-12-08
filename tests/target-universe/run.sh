@@ -145,9 +145,19 @@ signature_project="$ROOT/tests/signature-emission/SignatureProbe.csproj"
 dotnet run --project "$signature_project" -c Release -- generate \
     "${cir_sources[0]}" "$OUT/signatures.cir.json"
 dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+    --reference-assembly "$OUT/signatures/ref/SignatureEmission.dll" \
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+dotnet run --project "$signature_project" -c Release --no-build -- consumer \
+    "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json"
+dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureConsumer \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/ref/SignatureEmission.dll")" \
+    --runtime-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/SignatureEmission.dll")" \
+    "$OUT/signatures-consumer.cir.json"
+dotnet run --project "$signature_project" -c Release --no-build -- verify-consumer \
+    "$OUT/signatures/SignatureConsumer.dll" "$OUT/signatures/SignatureEmission.dll"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureConsumer.dll"
 # A dangling or cross-owner MethodDef link must not pick a same-shaped accessor.
 for fault in missing wrong-owner; do
     if [[ $fault == missing ]]; then

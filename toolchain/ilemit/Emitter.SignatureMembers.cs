@@ -268,16 +268,19 @@ sealed partial class Emitter
         return new SignatureMethod(owner, method, methodArguments);
     }
 
-    void WireMethodOverride(TypeBuilder owner, MethodInfo body, MethodInfo declaration)
+    void WireMethodOverride(TypeBuilder owner, MethodInfo body, MethodInfo declaration, DotKt.Bir.TypeNode.Fqn application = null)
     {
         AuditExternal(declaration, "a MethodImpl target");
-        owner.DefineMethodOverride(body, PersistableMethod(declaration));
+        _methodImpls.Add(new(owner, body, PersistableMethod(declaration), application == null ? null : application.Args ?? []));
     }
 
     void EmitMethod(ILGenerator il, OpCode opcode, MethodInfo method)
     {
         AuditExternal(method, "a call operand");
-        il.Emit(opcode, PersistableMethod(method));
+        var target = PersistableMethod(method);
+        var start = _orderedDeclarations.Count == 0 ? -1 : il.ILOffset;
+        il.Emit(opcode, target);
+        if (start >= 0) TrackOrderedInstruction(target, il, opcode, start);
     }
 
     static ConstructorInfo PersistableConstructor(ConstructorInfo constructor)
@@ -296,7 +299,10 @@ sealed partial class Emitter
     void EmitConstructor(ILGenerator il, OpCode opcode, ConstructorInfo constructor)
     {
         AuditExternal(constructor, "a newobj operand");
-        il.Emit(opcode, PersistableConstructor(constructor));
+        var target = PersistableConstructor(constructor);
+        var start = _orderedDeclarations.Count == 0 ? -1 : il.ILOffset;
+        il.Emit(opcode, target);
+        if (start >= 0) TrackOrderedInstruction(target, il, opcode, start);
     }
 
     void EmitConstructorToken(ConstructorInfo constructor)
@@ -314,7 +320,12 @@ sealed partial class Emitter
             _il.Emit(OpCodes.Ldtoken, method);
         }
         else
-            _il.Emit(OpCodes.Ldtoken, _mod.GetMethodMetadataToken(PersistableConstructor(constructor)));
+        {
+            var target = PersistableConstructor(constructor);
+            var start = _orderedDeclarations.Count == 0 ? -1 : _il.ILOffset;
+            _il.Emit(OpCodes.Ldtoken, _mod.GetMethodMetadataToken(target));
+            if (start >= 0) TrackOrderedInstruction(target, _il, OpCodes.Ldtoken, start);
+        }
     }
 
     static FieldInfo PersistableField(FieldInfo field)
