@@ -4147,9 +4147,11 @@ internal static partial class BirGraphJson
         OptionalField<IBirAttributeValue[]> field3 = default;
         OptionalField<BirAttributeNamedArgument[]> field4 = default;
         OptionalField<string> field5 = default;
-        OptionalField<bool> field6 = default;
-        OptionalField<string> field7 = default;
-        OptionalField<BirMemberReference> field8 = default;
+        OptionalField<string> field6 = default;
+        OptionalField<bool> field7 = default;
+        OptionalField<string> field8 = default;
+        OptionalField<BirMemberReference> field9 = default;
+        OptionalField<int> field10 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -4177,21 +4179,29 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttributeNamedArgument[]>.Null : OptionalField<BirAttributeNamedArgument[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttributeNamedArgument(ref reader)));
                     break;
-                case "constructorNativeKey":
+                case "constructorDeclarationId":
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "attrExternal":
+                case "constructorNativeKey":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "attrExternal":
+                    Seen(ref seen, 1UL << 7);
+                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "attrAssembly":
-                    Seen(ref seen, 1UL << 7);
-                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "memberRef":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    break;
+                case "localCtorIndex":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -4204,10 +4214,12 @@ internal static partial class BirGraphJson
             ArgTypes = field2,
             Args = field3,
             NamedArgs = field4,
-            ConstructorNativeKey = field5,
-            AttrExternal = field6,
-            AttrAssembly = field7,
-            MemberRef = field8,
+            ConstructorDeclarationId = field5,
+            ConstructorNativeKey = field6,
+            AttrExternal = field7,
+            AttrAssembly = field8,
+            MemberRef = field9,
+            LocalCtorIndex = field10,
         };
     }
 

@@ -17,6 +17,10 @@ static partial class TypedAttributeBinding
             attribute.Attr = new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute");
             attribute.AttrAssembly = "System.Runtime";
             attribute.AttrExternal = true;
+            attribute.ConstructorDeclarationId = default;
+            attribute.ConstructorNativeKey = default;
+            attribute.LocalCtorIndex = default;
+            attribute.MemberRef = default;
             attribute.ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Type") };
             // Bind the open TypeDef before generic rendering can substitute
             // the Kotlin classifier. Exact external constructor binding is

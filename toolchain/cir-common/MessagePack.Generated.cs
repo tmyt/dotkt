@@ -1231,6 +1231,7 @@ public static class CirMessagePack
         string? field_attrAssembly = default!;
         MemberRefNode? field_memberRef = default!;
         NamedAttributeArgument[]? field_namedArgs = default!;
+        int? field_localCtorIndex = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -1263,19 +1264,23 @@ public static class CirMessagePack
                     Seen(ref seen, 64UL);
                     field_namedArgs = Read_value38(ref reader);
                     break;
+                case "localCtorIndex":
+                    Seen(ref seen, 128UL);
+                    field_localCtorIndex = Read_value28(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        var value = new AttributeApplication(field_attr, field_argTypes, field_args, field_attrExternal, field_attrAssembly, field_memberRef, field_namedArgs);
+        var value = new AttributeApplication(field_attr, field_argTypes, field_args, field_attrExternal, field_attrAssembly, field_memberRef, field_namedArgs, field_localCtorIndex);
         return value;
     }
 
     private static void Write_cirAttributeApplication(ref MessagePackWriter writer, AttributeApplication node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(3 + ((node.AttrExternal) is null ? 0 : 1) + ((node.AttrAssembly) is null ? 0 : 1) + ((node.MemberRef) is null ? 0 : 1) + ((node.NamedArgs) is null ? 0 : 1));
+        writer.WriteMapHeader(3 + ((node.AttrExternal) is null ? 0 : 1) + ((node.AttrAssembly) is null ? 0 : 1) + ((node.MemberRef) is null ? 0 : 1) + ((node.NamedArgs) is null ? 0 : 1) + ((node.LocalCtorIndex) is null ? 0 : 1));
         writer.Write("attr");
         Write_type(ref writer, node.Attr, depth + 1);
         writer.Write("argTypes");
@@ -1301,6 +1306,11 @@ public static class CirMessagePack
         {
             writer.Write("namedArgs");
             Write_value38(ref writer, child_namedArgs, depth + 1);
+        }
+        if ((node.LocalCtorIndex) is { } child_localCtorIndex)
+        {
+            writer.Write("localCtorIndex");
+            Write_value28(ref writer, child_localCtorIndex, depth + 1);
         }
     }
 

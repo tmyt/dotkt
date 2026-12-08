@@ -36,11 +36,15 @@ public static class AttributeSelfTest
             [new NamedAttributeArgument("field", "Payload", new TypeNode.Array(new TypeNode.Fqn("System.Byte")),
                 new A.BytesValue([42]))]);
         var first = JsonSerializer.Serialize(application, AttributeJson.Options);
+        var local = application with { AttrExternal = null, AttrAssembly = null, MemberRef = null, LocalCtorIndex = 1 };
         var file = new CirFileDeclaration { FileClass = "Attributes", Methods = [], Fields = [], Types = [],
-            AssemblyAttrs = new[] { application } };
-        var binary = CirFileCodec.Decode(CirFileCodec.Encode(file)).AssemblyAttrs.Value[0];
+            AssemblyAttrs = new[] { application, local } };
+        var binaryAttrs = CirFileCodec.Decode(CirFileCodec.Encode(file)).AssemblyAttrs.Value;
+        var binary = binaryAttrs[0];
         if (JsonSerializer.Serialize(binary, AttributeJson.Options) != first)
             throw new Exception("Physical attribute MessagePack changed scalar bits, text, types, arrays or opaque bytes");
+        if (binaryAttrs[1].LocalCtorIndex != 1 || binaryAttrs[1].MemberRef != null)
+            throw new Exception("Physical attribute MessagePack lost the selected local constructor");
         using var document = JsonDocument.Parse(first, BirJson.DocOptions);
         var parsed = document.RootElement.Deserialize<AttributeApplication>(AttributeJson.Options)!;
         var second = JsonSerializer.Serialize(parsed, AttributeJson.Options);
@@ -74,6 +78,7 @@ public static class AttributeSelfTest
         }
         var root = (JsonObject)JsonNode.Parse(first)!;
         Remember("AttributeApplication", root);
+        Remember("AttributeApplication", (JsonObject)JsonNode.Parse(JsonSerializer.Serialize(local, AttributeJson.Options))!);
         Remember("NamedAttributeArgument", (JsonObject)root["namedArgs"]![0]!);
         Walk(root);
         foreach (var (tag, fields) in AttributeWireContract.Properties)

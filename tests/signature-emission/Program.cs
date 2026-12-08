@@ -127,6 +127,32 @@ if (args[0] == "generate")
         ["base"] = new JsonObject { ["t"] = "fqn", ["name"] = "System.Object" },
         ["ctors"] = constructorRows, ["fields"] = new JsonArray(), ["methods"] = new JsonArray(), ["interfaces"] = new JsonArray()
     });
+    var attributeConstructors = new JsonArray();
+    for (var i = 0; i < 2; i++)
+    {
+        var marker = overloads[i]!["params"]![0]!["type"]!["m"]!.DeepClone();
+        attributeConstructors.Add(new JsonObject {
+            ["vis"] = "public", ["params"] = new JsonArray(new JsonObject {
+                ["name"] = "value", ["type"] = new JsonObject {
+                    ["t"] = "mod", ["m"] = marker, ["req"] = false, ["of"] = Named("System.Int32")
+                }
+            }),
+            ["body"] = new JsonArray(), ["baseCtorRef"] = new JsonObject {
+                ["kind"] = "ctor", ["assembly"] = "System.Runtime", ["declaringType"] = Named("System.Attribute"),
+                ["name"] = ".ctor", ["genericArity"] = 0, ["returnType"] = Named("void"),
+                ["callingConvention"] = "instance", ["parameterTypes"] = new JsonArray(),
+            }
+        });
+    }
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "SelectedAttribute", ["kind"] = "class", ["vis"] = "public",
+        ["base"] = Named("System.Attribute"), ["ctors"] = attributeConstructors,
+    });
+    root["assemblyAttrs"] = new JsonArray(new JsonObject {
+        ["attr"] = Named("SelectedAttribute"), ["localCtorIndex"] = 1,
+        ["argTypes"] = new JsonArray(Named("System.Int32")),
+        ["args"] = new JsonArray(new JsonObject { ["a"] = "i32", ["value"] = 42 }),
+    });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "GenericMethods", ["kind"] = "class", ["vis"] = "public", ["typeParams"] = TypeParameters("T"),
         ["base"] = Named("System.Object"), ["ctors"] = new JsonArray(), ["fields"] = new JsonArray(),
@@ -377,6 +403,11 @@ if (constructors.Length != 2
     || !constructors.Select(c => c.GetParameters()[0].GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("Constructor custom modifiers were not preserved");
 foreach (var constructor in constructors) _ = constructor.Invoke([null]);
+var applied = emitted.Assembly.GetCustomAttributesData().Single(a => a.AttributeType.Name == "SelectedAttribute");
+var selectedAttributeConstructor = applied.AttributeType.GetConstructors().OrderBy(c => c.MetadataToken).Last();
+if (applied.Constructor.MetadataToken != selectedAttributeConstructor.MetadataToken
+    || (int)applied.ConstructorArguments.Single().Value! != 42)
+    throw new Exception("Applied attribute lost the selected constructor among modifier-distinct declarations");
 var properties = emitted.GetProperties().Where(p => p.Name == "Selected").ToArray();
 if (properties.Length != 2 || properties.Sum(p => (int)p.GetValue(null)!) != 3
     || !properties.Select(p => p.GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))

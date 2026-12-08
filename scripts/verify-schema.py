@@ -1261,6 +1261,8 @@ class V:
                 # looked complete.
                 if o.get("attrExternal") is True:
                     ref = o.get("memberRef")
+                    if "localCtorIndex" in o:
+                        self.err(f, path, "an applied attribute must not carry two constructor operands")
                     if not isinstance(ref, dict):
                         self.err(f, path, "an external applied attribute must carry the resolved memberRef of the constructor it invokes")
                     else:
@@ -1273,6 +1275,10 @@ class V:
                         declared = o.get("argTypes")
                         if isinstance(declared, list) and len(declared) != len(ref.get("parameterTypes") or []):
                             self.err(f, path, "an applied attribute's memberRef takes a different number of arguments than the application states")
+                elif "attr" in o and "argTypes" in o and "args" in o:
+                    index = o.get("localCtorIndex")
+                    if "memberRef" in o or type(index) is not int or index < 0:
+                        self.err(f, path, "a local applied attribute must carry its selected localCtorIndex")
             if f.endswith(".cir.json"):
                 if o.get("k") == "clrGenericInstance":
                     if o.get("receiverMode") not in ("address", "value"):

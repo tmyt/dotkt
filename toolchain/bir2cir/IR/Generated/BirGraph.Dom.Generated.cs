@@ -1790,10 +1790,12 @@ internal static class BirGraphDom
                 case "argTypes": break;
                 case "args": break;
                 case "namedArgs": break;
+                case "constructorDeclarationId": break;
                 case "constructorNativeKey": break;
                 case "attrExternal": break;
                 case "attrAssembly": break;
                 case "memberRef": break;
+                case "localCtorIndex": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirAttribute at {source.GetPath()}");
             }
         return new BirAttribute
@@ -1803,10 +1805,12 @@ internal static class BirGraphDom
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Args = Field<IBirAttributeValue[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeValue(item0!)).ToArray()),
             NamedArgs = Field<BirAttributeNamedArgument[]>(fields, "namedArgs", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeNamedArgument(item0!)).ToArray()),
+            ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
             AttrExternal = Field<bool>(fields, "attrExternal", value => value!.GetValue<bool>()),
             AttrAssembly = Field<string>(fields, "attrAssembly", value => value!.GetValue<string>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
         };
     }
 

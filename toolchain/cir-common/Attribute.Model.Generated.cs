@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace DotKt.Cir;
 
 [JsonConverter(typeof(AttributeApplicationJsonConverter))]
-public sealed partial record AttributeApplication([property: JsonPropertyName("attr"), JsonConverter(typeof(TypeNodeMetadataConverter))] TypeNode Attr, [property: JsonPropertyName("argTypes")] TypeNode[] ArgTypes, [property: JsonPropertyName("args")] AttributeArgument[] Args, [property: JsonPropertyName("attrExternal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AttrExternal = null, [property: JsonPropertyName("attrAssembly"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AttrAssembly = null, [property: JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MemberRefNode? MemberRef = null, [property: JsonPropertyName("namedArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NamedAttributeArgument[]? NamedArgs = null);
+public sealed partial record AttributeApplication([property: JsonPropertyName("attr"), JsonConverter(typeof(TypeNodeMetadataConverter))] TypeNode Attr, [property: JsonPropertyName("argTypes")] TypeNode[] ArgTypes, [property: JsonPropertyName("args")] AttributeArgument[] Args, [property: JsonPropertyName("attrExternal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AttrExternal = null, [property: JsonPropertyName("attrAssembly"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AttrAssembly = null, [property: JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MemberRefNode? MemberRef = null, [property: JsonPropertyName("namedArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NamedAttributeArgument[]? NamedArgs = null, [property: JsonPropertyName("localCtorIndex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LocalCtorIndex = null);
 
 public sealed partial record NamedAttributeArgument([property: JsonPropertyName("kind")] string Kind, [property: JsonPropertyName("name")] string Name, [property: JsonPropertyName("type"), JsonConverter(typeof(TypeNodeMetadataConverter))] TypeNode Type, [property: JsonPropertyName("value")] AttributeArgument Value);
 
@@ -60,7 +60,7 @@ internal static class AttributeWireContract
 {
     internal static readonly (string Tag, string[] Fields)[] Properties =
     [
-        ("AttributeApplication", ["attr", "argTypes", "args", "attrExternal", "attrAssembly", "memberRef", "namedArgs"]),
+        ("AttributeApplication", ["attr", "argTypes", "args", "attrExternal", "attrAssembly", "memberRef", "namedArgs", "localCtorIndex"]),
         ("NamedAttributeArgument", ["kind", "name", "type", "value"]),
         ("null", ["a"]),
         ("bool", ["a", "value"]),

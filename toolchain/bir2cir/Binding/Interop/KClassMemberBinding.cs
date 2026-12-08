@@ -26,6 +26,7 @@ static class KClassMemberBinding
 
     internal static BirAttribute Identity(string token, string declaration, string name, bool local) => new() {
         Attr = new TypeNode.Fqn(RoundtripMetadata.RuntimeClassifierAttribute),
+        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Type"), new TypeNode.Fqn("System.Type"),
             new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Boolean") },
         Args = new IBirAttributeValue[] {

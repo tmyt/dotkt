@@ -55,6 +55,7 @@ static partial class ClrMemberResolution
         {
             attr.AttrExternal = true;
             attr.MemberRef = BirMemberReference.FromPhysical(selected);
+            attr.ConstructorDeclarationId = default;
             attr.ConstructorNativeKey = default;
             BindAnnotationTypeOperands(attr, constructor);
             var emitted = bindingReferences.PhysicalTwinOf(constructor) ?? constructor;

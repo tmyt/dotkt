@@ -58,56 +58,37 @@ sealed partial class Emitter
             : Array.Empty<NamedAttributeArg>();
         if (a.AttrExternal == true)
         {
+            if (a.LocalCtorIndex != null)
+                throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has two selected constructors");
             var argTypes = a.ArgTypes.Select(MapType).ToArray();
             if (PrimaryFromRef(a.MemberRef) is not ConstructorInfo constructor)
                 throw new InvalidOperationException($"Applied attribute [{attr}] has no resolved constructor");
             return TryAttribute(constructor, argTypes, args, namedArgs, attr);
         }
-        if (!_types.ContainsKey(attr))
-        {
-            Console.Error.WriteLine($"ilemit: skipping custom attribute [{attr}]: type not emitted in this assembly");
-            return null;
-        }
-        var ti = _types[attr];
+        if (a.MemberRef != null || a.LocalCtorIndex is not int index || a.Attr is not TypeNode.Fqn owner
+            || EmittedMemberOwner(owner) is not { } ti)
+            throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has no selected local constructor");
         EnsureCtorsDefined(ti);
-        var declaredArgTypes = a.ArgTypes.Select(SigCanon).ToArray();
-        var hits = new List<(ConstructorInfo ctor, Type[] parameterTypes)>();
-        for (int i = 0; i < ti.Ctors.Count; i++)
-        {
-            var ps = ti.CtorDefs[i].Params;
-            if (ps.Length != declaredArgTypes.Length) continue;
-            var parameterNodes = ps.Select(p => p.Type).ToArray();
-            if (!parameterNodes.Select(SigCanon).SequenceEqual(declaredArgTypes)) continue;
-            hits.Add((ti.Ctors[i], parameterNodes.Select(MapType).ToArray()));
-        }
-        if (hits.Count == 0)
-            return TryAttribute(null, Array.Empty<Type>(), args, namedArgs, attr);
-        if (hits.Count > 1)
-            throw new InvalidOperationException($"Attribute constructor {attr}[{string.Join(",", declaredArgTypes)}] links {hits.Count} declarations");
-        return TryAttribute(hits[0].ctor, hits[0].parameterTypes, args, namedArgs, attr);
+        var selected = LinkLocalCtor(ti, index);
+        return TryAttribute(selected, ti.CtorDefs[index].Params.Select(parameter => MapSignatureSlot(parameter.Type).Type).ToArray(),
+            args, namedArgs, attr);
     }
 
-    // Stamp each CIR `attrs` entry of a field/property/return-parameter decl onto its builder — the SAME generic
-    // BuildAttribute path the type/method/param sites use. Skips an attr whose type is neither `attrExternal`-flagged nor
-    // emitted in this assembly (BuildAttribute would KeyNotFound) — the CLR layer decides what is encodable. bir2cir (RoundtripMetadata)
-    // folds the round-trip metadata (member and slot metadata, Nullable, etc.) into these arrays;
-    // ilemit only STAMPS. `set` is FieldBuilder/PropertyBuilder/ParameterBuilder.SetCustomAttribute.
+    // The lowering stage has already admitted the attributes and selected
+    // their constructors. Only the encoding of the selected operands can fail.
     void StampMemberAttrs(Action<ConstructorInfo, byte[]> set, OptionalField<AttributeApplication[]> attributes)
     {
         foreach (var a in attributes.OrEmpty())
         {
-            var an = (a.Attr as TypeNode.Fqn)?.Name;
-            if (a.AttrExternal != true && !_types.ContainsKey(an)) continue;
             var encoded = BuildAttribute(a); if (encoded != null) set(encoded.Constructor, encoded.Blob);
         }
     }
 
-    EncodedAttribute? TryAttribute(ConstructorInfo? ctor, Type[] parameterTypes, object[] args,
+    EncodedAttribute? TryAttribute(ConstructorInfo ctor, Type[] parameterTypes, object[] args,
         NamedAttributeArg[] namedArgs, string attr)
     {
         try
         {
-            if (ctor == null) throw new ArgumentException("attribute constructor was not found");
             if (parameterTypes.Length != args.Length) throw new ArgumentException("attribute argument count does not match constructor");
             return new EncodedAttribute(ctor, EncodeAttributeBlob(parameterTypes, args, namedArgs, _mod));
         }
@@ -407,16 +388,8 @@ sealed partial class Emitter
                 // member-lookup-residual: metadata the output format obliges: an attribute the emitter stamps to DESCRIBE the assembly, not a call any program makes
                 Bcl("System.ParamArrayAttribute").GetConstructor(Type.EmptyTypes), Array.Empty<Type>());
             if (hasDefault) pb.SetConstant(ConstArgValue(p.Default.Value));
-            // Apply each param attribute whose type this assembly can encode (an in-assembly emitted type, or an
-            // `attrExternal`-flagged referenced type); an attr referencing a type not in `_types` is skipped (BuildAttribute
-            // would KeyNotFound) — the same "the CLR layer decides what is encodable" policy the method-level path uses.
             if (hasAttrs)
-                foreach (var a in pattrs)
-                {
-                    var an = (a.Attr as TypeNode.Fqn)?.Name;
-                    if (a.AttrExternal != true && !_types.ContainsKey(an)) continue;
-                    var encoded = BuildAttribute(a); if (encoded != null) pb.SetCustomAttribute(encoded.Constructor, encoded.Blob);
-                }
+                StampMemberAttrs(pb.SetCustomAttribute, p.Attrs);
             i++;
         }
     }

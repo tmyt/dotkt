@@ -52,6 +52,7 @@ public static class AttributeJson
         string? assembly = null;
         MemberRefNode? member = null;
         NamedAttributeArgument[]? named = null;
+        int? localCtorIndex = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             if (reader.TokenType != JsonTokenType.PropertyName) throw new JsonException();
@@ -66,13 +67,14 @@ public static class AttributeJson
                 case "attrAssembly": assembly = reader.GetString(); break;
                 case "memberRef": member = JsonSerializer.Deserialize<MemberRefNode>(ref reader, Options); break;
                 case "namedArgs": named = JsonSerializer.Deserialize<NamedAttributeArgument[]>(ref reader, Options); break;
+                case "localCtorIndex": localCtorIndex = reader.GetInt32(); break;
                 default: throw new JsonException();
             }
         }
         if (reader.TokenType != JsonTokenType.EndObject) throw new JsonException();
         member?.Validate();
         return new AttributeApplication(attr ?? throw new JsonException(), argTypes ?? throw new JsonException(),
-            args ?? throw new JsonException(), external, assembly, member, named);
+            args ?? throw new JsonException(), external, assembly, member, named, localCtorIndex);
     }
 
     public static void Write(Utf8JsonWriter writer, AttributeApplication attribute)
@@ -96,6 +98,7 @@ public static class AttributeJson
             writer.WritePropertyName("namedArgs");
             JsonSerializer.Serialize(writer, named, Options);
         }
+        if (attribute.LocalCtorIndex is int index) writer.WriteNumber("localCtorIndex", index);
         writer.WriteEndObject();
     }
 }

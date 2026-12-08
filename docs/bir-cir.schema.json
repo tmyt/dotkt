@@ -650,12 +650,14 @@
     },
     "birAttribute": {
       "type": "object", "x-dotkt-model": { "name": "BirAttribute", "domain": "birCoreValues", "loweringProperties": {
-        "attrExternal": { "type": "boolean" }, "attrAssembly": { "type": "string" }, "memberRef": { "$ref": "#/$defs/memberRef" }
+        "attrExternal": { "type": "boolean" }, "attrAssembly": { "type": "string" }, "memberRef": { "$ref": "#/$defs/memberRef" },
+        "localCtorIndex": { "type": "integer" }
       } },
       "properties": {
         "attr": { "$ref": "#/$defs/type" }, "attrClr": { "type": "boolean" },
         "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "namedArgs": { "type": "array", "items": { "$ref": "#/$defs/birAttributeNamedArgument" } },
+        "constructorDeclarationId": { "type": "string", "description": "Kotlin declaration identity of the selected attribute constructor." },
         "constructorNativeKey": { "type": "string", "description": "Native declaration identity of the constructor selected for a projected CLR annotation application." }
       },
       "required": ["attr", "argTypes", "args"], "additionalProperties": false
@@ -3297,9 +3299,11 @@
         "attrExternal": { "type": "boolean" },
         "attrAssembly": { "type": "string" },
         "memberRef": { "$ref": "#/$defs/memberRef" },
-        "namedArgs": { "type": "array", "items": { "$ref": "#/$defs/cirNamedAttributeArgument" } }
+        "namedArgs": { "type": "array", "items": { "$ref": "#/$defs/cirNamedAttributeArgument" } },
+        "localCtorIndex": { "type": "integer" }
       },
       "required": ["attr", "argTypes", "args"],
+      "oneOf": [{ "required": ["memberRef"] }, { "required": ["localCtorIndex"] }],
       "additionalProperties": false
     },
     "cirNamedAttributeArgument": {

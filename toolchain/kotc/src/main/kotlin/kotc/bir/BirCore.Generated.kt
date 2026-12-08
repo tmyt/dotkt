@@ -1667,6 +1667,7 @@ data class BirAttribute(
     val args: List<BirExpression>,
     val attrClr: Boolean? = null,
     val namedArgs: List<BirAttributeNamedArgument>? = null,
+    val constructorDeclarationId: String? = null,
     val constructorNativeKey: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -1700,6 +1701,10 @@ data class BirAttribute(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        constructorDeclarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"constructorDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
         }
         constructorNativeKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"constructorNativeKey\":")

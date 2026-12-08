@@ -26,6 +26,7 @@ static class DefaultBirCarrier
     internal static BirAttribute Create(int index, BirGraphValue body) => new()
     {
         Attr = new TypeNode.Fqn(AttributeName),
+        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.String"),
             new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
         Args = new IBirAttributeValue[] {
