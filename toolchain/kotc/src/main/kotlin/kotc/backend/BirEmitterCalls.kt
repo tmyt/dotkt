@@ -1280,11 +1280,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val propKind = if (isSetter) "set" else "get"
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
 				staticProperty.name.asString(), propKind)?.let(::birType)
+				?: enumUseType(staticOwner.defaultType)
 				?: importedTypeHead(staticOwner) ?: TypeNode.Fqn(typeName(staticOwner))
 			if (!isSetter && isClrEventProperty(staticProperty))
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
 					memberVisibility = eventVisibilityFact(staticProperty))
-			val ret = if (isSetter) null else birType(call.type)
+			val ret = if (isSetter) null else staticEnumPropertyResult(selectedOwner, call.type, birType(call.type))
 			// A property whose storage IS its user-visible member — `const`, `@ClrField` — emits no
 			// accessor at all (the declaration side gates on the same [fieldRoutedProperty] rule), so its access is
 			// the storage itself. Emitting an accessor call here named a `get_`/`set_` slot that does not exist.
@@ -2324,7 +2325,7 @@ internal fun BirEmitter.typeArguments(call: IrCall): List<TypeNode>? {
 	// TYPE_ARG entries. Gating on the wrapper declaration therefore silently dropped method instantiation facts.
 	val args = call.typeArguments
 	if (args.isEmpty() || args.any { it == null }) return null
-	return args.map { birType(it!!) }
+	return args.filterNotNull().map { enumUseType(it) ?: birType(it) }
 }
 
 /** The `byref(x)` marker intrinsic wrapping an arg -> the inner lvalue `x`; else null. Matched by FULL name

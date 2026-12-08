@@ -1614,7 +1614,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	}
 	val memberOwner: TypeNode = when {
 		staticProperty -> kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, name, "get")
-			?.let(::birType) ?: TypeNode.Fqn(staticPropertyOwner!!)
+			?.let(::birType) ?: declClass?.defaultType?.let(::enumUseType) ?: TypeNode.Fqn(staticPropertyOwner!!)
 		fieldBacked && !hasExtRecv && (bound || unbound) -> {
 			val receiverType = if (bound) boundRecv!!.type else
 				((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
@@ -1700,7 +1700,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		val fn = if (isSetter) setterFn!! else getterFn
 		val args = listOfNotNull(valueArg)
 		val argTypes = if (isSetter) listOf(vType) else emptyList()
-		val ret = if (isSetter) TypeNode.Fqn("kotlin.Unit") else vType
+		val ret = if (isSetter) TypeNode.Fqn("kotlin.Unit") else staticEnumPropertyResult(owner, getterFn.returnType, vType)
 		return BirCallStatic(ownerType = owner, method = name, prop = kind, argTypes = argTypes,
 			ret = ret, args = args, declarationId = declarationIdForPhysicalAllocation(fn))
 	}
