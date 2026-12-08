@@ -17,8 +17,8 @@ static partial class TypedPhysicalValueCoercion
             if (collectionElementView == null)
             {
                 TypeNode[] signature = [RawEnumerable];
-                if (References == null || !References.TryResolveStaticMemberSignature(owner, "Cast", 1, true, signature, null,
-                        out _, out var method, out var declaring))
+                if (References == null || !References.TryResolveStaticMemberSignature(new TypeNode.Fqn(owner), "Cast", 1, true, signature,
+                        out var method, out var declaring))
                     throw new InvalidOperationException("Missing CLR collection element conversion");
                 collectionElementView = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, References, method, "method", declaring, null));
             }

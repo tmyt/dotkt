@@ -53,6 +53,18 @@ static partial class DeclarationIdentityBinding
             if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate)
                 || !node.DeclarationIdentityFact.HasValue) return node;
             var id = node.DeclarationIdentityFact.Value;
+            // A compiler-owned physical ID already has a scoped owner. Leave
+            // the selected MethodDef to the exact CLR operand binder instead
+            // of looking it up in the Kotlin declaration surface.
+            var owner = node switch {
+                BirCallInstance call => call.OwnerType.OrDefault(),
+                BirCallStatic call => call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(),
+                BirConstrainedCall call => call.Iface.OrDefault(),
+                BirNewDelegate call => call.CalleeOwner.OrDefault(),
+                BirNewBoundDelegate call => call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(),
+                _ => null,
+            };
+            if (owner is TypeNode.Fqn scoped && refs.HasPublishedMethodDefinition(scoped, id)) return node;
             var kind = ((BirGraphNode)node).Tag;
             var context = node is BirCallStatic read && SuspendColdLowering.IsCoroutineContextRead(kind,
                 read.PropertyName.OrDefault(), read.PropertyAccessor.OrDefault(), read.Method.OrDefault(), read.Prop.OrDefault(),
@@ -82,8 +94,8 @@ static partial class DeclarationIdentityBinding
             switch (node)
             {
                 case BirCallStatic call:
-                    var owner = refs.SelectedReferenceMemberOwner(id);
-                    call.Method = plan.Name; call.Owner = owner; call.CalleeOwner = owner;
+                    var selectedOwner = refs.SelectedReferenceMemberOwner(id);
+                    call.Method = plan.Name; call.Owner = selectedOwner; call.CalleeOwner = selectedOwner;
                     call.Prop = default; call.DeclarationReferencedFactory = default;
                     if (consumeIdentity) call.DeclarationId = default;
                     break;

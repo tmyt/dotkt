@@ -82,8 +82,8 @@ static partial class TypedPhysicalValueCoercion
             var handle = new TypeNode.Fqn("System.RuntimeTypeHandle");
             TypeNode[] parameters = [new TypeNode.ByRef(byteType), handle];
             const string runtime = "System.Runtime.CompilerServices.RuntimeHelpers";
-            if (!index.References.TryResolveStaticMemberSignature(runtime, "Box", 0, true, parameters, null,
-                    out _, out var method, out var declaring))
+            if (!index.References.TryResolveStaticMemberSignature(new TypeNode.Fqn(runtime), "Box", 0, true, parameters,
+                    out var method, out var declaring))
                 throw new InvalidOperationException("bir2cir: missing RuntimeHelpers.Box(ref byte, RuntimeTypeHandle)");
             var box = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, index.References, method, "method", declaring, null));
             IBirExpression Location() => saved is BirByRefLoad load ? load.Ptr.OrDefault() ?? new BirLocal { Name = load.Local }

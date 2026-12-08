@@ -65,7 +65,7 @@ assert slot["vis"] == "public" and slot["ret"] == {"t": "fqn", "name": "System.O
 assert [p["type"] for p in slot["params"]] == [storage]
 selected, = [node for node in objects(root) if node.get("k") == "callInstance"
              and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
-assert selected["sig"] == [storage] and selected["ret"] == slot["ret"]
+assert selected["sig"] == [referenced_storage] and selected["ret"] == slot["ret"]
 assert selected["memberRef"]["assembly"] == "RoundtripProducer"
 assert selected["memberRef"]["declaringType"] == {"t": "fqn", "name": carrier["name"]}
 assert selected["memberRef"]["parameterTypes"] == [referenced_storage]

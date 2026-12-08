@@ -67,7 +67,7 @@ static partial class SuspendColdLowering
 
         void PublishInheritedSuspendEntries(BirFunctionDeclaration task, BirFunctionDeclaration cold)
         {
-            if (_declarationId != null || !_m.FakeOverride.OrDefault()) return;
+            if (_declarationId != null || task.RoundtripDeclarationIdentity.HasValue || !_m.FakeOverride.OrDefault()) return;
             // Publish the physical pair without making the inherited projection
             // a source declaration participating in local override binding.
             var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
@@ -174,6 +174,10 @@ static partial class SuspendColdLowering
         void CarryPhysicalSlotFacts(BirFunctionDeclaration method, bool coldEntry)
         {
             method.ExistentialCallable = _m.ExistentialCallable;
+            // A published synthetic MethodDef has no source ID to copy. Its
+            // two physical entries still belong to the same selected slot.
+            if (_declarationId == null && _m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } published)
+                RoundtripMetadata.PublishPhysicalMethodDefinition(method, coldEntry ? published + "|cold" : published);
             if (_m.MaterialFrameOrigin is { } origin) method.MaterialFrameOrigin = coldEntry ? origin + "|cold" : origin;
             // Generated forwarding methods carry physical slot IDs rather than FIR
             // override markers. Both entries must implement their corresponding slots.

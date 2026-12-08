@@ -122,7 +122,7 @@ private class ReferencedGenericDefaultPropertyWithFunctionCollision :
     ReferencedGenericDefaultPropertySlot<String> {
     override fun defaultValue(): String = "generic-default"
     fun get_value(): String = "generic-function"
-    fun set_value(next: String) {}
+    fun set_value(next: String) { check(next == "generic-function") }
 }
 
 private open class CovariantDefaultPropertyFunctionCollision {
@@ -196,6 +196,8 @@ class RoundtripSurfaceTests {
         val genericImplementation = ReferencedGenericDefaultPropertyWithFunctionCollision()
         val genericProperty: RoundtripPropertyInterop.IGenericPropertySlot<String> = genericImplementation
         ClassicAssert.AreEqual("generic-default", genericProperty.value)
+        genericProperty.value = "generic-property"
+        genericImplementation.set_value("generic-function")
         ClassicAssert.AreEqual("generic-function", genericImplementation.get_value())
 
         val covariantImplementation = ReferencedCovariantDefaultPropertyWithFunctionCollision()
