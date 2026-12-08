@@ -61,6 +61,7 @@ import System.Collections.Generic.List as ClrList
 import GenericValueInterop.IProjectedMark
 import GenericValueInterop.INestedMarkedRecord
 import GenericValueInterop.INestedMarkedSlot
+import GenericValueInterop.IReadOnlyMarkedSlot
 import GenericValueInterop.IPrimaryMarkedSlot
 import GenericValueInterop.IMaterialMarkedSlot
 import GenericValueInterop.IMarkedTag
@@ -312,6 +313,19 @@ class ConstrainedNullableBoundTests {
         fun witness() = NativeBoxApi.JointInterfaceWitness<A>()
     }
     private open class ExactStream : MemoryStream(), IProjectedMark
+    private class ReadOnlySlot<A, B : A>(private val item: B) : IReadOnlyMarkedSlot<A, A, NativeConstraintBox<A>>
+        where A : MemoryStream, A : IProjectedMark {
+        override fun Read(value: A, target: ClrRef<A>, marker: ClrRef<A>): A {
+            check(value === item && marker.value !== value)
+            target.value = value
+            check(marker.value === value)
+            return value
+        }
+        fun dispatch(other: A): Boolean = NativeBoxApi.DispatchReadOnly<A, NativeConstraintBox<A>>(this, item, other)
+    }
+    private class ReadOnlySlotFactory<A> where A : MemoryStream, A : IProjectedMark {
+        fun make(value: A) = ReadOnlySlot<A, A>(value)
+    }
     private class JointTag<T> : GenericValueInterop.IJointTag<T>
         where T : MemoryStream, T : GenericValueInterop.ILeftMark, T : GenericValueInterop.IRightMark {
         fun explicit(item: MarkedStream<*>) = NativeBoxApi.RightWitness<MarkedStream<*>, T>(item)
@@ -635,6 +649,8 @@ class ConstrainedNullableBoundTests {
         check(NativeBoxApi.HasRecordTag<MarkedStream<*>>(TagFactory<MarkedStream<*>>().tag()))
         check(NativeBoxApi.DispatchNestedRecord<MarkedStream<*>>(TagFactory<MarkedStream<*>>().nestedRecord()))
         check(NativeBoxApi.DispatchNestedSlot<MarkedStream<*>>(TagFactory<MarkedStream<*>>().nestedSlot(first), first, first))
+        check(ReadOnlySlot<ExactStream, ExactStream>(ExactStream()).dispatch(ExactStream()))
+        check(ReadOnlySlotFactory<SharedBaseStream<*>>().make(SharedBaseStream<Int>()).dispatch(SharedBaseStream<String>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(NativeTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(NativeTag<PartialStream<String,*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(IndependentNativeTag<MarkedStream<Long>,MarkedStream<*>>()))

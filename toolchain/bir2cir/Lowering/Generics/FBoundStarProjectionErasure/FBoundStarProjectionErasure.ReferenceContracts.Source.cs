@@ -8,10 +8,7 @@ static partial class FBoundStarProjectionErasure
     static SourceReferenceContract CreateReferenceContractSource(Owner owner, BirParameter[] originals,
         OptionalField<string> declaration, BirFunctionDeclaration slot, CarrierRealizationContext context)
     {
-        var dependencies = new HashSet<int>();
-        foreach (var parameter in originals)
-            if (SignatureValueTypes.Of(parameter.Type.OrDefault()) is TypeNode.ByRef reference)
-                VisitSourceReferenceVariables(reference.Of, dependencies);
+        var dependencies = SourceReferenceOwnerSlots(originals);
         if (dependencies.Count == 0) return null;
         var ownerParameters = context.Definition(owner).TypeParams.OrEmpty();
         var indices = dependencies.OrderBy(index => index).ToArray();
@@ -130,6 +127,15 @@ static partial class FBoundStarProjectionErasure
                 if (original[index].FunctionSignatureType.HasValue)
                     projected[index].FunctionSignatureType = BirGraphValue.CopyType(original[index].FunctionSignatureType.Value);
             }
+    }
+
+    static HashSet<int> SourceReferenceOwnerSlots(IEnumerable<BirParameter> parameters)
+    {
+        var result = new HashSet<int>();
+        foreach (var parameter in parameters)
+            if (SignatureValueTypes.Of(parameter.Type.OrDefault()) is TypeNode.ByRef reference)
+                VisitSourceReferenceVariables(reference.Of, result);
+        return result;
     }
 
     static void VisitSourceReferenceVariables(TypeNode type, HashSet<int> result) =>
