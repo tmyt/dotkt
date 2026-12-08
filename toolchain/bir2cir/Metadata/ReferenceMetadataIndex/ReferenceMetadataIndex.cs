@@ -148,6 +148,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         DeclarationFamilyOf(MemberBinding binding) =>
         (binding.Owner, binding.DeclarationSourceName, binding.MethodArity, binding.IsStatic, binding.ParamCount);
 
+    internal string SelectedSourceMemberName(string id, string owner) =>
+        _declarationById.TryGetValue(id, out var binding) && binding.Owner == owner
+            ? binding.SourcePropertyName ?? binding.DeclarationSourceName ?? binding.SourceMethodName ?? binding.Name
+            : null;
+
     internal TypeNode[] DeclarationSourceParameters(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
@@ -392,6 +397,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal ConstructorInfo SelectConstructorDeclaration(IEnumerable<ConstructorInfo> constructors, string identity) =>
         SelectDeclarationTwin(constructors, ReadMethodDefinitionId, identity);
+
+    internal MethodInfo SelectMethodDeclaration(Type owner, string identity) =>
+        SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags), ReadMethodDefinitionId, identity);
 
     public bool TryDeclarationIdentity(
         string id,

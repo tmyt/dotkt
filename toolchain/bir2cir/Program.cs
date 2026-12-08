@@ -504,7 +504,7 @@ sealed class Pipeline
         var localPropertyDeclarations = MemberCallSubstitution.CollectLocalPropertyAccessors(captured);
         genericRepresentations.PrepareSourceLocations(captured);
         var ownership = TypeOwnershipLowering.PrepareOwnershipFacts(captured);
-        TypedCharSequenceIdentity.ApplyAll(captured);
+        TypedCharSequenceIdentity.ApplyAll(captured, refs);
         var forwardedEvents = ClrEventSubscriptionBinding.CollectForwardedOwners(captured);
         var inventory = new TypedModuleInventory(captured);
         // Current local declarations, including file facades, shadow referenced
@@ -582,7 +582,7 @@ sealed class Pipeline
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }
-        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild);
+        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild, references: refs);
         // Published inline bodies retain the selected protocol. Bind its
         // cursor only once the executing type/method owns its actual frame,
         // including captured generic slots moved into a SAM or closure owner.

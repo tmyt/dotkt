@@ -71,7 +71,8 @@ static partial class InheritedMemberOwnerBinding
         var types = file.Types.Value; var methods = baseDefinition.Methods.Value; var body = use.Body.Value;
         ApplyAll(new[] { file }, refs);
         Require(idCall.OwnerType.Value == baseText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any })
-            && idCall.Ret.Value == text && !idCall.Sty.IsPresent && idCall.Virtual.Value,
+            && idCall.Ret.Value == text && !idCall.Sty.IsPresent && idCall.Virtual.Value
+            && idCall.LocalMethodDefinition != null && ReferenceEquals(idCall.LocalMethodDefinition, baseMethod.LocalMethodDefinition),
             "selected local ID did not bind current ABI/constructed result/dispatch");
         Require(propertyCall.OwnerType.Value == baseText && propertyCall.Virtual.Value && propertyCall.Ret.Value == text
             && propertyCall.Prop.Value == "get" && propertyCall.Method.Value == "slot"
@@ -102,6 +103,7 @@ static partial class InheritedMemberOwnerBinding
         var oldBase = new BirClassDefinition { Name = "owner.Base", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Method("read", text) } };
         var old = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { oldBase } };
+        idCall.LocalMethodDefinition = null;
         idCall.OwnerType = derivedText; idCall.Sig = new TypeNode[] { any };
         ApplyAll(new[] { old, file }, refs);
         Require(idCall.Sig.Value.SequenceEqual(new TypeNode[] { any }) && idCall.OwnerType.Value == baseText,
@@ -110,9 +112,11 @@ static partial class InheritedMemberOwnerBinding
         var duplicate = Method("unrelated"); duplicate.DeclarationId = "base-read";
         var duplicateType = new BirClassDefinition { Name = "owner.Unrelated", Kind = "class", Methods = new[] { duplicate } };
         file.Types = types.Concat(new IBirTypeDeclaration[] { duplicateType }).ToArray();
+        idCall.LocalMethodDefinition = null;
         idCall.OwnerType = derivedText; idCall.Sig = new TypeNode[] { any };
         ApplyAll(new[] { file }, refs);
-        Require(idCall.OwnerType.Value == derivedText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any }),
+        Require(idCall.OwnerType.Value == derivedText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any })
+            && idCall.LocalMethodDefinition != null && ReferenceEquals(idCall.LocalMethodDefinition, own.LocalMethodDefinition),
             "duplicate declaration identity overrode the current exact own slot");
 
         TestSuperAndOverrideClosure();
@@ -159,8 +163,9 @@ static partial class InheritedMemberOwnerBinding
                 root, iface, middle, abstractOwner, far, near, receiverOwner, other, diamond, externalOwner, selectedClass, childClass } };
             ApplyAll(new[] { graph }, refs);
             Require(super.OwnerType.Value == new TypeNode.Fqn("hierarchy.Root") && super.Virtual.HasValue && !super.Virtual.Value
+                && super.LocalMethodDefinition != null && ReferenceEquals(super.LocalMethodDefinition, rootMethod.LocalMethodDefinition)
                 && interfaceSuper.OwnerType.Value == new TypeNode.Fqn("hierarchy.Contract")
-                && !interfaceSuper.Virtual.IsPresent && ownCall.OwnerType.Value == new TypeNode.Fqn("hierarchy.Abstract")
+                && !interfaceSuper.Virtual.OrDefault() && ownCall.OwnerType.Value == new TypeNode.Fqn("hierarchy.Abstract")
                 && nearest.OwnerType.Value == new TypeNode.Fqn("hierarchy.Near") && nearest.Virtual.Value
                 && ambiguous.OwnerType.Value == new TypeNode.Fqn("hierarchy.Diamond") && !ambiguous.Virtual.IsPresent
                 && noSig.Virtual.Value && !noSig.Sig.IsPresent && external.OwnerType.Value == any && external.Virtual.Value,

@@ -791,6 +791,7 @@ sealed partial class ProjectedCallableEntries
             Sig = implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
             Args = exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray() };
         if (member != null) call.MemberRef = member;
+        else call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(implementation);
         var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(implementation.Ret.Value, ownerType.Args ?? [], arguments);
         var adapted = adaptResult ? StringCharSequenceBridge.AdaptPhysicalSlotReturn(call, result, exact.Ret.Value) : null;
         if (adapted != null) call.Ret = result;
