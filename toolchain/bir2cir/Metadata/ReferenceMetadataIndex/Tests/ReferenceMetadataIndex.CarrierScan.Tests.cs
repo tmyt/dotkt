@@ -203,6 +203,7 @@ sealed partial class ReferenceMetadataIndex
                 typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
                 subjectClassConstraint: "Exception"));
             using var index = Build([typeof(object).Assembly.Location, first, second, kotlinFile]);
+            CapturedGenericInvocation.ScopedFixedFactsSelfTest(index);
             var variable = new TypeNode.Tv("type", 0);
             var unscoped = new TypeNode.Fqn(owner, [variable]);
             var covariant = unscoped with { Assembly = "VarianceCovariant" };
