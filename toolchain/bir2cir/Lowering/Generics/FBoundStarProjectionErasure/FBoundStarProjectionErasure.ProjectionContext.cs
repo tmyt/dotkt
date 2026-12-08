@@ -42,7 +42,7 @@ static partial class FBoundStarProjectionErasure
             ProjectionDeclaration Read(string name)
             {
                 if (preparation.Bindings.SourceDefinitions.TryGetValue(name, out var current))
-                    return ReadSource(AliasDeclarationTransitions.ReadLogicalHeaderFacts((IBirTypeDeclaration)current.Source));
+                    return ReadSource(LogicalHeader((IBirTypeDeclaration)current.Source, aliases));
                 return aliases != null && aliases.TryRetiredLogicalHeader(name, out var retired) ? ReadSource(retired) : null;
             }
             return new(preparation, demand.Owners, references, demand.Values, demand.NativeProofs,
@@ -77,9 +77,13 @@ static partial class FBoundStarProjectionErasure
         {
             var original = ForSource(realization.Demand, realization.References, aliases);
             return name => current.Definitions.TryGetValue(name, out var actual)
-                ? ReadSource(AliasDeclarationTransitions.ReadLogicalHeaderFacts(actual))
+                ? ReadSource(LogicalHeader(actual, aliases))
                 : original.LocalDeclaration(name);
         }
+
+        static AliasDeclarationTransitions.LogicalHeaderFacts LogicalHeader(IBirTypeDeclaration occurrence,
+            AliasDeclarationTransitions aliases) => aliases?.ReadSelectedLogicalHeader(occurrence)
+                ?? AliasDeclarationTransitions.ReadLogicalHeaderFacts(occurrence);
 
         static ProjectionDeclaration ReadSource(AliasDeclarationTransitions.LogicalHeaderFacts header) => new(
             header.Kind.OrDefault(), IsSourceGeneric(header), header.NamedLocal,
