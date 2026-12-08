@@ -633,13 +633,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
 
         var selected = matches[0];
-        // Validation consumes the selected MethodDef's signature blob, not
-        // reflection's value types, which cannot express its custom modifiers.
+        // Link with the selected MethodDef's complete signature. A call can
+        // also state only a value type, which carries no signature modifiers.
         var selectedSignature = LinkMethodSignature(selected, required: true).Parameters;
+        TypeNode[] selectedValues = null;
+        TypeNode[] Values() => selectedValues ??= selected.GetParameters()
+            .Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray();
         bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
             ClrMemberResolution.SelectedPhysicalSlotKey(declarationSlot, this, linkedDefinition: true)
                 == ClrMemberResolution.SelectedPhysicalSlotKey(useSlot, this, linkedDefinition: true)
             || DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
+        bool ValueSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
+            TypeNodeDataEquality.Equal(useSlot, SignatureValueTypes.Of(useSlot))
+                && PhysicalSlotMatches(declarationSlot, useSlot);
+        bool SelectedSlotMatches(int index) => PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index])
+            || ValueSlotMatches(Values()[index], completedCallSignature[index]);
         // A scalar identity already resolves a sole declaration completely. Parameter-shape validation is needed
         // only where a same-source-name declaration family actually has a sibling of the same callable shape; that
         // is the boundary at which falling back to structural overload selection could bind the wrong MethodDef.
@@ -651,7 +659,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // still validate in the exact physical frame; do not turn different generic positions into wildcards.
         var physicalMatches = selectedSignature.All(type => type != null)
             && selectedSignature.Select((type, index) =>
-                PhysicalSlotMatches(type, completedCallSignature[index])
+                SelectedSlotMatches(index)
                 || IsExistentialValueParameter(type)
                     && SemanticDeclarationDescribesCall(type, completedCallSignature[index])).All(matchesCall => matchesCall);
         // A super call can carry the selected declaration's constructed signature rather than its open
@@ -660,7 +668,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!physicalMatches && selectedSignature.All(type => type != null)
             && ClrMemberReferences.DeclaringTypeRef(this, localTypes, selected, callOwner, ownerArguments) is TypeNode.Fqn constructed)
             physicalMatches = ConstructedDeclarationDescribesCall(selectedSignature, completedCallSignature,
-                constructed.Args ?? Array.Empty<TypeNode>(), PhysicalSlotMatches);
+                constructed.Args ?? Array.Empty<TypeNode>(), PhysicalSlotMatches)
+                || ConstructedDeclarationDescribesCall(Values(), completedCallSignature,
+                    constructed.Args ?? Array.Empty<TypeNode>(), ValueSlotMatches);
         // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
         // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
         // validator for this physical call shape.
@@ -681,8 +691,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var parameterCarriersMatch = binding.KotlinParameterTypes?.Length == callSignature.Count
             && binding.KotlinParameterTypes.Select((type, index) =>
                 SemanticDeclarationDescribesCall(type, callSignature[index])
-                || selectedSignature[index] != null
-                    && PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index]))
+                || selectedSignature[index] != null && SelectedSlotMatches(index))
                 .All(matchesCall => matchesCall);
         var signatureMatches = !requiresParameterValidation || semanticMatches || physicalMatches || parameterCarriersMatch;
         if (selectedSignature.Any(type => type == null) || !signatureMatches)

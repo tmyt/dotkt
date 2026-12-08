@@ -379,6 +379,10 @@ sealed partial class ReferenceMetadataIndex
                 foreach (var parameter in new[] { argument.MakeArrayType(), typeof(string) })
                     owner.DefineMethod("Select", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [parameter])
                         .GetILGenerator().Emit(OpCodes.Ret);
+                foreach (var discriminator in new[] { typeof(Action<int>), typeof(Action<string>) })
+                    owner.DefineMethod("Callback", MethodAttributes.Public | MethodAttributes.Static, CallingConventions.Standard,
+                        typeof(void), null, null, [typeof(Func<object, object>)], null, [[discriminator]])
+                        .GetILGenerator().Emit(OpCodes.Ret);
                 owner.CreateType();
             }
             var path = Path.Combine(directory.FullName, name + ".dll");
@@ -406,6 +410,27 @@ sealed partial class ReferenceMetadataIndex
                 [Parameter(scope)], owner, null, out _, out _, out _, out _);
             if (!Accepts(first) || Accepts(second))
                 throw new InvalidOperationException("Selected MethodDef validation lost the array element's declaring assembly");
+
+            var callbacks = owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(method => method.Name == "Callback").ToArray();
+            var callback = callbacks.Single(method => index.LinkMethodSignature(method, required: true).Parameters[0]
+                is TypeNode.Mod { M: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Int32" }] } });
+            var sibling = callbacks.Single(method => method.MetadataToken != callback.MetadataToken);
+            const string callbackId = "selected-callback";
+            var callbackBinding = binding with { Name = callback.Name, DeclarationSourceName = callback.Name,
+                MetadataToken = callback.MetadataToken, DeclarationId = callbackId,
+                DeclarationSemanticParams = [new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), [new TypeNode.Fqn("kotlin.Int")])] };
+            index._declarationById.Add(callbackId, callbackBinding);
+            index._declarationFamilyCounts.Add(DeclarationFamilyOf(callbackBinding), 2);
+            var exact = index.LinkMethodSignature(callback, required: true).Parameters[0];
+            var other = index.LinkMethodSignature(sibling, required: true).Parameters[0];
+            var value = new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"), [new TypeNode.Fqn("System.Object")]);
+            bool SelectsCallback(TypeNode use) => index.TryDeclarationIdentityMethod(null, callbackId, 0, true,
+                [use], owner, null, out var signature, out var linked, out _, out _)
+                && linked.MetadataToken == callback.MetadataToken && TypeNodeDataEquality.Equal(signature[0], exact);
+            if (!SelectsCallback(exact) || !SelectsCallback(value) || SelectsCallback(other)
+                || SelectsCallback(value with { Params = [new TypeNode.Fqn("System.String")] }))
+                throw new InvalidOperationException("Selected MethodDef validation confused a value slot with its modified declaration signature");
         }
         finally { directory.Delete(recursive: true); }
     }

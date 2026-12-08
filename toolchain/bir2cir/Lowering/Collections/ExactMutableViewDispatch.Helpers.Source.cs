@@ -39,6 +39,9 @@ static partial class ExactMutableViewDispatch
         var hasIndex = operation is "clrProjectedListSet" or "clrProjectedListRemoveAt" or "clrProjectedListAddAt";
         var hasElement = operation is "clrProjectedListSet" or "clrProjectedListAdd" or "clrProjectedListAddAt";
         if (!(hasIndex || hasElement) || arguments.Length != 2 + (hasIndex ? 1 : 0) + (hasElement ? 1 : 0)) return false;
+        // A direct CLR call publishes array operands; the Kotlin collection
+        // helper does not. Only specialize when that distinction cannot be observed.
+        if (hasElement && TypedPhysicalValueCoercion.MayHoldArray(view.Args[0], refs)) return false;
         var indexType = new TypeNode.Fqn("System.Int32");
         var nativeName = operation switch {
             "clrProjectedListSet" => "set_Item", "clrProjectedListRemoveAt" => "RemoveAt",
