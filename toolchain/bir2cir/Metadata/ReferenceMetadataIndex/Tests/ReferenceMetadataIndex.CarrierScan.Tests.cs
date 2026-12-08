@@ -310,6 +310,8 @@ sealed partial class ReferenceMetadataIndex
                 using var metadata = Build([typeof(object).Assembly.Location, .. order]);
                 FBoundStarProjectionErasure.ScopedNativeProofSelfTest(metadata,
                     kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
+                StarProjectionBoundLowering.ScopedReferenceBoundSelfTest(metadata,
+                    kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
             using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile]);
             const string target = "System.Collections.Generic.List";
