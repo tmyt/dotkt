@@ -105,14 +105,15 @@ static partial class ClrMemberResolution
     internal static TypeNode MethodImplComparisonType(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
         PhysicalSlotIdentityKey(type, ownerIndex);
 
-    internal static TypeNode SelectedPhysicalSlotKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool linkedDefinition = false) =>
-        PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true, linkedDefinition: linkedDefinition);
+    internal static TypeNode SelectedPhysicalSlotKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool linkedDefinition = false,
+        bool valueShape = false) =>
+        PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true, linkedDefinition: linkedDefinition, valueShape: valueShape);
 
     static TypeNode PhysicalSlotIdentityKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool eraseOblivious = false,
-        bool preserveUnresolvedName = false, bool linkScopes = false, bool linkedDefinition = false)
+        bool preserveUnresolvedName = false, bool linkScopes = false, bool linkedDefinition = false, bool valueShape = false)
     {
         TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious,
-            preserveUnresolvedName, linkScopes, linkedDefinition);
+            preserveUnresolvedName, linkScopes, linkedDefinition, valueShape);
 
         TypeNode.Fqn Nominal(TypeNode.Fqn head)
         {
@@ -152,6 +153,10 @@ static partial class ClrMemberResolution
                 Params = pointer.Params.Select(Compare).ToArray(),
             },
             TypeNode.Fn { Clr: not null } fn when !linkScopes => Compare(BirTypeLowering.DelegateFqnOf(fn)),
+            // A value descriptor can state a Kotlin function before delegate-family lowering.
+            TypeNode.Fn { Suspend: false, Clr: null } fn when valueShape
+                && fn.DelegateParams.Length <= BirTypeLowering.CanonicalDelegateMaxArity =>
+                Compare(BirTypeLowering.PhysicalDelegate(BirTypeLowering.DelegateReturnSlot(fn), fn.DelegateParams)),
             TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend,
                 Compare(fn.Ret), fn.Params.Select(Compare).ToArray(),
                 fn.Recv == null ? null : Compare(fn.Recv), fn.Clr,

@@ -650,15 +650,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // also state only a value type, which carries no signature modifiers.
         var selectedSignature = LinkMethodSignature(selected, required: true).Parameters;
         TypeNode[] selectedValues = null;
-        TypeNode[] Values() => selectedValues ??= selected.GetParameters()
-            .Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray();
-        bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
-            ClrMemberResolution.SelectedPhysicalSlotKey(declarationSlot, this, linkedDefinition: true)
-                == ClrMemberResolution.SelectedPhysicalSlotKey(useSlot, this, linkedDefinition: true)
+        TypeNode[] Values() => selectedValues ??= selectedSignature.Select(SignatureValueTypes.Of).ToArray();
+        bool MatchesSlots(TypeNode declarationSlot, TypeNode useSlot, bool valueShape) =>
+            ClrMemberResolution.SelectedPhysicalSlotKey(declarationSlot, this, linkedDefinition: true, valueShape)
+                == ClrMemberResolution.SelectedPhysicalSlotKey(useSlot, this, linkedDefinition: true, valueShape)
             || DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
+        bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) => MatchesSlots(declarationSlot, useSlot, valueShape: false);
         bool ValueSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
             TypeNodeDataEquality.Equal(useSlot, SignatureValueTypes.Of(useSlot))
-                && PhysicalSlotMatches(declarationSlot, useSlot);
+                && MatchesSlots(declarationSlot, useSlot, valueShape: true);
         bool SelectedSlotMatches(int index) => PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index])
             || ValueSlotMatches(Values()[index], completedCallSignature[index]);
         // A scalar identity already resolves a sole declaration completely. Parameter-shape validation is needed
