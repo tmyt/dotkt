@@ -325,7 +325,7 @@ static class ComparableRepresentationLowering
                 is not TypeNode.Fqn { Name: "System.Object", Args: null }
             || !BirTypeLowering.AliasHeadRequiresSourceIdentity("kotlin.Enum", "System.Object")
             || BirTypeLowering.ProjectedAliasHasReifiedGenericHead("kotlin.Enum", "System.Object",
-                new TypeNode[] { new TypeNode.Star() }, new Dictionary<string, string>())
+                new TypeNode[] { new TypeNode.Star() }, new BirTypeLowering.PhysicalTypeContext(null))
             || Text(enumBridge["body"][0]["value"]["lhs"]["name"]) != "selectedOrdinalField"
             || TypeJson.OwnerName(enumRoot["types"][0]["base"]) != "DotKt.Runtime.CompilerServices.KotlinEnumComparable"
             || enumRoot["types"][0]["ctors"][0]["baseArgs"] is not JsonArray { Count: 0 }

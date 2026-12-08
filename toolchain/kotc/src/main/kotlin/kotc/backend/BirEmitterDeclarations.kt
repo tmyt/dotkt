@@ -1786,8 +1786,8 @@ internal fun IrConstructorCall.isSourceOnlyAnnotation(): Boolean {
 }
 
 /** The `attrs` JSON for a declaration: each annotation -> a .NET custom attribute application. The `attr` type is a
- *  structured `{t:fqn}` identity node (#48). A Kotlin-authored annotation is named by its plain Kotlin FQN (#46) —
- *  bir2cir derives its `: System.Attribute` base from the `"annotation":true` flag on the class def. An imported .NET
+ *  structured `{t:fqn}` identity node (#48), projected from the selected classifier just as in a signature.
+ *  bir2cir derives a local annotation's `: System.Attribute` base from the `"annotation":true` flag on the class def. An imported .NET
  *  attribute (a dll2klib-projected annotation class) is named by its real .NET FQN and flagged `"attrClr":true` (a
  *  frontend origin fact carried by KLIB, via clrName); bir2cir consumes that flag into the
  *  `attrExternal` bit so ilemit binds the existing .NET constructor (#54/#48). kotc emits no `clr:` marker.
@@ -1845,7 +1845,7 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 			}
 			types += birType(parameter.type)
 		}
-		BirAttribute(attr = importedTypeHead(ac) ?: TypeNode.Fqn(typeName(ac)), attrClr = attrClr,
+		BirAttribute(attr = birType(ac.defaultType), attrClr = attrClr,
 			argTypes = types, args = args,
 			namedArgs = named.takeIf { it.isNotEmpty() }?.toList(),
 			constructorNativeKey = nativeConstructorKey(ann.symbol.owner))
@@ -2552,8 +2552,13 @@ internal fun BirEmitter.typeParameterDeclarations(
 internal fun BirEmitter.typeParamDeclarationsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
 	typeParameterDeclarations(tps).joinToString(",", "[", "]") { it.toJson() }
 
-internal fun BirEmitter.typeParamsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
-	if (tps.isEmpty()) "" else ""","typeParams":${typeParamDeclarationsJson(tps)}"""
+internal fun BirEmitter.typeParamsJson(
+	tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>,
+	mapBound: (TypeNode) -> TypeNode,
+): String = if (tps.isEmpty()) "" else typeParameterDeclarations(tps)
+	.joinToString(",", ""","typeParams":[""", "]") {
+		it.copy(constraints = it.constraints?.map(mapBound)).toJson()
+	}
 
 /** THE single projection predicate: a parameter that occupies a POSITIONAL slot in the emitted method. Kotlin has four
  *  `IrParameterKind`s and DotKt gives each exactly one physical form:

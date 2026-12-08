@@ -8,6 +8,7 @@ static class TypedCharSequenceIdentityTests
     {
         var source = new TypeNode.Fqn("kotlin.CharSequence") { Classifier = new("kotlin", Array.Empty<string>(), "CharSequence") };
         var physical = source with { Name = SharedSyntheticSynthesis.CharSeq };
+        var namesake = source with { Assembly = "OtherAssembly" };
         var baseArguments = new TypeNode[] { source };
         var sourceBase = new TypeNode.Fqn("Base", baseArguments);
         var prior = new TypeNode.Fqn("Contract", new TypeNode[] { new TypeNode.Fqn("Earlier") });
@@ -20,6 +21,8 @@ static class TypedCharSequenceIdentityTests
         var call = new BirCallInstance { OwnerType = source, Method = "get", DeclarationId = "source-get", Ret = source,
             Recv = new BirLocal { Name = "value", Sty = source }, Args = Array.Empty<IBirExpression>() };
         var other = new BirCallInstance { OwnerType = independent, Method = "read", DeclarationId = "other-read", Args = Array.Empty<IBirExpression>() };
+        var otherCharSequence = new BirCallInstance { OwnerType = namesake, Method = "get", DeclarationId = "other-get",
+            Ret = namesake, Args = Array.Empty<IBirExpression>() };
         var ownerless = new BirCallInstance { Method = "invoke", DeclarationId = "ownerless-invoke", Args = Array.Empty<IBirExpression>() };
         var nullOwner = new BirCallInstance { OwnerType = OptionalField<TypeNode>.Null, Method = "invoke",
             DeclarationId = "null-owner-invoke", Args = Array.Empty<IBirExpression>() };
@@ -28,6 +31,7 @@ static class TypedCharSequenceIdentityTests
         var method = new BirFunctionDeclaration { Name = "use", Params = new[] { parameter }, Ret = nested,
             RetKotlinType = source, Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = other },
+                new BirExpressionStatement { Expr = otherCharSequence },
                 new BirExpressionStatement { Expr = ownerless }, new BirExpressionStatement { Expr = nullOwner },
             } };
         var methods = new[] { method }; owner.Methods = methods;
@@ -36,6 +40,8 @@ static class TypedCharSequenceIdentityTests
         var rewritten = (TypeNode.Fn)method.Ret.Value;
         if (owner.Name.Value != "kotlin.CharSequence" || !ReferenceEquals(owner.Methods.Value, methods)
             || call.DeclarationId.IsPresent || other.DeclarationId.Value != "other-read"
+            || otherCharSequence.DeclarationId.Value != "other-get"
+            || otherCharSequence.OwnerType.Value != namesake || otherCharSequence.Ret.Value != namesake
             || ownerless.OwnerType.IsPresent || !nullOwner.OwnerType.IsNull
             || ownerless.DeclarationId.Value != "ownerless-invoke" || nullOwner.DeclarationId.Value != "null-owner-invoke"
             || !TypeNodeDataEquality.Equal(call.OwnerType.Value, physical)
@@ -56,5 +62,16 @@ static class TypedCharSequenceIdentityTests
         var stable = root.DeepClone();
         TypedCharSequenceIdentity.ApplyAll(new[] { root });
         if (!root.StructurallyEquals(stable)) throw new InvalidOperationException("CharSequence identity selection was applied twice");
+        var reference = source with { KotlinAssembly = "DotKt.Private.Stdlib" };
+        var kotlinNamesake = source with { KotlinAssembly = "OtherKotlinAssembly" };
+        if (!TypeNodeDataEquality.Equal(TypedCharSequenceIdentity.RewriteType(reference), physical with { KotlinAssembly = reference.KotlinAssembly })
+            || !TypeNodeDataEquality.Equal(TypedCharSequenceIdentity.RewriteType(kotlinNamesake), kotlinNamesake))
+            throw new InvalidOperationException("CharSequence identity did not distinguish the stdlib reference twin from a Kotlin namesake");
+        if (!StringCharSequenceBridge.IsGenericCharSequenceBound(reference)
+            || !StringCharSequenceBridge.IsGenericCharSequenceBound(physical with { Assembly = "DotKt.Stdlib" })
+            || StringCharSequenceBridge.IsGenericCharSequenceBound(namesake)
+            || StringCharSequenceBridge.IsGenericCharSequenceBound(kotlinNamesake)
+            || StringCharSequenceBridge.IsGenericCharSequenceBound(physical with { Assembly = "OtherAssembly" }))
+            throw new InvalidOperationException("CharSequence bound erasure admitted a namesake or excluded the selected bridge");
     }
 }

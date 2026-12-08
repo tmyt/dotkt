@@ -4,8 +4,10 @@ using DotKt.Cir;
 
 static partial class CollectionIdentityRecord
 {
-    internal static void RecordAliasedInterfaces(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> aliases)
+    internal static void RecordAliasedInterfaces(IEnumerable<BirFileDeclaration> files, ReferenceMetadataIndex references)
     {
+        var aliases = references.Aliases;
+        var context = new BirTypeLowering.PhysicalTypeContext(references, includeFrames: false);
         // Only a many-to-one binding loses the choice of protocol. Leave the existing
         // import policy for unrelated, uniquely bound classifiers alone.
         var shared = aliases.Values.GroupBy(target => target, StringComparer.Ordinal)
@@ -17,10 +19,11 @@ static partial class CollectionIdentityRecord
             foreach (var edge in declaration.Interfaces.OrEmpty().OfType<TypeNode.Fqn>())
             {
                 string target;
-                if (aliases.TryGetValue(edge.Name, out var alias) && shared.Contains(alias))
+                var alias = context.Alias(edge);
+                if (alias != null && shared.Contains(alias))
                     target = alias + (edge.Args is { Length: > 0 } args
                         && (!BirTypeLowering.AliasHeadRequiresSourceIdentity(edge.Name, alias)
-                            || BirTypeLowering.ProjectedAliasHasReifiedGenericHead(edge.Name, alias, args, aliases))
+                            || BirTypeLowering.ProjectedAliasHasReifiedGenericHead(edge.Name, alias, args, context))
                         ? "`" + args.Length : "");
                 else if (edge.Classifier != null && shared.Contains(ReferenceMetadataReader.BareOwnerFqn(edge.Name)))
                     target = edge.Name; // Exact CLR declaration selected by Kotlin, not its default collection projection.

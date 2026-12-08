@@ -422,7 +422,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	is IrGetEnumValue -> {
 		val entry = node.symbol.owner
 		val parent = entry.parent as IrClass
-		val owner = enumOperationType(parent)
+		val owner = classifierHead(parent)
 		// Rich enum -> the static singleton field; basic enum -> the selected Kotlin enum-entry identity.
 		if (owner.assembly == null && owner.kotlinAssembly == null && isRichEnum(parent))
 			kotc.bir.BirStaticFieldGet(ownerType = owner, name = entry.name.asString())

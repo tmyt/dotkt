@@ -22,9 +22,10 @@ static partial class KotlinOverrideSlotBridge
         var applications = new InnerApplicationFrames(roots, refs).Project(frames, retainPhysicalOrder: true);
         var annotationNames = localTypeNames ?? index.Definitions.Keys.ToHashSet(StringComparer.Ordinal);
         TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
-            refs.Aliases, isValue, refs.PhysicalTypeNames, annotationNames, refBuild, refs.NullableTypeFrames);
-        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue,
-            refs.PhysicalTypeNames, typeArg: false, localTypeNames, nullableFrames: refs.NullableTypeFrames);
+            new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: annotationNames));
+        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
+            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+            typeArg: false);
         var originals = sourceParameters?.ToDictionary(pair => views.Method(pair.Key), pair => pair.Value);
         foreach (var definition in index.Definitions.Values.Where(definition => definition.Kind is "class" or "interface").ToArray())
         {

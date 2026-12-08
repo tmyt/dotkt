@@ -57,8 +57,9 @@ static partial class ExistentialCaptureAlignment
                     set.Add(key);
                 }
         bool IsObject(TypeNode type) => type != null && BirTypeLowering.SamePhysicalSlotType(type,
-            new TypeNode.Fqn("object"), refs.Aliases, isValue, refs.PhysicalTypeNames,
-            returnPosition: false, nullableFrames: frames);
+            new TypeNode.Fqn("object"),
+            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, nullableFrames: frames, includeFrames: false),
+            returnPosition: false);
         TypeNode Current(CaptureUse use)
         {
             var current = PhysicalType(use.Expression, new Dictionary<string, TypeNode>());
@@ -196,8 +197,9 @@ static partial class ExistentialCaptureAlignment
                 ? node.CapValues.Value[position] as BirGraphValue : null;
             var physical = value != null ? PhysicalType(value, outerVars) : outerVars.GetValueOrDefault(name);
             if (declared is TypeNode.Tv && physical != null && BirTypeLowering.SamePhysicalSlotType(physical,
-                new TypeNode.Fqn("object"), refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames,
-                returnPosition: false, nullableFrames: refs.NullableTypeFrames))
+                new TypeNode.Fqn("object"),
+                new BirTypeLowering.PhysicalTypeContext(refs),
+                returnPosition: false))
             {
                 if (!capture.KotlinType.HasValue) capture.KotlinType = declared;
                 capture.Type = declared = new TypeNode.Fqn("object");

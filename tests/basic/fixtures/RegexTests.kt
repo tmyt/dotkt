@@ -74,6 +74,8 @@ class RegexTests {
         assertTrue(Regex("a", RegexOption.IGNORE_CASE).matches("A"))                      // True (case-insensitive)
         assertTrue(Regex("a", RegexOption.IGNORE_CASE).matches("a"))                      // True
         assertFalse(Regex("a").matches("A"))                                             // False (control: no option)
+        val create: (String, RegexOption) -> Regex = ::Regex
+        assertTrue(create("a", RegexOption.IGNORE_CASE).matches("A"))
 
         // COMMENTS -> IgnorePatternWhitespace: unescaped whitespace in the pattern is ignored
         assertTrue(Regex("a b", setOf(RegexOption.COMMENTS)).matches("ab"))               // True

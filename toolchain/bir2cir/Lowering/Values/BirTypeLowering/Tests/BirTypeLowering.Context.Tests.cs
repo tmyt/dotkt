@@ -28,10 +28,10 @@ static partial class BirTypeLowering
         };
         var markers = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>> { ["Marker"] = new[] { Named("PhysicalMarker") } };
         bool Value(TypeNode.Fqn type) => type.Name is "kotlin.Int" or "System.Int32" or "System.DateTime";
-        var actual = new PhysicalTypeContext(false, aliases, Value, names, locals, frames, markers, "actual.kt");
-        var shadow = new PhysicalTypeContext(false, shadowAliases, Value, names, locals, frames, markers, "shadow.kt");
-        var reference = new PhysicalTypeContext(true, aliases, Value, names, locals, frames, markers, "reference.kt");
-        var empty = new PhysicalTypeContext(false, file: "empty.kt");
+        var actual = new PhysicalTypeContext(null, false, aliases, Value, names, locals, frames, markers, "actual.kt");
+        var shadow = new PhysicalTypeContext(null, false, shadowAliases, Value, names, locals, frames, markers, "shadow.kt");
+        var reference = new PhysicalTypeContext(null, true, aliases, Value, names, locals, frames, markers, "reference.kt");
+        var empty = new PhysicalTypeContext(null, file: "empty.kt");
         Require(ReferenceEquals(actual.Aliases, aliases) && ReferenceEquals(actual.PhysicalNames, names)
             && ReferenceEquals(actual.LocalNames, locals) && ReferenceEquals(actual.NullableFrames, frames)
             && ReferenceEquals(actual.InterfaceMarkers, markers), "context recaptured module facts");
@@ -56,22 +56,20 @@ static partial class BirTypeLowering
                 && PhysicalHead("External.Inner", null, null) == Named("External.Inner"),
                 "local-name priority or default-empty head naming inherited another invocation");
         }
-        Require(LowerPhysicalType(list, aliases, Value, names, false, locals, nullableFrames: frames) == actualList
-            && LowerPhysicalType(list, shadowAliases, Value, names, false, locals, nullableFrames: frames) == shadowList,
+        Require(LowerPhysicalType(list, actual, false) == actualList
+            && LowerPhysicalType(list, shadow, false) == shadowList,
             "existing explicit wrapper diverged from the owning entry");
         var selected = Named("External.Inner") with { KotlinAssembly = "Library" };
-        var selectedAlias = list with { KotlinAssembly = "Library" };
         var selectedInt = Named("int") with { Assembly = "NativeNames" };
         Require(CanonicalPhysicalSlotType(selectedInt) == selectedInt
             && CanonicalPhysicalSlotType(Named("int")) == Named("System.Int32"),
             "primitive spelling normalization changed an assembly-scoped declaration");
-        Require(LowerSlot(selected, actual, PhysicalSlotRole.Value)
-                is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
-            && LowerSlot(selected, reference, PhysicalSlotRole.Value)
-                is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
-            && LowerSlot(selectedAlias, actual, PhysicalSlotRole.Value) == actualList
-            && selected != selected with { KotlinAssembly = "AnotherLibrary" },
-            "an imported declaration was renamed by an unscoped map, or its origin escaped into a substituted alias");
+        try
+        {
+            _ = LowerSlot(selected, actual, PhysicalSlotRole.Value);
+            throw new Exception("A selected declaration was accepted with no reference catalog");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("requires a reference catalog")) { }
         Require(LowerSlot(new TypeNode.Nullable(integer), actual, PhysicalSlotRole.Value) == new TypeNode.Nullable(Named("System.Int32"))
             && LowerSlot(new TypeNode.Nullable(text), actual, PhysicalSlotRole.Value) == text
             && LowerSlot(new TypeNode.Nullable(integer), empty, PhysicalSlotRole.Value) == integer,
@@ -83,7 +81,9 @@ static partial class BirTypeLowering
 
         var suspend = new TypeNode.Fn(true, unit, Array.Empty<TypeNode>());
         var explicitValue = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Func");
+        var nominalUnit = unit with { Assembly = "NativeNames" };
         Require(LowerSlot(unit, actual, PhysicalSlotRole.Return) == Named("void")
+            && LowerSlot(nominalUnit, actual, PhysicalSlotRole.Return) == nominalUnit
             && LowerSlot(unit, actual, PhysicalSlotRole.Value) == unit
             && LowerSlot(suspend, actual, PhysicalSlotRole.Value) == Named("object")
             && LowerSlot(suspend, actual, PhysicalSlotRole.Delegate) is TypeNode.Fn {

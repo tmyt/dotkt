@@ -101,20 +101,20 @@ static partial class StringCharSequenceBridge
     // A structured Type is (nullable/array of) the CharSequence synthetic.
     static bool IsCharSeqT(TypeNode t) => t switch
     {
-        TypeNode.Fqn f => f.Name == CharSeq,
+        TypeNode.Fqn f => TypedCharSequenceIdentity.IsPhysicalCharSequence(f),
         TypeNode.Nullable n => IsCharSeqT(n.Of),
         TypeNode.Array a => IsCharSeqT(a.Elem),
         _ => false,
     };
     static bool IsSourceCharSeqT(TypeNode t) => t switch
     {
-        TypeNode.Fqn f => f.Name == "kotlin.CharSequence",
+        TypeNode.Fqn f => TypedCharSequenceIdentity.IsKotlinCharSequence(f),
         TypeNode.Nullable n => IsSourceCharSeqT(n.Of),
         _ => false,
     };
     static bool IsScalarCharSequence(TypeNode type) => type switch
     {
-        TypeNode.Fqn { Name: CharSeq } => true,
+        TypeNode.Fqn f => TypedCharSequenceIdentity.IsPhysicalCharSequence(f),
         TypeNode.Nullable nullable => IsScalarCharSequence(nullable.Of),
         TypeNode.Oblivious platform => IsScalarCharSequence(platform.Of),
         _ => false,

@@ -79,3 +79,47 @@ if "$KOTC" "$fixture/IncompleteChoice.kt" -classpath "$base:$friend:$public" \
     die "when incorrectly considered exhaustive after projecting a sealed classifier"
 fi
 grep -Eq 'exhaustive.*SecondChoice' "$output/incomplete-choice.log"
+
+# A selected projected classifier can legitimately keep its logical FIR key.
+# An earlier ordinary metadata KLIB must not be another declaration for that key.
+classifiers="$fixture/classifiers"
+mkdir -p "$output/classifiers"
+java -cp "${KOTC%/bin/kotc}/lib/*" org.jetbrains.kotlin.cli.metadata.KotlinMetadataCompiler \
+    -Xmetadata-klib -module-name OrdinaryClassifiers -classpath "$FE_KLIB" \
+    -d "$output/classifiers/ordinary.klib" "$classifiers/Ordinary.kt"
+DOTKT_BUILD_KLIB=1 DOTKT_DECLARATION_MODULE=SelectedClassifiers "$KOTC" "$classifiers/Projected.kt" \
+    -no-stdlib -module-name SelectedClassifiers -classpath "$FE_KLIB" -d "$output/classifiers/selected.klib"
+for order in selected-only ordinary-first selected-first; do
+    case "$order" in
+        selected-only) deps=selected.klib ;;
+        ordinary-first) deps="ordinary.klib:$output/classifiers/selected.klib" ;;
+        selected-first) deps="selected.klib:$output/classifiers/ordinary.klib" ;;
+    esac
+    "$KOTC" "$classifiers/Consumer.kt" -no-stdlib \
+        -classpath "$FE_KLIB:$output/classifiers/$deps" \
+        -d "$output/classifiers/$order" -P plugin:dotkt:bir-format=json
+    jq -e '[.. | objects | select(.method? == "selected") | .ownerType] as $owners
+        | ([$owners[].name] | sort) == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer",
+            "scope.classifiers.Peer.Nested", "scope.classifiers.Peer.Nested"]
+          and all($owners[]; .kotlinAssembly == "SelectedClassifiers")' \
+        "$output/classifiers/$order/Consumer.bir.json" >/dev/null
+done
+for order in ordinary-first selected-first; do
+    cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/$order/Consumer.bir.json"
+done
+cp "$output/classifiers/selected.klib" "$output/classifiers/copied.klib"
+"$KOTC" "$classifiers/Consumer.kt" -no-stdlib \
+    -classpath "$FE_KLIB:$output/classifiers/selected.klib:$output/classifiers/copied.klib" \
+    -d "$output/classifiers/selected-copy" -P plugin:dotkt:bir-format=json
+cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/selected-copy/Consumer.bir.json"
+
+# Local declarations win unqualified source lookup, but cannot rebind a
+# projected function's already-selected return classifier or typealias.
+DOTKT_DECLARATION_MODULE=LocalNamesake "$KOTC" "$classifiers/LocalNamesake.kt" -no-stdlib \
+    -classpath "$FE_KLIB:$output/classifiers/ordinary.klib:$output/classifiers/selected.klib" \
+    -d "$output/classifiers/local-namesake" -P plugin:dotkt:bir-format=json
+jq -e '[.. | objects | select(.method? == "local" or .method? == "selected") | .ownerType + {method}]
+    | group_by(.method) as $calls
+    | all($calls[]; ([.[].name] | sort) == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer.Nested"])
+      and all($calls[][]; .kotlinAssembly == (if .method == "selected" then "SelectedClassifiers" else null end))
+      and ([$calls[][]] | length) == 6' "$output/classifiers/local-namesake/LocalNamesake.bir.json" >/dev/null

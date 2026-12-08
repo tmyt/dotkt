@@ -969,8 +969,8 @@ internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, argumen
 		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
 	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
 	return when (declaration.name.asString()) {
-		"values" -> BirEnumValues(enumOperationType(owner))
-		"valueOf" -> BirEnumParse(type = enumOperationType(owner), arg = arguments().single())
+		"values" -> BirEnumValues(classifierHead(owner))
+		"valueOf" -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
 		else -> null
 	}
 }
@@ -1280,12 +1280,11 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val propKind = if (isSetter) "set" else "get"
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
 				staticProperty.name.asString(), propKind)?.let(::birType)
-				?: enumUseType(staticOwner.defaultType)
-				?: importedTypeHead(staticOwner) ?: TypeNode.Fqn(typeName(staticOwner))
+				?: classifierHead(staticOwner)
 			if (!isSetter && isClrEventProperty(staticProperty))
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
 					memberVisibility = eventVisibilityFact(staticProperty))
-			val ret = if (isSetter) null else staticEnumPropertyResult(selectedOwner, call.type, birType(call.type))
+			val ret = if (isSetter) null else birType(call.type)
 			// A property whose storage IS its user-visible member — `const`, `@ClrField` — emits no
 			// accessor at all (the declaration side gates on the same [fieldRoutedProperty] rule), so its access is
 			// the storage itself. Emitting an accessor call here named a `get_`/`set_` slot that does not exist.
@@ -1318,7 +1317,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			?: (if (callee.isFakeOverride) callee.resolveFakeOverride() else callee)
 		val isEnumCompare = irBuiltIns != null && (declaration?.parent as? IrClass)?.symbol == irBuiltIns.enumClass
 		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS && isEnumCompare) {
-			val enumType = enumOperationType(ec)
+			val enumType = classifierHead(ec)
 			fun ord(e: IrExpression): BirExpression = kotc.bir.BirEnumOrdinal(e = expr(e), type = enumType)
 			return kotc.bir.BirBinaryOperation(op = "-", lhs = ord(recv), rhs = ord(arg))
 		}
@@ -1435,8 +1434,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	dispatchReceiver(call)?.takeIf { (it.type.classifierOrNull?.owner as? IrClass)?.kind == ClassKind.ENUM_CLASS }?.let { rc ->
 		val rec = (rc.type.classifierOrNull?.owner as? IrClass)
 		when (callee.correspondingPropertySymbol?.owner?.name?.asString()) {
-			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = enumOperationType(rec!!))
-			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = enumOperationType(rec!!))
+			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = classifierHead(rec!!))
+			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = classifierHead(rec!!))
 		}
 	}
 
@@ -2328,7 +2327,7 @@ internal fun BirEmitter.typeArguments(call: IrCall): List<TypeNode>? {
 	// TYPE_ARG entries. Gating on the wrapper declaration therefore silently dropped method instantiation facts.
 	val args = call.typeArguments
 	if (args.isEmpty() || args.any { it == null }) return null
-	return args.filterNotNull().map(::applicationType)
+	return args.filterNotNull().map(::birType)
 }
 
 /** The `byref(x)` marker intrinsic wrapping an arg -> the inner lvalue `x`; else null. Matched by FULL name

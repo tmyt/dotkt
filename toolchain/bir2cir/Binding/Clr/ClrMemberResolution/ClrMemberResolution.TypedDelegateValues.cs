@@ -245,7 +245,5 @@ static partial class ClrMemberResolution
     // local/external boundary. They must not inherit a last lowered file/shadow.
     static BirTypeLowering.PhysicalTypeContext DelegatePhysicalContext(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
         bool metadataBuild = false) => new(
-        refBuild: metadataBuild, aliases: bindingReferences.Aliases, isValue: bindingReferences.IsValueType,
-        physicalNames: bindingReferences.PhysicalTypeNames, localTypes: bindingLocalTypes,
-        nullableFrames: bindingReferences.NullableTypeFrames);
+        bindingReferences, refBuild: metadataBuild, localTypes: bindingLocalTypes);
 }

@@ -232,12 +232,7 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	// `kotlin.Lazy<T>` works with a value V).
 	// kotc emits the Kotlin FQN identity as-is for a SOURCE TYPE — it knows nothing about the CLR. bir2cir lowers
 	// these (kotlin.Int -> System.Int32, kotlin.Unit -> System.Void, …). NO `int`/`void`/`System.Int32` here.
-	when (val kfq = t.classFqName?.asString()) {
-		"kotlin.Unit", "kotlin.Nothing", "kotlin.Any",
-		"kotlin.Int", "kotlin.Long", "kotlin.Short", "kotlin.Byte",
-		"kotlin.Double", "kotlin.Float", "kotlin.Boolean", "kotlin.Char", "kotlin.String",
-		"kotlin.UInt", "kotlin.ULong", "kotlin.UByte", "kotlin.UShort" -> return TypeNode.Fqn(kfq)
-	}
+	t.classFqName?.asString()?.takeIf { it in scalarVocabulary }?.let { return TypeNode.Fqn(it) }
 	// A (Mutable)Iterator<E>/Iterable<E> — for ANY element E, type-parameter (`gp:E`) or concrete (`int`) alike —
 	// maps to the REAL generic identity via the FQN path below: `kotlin.collections.Iterator[E]` (a real emitted
 	// stdlib interface) / `Iterable[E]` (bir2cir @ClrTypeAlias'd to `System.Collections.Generic.IEnumerable<E>`).
@@ -306,34 +301,37 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	return OBJ
 }
 
-/** A semantic enum operation must name the declaration whose entries or storage it uses. */
-internal fun BirEmitter.enumOperationType(klass: IrClass): TypeNode.Fqn {
-	importedTypeHead(klass)?.let { return it }
-	return sourceClassifierType(klass).copy(kotlinAssembly = classifierIds?.enumDeclaration(klass.symbol)?.assembly)
-}
+private val scalarVocabulary = setOf(
+	"kotlin.Unit", "kotlin.Nothing", "kotlin.Any", "kotlin.Int", "kotlin.Long", "kotlin.Short", "kotlin.Byte",
+	"kotlin.Double", "kotlin.Float", "kotlin.Boolean", "kotlin.Char", "kotlin.String",
+	"kotlin.UInt", "kotlin.ULong", "kotlin.UByte", "kotlin.UShort",
+)
 
-internal fun BirEmitter.enumUseType(type: IrType): TypeNode.Fqn? =
-	(type.classifierOrNull?.owner as? IrClass)
-		?.takeIf { it.kind == ClassKind.ENUM_CLASS && !type.isMarkedNullable() }
-		?.let(::enumOperationType)
+internal fun BirEmitter.classifierHead(klass: IrClass): TypeNode.Fqn = classifierApplication(klass, null)
 
-internal fun BirEmitter.applicationType(type: IrType): TypeNode = enumUseType(type) ?: birType(type)
-
-/** The selected static accessor can return a view of its own enum, such as EnumEntries<E>. */
-internal fun BirEmitter.staticEnumPropertyResult(owner: TypeNode, type: IrType, result: TypeNode): TypeNode {
-	val applied = result as? TypeNode.Fqn ?: return result
-	val argument = (type as? IrSimpleType)?.arguments?.singleOrNull() as? IrTypeProjection ?: return result
-	if (applied.args?.size != 1 || enumUseType(argument.type) != owner) return result
-	val scoped = when (val original = applied.args.single()) {
-		is TypeNode.Projection -> original.copy(of = owner)
-		else -> owner
-	}
-	return applied.copy(args = listOf(scoped))
-}
+private fun BirEmitter.classifierApplication(klass: IrClass, arguments: List<TypeNode>?): TypeNode.Fqn =
+	importedTypeHead(klass)?.copy(args = arguments) ?: sourceClassifierType(klass, arguments)
 
 private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null): TypeNode.Fqn {
 	val name = typeName(klass)
-	return TypeNode.Fqn(name, args, sourceClassifier(klass, name))
+	// Member owners of compiler vocabulary are the same semantic tokens used for
+	// values. Only the canonical compiler declaration can supply these tokens.
+	val scope = selectedClassifierIdentity(klass)?.assembly?.takeUnless {
+		it == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY &&
+			(name in scalarVocabulary || name in CLR_COMPILE_TIME_INTRINSIC_CLASSES || klass.defaultType.isBoxedArray ||
+				klass.defaultType.isPrimitiveArray() || klass.defaultType.isUnsignedArray())
+	}
+	return TypeNode.Fqn(name, args, sourceClassifier(klass, name),
+		kotlinAssembly = scope)
+}
+
+private fun BirEmitter.selectedClassifierIdentity(klass: IrClass): kotc.pipeline.ClrFirClassifierIds.Identity? {
+	val ids = classifierIds ?: return null
+	// Deserialized IR classes retain their originating FIR declaration. Consult that exact
+	// symbol, not its ClassId: the canonical Kotlin spelling is not an assembly identity.
+	val declaration = (klass as? org.jetbrains.kotlin.fir.lazy.Fir2IrLazyClass)?.fir
+		?: (klass.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Class)?.fir
+	return declaration?.let { ids.identity(it.symbol) }
 }
 
 private fun BirEmitter.sourceClassifier(klass: IrClass, bindingName: String, imported: Boolean = false): TypeNode.SourceClassifier? {
@@ -539,7 +537,6 @@ internal fun BirEmitter.liftedCaptureArgs(klass: IrClass): List<TypeNode> =
 
 internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode {
 	klass ?: return TypeNode.Fqn("?")
-	val name = typeName(klass)
 	// A lifted generic-capturing local/object class: its captured enclosing params come LAST (the flattened order).
 	val liftedCaps = liftedCaptureArgs(klass)
 	fun projectedArgs(type: IrType?): List<TypeNode>? {
@@ -563,17 +560,17 @@ internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode 
 	val recvArgs = projectedArgs(selectedRecvType)
 	if (klass.isInner) {
 		val all = innerTypeArguments(klass, recvArgs.orEmpty()) + liftedCaps
-		return if (all.isEmpty()) TypeNode.Fqn(name) else TypeNode.Fqn(name, all)
+		return classifierApplication(klass, all.takeIf { it.isNotEmpty() })
 	}
 	if (klass.typeParameters.isEmpty()) {
 		val head = liftedCaps
-		return if (head.isNotEmpty()) TypeNode.Fqn(name, head) else TypeNode.Fqn(name)
+		return classifierApplication(klass, head.takeIf { it.isNotEmpty() })
 	}
 	// A type-parameter argument keeps its `tv` form (resolvable in the enclosing generic context), NOT the open type.
 	// A `Unit` TYPE-ARG stays the real Unit identity; a STAR projection stays `star` for bir2cir.
 	val args = recvArgs ?: klass.typeParameters.map { tvOf(it) }
 	val all = if (liftedCaps.isEmpty()) args else args.take(klass.typeParameters.size) + liftedCaps
-	return if (all.isEmpty()) TypeNode.Fqn(name) else TypeNode.Fqn(name, all)
+	return classifierApplication(klass, all.takeIf { it.isNotEmpty() })
 }
 
 /** The CLR owner projected by dll2klib onto a reference declaration. */

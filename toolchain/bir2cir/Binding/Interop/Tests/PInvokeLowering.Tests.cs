@@ -149,7 +149,7 @@ static partial class PInvokeLowering
             throw new InvalidOperationException("Nullable return metadata lost its existing MarshalAs override");
         TypedAttributeBinding.Apply(new HashSet<string>(), file, refs, "return-marshal-test");
         Apply(file, refs, new HashSet<string>());
-        var cir = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refBuild: true))
+        var cir = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true))
             .ProjectCirFileDeclaration(file);
         var physicalReturn = cir.Methods.Single().RetAttrs.Value.Single(a => a.Attr is TypeNode.Fqn { Name: MarshalAs });
         if (cir.Methods.Single().Pinvoke.Value.CharSet != "unicode"

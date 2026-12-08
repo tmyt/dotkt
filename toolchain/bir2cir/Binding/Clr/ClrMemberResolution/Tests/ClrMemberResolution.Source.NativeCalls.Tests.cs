@@ -153,8 +153,9 @@ static partial class ClrMemberResolution
                 Need(callback.DotktDelegateSlot.Value == selectedCallback,
                     $"selected constructor slot crossed the wrong metadata/runtime frame (metadata={metadata}, actual={TypeNode.ToJson(callback.DotktDelegateSlot.Value)}, expected={TypeNode.ToJson(selectedCallback)})");
                 MaterializeDelegateSlots(new PhysicalDelegateDeclarations(), callbackFile, references, localTypes, metadataBuild: metadata);
-                var function = BirTypeLowering.LowerPhysicalType(callback.FuncType.Value, references.Aliases, references.IsValueType,
-                    references.PhysicalTypeNames, false, localTypes, refBuild: metadata, nullableFrames: references.NullableTypeFrames);
+                var function = BirTypeLowering.LowerPhysicalType(callback.FuncType.Value,
+                    new BirTypeLowering.PhysicalTypeContext(references, refBuild: metadata, localTypes: localTypes),
+                    typeArg: false);
                 if (function is TypeNode.Fn fn) function = BirTypeLowering.DelegateFqnOf(fn);
                 Need(!callback.DotktDelegateSlot.IsPresent, "metadata delegate slot was not consumed");
                 Need(SameDelegate(callback.DelegateCtorRef.Value.DeclaringType.Value, expectedCallback)

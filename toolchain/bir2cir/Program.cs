@@ -408,7 +408,7 @@ sealed class Pipeline
         }
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
-        if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs.Aliases);
+        if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs);
         var declarationParameters = new ReflectedDeclarationParameters(captured);
         captured = ComparableRepresentationLowering.Apply(captured, referenceBuild);
@@ -439,7 +439,7 @@ sealed class Pipeline
         // Resolve alias constructor expressions while source bodies are still
         // owning values. Signatures and declaration membership were captured
         // above; these rewrites change uses/bodies, not that source inventory.
-        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type) || sourceIndex.ValueTypes.Contains(type.Name);
+        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
         var aliasConstructorDelegations = AliasConstructorDelegationExpansion.Collect(
             captured, refs, sourceIsValue, carryForReference: referenceBuild);
         if (!referenceBuild)
@@ -539,7 +539,8 @@ sealed class Pipeline
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
         }
-        ValueTypeOracle isValueFqn = type => refs.IsValueType(type) || sourceIndex.ValueTypes.Contains(type.Name);
+        var isValueFqn = sourceIsValue;
+        var scalarProjection = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn);
         // Expansion is complete module-wide. Consume lexical declarations and
         // companion uses before realizing their final ordered evaluation plans.
         foreach (var source in captured)
@@ -959,8 +960,7 @@ sealed class Pipeline
         // owning-edge MOVE of the same declaration, never a birth/retirement.
         if (!referenceBuild)
             ComparableBridgeSynthesis.ApplyAll(captured,
-                type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValueFqn,
-                    refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames),
+                type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
                 (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }));
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
@@ -1054,6 +1054,8 @@ sealed class Pipeline
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy);
         if (!referenceBuild) CollectionBclSlotSynthesis.RecordContracts(captured, refs);
+        var annotationProjection = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild,
+            isValue: isValueFqn, localTypes: physicalPreparation.EmittedLocalTypes);
         for (var sourcePosition = 0; sourcePosition < captured.Length; sourcePosition++)
         {
             var source = captured[sourcePosition];
@@ -1085,9 +1087,8 @@ sealed class Pipeline
             // wrappers. Nullable Unit retains its distinct value-returning ABI.
             valueRepresentations.RecordSourceTypes(source);
             DeclNullableFlags.Apply(source, isValueFqn,
-                type => BirTypeLowering.AnnotationArguments(type, refs.Aliases, isValueFqn,
-                    refs.PhysicalTypeNames, physicalPreparation.EmittedLocalTypes, referenceBuild, refs.NullableTypeFrames),
-                type => refs.Aliases.ContainsKey(type.Name));
+                type => BirTypeLowering.AnnotationArguments(type, annotationProjection),
+                type => annotationProjection.Alias(type) != null);
             ReferenceNullableStrip.Apply(source, isValueFqn);
             if (substituteStdlibBuild) StdlibSubstituteTypeParams.Apply(source);
             StarProjectionBoundLowering.Apply(source, starProjectionBounds, refs);
@@ -1116,15 +1117,20 @@ sealed class Pipeline
             // never another admitted source occurrence. Clone before either
             // physical rewrite; only the actual graph retains source custody.
             var collisionSource = (BirFileDeclaration)source.DeepClone();
-            BirTypeLowering.Apply(collisionSource, new BirTypeLowering.PhysicalTypeContext(false,
-                physicalPreparation.Declarations.CollisionAliases, isValueFqn, refs.PhysicalTypeNames,
-                physicalPreparation.EmittedLocalTypes, refs.NullableTypeFrames,
-                valueRepresentations.InterfaceMarkers, outputName, refs));
+            BirTypeLowering.Apply(collisionSource, new BirTypeLowering.PhysicalTypeContext(refs,
+                aliases: physicalPreparation.Declarations.CollisionAliases,
+                isValue: isValueFqn,
+                localTypes: physicalPreparation.EmittedLocalTypes,
+                interfaceMarkers: valueRepresentations.InterfaceMarkers,
+                file: outputName));
             FunctionSignatureIdentity.Complete(collisionSource);
             declarationCollisionSources.Add(collisionSource);
-            BirTypeLowering.Apply(source, new BirTypeLowering.PhysicalTypeContext(referenceBuild,
-                refs.Aliases, isValueFqn, refs.PhysicalTypeNames, physicalPreparation.EmittedLocalTypes,
-                refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, outputName, refs));
+            BirTypeLowering.Apply(source, new BirTypeLowering.PhysicalTypeContext(refs,
+                refBuild: referenceBuild,
+                isValue: isValueFqn,
+                localTypes: physicalPreparation.EmittedLocalTypes,
+                interfaceMarkers: valueRepresentations.InterfaceMarkers,
+                file: outputName));
         }
 
         // Allocate one module-wide signature/name plan from the isolated runtime
@@ -1166,8 +1172,7 @@ sealed class Pipeline
             carrierRealization, finalCarrierTypes, aliasTransitions);
         if (!referenceBuild)
             CollectionBclSlotSynthesis.ApplyAll(captured, refs,
-                type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValueFqn,
-                    refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames),
+                type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
                 suspendTransitions.PublishMethods);
         foreach (var source in captured)
         {
@@ -1262,7 +1267,7 @@ sealed class Pipeline
         KotlinRuntimeTypeWitness.ValueRepresentations = valueRepresentations;
         var representationAliases = module.SourceIndex.CollisionAliases;
         var localValueTypeFqns = module.SourceIndex.ValueTypes;
-        ValueTypeOracle isValueFqn = type => refs.IsValueType(type) || localValueTypeFqns.Contains(type.Name);
+        ValueTypeOracle isValueFqn = type => refs.IsValueType(type, localValueTypeFqns);
         // A generic query implementation accepts its declared erased bound, not the closed CLR E.
         // State that ABI before frame materialization and declaration/use snapshots; typed overrides
         // retain their concrete signature and their ordinary query guard.
@@ -1549,9 +1554,12 @@ sealed class Pipeline
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(
-            _options.RefBuild, refs.Aliases, isValueFqn, refs.PhysicalTypeNames, emittedLocalTypes,
-            refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, file.OutputName, refs)).ToArray();
+        var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(refs,
+            refBuild: _options.RefBuild,
+            isValue: isValueFqn,
+            localTypes: emittedLocalTypes,
+            interfaceMarkers: valueRepresentations.InterfaceMarkers,
+            file: file.OutputName)).ToArray();
         var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
             new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
         for (var index = 0; index < pendingOutput.Count; index++)

@@ -41,7 +41,7 @@ static partial class TypedPhysicalValueCoercion
         if (document.Types.OrEmpty().Length != 0 || prepared.MemberRef.Value.Assembly.Value != "DotKt.Stdlib")
             throw new InvalidOperationException("Collection copy bypassed the shared runtime cursor selection or fabricated a local source facade");
         _ = new TypedCirProjection(new HashSet<string>(),
-            new BirTypeLowering.PhysicalTypeContext(refBuild: false)).ProjectCirFileDeclaration(document);
+            new BirTypeLowering.PhysicalTypeContext(null)).ProjectCirFileDeclaration(document);
         var normalized = copy.DeepClone();
         CoerceConstructorArguments(copy, scope, index);
         if (!copy.StructurallyEquals(normalized)) throw new InvalidOperationException("Consumed copy fact was applied twice");

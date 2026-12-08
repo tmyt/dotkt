@@ -311,7 +311,7 @@ static partial class RoundtripMetadata
             Ret = new TypeNode.Fqn("System.Void"), Params = Array.Empty<BirParameter>() };
         var owner = new BirClassDefinition { Name = "Probe", Kind = "class", Methods = new[] { inherited } };
         BirTypeLowering.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } },
-            new BirTypeLowering.PhysicalTypeContext(false));
+            new BirTypeLowering.PhysicalTypeContext(references: null));
         if (inherited.Overrides.IsPresent || inherited.FakeOverride.IsPresent)
             throw new InvalidOperationException("Physical lowering did not consume the original selection evidence");
         owner.Methods = new[] { original, inherited };

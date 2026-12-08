@@ -12,8 +12,7 @@ static partial class ConstFieldLowering
     {
         var names = roots.SelectMany(root => root.Types.OrEmpty().Select(type => type.Name.OrDefault())
             .Prepend(root.FileClass.OrDefault())).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var literalContext = new BirTypeLowering.PhysicalTypeContext(false, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, names, refs.NullableTypeFrames);
+        var literalContext = new BirTypeLowering.PhysicalTypeContext(refs, localTypes: names);
         var local = new Dictionary<(string Owner, string Name), Literal>();
         foreach (var root in roots)
         {

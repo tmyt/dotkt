@@ -618,6 +618,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val klass = ctor.parent as? IrClass
 		if (klass != null && !isExternalNetType(klass)) {
 			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
+			val constructorIdentity = declarationIdForPhysicalAllocation(ctor)
 			// A lifted local class constructor has hidden leading capture arguments. A delegate cannot target that
 			// constructor (or a same-arity static factory) directly: bind the captures into an ordinary closure whose
 			// invoke parameters remain exactly the Kotlin constructor-reference signature.
@@ -632,7 +633,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				} + ps.map { BirLocal(it.name.asString()) })
 				val ctorArgTypes = capPairs.map { (decl, _) -> captureFieldType(decl) } + ps.map { birType(it.type) }
 				val retT = birType(ctor.returnType)
-				val newE = kotc.bir.BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = ctorArgTypes, args = ctorArgs)
+				val newE = kotc.bir.BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = ctorArgTypes, args = ctorArgs,
+					constructorDeclarationId = constructorIdentity)
 				val freeTps = freeTypeParams(
 					captures.map { it.type } + ps.map { it.type } + listOf(ctor.returnType))
 				val synthClass = BirClosureDefinition(cname, fields, lambdaParameters(ps), retT, listOf(BirReturn(newE)),
@@ -651,7 +653,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val arguments = ps.map { BirLocal(it.name.asString()) }
 				val argTypes = ps.map { birType(it.type) }
 				val liftedRet = birType(ctor.returnType)
-				val newE = BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = argTypes, args = arguments)
+				val newE = BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = argTypes, args = arguments,
+					constructorDeclarationId = constructorIdentity)
 				liftedFunction(lift, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
@@ -1125,7 +1128,7 @@ internal fun BirEmitter.functionReferenceTypeArgs(
 	if (fn.typeParameters.isEmpty()) return emptyList()
 	val args = fn.typeParameters.indices.map { node.typeArguments.getOrNull(it) }
 	if (args.any { it == null }) return null
-	return args.filterNotNull().map(::applicationType)
+	return args.filterNotNull().map(::birType)
 }
 
 /**
@@ -1451,7 +1454,7 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
  * `propertyRef` lift below) is always correct for it. Replaces the retired `dotkt$KPropertyImpl` synthetic.
  */
 internal fun BirEmitter.kPropertyStub(name: String): BirNew =
-	BirNew(type = TypeNode.Fqn("kotlin.reflect.ClrPropertyStub", listOf(OBJ)), argTypes = listOf(TypeNode.Fqn("kotlin.String")),
+	BirNew(type = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(OBJ)), argTypes = listOf(TypeNode.Fqn("kotlin.String")),
 		args = listOf(BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))))
 
 /**
@@ -1594,8 +1597,8 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		(isExternalNetType(declClass) || hasStaticStorage)
 	val staticPropertyOwner = when {
 		!staticProperty -> null
-		isExternalNetType(declClass!!) -> clrName(declClass)
-		else -> typeName(storageClass ?: declClass!!)
+		isExternalNetType(declClass!!) -> importedTypeHead(declClass)
+		else -> classifierHead(storageClass ?: declClass!!)
 	}
 	if (staticProperty && staticPropertyOwner == null)
 		return unsupported(node, "this static property reference", "its declaring owner identity is missing")
@@ -1614,7 +1617,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	}
 	val memberOwner: TypeNode = when {
 		staticProperty -> kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, name, "get")
-			?.let(::birType) ?: declClass?.defaultType?.let(::enumUseType) ?: TypeNode.Fqn(staticPropertyOwner!!)
+			?.let(::birType) ?: staticPropertyOwner!!
 		fieldBacked && !hasExtRecv && (bound || unbound) -> {
 			val receiverType = if (bound) boundRecv!!.type else
 				((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
@@ -1700,7 +1703,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		val fn = if (isSetter) setterFn!! else getterFn
 		val args = listOfNotNull(valueArg)
 		val argTypes = if (isSetter) listOf(vType) else emptyList()
-		val ret = if (isSetter) TypeNode.Fqn("kotlin.Unit") else staticEnumPropertyResult(owner, getterFn.returnType, vType)
+		val ret = if (isSetter) TypeNode.Fqn("kotlin.Unit") else vType
 		return BirCallStatic(ownerType = owner, method = name, prop = kind, argTypes = argTypes,
 			ret = ret, args = args, declarationId = declarationIdForPhysicalAllocation(fn))
 	}
@@ -1777,7 +1780,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// so it only implements the KProperty0/1 slots ClrPropertyStub lacks (get/set/invoke). Consolidates onto the
 	// stdlib impl instead of duplicating a bare-name `emptyList` call. The lift already implements KProperty<V> via
 	// its KProperty0/1 interface, so the ClrPropertyStub<V>:KProperty<V> base is a CLR-legal diamond.
-	val stubBase = TypeNode.Fqn("kotlin.reflect.ClrPropertyStub", listOf(vType))
+	val stubBase = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(vType))
 	val stubBaseArg = BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))
 
 	val recvFieldType = if (bound) birType(capturedRecv!!.type) else null

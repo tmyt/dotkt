@@ -16,9 +16,9 @@ static partial class FBoundStarProjectionErasure
             AddErasedAncestorSource(type, inherited, context, isInterface);
         var locals = context.SourceDefinitions.Keys.ToHashSet(StringComparer.Ordinal);
         string PhysicalKey(TypeNode type) => TypeNode.ToJson(BirTypeLowering.CanonicalPhysicalSlotType(
-            BirTypeLowering.LowerPhysicalType(type, context.Aliases, context.References.IsValueType,
-                context.References.PhysicalTypeNames, typeArg: false, localTypeNames: locals,
-                nullableFrames: context.References.NullableTypeFrames)));
+            BirTypeLowering.LowerPhysicalType(type,
+                new BirTypeLowering.PhysicalTypeContext(context.References, aliases: context.Aliases, localTypes: locals),
+                typeArg: false)));
         inherited = inherited.GroupBy(PhysicalKey, StringComparer.Ordinal)
             .Select(group => BirGraphValue.CopyType(group.First())).ToList();
         var methods = new List<BirFunctionDeclaration>();

@@ -29,8 +29,9 @@ static partial class BottomCollectionNativeViews
         Require(clone.ExactNativeCollectionTarget.Value == cast.ExactNativeCollectionTarget.Value
             && !ReferenceEquals(((TypeNode.Fqn)clone.ExactNativeCollectionTarget.Value).Args,
                 ((TypeNode.Fqn)cast.ExactNativeCollectionTarget.Value).Args), "target did not participate in deep cloning");
-        var context = new BirTypeLowering.PhysicalTypeContext(false,
-            aliases: new Dictionary<string, string> { ["kotlin.Int"] = "System.Int32" }, isValue: Value);
+        var context = new BirTypeLowering.PhysicalTypeContext(null,
+            aliases: new Dictionary<string, string> { ["kotlin.Int"] = "System.Int32" },
+            isValue: Value);
         BirTypeLowering.Apply(root, context);
         Require(cast.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("System.Int32")))
             && !cast.Type.Value.Equals(cast.ExactNativeCollectionTarget.Value), "native and source faces were conflated");
@@ -38,7 +39,7 @@ static partial class BottomCollectionNativeViews
         var local = new BirCast { Type = Face(Collection, new TypeNode.Nullable(Face("External.Inner"))), E = new BirLocal { Name = "otherSource" } };
         CaptureNullableTargets(local, type => type.Name == "External.Inner");
         var localRoot = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "view", Type = Obj, Init = local } } };
-        BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(false,
+        BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(null,
             physicalNames: new Dictionary<string, string> { ["External.Inner"] = "External`1+Inner" },
             localTypes: new HashSet<string> { "Local" }));
         Require(local.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("External`1+Inner"))),

@@ -198,6 +198,14 @@ sealed partial class ReferenceMetadataIndex
                 if (twins.SourceOwnerParameters(unscoped with { Assembly = "DotKt.Stdlib" }).Rows.Single().Variance.OrDefault() != "out"
                     || twins.SourceOwnerParameters(unscoped with { Assembly = "DotKt.Private.Stdlib" }).Rows.Single().Variance.OrDefault() != null)
                     throw new InvalidOperationException("Selected CLR variance did not come from the named stdlib TypeDef");
+            using (var privateOnly = Build([typeof(object).Assembly.Location, surface], metadataBuild: true))
+            {
+                var selected = unscoped with { KotlinAssembly = "DotKt.Stdlib" };
+                var context = new BirTypeLowering.PhysicalTypeContext(privateOnly, refBuild: true);
+                if (BirTypeLowering.LowerPhysicalType(selected, context, typeArg: false)
+                    != unscoped with { Assembly = "DotKt.Private.Stdlib" })
+                    throw new InvalidOperationException("Reference projection linked an absent runtime stdlib instead of the selected twin");
+            }
 
             var declarations = new Dictionary<string, ClrVarianceFacts.Declaration> {
                 [owner] = new("interface", 0, ["out"], [new(variable, -1)]),
@@ -620,14 +628,19 @@ sealed partial class ReferenceMetadataIndex
             if (lowerNative is not TypeNode.Fqn { Name: peer, Assembly: "MarkedNative" }
                 || lowerList is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin" }] })
                 throw new InvalidOperationException("Reflection reinterpreted a selected TypeDef using another assembly's Kotlin declaration");
+            index._ownerAlias["CarrierScanSubject"] = "System.Collections.Generic.List";
+            if (ClrDeclarationMatching.AliasResolve(index, markedNative) != markedNative
+                || ClrDeclarationMatching.AliasResolve(index, nativeList) != nativeList)
+                throw new InvalidOperationException("Reflected signature matching consulted the unscoped alias map");
             // The fixture publishes TypeDef provenance; supply the stdlib's binding
             // separately so this check isolates where that existing alias is applied.
-            index._ownerAlias["kotlin.Boolean"] = "System.Boolean";
+            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = "System.Boolean";
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
             var referenceDelegate = index.ResolveRefType("System.Func`1").MakeGenericType(semanticBoolean);
             var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);
             var direct = ClrDeclarationMatching.RefTypeOf(index, null, semanticBoolean, scoped: true);
-            if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }])
+            if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }]
+                || ClrDeclarationMatching.AliasResolve(index, semanticBoolean) != index.ResolveRefType("System.Boolean"))
                 throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
 
             var runtimeTwin = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");

@@ -470,8 +470,7 @@ static partial class FBoundStarProjectionErasure
         while (argument is TypeNode.Nullable nullable) argument = nullable.Of;
         while (argument is TypeNode.Oblivious oblivious) argument = oblivious.Of;
         if (ContainsExistentialProjection(argument)) argument = new TypeNode.Fqn("kotlin.Any");
-        var physical = BirTypeLowering.LowerPhysicalType(argument, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames, nullableFrames: refs.NullableTypeFrames);
+        var physical = BirTypeLowering.LowerPhysicalType(argument, new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames), typeArg: true);
         return physical is TypeNode.Fn function
             ? BirTypeLowering.DelegateFqnOf(function)
                 ?? throw new InvalidOperationException("projected constructor fallback has no CLR delegate family")
@@ -837,10 +836,15 @@ static partial class FBoundStarProjectionErasure
     static bool IsOpaqueForeignProjection(TypeNode.Fqn type, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, string> localClrAliases)
     {
-        if (type.DeclarationAssembly == null && localClrAliases != null
-            && localClrAliases.TryGetValue(type.Name, out var physical))
-            return !BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)
-                || BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args, refs.Aliases, localClrAliases);
+        if (type.Assembly == null && type.KotlinAssembly == null
+            && localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical))
+        {
+            if (!BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)) return true;
+            var aliases = new Dictionary<string, string>(refs.Aliases, StringComparer.Ordinal);
+            foreach (var (name, target) in localClrAliases) aliases[name] = target;
+            return BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args,
+                new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, includeFrames: false));
+        }
         return ForeignStarProjectionBinding.IsForeignStarType(type, refs);
     }
 
