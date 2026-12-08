@@ -99,6 +99,8 @@ static class RuntimeMethodDefinitions
             switch (operand)
             {
                 case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
+                case BirCallInstance call: call.LocalMethodDefinitionSlot = slot; break;
+                case BirNewDelegate direct: direct.LocalMethodDefinitionSlot = slot; break;
                 case BirNewBoundDelegate bound: bound.LocalMethodDefinitionSlot = slot; break;
             }
         }
@@ -107,7 +109,7 @@ static class RuntimeMethodDefinitions
         {
             if (node.LocalMethodDefinition is { } selection)
             {
-                if (node is BirMethodDefinition or BirNewBoundDelegate) operands.Add(node);
+                if (node is BirMethodDefinition or BirCallInstance or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
                 if (node is BirFunctionDeclaration method && !declarations.TryAdd(selection, method))
                     throw new InvalidOperationException("bir2cir: selected local method definition is emitted more than once");
             }

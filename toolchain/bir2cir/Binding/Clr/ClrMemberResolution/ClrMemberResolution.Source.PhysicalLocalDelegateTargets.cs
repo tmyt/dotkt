@@ -53,28 +53,39 @@ static partial class ClrMemberResolution
                 }
                 return;
             }
-            if (direct.CalleeOwner.OrDefault() is not TypeNode.Fqn owner || !IsLocalOwner(owner)
-                || !owners.TryGetValue(owner.Name, out var methods)) return;
-            var name = direct.Method.OrDefault();
-            if (name == null) return;
-            var wanted = direct.Sig.OrDefault();
-            if (wanted == null || wanted.Any(type => type == null)) return;
+            var owner = direct.CalleeOwner.OrDefault() as TypeNode.Fqn;
             var methodArgs = direct.TypeArgs.OrEmpty();
-            if (methodArgs.Any(type => type == null)) return;
-            var ownerArgs = owner.Args ?? Array.Empty<TypeNode>();
-            var matches = SelectLocalDelegateTargets(SourceLocalDelegateCandidates(methods), name,
-                direct.DeclarationId.OrDefault(), wanted, ownerArgs, methodArgs, functionSignature: false);
-            if (matches.Length != 1)
-                throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{name}' resolves to {matches.Length} exact local methods");
-            var chosen = matches[0];
-            var declaration = methods[chosen.Index];
+            var ownerArgs = owner?.Args ?? Array.Empty<TypeNode>();
+            BirFunctionDeclaration declaration;
+            TypeNode[] parameters;
+            if (direct.LocalMethodDefinition is { } selectedLocal)
+            {
+                var entry = selectedMethods[selectedLocal].SingleOrDefault();
+                if (entry.Method == null || owner == null || !IsLocalOwner(owner) || owner.Name != entry.Owner)
+                    throw new InvalidOperationException("bir2cir: static delegate application disagrees with its selected MethodDef");
+                declaration = entry.Method;
+                parameters = declaration.Params.Value.Select(parameter => parameter.Type.Value).ToArray();
+            }
+            else
+            {
+                if (owner == null || !IsLocalOwner(owner) || !owners.TryGetValue(owner.Name, out var methods)
+                    || direct.Method.OrDefault() is not { } name || direct.Sig.OrDefault() is not { } wanted
+                    || wanted.Any(type => type == null) || methodArgs.Any(type => type == null)) return;
+                var matches = SelectLocalDelegateTargets(SourceLocalDelegateCandidates(methods), name,
+                    direct.DeclarationId.OrDefault(), wanted, ownerArgs, methodArgs, functionSignature: false);
+                if (matches.Length != 1)
+                    throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{name}' resolves to {matches.Length} exact local methods");
+                declaration = methods[matches[0].Index];
+                parameters = matches[0].Parameters;
+                direct.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(declaration);
+            }
             if (declaration.Params.Value.Any(parameter => parameter.FunctionSignatureType.HasValue))
                 direct.CalleeParams = declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-            direct.Sig = chosen.Parameters.Select(BirGraphValue.CopyType).ToArray();
+            direct.Sig = parameters.Select(BirGraphValue.CopyType).ToArray();
             if (direct.FuncType.OrDefault() is TypeNode.Fn { Suspend: false } wantedDelegate && declaration.Ret.HasValue)
             {
                 TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArgs, methodArgs);
-                var natural = BirTypeLowering.PhysicalDelegate(Close(declaration.Ret.Value), chosen.Parameters.Select(Close).ToArray());
+                var natural = BirTypeLowering.PhysicalDelegate(Close(declaration.Ret.Value), parameters.Select(Close).ToArray());
                 Reconcile(node, natural, wantedDelegate);
             }
             // Neither maintained construction has an args field. Captures are

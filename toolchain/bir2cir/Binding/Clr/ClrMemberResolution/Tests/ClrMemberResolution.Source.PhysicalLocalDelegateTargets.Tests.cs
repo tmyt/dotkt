@@ -79,6 +79,8 @@ static partial class ClrMemberResolution
                 "present-null or already selected destination was overwritten");
             Need(indexed.Sig.Value.SequenceEqual(new TypeNode[] { ownerVariable, methodVariable })
                 && indexed.DeclarationId.Value == "selected" && merged.Sig.Value.SequenceEqual(new TypeNode[] { text })
+                && indexed.LocalMethodDefinition != null && ReferenceEquals(indexed.LocalMethodDefinition, identity.LocalMethodDefinition)
+                && merged.LocalMethodDefinition != null && ReferenceEquals(merged.LocalMethodDefinition, other.LocalMethodDefinition)
                 && discriminated.CalleeParams.Value.Single() == FunctionSignatureIdentity.SignatureType(functionSlot.Params.Value[0]),
                 "exact ID, current merged membership, open signature or function discriminator changed");
             Need(closure.FuncType.Value == BirTypeLowering.PhysicalDelegate(unit, new TypeNode[] { erased })
@@ -145,7 +147,9 @@ static partial class ClrMemberResolution
             catch (InvalidOperationException error) when (error.Message.Contains("has no selected invoke declaration", StringComparison.Ordinal)) { }
 
             var duplicate = new BirNewDelegate { CalleeOwner = Named("Ambiguous"), Method = "same", Sig = Array.Empty<TypeNode>() };
-            var ambiguous = new BirFileDeclaration { FileClass = "Ambiguous", Methods = new[] { Method("same", none), Method("same", text),
+            var selected = Method("same", text);
+            var selectedSlot = RuntimeMethodDefinitions.LocalDefinition(selected);
+            var ambiguous = new BirFileDeclaration { FileClass = "Ambiguous", Methods = new[] { Method("same", none), selected,
                 Method("use", none) with { Body = new IBirStatement[] { Evaluate(duplicate) } } } };
             try
             {
@@ -153,6 +157,13 @@ static partial class ClrMemberResolution
                 throw new Exception("Ambiguous current declaration target was accepted");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 exact local methods", StringComparison.Ordinal)) { }
+            duplicate.LocalMethodDefinition = selectedSlot;
+            ResolvePhysicalLocalDelegateTargets(new[] { ambiguous }, refs);
+            RuntimeMethodDefinitions.BindLocalSlots(new[] { ambiguous });
+            Need(duplicate.LocalMethodDefinitionSlot.HasValue
+                && duplicate.LocalMethodDefinitionSlot.Value == selected.LocalMethodDefinitionSlot.Value
+                && !ambiguous.Methods.Value[0].LocalMethodDefinitionSlot.IsPresent,
+                "preselected static delegate was resolved again against the same-name declaration");
             Console.WriteLine("[physical local delegate targets] current declarations, Unit/void, exact frames, slots and reference leaves: OK");
         }
     }

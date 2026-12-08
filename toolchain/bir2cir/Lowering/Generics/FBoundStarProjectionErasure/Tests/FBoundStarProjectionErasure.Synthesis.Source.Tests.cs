@@ -116,6 +116,7 @@ static partial class FBoundStarProjectionErasure
             Require(bridge.Generated.Value && bridge.PhysicalSlotBridge.Value && bridge.Vis.Value == "private"
                 && bridge.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn("Box$star")
                 && call.DeclarationId.Value == "apply" && call._exactExistentialBridgeOwnerCall.Value && call.ClrOwnerResolved.Value
+                && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, method.LocalMethodDefinition)
                 && call.Args.Value[0] is BirCast { _exactBridgeCast.Value: true, E.Value: BirLocal }
                 && call.Sig.Value[0] == use && row.FrozenSignature[0] == use && call.SuspendCall.Value
                 && !ReferenceEquals(((TypeNode.Fqn)row.FrozenSignature[0]).Args, use.Args)

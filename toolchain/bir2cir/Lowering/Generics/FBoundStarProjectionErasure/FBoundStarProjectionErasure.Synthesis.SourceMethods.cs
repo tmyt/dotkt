@@ -78,6 +78,7 @@ static partial class FBoundStarProjectionErasure
             Sig = signature.ToArray(), Ret = BirGraphValue.CopyType(method.SuspendRet.OrDefault() ?? originalRet),
             Args = arguments.ToArray(),
             _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true,
+            LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(method),
         };
         if (method.DeclarationId.HasValue) call.DeclarationId = method.DeclarationId;
         if (method.TypeParams.OrEmpty().Length > 0)

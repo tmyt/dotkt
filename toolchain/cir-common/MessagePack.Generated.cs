@@ -6916,6 +6916,7 @@ public static class CirMessagePack
         ulong seen = 0;
         string field_method = default!;
         TypeNode field_ownerType = default!;
+        OptionalField<int> field_localMethodDefinitionSlot = default!;
         OptionalField<TypeNode> field_calleeRet = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
         OptionalField<TypeNode[]> field_sig = default!;
@@ -6942,65 +6943,74 @@ public static class CirMessagePack
                     Seen(ref seen, 4UL);
                     field_ownerType = Read_type(ref reader);
                     break;
-                case "calleeRet":
+                case "localMethodDefinitionSlot":
                     Seen(ref seen, 8UL);
+                    field_localMethodDefinitionSlot = OptionalField<int>.Of(Read_value203(ref reader));
+                    break;
+                case "calleeRet":
+                    Seen(ref seen, 16UL);
                     field_calleeRet = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 16UL);
+                    Seen(ref seen, 32UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 32UL);
+                    Seen(ref seen, 64UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
                     break;
                 case "typeArgs":
-                    Seen(ref seen, 64UL);
+                    Seen(ref seen, 128UL);
                     field_typeArgs = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
                     break;
                 case "memberRef":
-                    Seen(ref seen, 128UL);
+                    Seen(ref seen, 256UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
                 case "ret":
-                    Seen(ref seen, 256UL);
+                    Seen(ref seen, 512UL);
                     field_ret = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "dynRet":
-                    Seen(ref seen, 512UL);
+                    Seen(ref seen, 1024UL);
                     field_dynRet = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "virtual":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 2048UL);
                     field_virtual = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "recv":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 4096UL);
                     field_recv = Read_cirExpressionNode(ref reader);
                     break;
                 case "args":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 8192UL);
                     field_args = Read_value200(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 6151UL) != 6151UL) throw new FormatException();
+        if ((seen & 12295UL) != 12295UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirCallInstance { Method = field_method, OwnerType = field_ownerType, CalleeRet = field_calleeRet, CalleeParams = field_calleeParams, Sig = field_sig, TypeArgs = field_typeArgs, MemberRef = field_memberRef, Ret = field_ret, DynRet = field_dynRet, Virtual = field_virtual, Recv = field_recv, Args = field_args };
+        var value = new CirCallInstance { Method = field_method, OwnerType = field_ownerType, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot, CalleeRet = field_calleeRet, CalleeParams = field_calleeParams, Sig = field_sig, TypeArgs = field_typeArgs, MemberRef = field_memberRef, Ret = field_ret, DynRet = field_dynRet, Virtual = field_virtual, Recv = field_recv, Args = field_args };
         return value;
     }
 
     private static void Write_cirCallInstanceNode(ref MessagePackWriter writer, CirCallInstance node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.CalleeRet.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.DynRet.IsPresent ? 1 : 0) + (node.Virtual.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (node.CalleeRet.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.DynRet.IsPresent ? 1 : 0) + (node.Virtual.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("callInstance");
         writer.Write("method");
         Write_value1(ref writer, node.Method, depth + 1);
         writer.Write("ownerType");
         Write_type(ref writer, node.OwnerType, depth + 1);
+        if (node.LocalMethodDefinitionSlot.IsPresent)
+        {
+            writer.Write("localMethodDefinitionSlot");
+            Write_value203(ref writer, node.LocalMethodDefinitionSlot.Value, depth + 1);
+        }
         if (node.CalleeRet.IsPresent)
         {
             writer.Write("calleeRet");
@@ -9675,6 +9685,7 @@ public static class CirMessagePack
         OptionalField<TypeNode[]> field_typeArgs = default!;
         MemberRefNode field_delegateCtorRef = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
+        OptionalField<int> field_localMethodDefinitionSlot = default!;
         OptionalField<TypeNode> field_calleeRet = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -9710,16 +9721,20 @@ public static class CirMessagePack
                     Seen(ref seen, 64UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
-                case "calleeRet":
+                case "localMethodDefinitionSlot":
                     Seen(ref seen, 128UL);
+                    field_localMethodDefinitionSlot = OptionalField<int>.Of(Read_value203(ref reader));
+                    break;
+                case "calleeRet":
+                    Seen(ref seen, 256UL);
                     field_calleeRet = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 256UL);
+                    Seen(ref seen, 512UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 512UL);
+                    Seen(ref seen, 1024UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
                     break;
                 default: throw new FormatException();
@@ -9727,14 +9742,14 @@ public static class CirMessagePack
         }
         if ((seen & 47UL) != 47UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirDelegate { FuncType = field_funcType, CalleeOwner = field_calleeOwner, Method = field_method, TypeArgs = field_typeArgs, DelegateCtorRef = field_delegateCtorRef, MemberRef = field_memberRef, CalleeRet = field_calleeRet, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirDelegate { FuncType = field_funcType, CalleeOwner = field_calleeOwner, Method = field_method, TypeArgs = field_typeArgs, DelegateCtorRef = field_delegateCtorRef, MemberRef = field_memberRef, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot, CalleeRet = field_calleeRet, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirDelegateNode(ref MessagePackWriter writer, CirDelegate node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.CalleeRet.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (node.CalleeRet.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("newDelegate");
         writer.Write("funcType");
@@ -9754,6 +9769,11 @@ public static class CirMessagePack
         {
             writer.Write("memberRef");
             Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
+        }
+        if (node.LocalMethodDefinitionSlot.IsPresent)
+        {
+            writer.Write("localMethodDefinitionSlot");
+            Write_value203(ref writer, node.LocalMethodDefinitionSlot.Value, depth + 1);
         }
         if (node.CalleeRet.IsPresent)
         {

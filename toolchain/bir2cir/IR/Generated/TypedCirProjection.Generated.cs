@@ -1125,6 +1125,7 @@ sealed partial class TypedCirProjection
         {
             Method = Require(value.Method),
             OwnerType = Require(value.OwnerType),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
@@ -1648,6 +1649,7 @@ sealed partial class TypedCirProjection
             TypeArgs = ProjectOptional(value.TypeArgs, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             DelegateCtorRef = ProjectMemberReference(Require(value.DelegateCtorRef)),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),

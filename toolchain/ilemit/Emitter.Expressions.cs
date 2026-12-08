@@ -140,18 +140,20 @@ sealed partial class Emitter
             }
             case CirCallInstance e:
             {
-                var cisig = CallSignature(e.CalleeParams, e.Sig);
                 MethodInfo m0; Type rt;
-                // An external owner names the member (#370); only a method this compilation emits is still found
-                // by signature here, which is the local axis (#395). A resolution failure is now a HARD error: the
-                // former `catch (NotSupportedException) … EmitDynamicCall` fallback (#400) turned an unresolvable
-                // member into a runtime name lookup, which is not a call identity at all.
-                if (e.MemberRef.IsPresent)
+                if (e.LocalMethodDefinitionSlot.IsPresent)
+                {
+                    m0 = LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.OwnerType,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "callInstance");
+                    rt = ReturnTypeOf(m0);
+                }
+                else if (e.MemberRef.IsPresent)
                 {
                     m0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method");
                     rt = m0.ReturnType;
                 }
-                else m0 = LinkLocalMethod(e.OwnerType, e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                else m0 = LinkLocalMethod(e.OwnerType, e.Method, out rt, CallSignature(e.CalleeParams, e.Sig),
+                    MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 var m = ApplyTypeArgs(m0, MethodTypeArguments(e.TypeArgs), out var mrt, out var mps);
                 // #108 GUARD (defensive, contract-violation only — never fires on valid CIR). This path pushes the
                 // receiver as a plain value/reference (EmitExpr(recv)) then emits call/callvirt on `m` DIRECTLY. Per
@@ -577,12 +579,12 @@ sealed partial class Emitter
             {
                 // Non-capturing lambda: bind the lifted static method into a Func/Action delegate.
                 var ft = MapType(e.FuncType);
-                // #199/#203/#204: calleeOwner selects the exact file class and sig selects its overload. Locally
-                // lifted __lambda/__ctorref/__mref targets carry their synthesizing file class too; no global fallback.
-                var dname = e.Method;
-                var dsig = CallSignature(e.CalleeParams, e.Sig);
-                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
-                    : FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", dname, dsig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                var arity = MethodTypeArguments(e.TypeArgs).Length;
+                var mb = e.LocalMethodDefinitionSlot.IsPresent
+                    ? LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.CalleeOwner, arity, isStatic: true, "newDelegate")
+                    : e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
+                    : FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", e.Method, CallSignature(e.CalleeParams, e.Sig),
+                        arity, e.CalleeRet.OrDefault());
                 // A GENERIC lifted lambda (e.g. the comparator inside a generic `sort<T>`) MUST be instantiated with its
                 // typeArgs before Ldftn -- loading the open generic-method-DEFINITION's ftn throws "the method itself or
                 // the containing type is not fully instantiated" at runtime.
@@ -602,7 +604,9 @@ sealed partial class Emitter
                 var boundName = e.Method;
                 if (e.CalleeOwner is not TypeNode.Fqn callee || callee != e.OwnerType)
                     throw new NotSupportedException($"newBoundDelegate target '{SlotName(e.OwnerType)}.{boundName}' is missing or mismatches required calleeOwner");
-                var mb = e.LocalMethodDefinitionSlot.IsPresent ? LinkSelectedBoundMethod(e, callee)
+                var mb = e.LocalMethodDefinitionSlot.IsPresent
+                    ? LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, callee,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "newBoundDelegate")
                     : e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
                     : LinkLocalMethod(callee, boundName, out _, CallSignature(e.CalleeParams, e.Sig),
                         MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());

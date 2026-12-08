@@ -596,16 +596,17 @@ sealed partial class Emitter
         return Bcl("System.Void");
     }
 
-    MethodInfo LinkSelectedBoundMethod(CirBoundDelegate e, TypeNode.Fqn declaringType)
+    MethodInfo LinkSelectedLocalMethod(OptionalField<int> slot, OptionalField<MemberRefNode> reference,
+        TypeNode declaringType, int methodArity, bool isStatic, string operation)
     {
-        if (e.MemberRef.IsPresent || !e.LocalMethodDefinitionSlot.HasValue
-            || !_localMethodDefinitions.TryGetValue(e.LocalMethodDefinitionSlot.Value, out var method))
-            throw new InvalidOperationException("ilemit: invalid selected local MethodDef on newBoundDelegate");
-        if (method.IsStatic || (method.GetGenericArguments()?.Length ?? 0) != MethodTypeArguments(e.TypeArgs).Length
-            || !ReferenceEquals(EmittedMemberOwner(declaringType)?.TB, method.DeclaringType)
-            || (declaringType.Args?.Length ?? 0) != (method.DeclaringType.GetGenericArguments()?.Length ?? 0))
-            throw new InvalidOperationException("ilemit: newBoundDelegate application disagrees with its selected local MethodDef");
-        var (_, application) = ParseOwnerT(declaringType);
+        if (reference.IsPresent || !slot.HasValue || !_localMethodDefinitions.TryGetValue(slot.Value, out var method))
+            throw new InvalidOperationException($"ilemit: invalid selected local MethodDef on {operation}");
+        if (declaringType is not TypeNode.Fqn owner || method.IsStatic != isStatic
+            || (method.GetGenericArguments()?.Length ?? 0) != methodArity
+            || !ReferenceEquals(EmittedMemberOwner(owner)?.TB, method.DeclaringType)
+            || (owner.Args?.Length ?? 0) != (method.DeclaringType.GetGenericArguments()?.Length ?? 0))
+            throw new InvalidOperationException($"ilemit: {operation} application disagrees with its selected local MethodDef");
+        var (_, application) = ParseOwnerT(owner);
         return application == null ? method : AnchorMethod(application, method);
     }
 
