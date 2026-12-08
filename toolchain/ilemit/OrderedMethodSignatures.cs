@@ -17,7 +17,9 @@ sealed class OrderedMethodSignatures
     {
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var reader = pe.GetMetadataReader();
-        var blobWidth = reader.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
+        // A StandAloneSig row is exactly one Blob index. The size of the
+        // stream, unlike the index width, includes up to three padding bytes.
+        var blobWidth = reader.GetTableRowSize(TableIndex.StandAloneSig);
         var paramWidth = reader.GetTableRowCount(TableIndex.Param) > ushort.MaxValue ? 4 : 2;
         var patched = new Dictionary<EntityHandle, BlobHandle>();
         foreach (var (ordered, getToken) in _uses)

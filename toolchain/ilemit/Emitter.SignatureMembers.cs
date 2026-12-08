@@ -271,7 +271,10 @@ sealed partial class Emitter
     void WireMethodOverride(TypeBuilder owner, MethodInfo body, MethodInfo declaration, DotKt.Bir.TypeNode.Fqn application = null)
     {
         AuditExternal(declaration, "a MethodImpl target");
-        _methodImpls.Add(new(owner, body, PersistableMethod(declaration), application == null ? null : application.Args ?? []));
+        var target = PersistableMethod(declaration);
+        var definition = target is SignatureMethod signature ? signature.Declaration
+            : _anchoredMethodDefinitions.GetValueOrDefault(declaration, declaration);
+        _methodImpls.Add(new(owner, body, target, definition, application == null ? null : application.Args ?? []));
     }
 
     void EmitMethod(ILGenerator il, OpCode opcode, MethodInfo method)

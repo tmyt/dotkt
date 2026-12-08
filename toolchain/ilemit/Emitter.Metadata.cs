@@ -63,7 +63,9 @@ sealed partial class Emitter
             var argTypes = a.ArgTypes.Select(MapType).ToArray();
             if (PrimaryFromRef(a.MemberRef) is not ConstructorInfo constructor)
                 throw new InvalidOperationException($"Applied attribute [{attr}] has no resolved constructor");
-            return TryAttribute(constructor, argTypes, args, namedArgs, attr);
+            var encoded = TryAttribute(constructor, argTypes, args, namedArgs, attr);
+            return encoded == null || !HasOrderedSlots(a.MemberRef)
+                ? encoded : encoded with { Constructor = OrderedAttributeConstructor(encoded.Constructor) };
         }
         if (a.MemberRef != null || a.LocalCtorIndex is not int index || a.Attr is not TypeNode.Fqn owner
             || EmittedMemberOwner(owner) is not { } ti)

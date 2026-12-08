@@ -738,9 +738,7 @@ sealed partial class Emitter
         mb.SetSignature(returnSlot.Type, returnSlot.Required, returnSlot.Optional, ps,
             parameterSlots.Select(slot => slot.Required).ToArray(),
             parameterSlots.Select(slot => slot.Optional).ToArray());
-        var ordered = RememberOrderedDeclaration(mb, m.Ret, m.Params);
-        if (ordered || returnSlot.HasModifiers || parameterSlots.Any(slot => slot.HasModifiers))
-            _declaredMethodSignatures[mb] = new(returnSlot, parameterSlots);
+        RecordMethodSignature(mb, m, returnSlot, parameterSlots);
         if (genTps.Length > 0) _curMethodParams = null;
         // A kotc-authored lifted method (`newDelegate` target) carries the same structural generated fact as
         // synthesized types. Stamp the standard marker here; dll2klib uses it to keep implementation-only helpers
@@ -825,8 +823,7 @@ sealed partial class Emitter
             var ps = slots.Select(slot => slot.Type).ToArray();
             var cb = ti.TB.DefineConstructor(AccessOf(c.Vis), CallingConventions.Standard, ps,
                 slots.Select(slot => slot.Required).ToArray(), slots.Select(slot => slot.Optional).ToArray());
-            if (RememberOrderedDeclaration(cb, new TypeNode.Fqn("void"), c.Params) || slots.Any(slot => slot.HasModifiers))
-                _declaredConstructorSignatures[cb] = slots;
+            RecordConstructorSignature(cb, c, slots);
             ti.Ctors.Add(cb);
             ti.CtorDefs.Add(c);
         }

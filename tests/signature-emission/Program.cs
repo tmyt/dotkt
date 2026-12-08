@@ -38,8 +38,19 @@ if (args[0] == "consumer")
         ["name"] = "Choose", ["genericArity"] = 0, ["callingConvention"] = "instance",
         ["returnType"] = baseSlot["ret"]!.DeepClone(), ["parameterTypes"] = new JsonArray(baseSlot["params"]![0]!["type"]!.DeepClone()),
     };
+    var attribute = input["assemblyAttrs"]![0]!.DeepClone().AsObject();
+    attribute.Remove("localCtorIndex");
+    attribute["attrExternal"] = true;
+    attribute["memberRef"] = new JsonObject {
+        ["kind"] = "ctor", ["assembly"] = "SignatureEmission", ["declaringType"] = Named("SelectedAttribute"),
+        ["name"] = ".ctor", ["genericArity"] = 0, ["callingConvention"] = "instance", ["returnType"] = Named("void"),
+        ["parameterTypes"] = new JsonArray(types.Single(type => type!["name"]!.GetValue<string>() == "SelectedAttribute")!["ctors"]![1]!["params"]![0]!["type"]!.DeepClone()),
+    };
+    calls[0]!["attrs"] = new JsonArray(attribute.DeepClone());
     File.WriteAllText(args[2], new JsonObject { ["fileClass"] = "OrderedConsumer", ["methods"] = calls,
-        ["types"] = new JsonArray(externalOverride), ["fields"] = new JsonArray(), ["wellKnownRefs"] = input["wellKnownRefs"]!.DeepClone() }.ToJsonString());
+        ["types"] = new JsonArray(externalOverride, new JsonObject { ["name"] = "System.Object", ["kind"] = "class", ["methods"] = new JsonArray() }),
+        ["fields"] = new JsonArray(), ["wellKnownRefs"] = input["wellKnownRefs"]!.DeepClone(),
+        ["assemblyAttrs"] = new JsonArray(attribute) }.ToJsonString());
     return;
 }
 if (args[0] == "verify-consumer")
@@ -55,6 +66,12 @@ if (args[0] == "verify-consumer")
     var baseMethods = importedOverride.BaseType!.GetMethods().Where(method => method.Name == "Choose").OrderBy(method => method.MetadataToken).ToArray();
     if (!baseMethods.Select(method => (int)method.Invoke(receiver, [0])!).SequenceEqual([1, 42]))
         throw new Exception("An external MethodImpl lost its selected modifier order");
+    foreach (var attributes in new[] { assembly.GetCustomAttributesData(), consumer.GetMethod("CallOrdered0")!.GetCustomAttributesData() })
+    {
+        var attribute = attributes.Single(a => a.AttributeType.Name == "SelectedAttribute");
+        if (attribute.Constructor.MetadataToken != attribute.AttributeType.GetConstructors().Max(c => c.MetadataToken))
+            throw new Exception("An external attribute used the wrong modifier-selected constructor");
+    }
     Console.WriteLine("PASS: exact calls and MethodImpl survive a reference-assembly boundary");
     return;
 }
@@ -185,12 +202,10 @@ if (args[0] == "generate")
     var attributeConstructors = new JsonArray();
     for (var i = 0; i < 2; i++)
     {
-        var marker = overloads[i]!["params"]![0]!["type"]!["m"]!.DeepClone();
+        var marker = overloads[0]!["params"]![0]!["type"]!["m"]!.DeepClone();
         attributeConstructors.Add(new JsonObject {
             ["vis"] = "public", ["params"] = new JsonArray(new JsonObject {
-                ["name"] = "value", ["type"] = new JsonObject {
-                    ["t"] = "mod", ["m"] = marker, ["req"] = false, ["of"] = Named("System.Int32")
-                }
+                ["name"] = "value", ["type"] = MixedSlot(i == 0, Named("System.Int32"), marker)
             }),
             ["body"] = new JsonArray(), ["baseCtorRef"] = new JsonObject {
                 ["kind"] = "ctor", ["assembly"] = "System.Runtime", ["declaringType"] = Named("System.Attribute"),
@@ -375,6 +390,9 @@ if (args[0] == "generate")
         Named("System.ObsoleteAttribute")), 2);
     var baseSlot = nextMethodSlot++;
     baseSecond["localMethodDefinitionSlot"] = baseSlot;
+    var plainSlot = nextMethodSlot++;
+    var basePlain = VirtualBody("Plain", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }, 3);
+    basePlain["localMethodDefinitionSlot"] = plainSlot;
     var baseType = Named("OverloadedBase");
     baseType["args"] = new JsonArray(Named("System.Int32"), Named("System.Int32"));
     var bridgeParameter = MixedSlot(false, Named("System.Int32"), Named("System.ObsoleteAttribute"));
@@ -386,10 +404,19 @@ if (args[0] == "generate")
     });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "OverloadedBase", ["kind"] = "class", ["base"] = Named("System.Object"),
-        ["typeParams"] = TypeParameters("A", "B"), ["methods"] = new JsonArray(baseFirst, baseSecond)
+        ["typeParams"] = TypeParameters("A", "B"), ["methods"] = new JsonArray(baseFirst, baseSecond, basePlain)
     });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
+    });
+    var plainBridge = VirtualBody("PlainOverride", Named("System.Int32"), 43);
+    plainBridge["clrBaseImpls"] = new JsonArray(new JsonObject {
+        ["owner"] = baseType.DeepClone(), ["member"] = "Plain", ["arity"] = 0,
+        ["params"] = new JsonArray(Named("System.Int32")), ["ret"] = Named("System.Int32"),
+        ["localMethodDefinitionSlot"] = plainSlot,
+    });
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "ChoosePlain", ["kind"] = "class", ["base"] = baseType.DeepClone(), ["methods"] = new JsonArray(plainBridge)
     });
     // Two genuinely distinct native signatures on one open owner. The
     // optional modifier itself carries an open generic parameter.
@@ -410,6 +437,13 @@ if (args[0] == "generate")
     }
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "OrderedMethods", ["kind"] = "class", ["typeParams"] = TypeParameters("T"), ["methods"] = orderedMethods,
+    });
+    var invoke = VirtualBody("Invoke", MixedSlot(false, Named("System.Object"), Named("System.ObsoleteAttribute")), 0);
+    invoke["body"] = new JsonArray(); // implemented by the CLR
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "OrderedDelegate", ["kind"] = "delegate", ["methods"] = new JsonArray(invoke),
+        ["ctors"] = new JsonArray(new JsonObject { ["vis"] = "public", ["body"] = new JsonArray(), ["params"] = new JsonArray(
+            new JsonObject { ["type"] = Named("System.Object") }, new JsonObject { ["type"] = Named("System.IntPtr") }) }),
     });
     File.WriteAllText(args[2], root.ToJsonString());
     return;
@@ -433,7 +467,8 @@ for (var i = 0; i < 2; i++)
 var chooseSecond = emitted.Assembly.GetType("ChooseSecond")!;
 var derived = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(chooseSecond);
 var closedBase = chooseSecond.BaseType!;
-var openChoices = closedBase.GetGenericTypeDefinition().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+var openChoices = closedBase.GetGenericTypeDefinition().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+    .Where(method => method.Name == "Choose");
 foreach (var choice in openChoices)
 {
     var closed = (MethodInfo)closedBase.GetMemberWithSameMetadataDefinitionAs(choice);
@@ -441,6 +476,9 @@ foreach (var choice in openChoices)
     if ((int)closed.Invoke(derived, [0])! != expected)
         throw new Exception("A constructed base MethodImpl was rebound to a same-signature sibling");
 }
+var plainImplementation = Activator.CreateInstance(emitted.Assembly.GetType("ChoosePlain")!);
+if ((int)closedBase.GetMethod("Plain")!.Invoke(plainImplementation, [0])! != 43)
+    throw new Exception("A plain MethodImpl must still dispatch in an assembly with ordered modifiers");
 if ((int)emitted.GetMethod("CallInt")!.Invoke(null, null)! != 1
     || (int)emitted.GetMethod("CallText")!.Invoke(null, null)! != 2)
     throw new Exception("CIR modifier-selected call bound to the wrong overload body");
@@ -466,6 +504,12 @@ using (var pe = new PEReader(File.OpenRead(emitted.Assembly.Location)))
         || !ordered.Select(method => Convert.ToHexString(reader.GetBlobBytes(method.Signature))).Order()
             .SequenceEqual(references.Select(member => Convert.ToHexString(reader.GetBlobBytes(member.Signature))).Order()))
         throw new Exception("MethodDefs and constructed MemberRefs must agree on exact custom modifier order");
+    var delegateType = reader.TypeDefinitions.Select(reader.GetTypeDefinition)
+        .Single(type => reader.GetString(type.Name) == "OrderedDelegate");
+    var invoke = delegateType.GetMethods().Select(reader.GetMethodDefinition)
+        .Single(method => reader.GetString(method.Name) == "Invoke");
+    if (!reader.GetBlobBytes(invoke.Signature).AsSpan(0, 4).SequenceEqual(new byte[] { 0x20, 0x01, 0x08, 0x20 }))
+        throw new Exception("A runtime delegate MethodDef lost its custom modifier order");
 }
 for (var i = 0; i < 2; i++)
 {

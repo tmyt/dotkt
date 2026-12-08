@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
@@ -12,14 +11,16 @@ sealed partial class Emitter
     sealed record OrderedMethodShape(TypeNode Return, TypeNode[] Parameters);
     readonly Dictionary<MethodBase, OrderedMethodShape> _orderedDeclarations = new();
     readonly List<(MethodBase Declaration, OrderedMethodShape Shape, Func<PEReader, MetadataReader, int> Token)> _orderedOperands = [];
+    readonly Dictionary<ConstructorInfo, (MethodBase Declaration, OrderedMethodShape Shape)> _orderedAttributeConstructors = new();
 
-    readonly record struct MethodImplSite(TypeBuilder Owner, MethodInfo Body, MethodInfo Target, TypeNode[] OwnerArguments);
+    readonly record struct MethodImplSite(TypeBuilder Owner, MethodInfo Body, MethodInfo Target, MethodInfo Definition, TypeNode[] OwnerArguments);
     readonly List<MethodImplSite> _methodImpls = [];
     bool _writeExactMethodImpls;
 
     void PrepareMethodImpls()
     {
-        _writeExactMethodImpls = _methodImpls.Any(site => OrderedOperand(site.Target).Shape != null);
+        _writeExactMethodImpls = _methodImpls.Any(site => _orderedDeclarations.ContainsKey(site.Definition)
+            && (site.Definition is not MethodBuilder || site.OwnerArguments is { Length: > 0 }));
         if (!_writeExactMethodImpls)
             foreach (var site in _methodImpls) site.Owner.DefineMethodOverride(site.Body, site.Target);
     }
@@ -37,11 +38,11 @@ sealed partial class Emitter
         {
             var owner = (TypeDefinitionHandle)MetadataTokens.Handle(site.Owner.MetadataToken);
             var body = (MethodDefinitionHandle)MetadataTokens.Handle(site.Body.MetadataToken);
-            var definition = site.Target is SignatureMethod signature ? signature.Declaration : site.Target;
+            var definition = site.Definition;
             EntityHandle target;
             if (site.OwnerArguments is not { Length: > 0 } && definition is MethodBuilder)
                 target = MetadataTokens.EntityHandle(definition.MetadataToken);
-            else if (site.OwnerArguments is not { } arguments)
+            else if (site.OwnerArguments is not { } arguments || definition is not MethodBuilder && !_orderedDeclarations.ContainsKey(definition))
                 target = MetadataTokens.EntityHandle(_mod.GetMethodMetadataToken(site.Target));
             else
             {
@@ -54,12 +55,7 @@ sealed partial class Emitter
                     EncodeConstructedType(metadata, ownerSignature, definition.DeclaringType, arguments);
                     parent = InternSignatureTypeSpec(metadata, ownerSignature);
                 }
-                if (!_orderedDeclarations.TryGetValue(definition, out var shape)
-                    && !(definition is MethodBuilder builder && localShapes.TryGetValue(builder, out shape)))
-                {
-                    var native = NativeSignatures.ExactMethod(definition);
-                    shape = new(native.Return, native.Parameters);
-                }
+                var shape = _orderedDeclarations.GetValueOrDefault(definition) ?? localShapes[(MethodBuilder)definition];
                 var blob = metadata.GetOrAddBlob(EncodeSignature(metadata, definition, shape));
                 var key = (parent, definition.Name, blob);
                 if (!memberRefs.TryGetValue(key, out var member))
@@ -88,17 +84,23 @@ sealed partial class Emitter
     static bool HasOrderedSlots(MemberRefNode reference) => OrderedSlot(reference.ReturnType)
         || (reference.ParameterTypes ?? []).Any(OrderedSlot);
 
-    void RememberOrderedSignature(MethodBase declaration, TypeNode result, TypeNode[] parameters)
-    {
-        if (OrderedSlot(result) || parameters.Any(OrderedSlot))
-            _orderedDeclarations.TryAdd(declaration, new(result, parameters));
-    }
-
     bool RememberOrderedDeclaration(MethodBase declaration, TypeNode result, CirParameter[] parameters)
     {
         if (!OrderedSlot(result) && !parameters.Any(parameter => OrderedSlot(parameter.Type))) return false;
         _orderedDeclarations.Add(declaration, new(result, parameters.Select(parameter => parameter.Type).ToArray()));
         return true;
+    }
+
+    void RecordMethodSignature(MethodBuilder declaration, CirMethod method, DeclaredSignatureSlot result, DeclaredSignatureSlot[] parameters)
+    {
+        if (RememberOrderedDeclaration(declaration, method.Ret, method.Params) || result.HasModifiers || parameters.Any(slot => slot.HasModifiers))
+            _declaredMethodSignatures[declaration] = new(result, parameters);
+    }
+
+    void RecordConstructorSignature(ConstructorBuilder declaration, CirConstructor constructor, DeclaredSignatureSlot[] parameters)
+    {
+        if (RememberOrderedDeclaration(declaration, new TypeNode.Fqn("void"), constructor.Params) || parameters.Any(slot => slot.HasModifiers))
+            _declaredConstructorSignatures[declaration] = parameters;
     }
 
     (MethodBase Declaration, OrderedMethodShape Shape) OrderedOperand(MethodBase method)
@@ -113,6 +115,16 @@ sealed partial class Emitter
         return (definition, _orderedDeclarations.GetValueOrDefault(definition));
     }
 
+    ConstructorInfo OrderedAttributeConstructor(ConstructorInfo constructor)
+    {
+        if (constructor is ConstructorBuilder) return constructor; // the local MethodDef already owns its signature
+        var target = PersistableConstructor(constructor);
+        var selected = OrderedOperand(target);
+        if (selected.Shape == null) return constructor;
+        _orderedAttributeConstructors.TryAdd(target, selected);
+        return target;
+    }
+
     void TrackOrderedInstruction(MethodBase method, ILGenerator il, OpCode opcode, int start)
     {
         if (il.ILOffset == start) return; // suppressed unreachable instruction
@@ -125,13 +137,15 @@ sealed partial class Emitter
             // The generator has fixed up this exact instruction. Its table
             // token, not a fresh ModuleBuilder request, identifies the use.
             var handle = (MethodDefinitionHandle)MetadataTokens.Handle(source.MetadataToken);
-            var bytes = pe.GetMethodBody(metadata.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes();
+            var reader = pe.GetMethodBody(metadata.GetMethodDefinition(handle).RelativeVirtualAddress).GetILReader();
             var value = unchecked((ushort)opcode.Value);
-            if (start < 0 || start + opcode.Size + sizeof(int) > bytes.Length
-                || bytes[start] != (opcode.Size == 1 ? (byte)value : (byte)(value >> 8))
-                || opcode.Size == 2 && bytes[start + 1] != (byte)value)
+            if (start < 0 || start + opcode.Size + sizeof(int) > reader.Length)
                 throw new InvalidOperationException("ilemit: ordered signature instruction moved after allocation");
-            return BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(start + opcode.Size, sizeof(int)));
+            reader.Offset = start;
+            if (reader.ReadByte() != (opcode.Size == 1 ? (byte)value : (byte)(value >> 8))
+                || opcode.Size == 2 && reader.ReadByte() != (byte)value)
+                throw new InvalidOperationException("ilemit: ordered signature instruction moved after allocation");
+            return reader.ReadInt32();
         }));
     }
 
@@ -143,6 +157,13 @@ sealed partial class Emitter
                 signatures.Add(metadata.GetOrAddBlob(EncodeSignature(metadata, declaration, shape)), (_, _) => declaration.MetadataToken);
         foreach (var (declaration, shape, token) in _orderedOperands)
             signatures.Add(metadata.GetOrAddBlob(EncodeSignature(metadata, declaration, shape)), token);
+        foreach (var (constructor, (declaration, shape)) in _orderedAttributeConstructors)
+        {
+            // PAB has already written the CustomAttribute rows using this
+            // constructor operand. Get its handle before serializing the PE.
+            var token = _mod.GetMethodMetadataToken(constructor);
+            signatures.Add(metadata.GetOrAddBlob(EncodeSignature(metadata, declaration, shape)), (_, _) => token);
+        }
         return signatures.Prepare();
     }
 
@@ -152,27 +173,31 @@ sealed partial class Emitter
         var generic = declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0;
         var convention = declaration.CallingConvention;
         var header = (convention & CallingConventions.VarArgs) != 0 ? 0x05 : 0x00;
-        if ((convention & CallingConventions.HasThis) != 0) header |= 0x20;
+        // ConstructorBuilder exposes the caller-supplied convention, which
+        // need not include HasThis even though the MethodDef is an instance slot.
+        if (!declaration.IsStatic) header |= 0x20;
         if ((convention & CallingConventions.ExplicitThis) != 0) header |= 0x40;
         if (generic != 0) header |= 0x10;
         blob.WriteByte((byte)header);
         if (generic != 0) blob.WriteCompressedInteger(generic);
         blob.WriteCompressedInteger(shape.Parameters.Length);
-        EncodeType(metadata, blob, shape.Return);
-        foreach (var parameter in shape.Parameters) EncodeType(metadata, blob, parameter);
+        Func<TypeNode.Fqn, Type> resolve = declaration is MethodBuilder or ConstructorBuilder
+            ? SignatureTypeDefinition : ExternalSignatureTypeDefinition;
+        EncodeType(metadata, blob, shape.Return, resolve);
+        foreach (var parameter in shape.Parameters) EncodeType(metadata, blob, parameter, resolve);
         return blob;
     }
 
     readonly Dictionary<BlobHandle, TypeSpecificationHandle> _orderedSignatureTypeSpecs = new();
 
-    EntityHandle EncodeModifierToken(MetadataBuilder metadata, TypeNode type)
+    EntityHandle EncodeModifierToken(MetadataBuilder metadata, TypeNode type, Func<TypeNode.Fqn, Type> resolve)
     {
         if (type is TypeNode.Fqn { Args: null or { Length: 0 } } named)
-            return TypeToken(SignatureTypeDefinition(named));
+            return TypeToken(resolve(named));
         // An open constructed modifier belongs to the slot's generic frame.
         // Preserve its !n/!!n directly rather than resolving in a caller frame.
         var signature = new BlobBuilder();
-        EncodeType(metadata, signature, type);
+        EncodeType(metadata, signature, type, resolve);
         return InternSignatureTypeSpec(metadata, signature);
     }
 
@@ -184,7 +209,7 @@ sealed partial class Emitter
         return specification;
     }
 
-    void EncodeType(MetadataBuilder metadata, BlobBuilder blob, TypeNode value)
+    void EncodeType(MetadataBuilder metadata, BlobBuilder blob, TypeNode value, Func<TypeNode.Fqn, Type> resolve)
     {
         Encode(value);
         void Encode(TypeNode type)
@@ -193,7 +218,7 @@ sealed partial class Emitter
             switch (type)
             {
                 case TypeNode.Mod modifier:
-                    writer.CustomModifiers().AddModifier(EncodeModifierToken(metadata, modifier.M), !modifier.Req);
+                    writer.CustomModifiers().AddModifier(EncodeModifierToken(metadata, modifier.M, resolve), !modifier.Req);
                     Encode(modifier.Of);
                     break;
                 case TypeNode.Tv { Scope: "type" } variable: writer.GenericTypeParameter(variable.I); break;
@@ -209,10 +234,11 @@ sealed partial class Emitter
                     break;
                 case TypeNode.Oblivious oblivious: Encode(oblivious.Of); break;
                 case TypeNode.Nullable nullable:
-                    if (IsSignatureValueType(nullable.Of)) EncodeNamed(Bcl("System.Nullable`1"), [nullable.Of]);
+                    if (nullable.Of is TypeNode.Fqn named ? IsValueType(resolve(named)) : IsSignatureValueType(nullable.Of))
+                        EncodeNamed(Bcl("System.Nullable`1"), [nullable.Of]);
                     else Encode(nullable.Of);
                     break;
-                case TypeNode.Fqn name: EncodeNamed(SignatureTypeDefinition(name), name.Args); break;
+                case TypeNode.Fqn name: EncodeNamed(resolve(name), name.Args); break;
                 case TypeNode.Fn function:
                     var family = function.Clr ?? throw new InvalidOperationException("ilemit: missing CLR delegate family");
                     var arguments = function.DelegateParams;
@@ -239,7 +265,7 @@ sealed partial class Emitter
         {
             if (arguments is { Length: > 0 })
             {
-                EncodeConstructedType(metadata, blob, definition, arguments);
+                EncodeConstructedType(metadata, blob, definition, arguments, resolve);
                 return;
             }
             if (TryPrimitive(definition) is { } primitive) blob.WriteByte((byte)primitive);
@@ -247,10 +273,12 @@ sealed partial class Emitter
         }
     }
 
-    void EncodeConstructedType(MetadataBuilder metadata, BlobBuilder blob, Type definition, TypeNode[] arguments)
+    void EncodeConstructedType(MetadataBuilder metadata, BlobBuilder blob, Type definition, TypeNode[] arguments,
+        Func<TypeNode.Fqn, Type> resolve = null)
     {
         new SignatureTypeEncoder(blob).GenericInstantiation(TypeToken(definition), arguments.Length, IsValueType(definition));
-        foreach (var argument in arguments) EncodeType(metadata, blob, argument);
+        resolve ??= SignatureTypeDefinition;
+        foreach (var argument in arguments) EncodeType(metadata, blob, argument, resolve);
     }
 
     EntityHandle TypeToken(Type type) => MetadataTokens.EntityHandle(_mod.GetTypeMetadataToken(type));
