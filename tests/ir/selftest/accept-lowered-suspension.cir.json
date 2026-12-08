@@ -38,6 +38,8 @@
     {
       "name": "f$dotkt_suspend",
       "static": true,
+      "override": false,
+      "virtual": false,
       "localMethodDefinitionSlot": 0,
       "params": [],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
