@@ -69,6 +69,24 @@ static partial class FBoundStarProjectionErasure
             throw new InvalidOperationException("A scoped native class bound did not keep interface proofs on the primary slot");
         if (constraintProjection.StorageFrame(coreRoot.Name.Value) != null)
             throw new InvalidOperationException("The actual core root introduced a class-bound storage facet");
+
+        var ordinary = new TypeNode.Tv("type", 0);
+        var witness = new TypeNode.Tv("type", 1);
+        var classBound = (TypeNode.Fqn)retained.Interfaces.Value.Single();
+        var unbounded = ReferenceMetadataIndex.ClrDefinitionType(typeof(IEnumerable<>)) with { Args = [ordinary] };
+        var storage = new BirClassDefinition { Name = "SplitStorage", Kind = "class",
+            TypeParams = new BirTypeParameter[] { new() { Name = "T" }, new() { Name = "Witness" } },
+            Interfaces = new TypeNode[] { classBound, unbounded } };
+        var plan = new ProjectedStorageOwner(null, null, null, null, null,
+            [new(0, 1, disposable, NativeArgument: true)], null, null, []);
+        ProjectNativeInterfaceStorage(storage, plan, refs, new HashSet<string>(), false, _ => null);
+        var material = new TypeNode.Tv("method", 1);
+        var interfaceRetainsBound = storage.Interfaces.Value[0] == classBound
+            && storage.Interfaces.Value[1] == unbounded with { Args = [witness] };
+        var methodRetainsBound = ProjectedMethodPlan.NativeUses(classBound, refs, (_, _, _, _) => material) == classBound
+            && ProjectedMethodPlan.NativeUses(unbounded, refs, (_, _, _, _) => material) == unbounded with { Args = [material] };
+        if (!interfaceRetainsBound || !methodRetainsBound)
+            throw new InvalidOperationException($"Selected nominal class bound was discarded (interface={interfaceRetainsBound}, method={methodRetainsBound})");
     }
 
     internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left,

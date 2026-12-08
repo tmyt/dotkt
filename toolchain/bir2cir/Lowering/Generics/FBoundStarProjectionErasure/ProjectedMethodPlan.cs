@@ -39,9 +39,10 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             var rows = foreign.GetGenericArguments();
             return owner with { Args = args.Select((arg, i) => {
                 if (arg is not TypeNode.Tv v) return arg;
-                var row = ReferenceMetadataReader.GenericParamDeclaration(rows[i], native: true);
+                var row = references.SelectedNativeTypeParameter(rows[i]);
                 if (row.Constraints.OrEmpty().Select(c => SupertypeGraph.SubstOwnerTvs(c, args))
-                    .OfType<TypeNode.Fqn>().Any(c => !FBoundStarProjectionErasure.IsObjectish(c) && references.IsClassType(c))) return arg;
+                    .OfType<TypeNode.Fqn>().Any(c => !FBoundStarProjectionErasure.IsReferenceRoot(c, references, physicalTypes: true)
+                        && references.IsClassType(c))) return arg;
                 return variable(v, row, args, (rows[i].GenericParameterAttributes &
                     System.Reflection.GenericParameterAttributes.VarianceMask) == 0) ?? arg;
             }).ToArray() };
