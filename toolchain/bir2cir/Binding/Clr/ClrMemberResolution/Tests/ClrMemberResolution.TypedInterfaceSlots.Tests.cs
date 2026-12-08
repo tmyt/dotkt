@@ -7,6 +7,7 @@ static partial class ClrMemberResolution
 {
     internal static void SelfTestTypedInterfaceSlots()
     {
+        TypedIdenticalConstructedSlotsSelfTest();
         TypedInterfaceConstraintSelfTest();
         MetadataConstructedSlotsSelfTest();
         ScopedMetadataIdentitySelfTest();
@@ -70,6 +71,24 @@ static partial class ClrMemberResolution
             || external.Ret.Value is not TypeNode.Fqn { Args.Length: 1 } result || result.Args[0] != text)
             throw new InvalidOperationException("Typed external interface slots lost exact selected references or constructed declaring frames");
         Console.WriteLine("[typed interface slots] self-test OK (cross-file local frames, physical accessors, exclusions, external metadata, deduplication)");
+    }
+
+    static void TypedIdenticalConstructedSlotsSelfTest()
+    {
+        var text = new TypeNode.Fqn("System.String");
+        var application = new TypeNode.Fqn("Fixture.Pair", [text, text]);
+        var body = new BirFunctionDeclaration();
+        BirMethodImpl Slot(string id) => new() {
+            Owner = application, Member = "Read", Arity = 0, Params = new TypeNode[] { text }, Ret = text,
+            LocalOverrideTarget = id,
+        };
+        var left = KotlinOverrideSlotBridge.AddSourceImpl(body, Slot("left"), isInterface: true);
+        var right = KotlinOverrideSlotBridge.AddSourceImpl(body, Slot("right"), isInterface: true);
+        var repeated = KotlinOverrideSlotBridge.AddSourceImpl(body, Slot("left"), isInterface: true);
+        if (body.ClrInterfaceImpls.OrEmpty().Length != 2 || ReferenceEquals(left, right)
+            || !ReferenceEquals(left, repeated) || left.LocalOverrideTarget != "left"
+            || right.LocalOverrideTarget != "right")
+            throw new InvalidOperationException("Distinct selected declarations with the same constructed slot were coalesced");
     }
 
     static void TypedInterfaceConstraintProbe<T>() where T : class, IComparable<T>, new() { }

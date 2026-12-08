@@ -36,7 +36,6 @@ sealed partial class ProjectedCallableEntries
         }).ToArray();
     }
     readonly HashSet<BirMethodImpl> replacedAdapterSlots = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<BirMethodImpl, HashSet<string>> replacedLocalSlots = new(ReferenceEqualityComparer.Instance);
 
     // Earlier slot synthesis may already have supplied a forwarder for the
     // selected declaration. Replace only that assignment; a bridge
@@ -55,14 +54,9 @@ sealed partial class ProjectedCallableEntries
             if (bridge.OverrideAdapterGroup != null)
             {
                 foreach (var d in old.Where(d => d.Owner.OrDefault() == application))
-                    if (d.LocalOverrideTargets is { Count: > 0 } targets)
-                    {
-                        // Local overloads can acquire modifiers after adapter synthesis.
-                        if (!targets.Contains(id)) continue;
-                        if (!replacedLocalSlots.TryGetValue(d, out var retired)) replacedLocalSlots[d] = retired = new(StringComparer.Ordinal);
-                        retired.Add(id);
-                    }
-                    else if (Matches(d)) replacedAdapterSlots.Add(d);
+                    // Local overloads can acquire modifiers after adapter synthesis.
+                    if (d.LocalOverrideTarget is { } target ? target == id : Matches(d))
+                        replacedAdapterSlots.Add(d);
                 continue;
             }
             var active = old.Where(d => !Matches(d)).ToArray();

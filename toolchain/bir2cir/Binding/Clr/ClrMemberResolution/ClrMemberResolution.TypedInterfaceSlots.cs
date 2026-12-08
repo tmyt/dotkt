@@ -348,7 +348,7 @@ static partial class ClrMemberResolution
             if (!method.ClrInterfaceImpls.HasValue) continue;
             var retained = new List<BirMethodImpl>();
             foreach (var descriptor in method.ClrInterfaceImpls.Value)
-                if (!retained.Any(prior => prior.StructurallyEquals(descriptor))) retained.Add(descriptor);
+                if (!retained.Any(prior => KotlinOverrideSlotBridge.SameSourceImpl(prior, descriptor))) retained.Add(descriptor);
             if (retained.Count != method.ClrInterfaceImpls.Value.Length) method.ClrInterfaceImpls = retained.ToArray();
         }
     }

@@ -225,7 +225,7 @@ static partial class InheritedClassInterfaceBridge
                 bridge.MaterialFrameOrigin = selected;
                 // Keep the directive tied to the selected slot so that replacing
                 // that virtual slot also retires its old MethodImpl.
-                descriptor.LocalOverrideTargets = new[] { selected };
+                descriptor.LocalOverrideTarget = selected;
             }
             if (bridge.TypeParams.HasValue && bridge.TypeParams.Value.Length > 0)
                 descriptor.TypeParams = bridge.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();

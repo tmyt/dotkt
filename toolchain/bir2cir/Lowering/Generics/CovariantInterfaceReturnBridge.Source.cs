@@ -112,7 +112,7 @@ static partial class CovariantInterfaceReturnBridge
                 var descriptor = SourceDescriptor(application, slot.Name.Value,
                     arity, signature, slotReturn, KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
                         slot.TypeParams.OrDefault(), arguments), valueReturn);
-                if (slot.DeclarationId.HasValue) descriptor.LocalOverrideTargets = new[] { slot.DeclarationId.Value };
+                descriptor.LocalOverrideTarget = slot.DeclarationId.OrDefault();
                 KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
                 RecordSourceListGetter(owner, implementation, bridge,
                     SourceListGet(slot.DeclarationId.OrDefault(), declaration.Name, slot.Name.Value, "method"), metadataBuild);

@@ -204,8 +204,8 @@ static partial class SuspendColdLowering
                 {
                     if (coldEntry)
                     {
-                        if (descriptor.LocalOverrideTargets is { } targets)
-                            descriptor.LocalOverrideTargets = targets.Select(id => id + "|cold").ToArray();
+                        if (descriptor.LocalOverrideTarget is { } target)
+                            descriptor.LocalOverrideTarget = target + "|cold";
                         if (descriptor.SelectedNativeInterface is { } taskSlot)
                         {
                             // This is a different MethodDef in the same selected
