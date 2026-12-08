@@ -244,6 +244,11 @@ private class ClrKlibSymbolProvider(
                         put(id.createNestedClassId(name(alias)), ClassifierEntry(part, alias.flags, alias = alias))
                 }
             }
+        }.also { index ->
+            // Reserve the canonical source key at admission, before reading any
+            // metadata reference that might use a different declaration.
+            for ((id, entries) in index)
+                if (id.outerClassId == null) sourceEntries[id] = preferredSourceEntry(entries)!!
         }
     }
     private fun namespaceCollision(logical: ClassId, index: Map<ClassId, List<ClassifierEntry>>): Boolean =
@@ -261,7 +266,7 @@ private class ClrKlibSymbolProvider(
         // Reserve the entire containing classifier tree for the source winner;
         // do not mix nested declarations from different assembly owners.
         val root = generateSequence(logical) { it.outerClassId }.last()
-        val canonical = if (classifierIds.hasSourceRoot(root)) null else sourceEntry(root, index)?.part
+        val canonical = if (classifierIds.hasSourceRoot(root)) null else sourceEntries[root]?.part
         val key = if (entry != null && canonical?.scopes?.assembly == assembly && entry.part.library === canonical.library) {
             classifierIds.useCanonicalRoot(root)
             logical
@@ -284,6 +289,9 @@ private class ClrKlibSymbolProvider(
         else -> false
     }
 
+    private fun preferredSourceEntry(eligible: List<ClassifierEntry>): ClassifierEntry? =
+        eligible.firstOrNull(::accessible) ?: eligible.firstOrNull()
+
     private fun sourceEntry(logical: ClassId, index: Map<ClassId, List<ClassifierEntry>>): ClassifierEntry? {
         sourceEntries[logical]?.let { return it }
         val choices = index[logical].orEmpty()
@@ -292,7 +300,7 @@ private class ClrKlibSymbolProvider(
             val owner = sourceEntry(ownerId, index) ?: return null
             choices.filter { it.part.library === owner.part.library }
         } else choices
-        return (eligible.firstOrNull(::accessible) ?: eligible.firstOrNull())?.also { sourceEntries[logical] = it }
+        return preferredSourceEntry(eligible)?.also { sourceEntries[logical] = it }
     }
 
     override fun getClassLikeSymbolByClassId(classId: ClassId): FirClassLikeSymbol<*>? {

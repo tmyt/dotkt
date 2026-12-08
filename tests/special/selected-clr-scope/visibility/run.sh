@@ -89,14 +89,21 @@ java -cp "${KOTC%/bin/kotc}/lib/*" org.jetbrains.kotlin.cli.metadata.KotlinMetad
     -d "$output/classifiers/ordinary.klib" "$classifiers/Ordinary.kt"
 DOTKT_BUILD_KLIB=1 DOTKT_DECLARATION_MODULE=SelectedClassifiers "$KOTC" "$classifiers/Projected.kt" \
     -no-stdlib -module-name SelectedClassifiers -classpath "$FE_KLIB" -d "$output/classifiers/selected.klib"
-for first in ordinary selected; do
-    if [[ "$first" == ordinary ]]; then second=selected; else second=ordinary; fi
+for order in selected-only ordinary-first selected-first; do
+    case "$order" in
+        selected-only) deps=selected.klib ;;
+        ordinary-first) deps="ordinary.klib:$output/classifiers/selected.klib" ;;
+        selected-first) deps="selected.klib:$output/classifiers/ordinary.klib" ;;
+    esac
     "$KOTC" "$classifiers/Consumer.kt" -no-stdlib \
-        -classpath "$FE_KLIB:$output/classifiers/$first.klib:$output/classifiers/$second.klib" \
-        -d "$output/classifiers/$first-first" -P plugin:dotkt:bir-format=json
-    jq -e '[.. | objects | select(.method? == "selected") | .ownerType.name] | sort
-        | . == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer",
-            "scope.classifiers.Peer.Nested", "scope.classifiers.Peer.Nested"]' \
-        "$output/classifiers/$first-first/Consumer.bir.json" >/dev/null
+        -classpath "$FE_KLIB:$output/classifiers/$deps" \
+        -d "$output/classifiers/$order" -P plugin:dotkt:bir-format=json
+    jq -e '[.. | objects | select(.method? == "selected") | .ownerType] as $owners
+        | ([$owners[].name] | sort) == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer",
+            "scope.classifiers.Peer.Nested", "scope.classifiers.Peer.Nested"]
+          and all($owners[]; .kotlinAssembly == "SelectedClassifiers")' \
+        "$output/classifiers/$order/Consumer.bir.json" >/dev/null
 done
-cmp "$output/classifiers/"{ordinary,selected}-first/Consumer.bir.json
+for order in ordinary-first selected-first; do
+    cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/$order/Consumer.bir.json"
+done
