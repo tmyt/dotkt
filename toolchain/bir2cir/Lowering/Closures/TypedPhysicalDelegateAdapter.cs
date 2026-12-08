@@ -11,7 +11,7 @@ sealed class TypedPhysicalDelegateAdapter
     readonly IReadOnlySet<string> localTypes;
     readonly Func<IBirExpression> unitValue;
     readonly PhysicalDelegateDeclarations declarations;
-    readonly Dictionary<string, string> adapters = new(StringComparer.Ordinal);
+    readonly Dictionary<string, BirClassDefinition> adapters = new(StringComparer.Ordinal);
     readonly RecursiveDelegateMaps recursiveMaps;
     BirFileDeclaration document;
     string scope;
@@ -60,7 +60,9 @@ sealed class TypedPhysicalDelegateAdapter
     {
         var slot = BirTypeLowering.DelegateFqnOf(natural);
         var plan = ClrMemberResolution.BoxedDelegateAdapterPlan(natural, natural, references) with { PublishReturn = true };
-        return new BirNewClosure { ClosureType = new TypeNode.Fqn(AdapterClass(document, plan)), Method = "invoke",
+        var adapter = AdapterClass(document, plan);
+        return new BirNewClosure { ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
+            LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             Captures = new[] { raw }, FuncType = natural, TypeArgs = plan.Arguments,
             DelegateCtorRef = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot)) };
     }
@@ -86,7 +88,8 @@ sealed class TypedPhysicalDelegateAdapter
         BirLocal Read() => new BirLocal { Name = temporary };
         var adapter = AdapterClass(document, plan);
         var adapted = new BirNewClosure {
-            ClosureType = new TypeNode.Fqn(adapter), Method = "invoke",
+            ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
+            LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             Captures = new IBirExpression[] { view == null ? Read() : new BirCast { Type = view, E = Read() } }, FuncType = slot,
             DelegateCtorRef = BirMemberReference.FromPhysical(
                 plan.NominalSource != null ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, slot, constructor: true)
@@ -137,7 +140,7 @@ sealed class TypedPhysicalDelegateAdapter
 
     // Construction and value-flow owners use separate instances, retaining their
     // per-file caches while sharing this exact declaration builder and allocator.
-    internal string AdapterClass(BirFileDeclaration document, ClrMemberResolution.DelegateAdapterPlan plan)
+    internal BirClassDefinition AdapterClass(BirFileDeclaration document, ClrMemberResolution.DelegateAdapterPlan plan)
     {
         if (!ReferenceEquals(this.document, document))
         {
@@ -154,10 +157,9 @@ sealed class TypedPhysicalDelegateAdapter
                     new BirCast { Type = new TypeNode.Fqn("System.Object"), E = OptionalField<IBirExpression>.Of(value) },
                     result.Selected.DelegateParams.Length, localTypes?.Contains(FunctionValueRepresentation.FunctionRuntime) != true),
                 result.Selected, result.Slot, result.Source, result.NativeSource));
-        var name = declaration.Name.Value;
         document.Types = document.Types.OrEmpty().Append(declaration).ToArray();
-        adapters[key] = name;
-        return name;
+        adapters[key] = declaration;
+        return declaration;
     }
 
     internal static void SelfTest() => ClrMemberResolution.TypedDelegateValueSelfTest(references =>
@@ -185,6 +187,7 @@ sealed class TypedPhysicalDelegateAdapter
             throw new InvalidOperationException("Typed Unit delegate adapter lost one evaluation or nullable identity");
         var declaration = (BirClassDefinition)root.Types.Value.Single();
         var invoke = declaration.Methods.Value.Single();
+        var selected = RuntimeMethodDefinitions.LocalDefinition(invoke);
         var invocation = (BirDelegateInvoke)((BirExpressionStatement)invoke.Body.Value[0]).Expr.Value;
         if (declaration.TypeParams.Value.Length != 2
             || declaration.TypeParams.Value.Any(parameter => !parameter.SpecialConstraints.Value.SequenceEqual(new[] { "allowsRefStruct" }))
@@ -192,12 +195,14 @@ sealed class TypedPhysicalDelegateAdapter
             || construction.TypeArgs.Value[0] != sourceParameter
             || construction.TypeArgs.Value[1] != new TypeNode.Fqn("System.Object")
             || construction.DelegateCtorRef.Value.Name.Value != ".ctor"
+            || !ReferenceEquals(construction.LocalMethodDefinition, selected)
             || invocation.InvokeRef.Value.Name.Value != "Invoke"
             || invocation.InvokeRef.Value.DeclaringType.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
             || invoke.Body.Value[1] is not BirReturn { Value.Value: BirStaticFieldGet { Name.Value: "INSTANCE" } })
             throw new InvalidOperationException("Typed Unit delegate adapter lost its exact parameter representation or binding frame");
-        _ = adapter.AdaptUnitDelegateValue(null, root, new BirLocal { Name = "other" }, source, target);
-        if (root.Types.Value.Length != 1)
+        var reused = (BirValueBlock)adapter.AdaptUnitDelegateValue(null, root, new BirLocal { Name = "other" }, source, target);
+        if (root.Types.Value.Length != 1 || ((BirConditional)reused.Result.Value).Else.Value is not BirNewClosure second
+            || !ReferenceEquals(second.LocalMethodDefinition, selected))
             throw new InvalidOperationException("Typed Unit delegate adapters did not share a shape within their document");
         var other = new BirFileDeclaration { FileClass = "Other.Owner", Types = Array.Empty<IBirTypeDeclaration>() };
         _ = adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Name = "other" }, source, target);

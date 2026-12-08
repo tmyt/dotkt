@@ -59,9 +59,12 @@ static class RuntimeMethodDefinitions
 
     internal static BirMethodDefinition SelectLocal(BirFunctionDeclaration method, ReferenceMetadataIndex refs)
         => new() {
-            LocalMethodDefinition = method.LocalMethodDefinition ??= new MethodDefinitionIdentity(),
+            LocalMethodDefinition = LocalDefinition(method),
             FromHandleRef = FromHandle(refs),
         };
+
+    internal static MethodDefinitionIdentity LocalDefinition(BirFunctionDeclaration method)
+        => method.LocalMethodDefinition ??= new MethodDefinitionIdentity();
 
     static MemberRefNode FromHandle(ReferenceMetadataIndex refs)
         => HandleConversion(refs, "System.Reflection.MethodBase", "GetMethodFromHandle", "System.RuntimeMethodHandle");
@@ -78,7 +81,7 @@ static class RuntimeMethodDefinitions
     internal static void BindLocalSlots(IEnumerable<BirFileDeclaration> roots)
     {
         var declarations = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
-        var operands = new List<BirMethodDefinition>();
+        var operands = new List<BirGraphValue>();
         foreach (var root in roots) Walk(root);
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();
@@ -93,14 +96,18 @@ static class RuntimeMethodDefinitions
                 slots.Add(selection, slot);
                 method.LocalMethodDefinitionSlot = slot;
             }
-            operand.LocalMethodDefinitionSlot = slot;
+            switch (operand)
+            {
+                case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
+                case BirNewBoundDelegate bound: bound.LocalMethodDefinitionSlot = slot; break;
+            }
         }
 
         void Walk(BirGraphValue node)
         {
             if (node.LocalMethodDefinition is { } selection)
             {
-                if (node is BirMethodDefinition operand) operands.Add(operand);
+                if (node is BirMethodDefinition or BirNewBoundDelegate) operands.Add(node);
                 if (node is BirFunctionDeclaration method && !declarations.TryAdd(selection, method))
                     throw new InvalidOperationException("bir2cir: selected local method definition is emitted more than once");
             }

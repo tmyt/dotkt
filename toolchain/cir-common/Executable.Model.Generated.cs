@@ -90,7 +90,6 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirEnumValues), "enumValues")]
 [JsonDerivedType(typeof(CirBoundClrDelegate), "newBoundClrDelegate")]
 [JsonDerivedType(typeof(CirBoundDelegate), "newBoundDelegate")]
-[JsonDerivedType(typeof(CirClosure), "newClosure")]
 [JsonDerivedType(typeof(CirClrStaticDelegate), "newClrStaticDelegate")]
 [JsonDerivedType(typeof(CirDelegate), "newDelegate")]
 [JsonDerivedType(typeof(CirSam), "newSam")]
@@ -2544,6 +2543,8 @@ public sealed partial record CirBoundDelegate : CirNode, ICirExpression
     public OptionalField<TypeNode[]> TypeArgs { get; init; }
     [JsonPropertyName("delegateCtorRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> DelegateCtorRef { get; init; }
+    [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalMethodDefinitionSlot { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("calleeRet"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2563,38 +2564,6 @@ public sealed partial record CirBoundDelegate : CirNode, ICirExpression
     public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
     {
         Recv = (ICirExpression)rewrite(Recv),
-    };
-}
-
-public sealed partial record CirClosure : CirNode, ICirExpression
-{
-    [JsonIgnore] public override string Tag => "newClosure";
-    [JsonPropertyName("funcType"), JsonRequired]
-    public required TypeNode FuncType { get; init; }
-    [JsonPropertyName("closureType"), JsonRequired]
-    public required TypeNode ClosureType { get; init; }
-    [JsonPropertyName("method"), JsonRequired]
-    public required string Method { get; init; }
-    [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("captures"), JsonRequired]
-    public required ICirExpression[] Captures { get; init; }
-    [JsonPropertyName("delegateCtorRef"), JsonRequired]
-    public required MemberRefNode DelegateCtorRef { get; init; }
-    [JsonIgnore] public override IEnumerable<ICirNode> Children
-    {
-        get
-        {
-            foreach (var item0 in Captures)
-            {
-                yield return item0;
-            }
-            yield break;
-        }
-    }
-    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
-    {
-        Captures = Captures.Select(item0 => (ICirExpression)rewrite(item0)).ToArray(),
     };
 }
 

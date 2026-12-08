@@ -90,9 +90,10 @@ static partial class ClrMemberResolution
 
         BirNewClosure Adapt(IBirExpression captured, TypeNode.Fqn slot, DelegateAdapterPlan plan, bool alwaysArguments)
         {
-            var name = adapters.AdapterClass(document, plan);
+            var adapter = adapters.AdapterClass(document, plan);
             var closure = new BirNewClosure {
-                ClosureType = new TypeNode.Fqn(name), Method = "invoke",
+                ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
+                LocalMethodDefinition = adapter.ClosureInvokeDefinition,
                 Captures = new[] { captured }, FuncType = slot,
                 DelegateCtorRef = BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, slot, metadataBuild)),
             };

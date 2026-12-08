@@ -62,12 +62,17 @@ else:
     reference_name = "inheritedBaseBound" if mode == "consumer" else "inheritedBound"
     references = [method for method in own_methods if method.get("name") == reference_name]
     require(len(references) == 1, "Missing actual inherited non-overridden callable reference")
-    closures = [node for node in walk(references[0].get("body")) if node.get("k") == "newClosure"]
+    closures = [node for node in walk(references[0].get("body"))
+                if node.get("k") == "newBoundDelegate" and node.get("recv", {}).get("k") == "new"
+                and "localMethodDefinitionSlot" in node and node["recv"].get("type") == node.get("calleeOwner")]
     require(len(closures) == 1, "Callable reference lost its actual closure representation")
-    closure = types.get(closures[0].get("closureType", {}).get("name"))
+    closure = types.get(closures[0]["calleeOwner"]["name"])
     require(closure is not None, "Missing callable-reference closure declaration")
+    targets = [method for method in closure.get("methods", [])
+               if method.get("localMethodDefinitionSlot") == closures[0]["localMethodDefinitionSlot"]]
+    require(len(targets) == 1, "Callable reference lost its selected closure method")
     require(any(node.get("k") == "callInstance" and node.get("ownerType", {}).get("name") == base + "$star"
-                and node.get("method", "").startswith("$star$stable$") for node in walk(closure)),
+                and node.get("method", "").startswith("$star$stable$") for node in walk(targets[0].get("body"))),
             "Callable reference lost its selected inherited Base carrier slot")
     if mode != "consumer":
         calls = [node for method in own_methods if method.get("name") == "functions"

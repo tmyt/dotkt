@@ -52,9 +52,11 @@ internal abstract record BirGraphValue
     // A phase-local block carrying a fresh allocation and its ordinary CLR
     // type token as graph children (so lexical frame rewrites see both).
     internal bool FreshArrayWitness { get; set; }
-    // Shared by a selected method and its same-module methodDefinition operands.
+    // Shared by a selected method and its same-module uses.
     // Record copies retain the identity without owning a declaration graph edge.
     internal MethodDefinitionIdentity? LocalMethodDefinition { get; set; }
+    // Assigned by the producer of a generated closure's invoke method.
+    internal MethodDefinitionIdentity? ClosureInvokeDefinition { get; set; }
     public virtual TypeNode? ResultTypeStamp => null;
     public virtual TypeNode? FunctionTypeStamp => null;
     public virtual TypeNode? CallBindingTypeHint => null;

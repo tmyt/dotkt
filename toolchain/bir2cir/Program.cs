@@ -1550,6 +1550,7 @@ sealed class Pipeline
         // These declarations already own physical CIR. Include their names in
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
+        ClosureSynthesis.LowerClosureConstructions(pendingOutput.Select(file => file.Root));
         RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root));
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))

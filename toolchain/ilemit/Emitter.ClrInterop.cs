@@ -596,26 +596,17 @@ sealed partial class Emitter
         return Bcl("System.Void");
     }
 
-    // Resolve a newClosure node's ctor + invoke, INSTANTIATING the closure generic when it is a generic definition.
-    // A capturing closure over an enclosing type param (`{ seed }` in `generateSequence<T>`) is a GENERIC class;
-    // left as its open definition the `newobj Closure`1::.ctor(!0)` operand is OPEN -> a TypeLoadException at run.
-    // Close it with the node's explicit `typeArgs`. Shared by the main newClosure emit and delegate-arg binding.
-    (ConstructorInfo Ctor, MethodInfo Invoke) ResolveClosure(CirClosure e)
+    MethodInfo LinkSelectedBoundMethod(CirBoundDelegate e, TypeNode.Fqn declaringType)
     {
-        var ct = _types[SlotName(e.ClosureType)];
-        ConstructorInfo ctor = ct.Ctor;
-        MethodInfo invoke = ct.Methods[e.Method];
-        Type constructed = null;
-        if (e.TypeArgs.IsPresent && e.TypeArgs.Value.Length > 0)
-            constructed = ConstructedType(ct.TB, e.TypeArgs.Value.Select(MapType).ToArray());
-        else if (ct.TB.IsGenericTypeDefinition)
-            throw new InvalidOperationException("generic CIR closure has no explicit type arguments");
-        if (constructed != null)
-        {
-            ctor = AnchorConstructor(constructed, ct.Ctor);
-            invoke = AnchorMethod(constructed, invoke);
-        }
-        return (ctor, invoke);
+        if (e.MemberRef.IsPresent || !e.LocalMethodDefinitionSlot.HasValue
+            || !_localMethodDefinitions.TryGetValue(e.LocalMethodDefinitionSlot.Value, out var method))
+            throw new InvalidOperationException("ilemit: invalid selected local MethodDef on newBoundDelegate");
+        if (method.IsStatic || (method.GetGenericArguments()?.Length ?? 0) != MethodTypeArguments(e.TypeArgs).Length
+            || !ReferenceEquals(EmittedMemberOwner(declaringType)?.TB, method.DeclaringType)
+            || (declaringType.Args?.Length ?? 0) != (method.DeclaringType.GetGenericArguments()?.Length ?? 0))
+            throw new InvalidOperationException("ilemit: newBoundDelegate application disagrees with its selected local MethodDef");
+        var (_, application) = ParseOwnerT(declaringType);
+        return application == null ? method : AnchorMethod(application, method);
     }
 
     // §4.2/§4.3 (#187) — the body of a SYNTHESIZED field-like .NET event accessor. bir2cir (ClrEventImplBinding) resolved

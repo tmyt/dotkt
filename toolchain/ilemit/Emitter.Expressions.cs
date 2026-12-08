@@ -602,7 +602,8 @@ sealed partial class Emitter
                 var boundName = e.Method;
                 if (e.CalleeOwner is not TypeNode.Fqn callee || callee != e.OwnerType)
                     throw new NotSupportedException($"newBoundDelegate target '{SlotName(e.OwnerType)}.{boundName}' is missing or mismatches required calleeOwner");
-                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
+                var mb = e.LocalMethodDefinitionSlot.IsPresent ? LinkSelectedBoundMethod(e, callee)
+                    : e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
                     : LinkLocalMethod(callee, boundName, out _, CallSignature(e.CalleeParams, e.Sig),
                         MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 MethodInfo boundTarget = e.TypeArgs.IsPresent
@@ -668,19 +669,6 @@ sealed partial class Emitter
                 // definition, which the constructed type has no token for.
                 EmitDelegateInvoke(_il, ft, RequiredRef<MethodInfo>(e.InvokeRef, "a function-type call"));
                 return FuncRetType(ftNode);
-            }
-            case CirClosure e:
-            {
-                // Capturing lambda: `new Closure(captures)` then bind its `invoke` instance method as a delegate.
-                // ResolveClosure instantiates the closure generic when it captures an enclosing type param (a generic
-                // closure left open -> a TypeLoadException at the newobj); shared with the delegate-arg binding path.
-                var (ctor, invoke) = ResolveClosure(e);
-                foreach (var c in e.Captures) EmitExpr(c);
-                EmitConstructor(_il, OpCodes.Newobj, ctor);  // closure instance is the delegate target
-                EmitMethod(_il, OpCodes.Ldftn, invoke);
-                var ft = MapType(e.FuncType);
-                EmitDelegateCtor(_il, e.DelegateCtorRef);
-                return ft;
             }
             case CirSam e:
             {

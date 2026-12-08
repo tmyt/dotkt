@@ -88,7 +88,7 @@ static partial class ClrMemberResolution
                 "function discriminator, facade merge, exact-ID priority or ambiguity changed");
             Need(ReferenceEquals(caller.Args.Value[0], actualDelegate) && actualDelegate.DotktDelegateSlot.Value == action
                 && constrainedDelegate.DotktDelegateSlot.Value == action && ReferenceEquals(constrained.Sig.Value, constrainedSignature)
-                && !closure.CalleeParams.IsPresent && closure.FuncType.Value == new TypeNode.Fn(false, unit, new TypeNode[] { erased }),
+                && closure.LocalMethodDefinition == null && closure.FuncType.Value == new TypeNode.Fn(false, unit, new TypeNode[] { erased }),
                 "selected slot last-writer, constrained owner or initial-vs-physical closure clock changed");
             Need(ReferenceEquals(first.Methods.Value, sourceMethods) && ReferenceEquals(owner.Methods.Value, sourceOwnerMethods)
                 && ReferenceEquals(use.Body.Value, body) && ReferenceEquals(use.InlineBir.Value, saved),
@@ -123,7 +123,7 @@ static partial class ClrMemberResolution
             var pointerParameter = pointer with { Ret = methodVariable, Params = [integer] };
             var candidates = new LocalDelegateCandidate[] { new(0, "take", "pointer", 1, [pointer], [pointer]) };
             Need(SelectLocalDelegateTargets(candidates, "take", null, [pointerParameter],
-                [methodVariable], [integer], functionSignature: false, closure: false).Length == 1,
+                [methodVariable], [integer], functionSignature: false).Length == 1,
                 "the selected owner's caller-relative method variable was rebound to the callee method");
             Need(TypeNodeDataEquality.Equal(PhysicalReferencedDelegateSlot(pointer, [methodVariable], [integer]), pointerParameter),
                 "a referenced delegate's selected open slot did not retain the caller frame");

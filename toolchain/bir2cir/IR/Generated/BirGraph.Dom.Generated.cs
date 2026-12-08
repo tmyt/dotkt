@@ -3087,7 +3087,6 @@ internal static class BirGraphDom
                 case "synthClass": break;
                 case "dotktDelegateSlot": break;
                 case "delegateCtorRef": break;
-                case "calleeParams": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirNewClosure at {source.GetPath()}");
             }
         return new BirNewClosure
@@ -3100,7 +3099,6 @@ internal static class BirGraphDom
             SynthClass = Field<BirClosureDefinition>(fields, "synthClass", value => ReadBirClosureDefinition(value!)),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
-            CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
         };
     }
 
@@ -3531,6 +3529,7 @@ internal static class BirGraphDom
                 case "dotktDelegateSlot": break;
                 case "_resolvedMethodTypeParams": break;
                 case "delegateCtorRef": break;
+                case "localMethodDefinitionSlot": break;
                 case "memberRef": break;
                 case "calleeRet": break;
                 case "sig": break;
@@ -3566,6 +3565,7 @@ internal static class BirGraphDom
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
             _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
