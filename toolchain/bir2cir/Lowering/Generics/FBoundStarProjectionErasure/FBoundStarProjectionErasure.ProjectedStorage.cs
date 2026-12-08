@@ -190,7 +190,7 @@ static partial class FBoundStarProjectionErasure
                     if (helpers.Count != 0) lexical.Methods = lexical.Methods.OrEmpty().Concat(helpers).ToArray();
                 }
                 ProjectLexicalClosures(storage, plan.Exact, copiedMethods, plan.Slots.Length, fullFrame, name => declarations[name].SingleOrDefault().type as BirClassDefinition,
-                    Allocate, generated);
+                    Allocate, generated, callables.RegisterOwnerCopy);
                 foreach (var closure in generated.OfType<BirClassDefinition>().ToArray()) CaptureBody(closure);
                 CaptureBody(storage);
                 file.Types = file.Types.Value.Concat(generated).ToArray();
@@ -257,13 +257,15 @@ static partial class FBoundStarProjectionErasure
     // original lambda/method slots. The original closure remains untouched.
     internal static void ProjectLexicalClosures(BirClassDefinition storage, string originalName,
         IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> rootCopies, int width, BirTypeParameter[] frame,
-        Func<string, BirClassDefinition> definition, Func<string, string> allocate, List<IBirTypeDeclaration> generated)
+        Func<string, BirClassDefinition> definition, Func<string, string> allocate, List<IBirTypeDeclaration> generated,
+        Action<string, string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> registerCopy)
     {
         var prefix = frame.Length - width;
         var names = new Dictionary<string, string>(StringComparer.Ordinal) { [originalName] = storage.Name.Value };
         var copies = new Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>>(StringComparer.Ordinal) {
             [storage.Name.Value] = rootCopies,
         };
+        registerCopy(originalName, storage.Name.Value, rootCopies);
         TypeNode Retarget(BirGraphValue node, string field, TypeNode oldType, TypeNode newType) =>
             newType is TypeNode.Fqn target && copies.TryGetValue(target.Name, out var declarations)
                 ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, oldType, newType, declarations) : newType;
@@ -317,6 +319,7 @@ static partial class FBoundStarProjectionErasure
             names.Add(name, projected);
             var closure = RuntimeMethodDefinitions.CloneForNewDefinitions(original, out var methods);
             copies.Add(projected, methods);
+            registerCopy(name, projected, methods);
             closure.Name = projected;
             closure.NestedIn = projectedParent;
             closure.RoundtripTypeHeaderPending = default;

@@ -19,6 +19,7 @@ sealed partial class ProjectedCallableEntries
     readonly Dictionary<string, (IBirTypeDeclaration Owner, BirFunctionDeclaration Method)> originalSlots = new(StringComparer.Ordinal);
     readonly Dictionary<BirFunctionDeclaration, ProjectedMethodPlan> declarationPlans = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Entry> emittedEntries = new(StringComparer.Ordinal);
+    readonly Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> ownerCopies = new(StringComparer.Ordinal);
     readonly Dictionary<string, (ReferencedDeclarationSlot Signature, BirFunctionDeclaration Method)> localSlots = new(StringComparer.Ordinal);
     readonly HashSet<string> exactFacades = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirFunctionDeclaration> constrainedSlots = new(StringComparer.Ordinal);
@@ -1239,7 +1240,8 @@ sealed partial class ProjectedCallableEntries
             if (Scope.Storage(args[i], owner, method) is { } witness && Array.IndexOf(args, witness) is var j && j >= 0)
                 (storage ??= new())[i] = new TypeNode.Tv("type", j);
         var width = full.Length - parameters.Length;
-        FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, copiedMethods, width, full, Definition, allocate, children);
+        FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, copiedMethods, width, full, Definition, allocate, children,
+            RegisterOwnerCopy);
         copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) => {
             if (n is BirMemberReference && field != "declaringType") return type;
             var rewritten = SourceDeclarationSignature.RewriteType(type, f => f.DeclarationAssembly == null
@@ -1257,6 +1259,34 @@ sealed partial class ProjectedCallableEntries
             generated.Add(closure);
         }
         return new(new TypeNode.Fqn(copy.Name.Value, arguments), copiedMethods);
+    }
+
+    // A later witness selection can change which entry is called after the
+    // owner has already been copied. Keep the declaration correspondence, not
+    // just the rewritten TypeSpec. Compose successive copies by exact token.
+    internal void RegisterOwnerCopy(string source, string destination,
+        IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> direct)
+    {
+        foreach (var method in direct.Values) RuntimeMethodDefinitions.IdentityOf(method);
+        if (!ownerCopies.TryGetValue(source, out var previous))
+        {
+            ownerCopies.Add(destination, direct);
+            return;
+        }
+        var inherited = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>(direct);
+        foreach (var (root, method) in previous)
+            if (direct.TryGetValue(RuntimeMethodDefinitions.IdentityOf(method), out var copy))
+                inherited.TryAdd(root, copy);
+        ownerCopies.Add(destination, inherited);
+    }
+
+    MethodDefinitionIdentity LocalEntryOnOwner(Entry entry, TypeNode owner)
+    {
+        var definition = entry.LocalDefinition ?? throw new InvalidOperationException("Selected projected local MethodDef is absent");
+        if (owner is not TypeNode.Fqn { DeclarationAssembly: null } local || !ownerCopies.TryGetValue(local.Name, out var copies))
+            return definition;
+        return copies.TryGetValue(definition, out var copied) ? RuntimeMethodDefinitions.IdentityOf(copied)
+            : throw new InvalidOperationException($"Projected local owner '{local.Name}' has no copy of the selected callable entry");
     }
 
     bool Bind(BirGraphValue node, Scope ownerScope, Scope methodScope, bool locationBody = false)
@@ -1367,8 +1397,7 @@ sealed partial class ProjectedCallableEntries
         var reference = selected == null ? default(OptionalField<BirMemberReference>) :
             OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
                 references, null, selected, selected.DeclaringType, ownerArgs)));
-        node.LocalMethodDefinition = reference.HasValue ? null : target.LocalDefinition
-            ?? throw new InvalidOperationException("Selected projected local MethodDef is absent");
+        node.LocalMethodDefinition = reference.HasValue ? null : LocalEntryOnOwner(target, ownerType);
         switch (node) {
             case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.MemberRef = reference; break;
             case BirCallInstance c: c.Method = target.Name; if (reference.HasValue) c.MemberRef = reference; break;
