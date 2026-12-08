@@ -143,23 +143,21 @@ static partial class InheritedMemberOwnerBinding
             if (selectedOwner != null)
             {
                 var owners = ConstructedOwners(owner, selectedOwner, types, refs);
+                var selectedDeclaration = !local || !selected.Method.FakeOverride.OrDefault();
                 if (owners.Count == 1)
                 {
                     owner = owners[0]; call.SetOwner(owner);
-                    if (!local)
+                    if (selectedDeclaration)
                     {
-                        // The selected reference declaration and its reached application are authoritative.
-                        // A nearer CLR interface slot can share the spelling but cannot own this call.
-                        MarkVirtual(owner);
-                        return;
-                    }
-                    if (selected.Method.Params.HasValue)
-                    {
-                        sig = selected.Method.Params.Value.Select(parameter => parameter.Type.OrDefault()
-                            ?? throw new InvalidOperationException($"Local declaration '{id}' has an untyped parameter")).ToArray();
-                        call.SetSignature(sig);
+                        if (local && selected.Method.Params.HasValue)
+                            call.SetSignature(selected.Method.Params.Value.Select(parameter => parameter.Type.OrDefault()
+                                ?? throw new InvalidOperationException($"Local declaration '{id}' has an untyped parameter")).ToArray());
+                        SelectedDispatch(local ? selected.Method.Virtual.OrDefault() : refs.SelectedReferenceMethod(id)?.IsVirtual == true);
                     }
                 }
+                // An unresolved application may be completed by the later binder.
+                // It does not authorize choosing a replacement declaration here.
+                if (selectedDeclaration) return;
             }
         }
         MarkVirtual(owner);
@@ -213,6 +211,13 @@ static partial class InheritedMemberOwnerBinding
             call.SetSignature(signature);
         if (IsInterface(nearest[0], types, refs)) call.SetVirtual(true);
         else MarkVirtual(nearest[0]);
+
+        void SelectedDispatch(bool virtualDeclaration)
+        {
+            if (call.Super) call.SetVirtual(false);
+            else if (call.ParameterCount >= 0 && (virtualDeclaration || IsInterface(owner, types, refs)))
+                call.SetVirtual(true);
+        }
 
         void MarkVirtual(TypeNode.Fqn target)
         {

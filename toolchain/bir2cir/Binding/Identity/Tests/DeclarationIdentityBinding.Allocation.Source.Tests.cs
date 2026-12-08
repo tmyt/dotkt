@@ -142,6 +142,13 @@ static partial class DeclarationIdentityBinding
             "local binding copied an operand or lost property/unsafe selected identity");
         foreach (var expression in expressions)
             Require(!((BirGraphValue)expression).DeclarationIdentityFact.IsPresent, "a selected local use retained its ID");
+        var definition = selected.LocalMethodDefinition;
+        Require(definition != null && new BirGraphValue[] { instance, constrained, unbound, bound }
+            .All(use => ReferenceEquals(use.LocalMethodDefinition, definition) && ReferenceEquals(use.DeepClone().LocalMethodDefinition, definition)),
+            "the source ID was consumed without transferring the selected MethodDef");
+        var projected = RuntimeMethodDefinitions.CloneForNewDefinition(selected);
+        Require(!ReferenceEquals(RuntimeMethodDefinitions.LocalDefinition(projected), definition),
+            "an additional physical MethodDef was born with the original declaration's identity");
         foreach (var (name, result, signature, parameters) in new[] {
             (stat.Method, stat.CalleeRet, stat.Sig, stat.CalleeParams),
             (instance.Method, instance.CalleeRet, instance.Sig, instance.CalleeParams),

@@ -106,6 +106,9 @@ static partial class DeclarationIdentityBinding
                 method.UnsafeTargetDeclarationId = default;
             }
             if (node.DeclarationIdentityFact.OrDefault() is not string id || !physicalById.ContainsKey(id)) return;
+            if (node is BirCallInstance { MemberRef.IsPresent: false } or BirConstrainedCall { MemberRef.IsPresent: false }
+                or BirNewDelegate { MemberRef.IsPresent: false } or BirNewBoundDelegate { MemberRef.IsPresent: false })
+                node.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(declarationsById[id]);
             if (node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) && node.ApplicationTypeArguments.OrEmpty().Length != 0)
                 node.SelectedGenericCallable = id;
             switch (node)

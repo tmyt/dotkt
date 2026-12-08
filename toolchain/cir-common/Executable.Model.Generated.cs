@@ -1590,6 +1590,8 @@ public sealed partial record CirConstrainedCall : CirNode, ICirExpression
     public required TypeNode Iface { get; init; }
     [JsonPropertyName("recvType"), JsonRequired]
     public required TypeNode RecvType { get; init; }
+    [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalMethodDefinitionSlot { get; init; }
     [JsonPropertyName("calleeRet"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> CalleeRet { get; init; }
     [JsonPropertyName("calleeParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]

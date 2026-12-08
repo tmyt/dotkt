@@ -4911,6 +4911,7 @@ internal static class BirGraphDom
                 case "method": break;
                 case "iface": break;
                 case "recvType": break;
+                case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "sig": break;
@@ -4957,6 +4958,7 @@ internal static class BirGraphDom
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Iface = Field<TypeNode>(fields, "iface", value => TypeNode.Read(value) ?? throw new FormatException()),
             RecvType = Field<TypeNode>(fields, "recvType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),

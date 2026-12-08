@@ -186,17 +186,22 @@ sealed partial class Emitter
                 // a referenced interface uses its reflected constructed MethodInfo. This does not re-select an
                 // owner or overload; bir2cir has already made both decisions.
                 var ifaceNode = e.Iface;
-                var ccSig = CallSignature(e.CalleeParams, e.Sig);
                 var ccArity = MethodTypeArguments(e.TypeArgs).Length;
                 Type declaredReturn;
                 MethodInfo mi0;
-                if (e.MemberRef.IsPresent)
+                if (e.LocalMethodDefinitionSlot.IsPresent)
+                {
+                    mi0 = LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, ifaceNode, ccArity,
+                        isStatic: false, "constrainedCall");
+                    declaredReturn = ReturnTypeOf(mi0);
+                }
+                else if (e.MemberRef.IsPresent)
                 {
                     mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "an external constrained-call interface slot");
                     declaredReturn = ReturnTypeOf(mi0);
                 }
                 else mi0 = LinkLocalMethod(ifaceNode, e.Method,
-                    out declaredReturn, ccSig, ccArity, e.CalleeRet.OrDefault());
+                    out declaredReturn, CallSignature(e.CalleeParams, e.Sig), ccArity, e.CalleeRet.OrDefault());
                 // The receiver being a type variable changes the DISPATCH, not the member: a generic member still
                 // needs its `typeArgs` instantiation, exactly as the callInstance arm applies it. Without this a
                 // `fun <R> pick(a: R, b: R): R` called on a `!!T` receiver emitted a callvirt on the generic

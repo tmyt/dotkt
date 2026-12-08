@@ -31945,6 +31945,7 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
     public OptionalField<string> Method { get; set; }
     public OptionalField<TypeNode> Iface { get; set; }
     public OptionalField<TypeNode> RecvType { get; set; }
+    public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
     public OptionalField<TypeNode> CalleeRet { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
@@ -32473,6 +32474,7 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
             && EqualField(Method, value.Method, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Iface, value.Iface, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RecvType, value.RecvType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(CalleeRet, value.CalleeRet, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -32519,6 +32521,7 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
         WriteOptional(writer, "method", Method, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "iface", Iface, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "recvType", RecvType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "calleeRet", CalleeRet, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -32567,6 +32570,7 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
         if (Method.IsPresent) result["method"] = Method.IsNull ? null : JsonValue.Create(Method.Value);
         if (Iface.IsPresent) result["iface"] = Iface.IsNull ? null : TypeNode.Write(Iface.Value);
         if (RecvType.IsPresent) result["recvType"] = RecvType.IsNull ? null : TypeNode.Write(RecvType.Value);
+        if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
         if (CalleeRet.IsPresent) result["calleeRet"] = CalleeRet.IsNull ? null : TypeNode.Write(CalleeRet.Value);
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());

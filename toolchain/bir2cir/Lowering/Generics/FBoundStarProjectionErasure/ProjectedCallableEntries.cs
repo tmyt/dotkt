@@ -10,7 +10,10 @@ using Scope = CallableWitnessScope;
 sealed partial class ProjectedCallableEntries
 {
     sealed record Entry(string Name, ProjectedMethodPlan Plan, BirTypeParameter[] Original,
-        NullableRepresentationFrame Representations, TypeNode[] Signature);
+        NullableRepresentationFrame Representations, TypeNode[] Signature)
+    {
+        internal BirFunctionDeclaration Declaration { get; init; }
+    }
     sealed record Body(IBirTypeDeclaration Owner, BirFunctionDeclaration Method, Entry Entry);
     readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     readonly Dictionary<string, (IBirTypeDeclaration Owner, BirFunctionDeclaration Method)> originalSlots = new(StringComparer.Ordinal);
@@ -79,11 +82,11 @@ sealed partial class ProjectedCallableEntries
                 for (var i = 0; result.Any(f => f.Name.OrDefault() == name); i++) name = m.Name.Value + "Projected" + i;
                 // Method UnsafeAccessors (instance and static) prefix the target owner.
                 var plan = target.Plan with { AddressOperands = target.Plan.AddressOperands.Select(i => i + 1).ToArray() };
-                var entry = target with { Name = name, Plan = plan, Signature = AddressSignature(plan, m) };
+                var copy = RuntimeMethodDefinitions.CloneForNewDefinition(m);
+                var entry = target with { Name = name, Plan = plan, Signature = AddressSignature(plan, m), Declaration = copy };
                 var id = EntryId(binding.Accessor);
                 entries.Add(binding.Accessor, entry);
                 emittedEntries.Add(id, entry);
-                var copy = (BirFunctionDeclaration)m.DeepClone();
                 copy.Name = name;
                 copy.TypeParams = entry.Plan.CloneParameters();
                 entry.Plan.ApplyAddressFormals(copy.Params.OrEmpty());
@@ -605,7 +608,8 @@ sealed partial class ProjectedCallableEntries
             // The downstream entry must consult the same ordinary/nullable/storage
             // frame as local calls. A mirrored slot has no semantic frame of its own.
             plan = plan with { RepresentationDeclaration = contractSource.ColdRepresentation?.Id ?? m.ImplicitExistentialImplementationId ?? m.MaterialFrameOrigin };
-            var entry = new Entry(name, plan, parameters, methodFrame, AddressSignature(plan, m));
+            var copy = RuntimeMethodDefinitions.CloneForNewDefinition(m);
+            var entry = new Entry(name, plan, parameters, methodFrame, AddressSignature(plan, m)) { Declaration = copy };
             if (contractSource.SelectedGenericOverrides is { Count: > 0 } && entry.Representations is { } representations)
                 foreach (var sourceIndex in representations.StorageIndices)
                 {
@@ -625,7 +629,6 @@ sealed partial class ProjectedCallableEntries
             }
             entries.Add(id, entry);
             emittedEntries.Add(EntryId(id), entry);
-            var copy = (BirFunctionDeclaration)m.DeepClone();
             copy.Name = name;
             copy.Generated = true;
             copy.TypeParams = entry.Plan.CloneParameters();
@@ -1311,6 +1314,8 @@ sealed partial class ProjectedCallableEntries
         var reference = selected == null ? default(OptionalField<BirMemberReference>) :
             OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
                 references, null, selected, selected.DeclaringType, ownerArgs)));
+        node.LocalMethodDefinition = reference.HasValue ? null : RuntimeMethodDefinitions.LocalDefinition(target.Declaration
+            ?? throw new InvalidOperationException("Selected projected local MethodDef is absent"));
         switch (node) {
             case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.MemberRef = reference; break;
             case BirCallInstance c: c.Method = target.Name; if (reference.HasValue) c.MemberRef = reference; break;

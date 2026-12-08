@@ -66,6 +66,15 @@ static class RuntimeMethodDefinitions
     internal static MethodDefinitionIdentity LocalDefinition(BirFunctionDeclaration method)
         => method.LocalMethodDefinition ??= new MethodDefinitionIdentity();
 
+    // A graph replacement keeps the identity; an additional emitted MethodDef does not.
+    internal static BirFunctionDeclaration CloneForNewDefinition(BirFunctionDeclaration original)
+    {
+        var copy = (BirFunctionDeclaration)original.DeepClone();
+        copy.LocalMethodDefinition = null;
+        copy.LocalMethodDefinitionSlot = default;
+        return copy;
+    }
+
     static MemberRefNode FromHandle(ReferenceMetadataIndex refs)
         => HandleConversion(refs, "System.Reflection.MethodBase", "GetMethodFromHandle", "System.RuntimeMethodHandle");
 
@@ -80,40 +89,46 @@ static class RuntimeMethodDefinitions
 
     internal static void BindLocalSlots(IEnumerable<BirFileDeclaration> roots)
     {
-        var declarations = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
+        var declarations = new Dictionary<MethodDefinitionIdentity, (string Owner, BirFunctionDeclaration Method)>();
         var operands = new List<BirGraphValue>();
-        foreach (var root in roots) Walk(root);
+        foreach (var root in roots) Walk(root, root.FileClass.OrDefault());
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();
         foreach (var operand in operands)
         {
             var selection = operand.LocalMethodDefinition;
-            if (!declarations.TryGetValue(selection, out var method))
+            if (!declarations.TryGetValue(selection, out var target))
                 throw new InvalidOperationException("bir2cir: selected local method definition is not emitted");
             if (!slots.TryGetValue(selection, out var slot))
             {
                 slot = slots.Count;
                 slots.Add(selection, slot);
-                method.LocalMethodDefinitionSlot = slot;
+                target.Method.LocalMethodDefinitionSlot = slot;
             }
             switch (operand)
             {
                 case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
                 case BirCallInstance call: call.LocalMethodDefinitionSlot = slot; break;
+                case BirConstrainedCall call: call.LocalMethodDefinitionSlot = slot; break;
                 case BirNewDelegate direct: direct.LocalMethodDefinitionSlot = slot; break;
                 case BirNewBoundDelegate bound: bound.LocalMethodDefinitionSlot = slot; break;
             }
         }
 
-        void Walk(BirGraphValue node)
+        void Walk(BirGraphValue node, string owner)
         {
+            if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault() ?? owner;
             if (node.LocalMethodDefinition is { } selection)
             {
-                if (node is BirMethodDefinition or BirCallInstance or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
-                if (node is BirFunctionDeclaration method && !declarations.TryAdd(selection, method))
-                    throw new InvalidOperationException("bir2cir: selected local method definition is emitted more than once");
+                if (node is BirMethodDefinition or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
+                if (node is BirFunctionDeclaration method && !declarations.TryAdd(selection, (owner, method)))
+                {
+                    var prior = declarations[selection];
+                    throw new InvalidOperationException("bir2cir: selected local method definition is emitted more than once: "
+                        + $"'{prior.Owner}.{prior.Method.Name.OrDefault()}' and '{owner}.{method.Name.OrDefault()}'");
+                }
             }
-            node.VisitChildren(Walk);
+            node.VisitChildren(child => Walk(child, owner));
         }
     }
 }

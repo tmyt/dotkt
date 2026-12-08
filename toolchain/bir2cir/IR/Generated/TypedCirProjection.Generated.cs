@@ -1148,6 +1148,7 @@ sealed partial class TypedCirProjection
             Method = Require(value.Method),
             Iface = Require(value.Iface),
             RecvType = Require(value.RecvType),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),

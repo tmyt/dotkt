@@ -145,9 +145,18 @@ static partial class InheritedMemberOwnerBinding
             var noSig = new BirCallInstance { OwnerType = new TypeNode.Fqn("hierarchy.Root"), Method = "run", Args = Array.Empty<IBirExpression>() };
             var external = Call(new TypeNode.Fqn("hierarchy.External"), "ToString"); external.Virtual = true;
             var externalOwner = new BirClassDefinition { Name = "hierarchy.External", Kind = "class", Base = any, Methods = Array.Empty<BirFunctionDeclaration>() };
-            var consumer = Method("calls"); consumer.Body = new IBirStatement[] { Expr(super), Expr(interfaceSuper), Expr(ownCall), Expr(nearest), Expr(ambiguous), Expr(noSig), Expr(external) };
+            var selectedOwner = new TypeNode.Fqn("hierarchy.Selected");
+            var selectedMethod = Method("run"); selectedMethod.DeclarationId = "selected-run"; selectedMethod.Virtual = true;
+            var decoy = Method("run"); decoy.Ret = text;
+            var selectedClass = new BirClassDefinition { Name = selectedOwner.Name, Kind = "class",
+                Base = new TypeNode.Fqn("hierarchy.Root"), Methods = new[] { decoy, selectedMethod } };
+            var child = new TypeNode.Fqn("hierarchy.Child");
+            var childClass = new BirClassDefinition { Name = child.Name, Kind = "class", Base = selectedOwner, Methods = Array.Empty<BirFunctionDeclaration>() };
+            var selectedVirtual = Call(child, "run"); selectedVirtual.DeclarationId = "selected-run";
+            var selectedSuper = Call(child, "run"); selectedSuper.DeclarationId = "selected-run"; selectedSuper.Super = true;
+            var consumer = Method("calls"); consumer.Body = new IBirStatement[] { Expr(super), Expr(interfaceSuper), Expr(ownCall), Expr(nearest), Expr(ambiguous), Expr(noSig), Expr(external), Expr(selectedVirtual), Expr(selectedSuper) };
             var graph = new BirFileDeclaration { Methods = new[] { consumer }, Types = new IBirTypeDeclaration[] {
-                root, iface, middle, abstractOwner, far, near, receiverOwner, other, diamond, externalOwner } };
+                root, iface, middle, abstractOwner, far, near, receiverOwner, other, diamond, externalOwner, selectedClass, childClass } };
             ApplyAll(new[] { graph }, refs);
             Require(super.OwnerType.Value == new TypeNode.Fqn("hierarchy.Root") && super.Virtual.HasValue && !super.Virtual.Value
                 && interfaceSuper.OwnerType.Value == new TypeNode.Fqn("hierarchy.Contract")
@@ -156,6 +165,9 @@ static partial class InheritedMemberOwnerBinding
                 && ambiguous.OwnerType.Value == new TypeNode.Fqn("hierarchy.Diamond") && !ambiguous.Virtual.IsPresent
                 && noSig.Virtual.Value && !noSig.Sig.IsPresent && external.OwnerType.Value == any && external.Virtual.Value,
                 "class-only super, own abstract obligation, nearest override closure, ambiguity or reference selection changed");
+            Require(selectedVirtual.OwnerType.Value == selectedOwner && selectedVirtual.Virtual.Value
+                && selectedSuper.OwnerType.Value == selectedOwner && selectedSuper.Virtual.HasValue && !selectedSuper.Virtual.Value,
+                "a return-only namesake caused a selected local declaration to be replaced by an ancestor");
         }
 
         void TestInheritedDefault()

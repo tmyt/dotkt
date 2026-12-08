@@ -37,6 +37,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         {
             var result = node switch {
                 BirCallInstance call => new BirConstrainedCall {
+                    LocalMethodDefinition = call.LocalMethodDefinition,
                     NativeMethodKey = call.NativeMethodKey,
                     Method = call.Method, Recv = call.Recv, Args = call.Args, Sig = call.Sig,
                     ProjectedMethodWitnesses = call.ProjectedMethodWitnesses, SelectedGenericCallable = call.SelectedGenericCallable,

@@ -55,6 +55,7 @@ static partial class TypedPhysicalValueCoercion
                 CalleeParams = c.CalleeParams, CalleeRet = c.CalleeRet, TypeArgs = c.TypeArgs, MemberRef = c.MemberRef },
             _ => throw new InvalidOperationException(),
         };
+        bound.LocalMethodDefinition = call.LocalMethodDefinition;
         var member = Member(call);
         var result = member?.ReturnType.OrDefault() ?? bound.CalleeRet.OrDefault();
         result = result == null ? ExprType(call, scope, index) : Close(result, member == null ? owner.Args : OwnerArgs(member), MethodArgs(call));
