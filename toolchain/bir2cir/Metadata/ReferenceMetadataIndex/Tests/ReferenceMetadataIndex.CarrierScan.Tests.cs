@@ -68,7 +68,8 @@ sealed partial class ReferenceMetadataIndex
                 File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), TypeNodeCarrier.Codec,
                     content, true, true, truncateOrdinal));
                 var index = Build(new[] { typeof(object).Assembly.Location, file });
-                if (truncateOrdinal || !index.TryKotlinBasicEnum("CarrierScanEnum", out var data)
+                var selected = new TypeNode.Fqn("CarrierScanEnum") { KotlinAssembly = Path.GetFileNameWithoutExtension(file) };
+                if (truncateOrdinal || !index.TryKotlinBasicEnum(selected, out var data)
                     || !data.Entries.Select(entry => (entry.Name, entry.PhysicalValue))
                         .SequenceEqual(new[] { ("First", "40"), ("Second", "-3") }))
                     throw new InvalidOperationException("Reference scan lost Kotlin enum order or swallowed a bad ordinal");

@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+
 package kotc.pipeline
 
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
@@ -95,6 +97,7 @@ internal class ClrFirClassifierIds {
     }
 
     fun identity(symbol: FirClassLikeSymbol<*>): Identity? = boundSymbols[symbol]
+
     fun identity(id: ClassId?): Identity? = id?.let {
         logicalIds[it] ?: identity(it.outerClassId)?.let { owner ->
             Identity(owner.logical.createNestedClassId(it.shortClassName), owner.assembly)

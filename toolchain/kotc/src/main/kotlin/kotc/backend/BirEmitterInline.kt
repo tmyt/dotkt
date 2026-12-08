@@ -246,7 +246,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size
 	val typeArgs = callee.typeParameters.indices.map { i ->
-		call.typeArguments.getOrNull(i)?.let { birType(it) } ?: OBJ
+		call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ
 	}
 	// §2.7 trigger (d): the values THIS call site evaluates are bound, in Kotlin evaluation order — dispatch receiver,
 	// extension receiver, then the positional arguments — so a body that reads one of them N times (or zero times, or
@@ -406,7 +406,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCa
 	val ga = callee.typeParameters.size
 	// One type-arg entry per callee type param (a null/star projection -> object; bir2cir's SubstTv resolves it).
 	val typeArgs = callee.typeParameters.indices.map { i ->
-		call.typeArguments.getOrNull(i)?.let { birType(it) } ?: OBJ
+		call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ
 	}
 	// §2.7 trigger (d) — see [inlineArgument]. The extension receiver is bound FIRST (Kotlin evaluates a receiver
 	// before every argument), then the supplied arguments in positional order.
@@ -591,7 +591,7 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, extRecv: IrExpre
 	val pc = params.size + (if (extRecv != null) 1 else 0)
 	val ga = callee.typeParameters.size
 	val typeArgs = callee.typeParameters.indices.map { i ->
-		call.typeArguments.getOrNull(i)?.let { birType(it) } ?: OBJ
+		call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ
 	}
 	// §2.7 trigger (d) — see [inlineArgument]. The extension receiver is bound FIRST (Kotlin evaluates a receiver
 	// before every argument), then the supplied arguments in positional order (for `with`, the receiver is regular

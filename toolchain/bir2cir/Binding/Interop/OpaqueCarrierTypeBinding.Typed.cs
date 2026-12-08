@@ -66,7 +66,9 @@ static partial class OpaqueCarrierTypeBinding
                 node.RewriteOwnTypeFieldsInPlace((field, _, type) => type is TypeNode.Fqn local
                     && (field == "calleeOwner" || node is BirCallStatic && field is ("owner" or "ownerType"))
                     ? local with { Args = local.Args?.Select(Rewrite).ToArray() } : Rewrite(type));
-            else node.RewriteTypeFieldsInPlace(Rewrite);
+            // Constructor adapter descriptors remain source signatures. Only statements and arguments
+            // will be materialized as a body in the consumer's lexical frame.
+            else if (node is not BirConstructorAdapterPayload) node.RewriteTypeFieldsInPlace(Rewrite);
             node.VisitChildren(child => {
                 // The root parameter Type is a source overload key. Neither the
                 // storage type nor an omitted argument's body uses that key.

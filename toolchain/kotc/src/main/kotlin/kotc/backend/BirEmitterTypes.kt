@@ -307,6 +307,9 @@ private val scalarVocabulary = setOf(
 	"kotlin.UInt", "kotlin.ULong", "kotlin.UByte", "kotlin.UShort",
 )
 
+internal fun BirEmitter.classifierHead(klass: IrClass): TypeNode.Fqn =
+	importedTypeHead(klass) ?: sourceClassifierType(klass)
+
 private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null): TypeNode.Fqn {
 	val name = typeName(klass)
 	// Member owners of compiler vocabulary are the same semantic tokens used for

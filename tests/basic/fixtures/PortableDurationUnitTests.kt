@@ -17,11 +17,20 @@ private fun durationUnitScale(unit: DurationUnit): Long = when (unit) {
 
 private fun <E : Enum<E>> durationEnumOrdinal(value: E): Int = value.ordinal
 
+private inline fun <reified E : Enum<E>> collectEnumValues(before: () -> Unit): Array<E> {
+    before()
+    return enumValues<E>()
+}
+
 class PortableDurationUnitTests {
     @TestAttribute fun enumValuesAndGenericOperationsKeepDeclarationOrder() {
         val names = listOf("NANOSECONDS", "MICROSECONDS", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS")
         val values = enumValues<DurationUnit>()
         check(values.size == 7) { "values count: ${values.size}" }
+        var calls = 0
+        check(collectEnumValues<DurationUnit> { calls++ }.contentEquals(values) && calls == 1)
+        val valuesReference: () -> Array<DurationUnit> = ::enumValues
+        check(valuesReference().contentEquals(values))
         val actualNames = DurationUnit.entries.map { it.name }
         check(actualNames == names) { actualNames.toString() }
         check(enumEntries<DurationUnit>() === DurationUnit.entries) { "entries cache identity" }
@@ -36,6 +45,7 @@ class PortableDurationUnitTests {
             check(DurationUnit.valueOf(names[index]) === unit) { "valueOf identity at $index" }
             check(enumValueOf<DurationUnit>(names[index]) === unit) { "generic valueOf identity at $index" }
             val ordering = compare(unit, DurationUnit.NANOSECONDS)
+            check(unit.compareTo(DurationUnit.NANOSECONDS).compareTo(0) == ordering.compareTo(0))
             check(if (index == 0) ordering == 0 else ordering > 0) { "comparison at $index: $ordering" }
         }
     }

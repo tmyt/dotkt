@@ -100,20 +100,23 @@ sealed partial class ReferenceMetadataIndex
 
     string SourceHierarchyName(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope
-            ? KotlinMetadataName(ScopedOwnerMetadata(scope), owner.Name) ?? owner.Name
+            ? KotlinMetadataName(ScopedOwnerMetadata(scope), owner) ?? owner.Name
             : owner.Assembly == null ? SourceHierarchyName(owner.Name) : owner.Name;
 
-    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, string name) =>
-        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(name)
-        // A generated carrier can already carry the exact producer TypeDef.
-        ?? (metadata?.PhysicalTypeShapes.ContainsKey(name) == true ? name : null);
+    // Each index belongs to the selected producer. Public definitions that do not carry a
+    // Kotlin ABI shape still have a producer TypeDef entry, including nested classifier names.
+    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner) =>
+        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(owner.Name)
+        ?? (metadata?.PhysicalTypeShapes.ContainsKey(owner.Name) == true ? owner.Name
+            : metadata?.ExactPhysicalTypeByDottedName.GetValueOrDefault(
+                ReferenceMetadataReader.OwnerIdentity(owner.Name, owner.Args?.Length ?? 0)));
 
     internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
     {
         if (owner.KotlinAssembly is not { } scope)
             throw new ArgumentException("An imported Kotlin classifier must have a selected authority", nameof(owner));
         var metadata = ScopedOwnerMetadata(scope);
-        var exact = KotlinMetadataName(metadata, owner.Name);
+        var exact = KotlinMetadataName(metadata, owner);
         if (exact == null)
             throw new InvalidOperationException($"No definition for selected Kotlin classifier '{owner.Name}' in '{scope}'");
         return RepresentationOf(metadata, exact);

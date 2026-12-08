@@ -1042,7 +1042,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val richEnumEntries = entries.map { ent ->
 		BirRichEnumEntry(ent.name.asString(), ent.name.asString())
 	}
-	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal", checkNotNull(valuesM.name), checkNotNull(valueOfM.name))
+	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal",
+		checkNotNull(valuesM.declarationId), checkNotNull(valueOfM.declarationId))
 	val baseDef = BirClassDefinition(name, null, ifaces, fields.toList(), ctors, methods, enumRich = true,
 		isAbstract = baseAbstract, vis = sourceVisOf(ec), semanticOwner = semanticTypeOwner(ec), properties = allPropsList,
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },

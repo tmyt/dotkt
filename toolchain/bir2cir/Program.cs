@@ -429,7 +429,10 @@ sealed class Pipeline
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
-        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarationOwners: !appBuild);
+        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarations: !appBuild);
+        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => appBuild
+            ? sourceIndex.DeclarationIds.Contains(id) ? null : refs.SelectedStdlibDeclaration(id)
+            : sourceIndex.SelectedDeclaration(id);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
@@ -450,7 +453,7 @@ sealed class Pipeline
                 captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
                     captured[index], collectionInputs.Helpers.Bind);
                 captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
-                    captured[index], refs, collectionInputs.Helpers.Bind);
+                    captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
                 captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
                 captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
                 // Representation-independent failure intrinsics must also be resolved in
@@ -588,9 +591,7 @@ sealed class Pipeline
         // Classify source loops, realize range access, then consume membership
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
-        bool SelectsStdlibMember(string id, string owner) => appBuild
-            ? !sourceIndex.DeclarationIds.Contains(id) && refs.SelectsStdlibMember(id, owner)
-            : sourceIndex.SelectsLocalDeclaration(id, owner);
+        bool SelectsStdlibMember(string id, string owner) => SelectedStdlibDeclaration(id)?.Owner == owner;
         bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
@@ -608,11 +609,11 @@ sealed class Pipeline
             PrimitiveOperatorLowering.Apply(source, refs);
             // Resolve enum values before array element derivation. EnumEntries
             // already denotes a cached list and must not become an array value.
-            EnumIntrinsicLowering.Apply(source, richEnums, inventory.LocalTopLevelFunctions, appBuild, refs,
+            EnumIntrinsicLowering.Apply(source, richEnums, SelectedStdlibDeclaration, refs,
                 representationMethodFrames);
             enumRuntimeLookup |= EnumValueLowering.Apply(source, refs, richEnumFields, basicEnums, explicitEnums, parseEnums);
         }
-        var enums = new EnumPreparation(richEnums, basicEnums, enumRuntimeLookup);
+        var enums = new EnumPreparation(richEnums.Keys.ToHashSet(StringComparer.Ordinal), basicEnums, enumRuntimeLookup);
         // Enum values now state their array type. Derive array elements and
         // realize constructors before any type erasure or suspend spill owner.
         foreach (var source in captured) ArrayConstructionLowering.Apply(source, refs);

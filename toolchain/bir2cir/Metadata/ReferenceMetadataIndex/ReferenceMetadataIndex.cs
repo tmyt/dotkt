@@ -64,10 +64,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly HashSet<OwnerTypeIdentity> _byRefLikeOwners = new();
     readonly HashSet<string> _byRefLikePhysicalOwners = new(StringComparer.Ordinal);
     readonly HashSet<string> _dotKtOwners = new(StringComparer.Ordinal);              // types authored by a DotKt-emitted assembly
-    readonly Dictionary<string, RichEnumMetadata> _richEnums = new(StringComparer.Ordinal);
-    readonly HashSet<string> _conflictingRichEnums = new(StringComparer.Ordinal);
-    readonly Dictionary<string, BasicEnumMetadata> _basicEnums = new(StringComparer.Ordinal);
-    readonly HashSet<string> _conflictingBasicEnums = new(StringComparer.Ordinal);
     // A trusted G<*,...> representation on a compiler-generated non-generic interface is the explicit existential ABI
     // relation. No physical-name suffix participates in recognition.
     readonly ScopedOwnerFacts<string> _existentialPhysicalBySemanticOwner = new();
@@ -959,31 +955,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 _byRefLikePhysicalOwners.Add(owner);
             foreach (var owner in asm.DotKt.DotKtOwners)
                 _dotKtOwners.Add(StripGenericArity(DottedFqn(owner)));
-            foreach (var kv in asm.DotKt.RichEnums)
-            {
-                var owner = StripGenericArity(DottedFqn(kv.Key));
-                if (!_richEnums.TryAdd(owner, kv.Value))
-                {
-                    var existing = _richEnums[owner];
-                    if (existing.Name != kv.Value.Name || existing.Ordinal != kv.Value.Ordinal ||
-                        existing.Values != kv.Value.Values || existing.ValueOf != kv.Value.ValueOf ||
-                        existing.EntryFields.Count != kv.Value.EntryFields.Count ||
-                        existing.EntryFields.Any(entry =>
-                            !kv.Value.EntryFields.TryGetValue(entry.Key, out var field) || field != entry.Value))
-                        _conflictingRichEnums.Add(owner);
-                }
-            }
-            foreach (var kv in asm.DotKt.BasicEnums)
-            {
-                var owner = StripGenericArity(DottedFqn(kv.Key));
-                if (!_basicEnums.TryAdd(owner, kv.Value))
-                {
-                    var existing = _basicEnums[owner];
-                    if (existing.Underlying != kv.Value.Underlying ||
-                        !existing.Entries.SequenceEqual(kv.Value.Entries))
-                        _conflictingBasicEnums.Add(owner);
-                }
-            }
             foreach (var (definition, carrier) in asm.DotKt.ExistentialPhysicalByDefinition)
             {
                 _scopedExistentialCarriers.Add((asm.Name, definition), carrier);
@@ -1831,7 +1802,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
 
     string SelectedMetadataName(TypeNode.Fqn source) => source.KotlinAssembly is { } scope
-        ? KotlinMetadataName(ScopedOwnerMetadata(scope), source.Name) : source.Name;
+        ? KotlinMetadataName(ScopedOwnerMetadata(scope), source) : source.Name;
 
     Type FindSelectedType(TypeNode.Fqn source) => source.DeclarationAssembly is { } scope
         && SelectedMetadataName(source) is { } name ? ResolveRefTypeIn(name, scope) : null;
@@ -2362,10 +2333,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // dll2klib presents foreign enum entries in FieldDef order, not Enum.GetValues' unsigned numeric order.
     // Aliases remain separate declarations here even though their physical CLR values are indistinguishable.
-    public bool TryNativeEnumEntries(string fqn, out BasicEnumMetadata metadata)
+    public bool TryNativeEnumEntries(TypeNode.Fqn owner, out BasicEnumMetadata metadata)
     {
         metadata = null;
-        var type = ResolveNetType(fqn);
+        var type = ResolveNetType(owner);
         if (type == null || !type.IsEnum) return false;
         var fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(field => field.IsLiteral && field.FieldType == type && !field.Name.StartsWith('<')
@@ -2774,101 +2745,49 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             Name = owner.Name, KotlinAssembly = owner.KotlinAssembly, Assembly = null,
         };
     }
-    public bool TryKotlinRichEnumStaticApis(string ownerFqn, out string values, out string valueOf)
+    // Unscoped Kotlin enum facts belong to the current source module, not to
+    // a matching CLR name elsewhere in the reference catalog.
+    Type SelectedKotlinEnum(TypeNode.Fqn owner) => owner.DeclarationAssembly != null ? ResolveSelectedType(owner) : null;
+
+    public bool TryKotlinBasicEnum(TypeNode.Fqn owner, out BasicEnumMetadata metadata)
     {
-        if (TryKotlinRichEnum(ownerFqn, out var metadata))
-        {
-            values = metadata.Values;
-            valueOf = metadata.ValueOf;
-            return true;
-        }
-        values = null;
-        valueOf = null;
-        return false;
+        metadata = SelectedKotlinEnum(owner) is { } type ? BasicEnumFacts(type) : null;
+        return metadata != null;
     }
 
-    bool TryKotlinRichEnum(string ownerFqn, out RichEnumMetadata metadata)
+    internal MethodInfo KotlinRichEnumStaticApi(TypeNode.Fqn owner, string sourceMemberName, int paramCount) =>
+        KotlinRichEnumStaticApi(SelectedKotlinEnum(owner), sourceMemberName, paramCount);
+
+    internal static MethodInfo KotlinRichEnumStaticApi(Type owner, string sourceMemberName, int paramCount)
     {
-        metadata = null;
-        if (IsLocalEmittedType(ownerFqn)) return false;
-        var owner = StripGenericArity(DottedFqn(BareOwnerFqn(ownerFqn)));
-        // Private declarations in unrelated DLLs may share a source name. Keep their
-        // metadata, but diagnose ambiguity only when a referenced operation selects it.
-        if (_conflictingRichEnums.Contains(owner))
-            throw new InvalidOperationException($"conflicting Kotlin rich-enum metadata for '{owner}'");
-        return _richEnums.TryGetValue(owner, out metadata);
+        if (owner == null || RichEnumFacts(owner) is not { } metadata) return null;
+        var handle = (sourceMemberName, paramCount) switch {
+            ("values", 0) => metadata.ValuesMethod,
+            ("valueOf", 1) => metadata.ValueOfMethod,
+            _ => default,
+        };
+        return handle.IsNil ? null : MetadataDeclaredMembers.Methods(owner)
+            .Single(method => method.MetadataToken == System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle));
     }
 
-    public bool TryKotlinBasicEnum(string ownerFqn, out BasicEnumMetadata metadata)
-    {
-        metadata = null;
-        if (IsLocalEmittedType(ownerFqn)) return false;
-        var owner = StripGenericArity(DottedFqn(BareOwnerFqn(ownerFqn)));
-        // Unrelated DLLs may contain same-named private enums. Their maps are ambiguous only if an external
-        // operation actually selects that owner; merely referencing both DLLs must not override local declarations.
-        if (_conflictingBasicEnums.Contains(owner))
-            throw new InvalidOperationException($"conflicting Kotlin basic-enum metadata for '{owner}'");
-        return _basicEnums.TryGetValue(owner, out metadata);
-    }
+    internal FieldInfo KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName) =>
+        KotlinRichEnumEntryField(SelectedKotlinEnum(owner), entryName);
 
-    public bool TryKotlinRichEnumStaticApi(
-        string ownerFqn, string sourceMemberName, int paramCount, out string physicalMemberName, out MethodInfo declaration)
-    {
-        if (TryKotlinRichEnum(ownerFqn, out var metadata))
-        {
-            if (paramCount == 0 && sourceMemberName == "values")
-            {
-                physicalMemberName = metadata.Values;
-                declaration = ResolveRichEnumDeclaration(metadata.Declaration, valueOf: false);
-                return true;
-            }
-            if (paramCount == 1 && sourceMemberName == "valueOf")
-            {
-                physicalMemberName = metadata.ValueOf;
-                declaration = ResolveRichEnumDeclaration(metadata.Declaration, valueOf: true);
-                return true;
-            }
-        }
-        physicalMemberName = null;
-        declaration = null;
-        return false;
-    }
+    internal static FieldInfo KotlinRichEnumEntryField(Type owner, string entryName) =>
+        owner != null && RichEnumFacts(owner) is { } metadata
+            ? RichEnumField(owner, metadata.Entries.SingleOrDefault(row => row.Entry.Name == entryName).Field) : null;
 
-    MethodInfo ResolveRichEnumDeclaration(RichEnumDeclaration selected, bool valueOf)
-    {
-        if (selected is null) return null;
-        // The scan owns the selected row, not reflection objects from its
-        // short-lived load context. Reopen that exact MethodDef in our universe.
-        var owner = ResolveRefTypeIn(selected.Owner, selected.Assembly);
-        if (owner?.Module.ModuleVersionId != selected.ModuleVersion)
-            throw new InvalidOperationException($"Cannot locate the selected rich enum declaration in '{selected.Assembly}'");
-        var token = valueOf ? selected.ValueOfToken : selected.ValuesToken;
-        return owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Single(method => method.MetadataToken == token);
-    }
+    internal FieldInfo KotlinRichEnumInstanceField(TypeNode.Fqn owner, bool name) =>
+        SelectedKotlinEnum(owner) is { } type && RichEnumFacts(type) is { } metadata
+            ? RichEnumField(type, name ? metadata.NameField : metadata.OrdinalField) : null;
 
-    public bool TryKotlinRichEnumEntryField(string ownerFqn, string entryName, out string physicalField)
-    {
-        if (TryKotlinRichEnum(ownerFqn, out var metadata) &&
-            metadata.EntryFields.TryGetValue(entryName, out physicalField))
-            return true;
-        physicalField = null;
-        return false;
-    }
+    static FieldInfo RichEnumField(Type owner, System.Reflection.Metadata.FieldDefinitionHandle handle) =>
+        handle.IsNil ? null : owner.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Single(field => field.MetadataToken == System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle));
 
-    public bool TryKotlinRichEnumInstanceFields(
-        string ownerFqn, out string nameField, out string ordinalField)
-    {
-        if (TryKotlinRichEnum(ownerFqn, out var metadata))
-        {
-            nameField = metadata.Name;
-            ordinalField = metadata.Ordinal;
-            return true;
-        }
-        nameField = null;
-        ordinalField = null;
-        return false;
-    }
+    internal MemberRefNode RichEnumFieldReference(FieldInfo field) => _metadataBuild
+        ? ClrMemberReferences.MetadataDeclaration(this, field, new TypeNode.Fqn(ExactPhysicalMetadataName(field.DeclaringType)))
+        : ClrMemberReferences.FieldRefOf(this, null, field, field.DeclaringType, Array.Empty<TypeNode>());
     IReadOnlyList<BirTypeParameter> OwnerTypeParameterRows(string ownerFqn)
     {
         if (ownerFqn == null) return null;
@@ -5822,7 +5741,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return modifiers[0];
     }
 
-    static void SelfTestRichEnumSelection()
+    static void SelfTestExecutablePayloadSelection()
     {
         static BirConstant DefaultText(string text) => new() {
             Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(text),
@@ -5831,20 +5750,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             values?.GetValueOrDefault(0) is BirConstant { Value.Value: BirLiteral.TextLiteral text } ? text.Value : null;
         if (Same(new TypeNode[] { null }, new TypeNode[] { new TypeNode.Fqn("System.String") }))
             throw new InvalidOperationException("An absent nullable-generic carrier matched a concrete type");
-        var first = new RichEnumMetadata(new Dictionary<string, string> { ["FIRST"] = "firstField" },
-            "nameField", "ordinalField", "valuesApi", "parseApi");
-        var second = first with { EntryFields = new Dictionary<string, string> { ["OTHER"] = "otherField" } };
         var a = new ReferenceDotKtMetadata();
         var b = new ReferenceDotKtMetadata();
-        a.RichEnums["CollisionRich"] = first;
-        b.RichEnums["CollisionRich"] = second;
-        a.RichEnums["NameConflict"] = first;
-        b.RichEnums["NameConflict"] = first with { Name = "differentNameField" };
-        a.RichEnums["OrdinalConflict"] = first;
-        b.RichEnums["OrdinalConflict"] = first with { Ordinal = "differentOrdinalField" };
-        a.RichEnums["UniqueInternalRich"] = first;
-        a.RichEnums["IdenticalRich"] = first;
-        b.RichEnums["IdenticalRich"] = first;
         a.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("a") };
         b.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("b") };
         a.KotlinDefaultsByDeclarationId["unique-default"] = new() { [0] = DefaultText("retained") };
@@ -5899,28 +5806,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (index.KotlinDefaultValuesForDeclarationIdentity("unique-default")[0] is not BirConstant {
                     Value.Value: BirLiteral.TextLiteral { Value: "retained" } })
                 throw new InvalidOperationException("Default metadata getters expose mutable cached authority");
-            foreach (var owner in new[] { "UniqueInternalRich", "IdenticalRich" })
-                if (!index.TryKotlinRichEnumStaticApis(owner, out var values, out var parse)
-                    || values != first.Values || parse != first.ValueOf
-                    || !index.TryKotlinRichEnumStaticApi(owner, "valueOf", 1, out var api, out _) || api != first.ValueOf
-                    || !index.TryKotlinRichEnumEntryField(owner, "FIRST", out var field) || field != "firstField"
-                    || !index.TryKotlinRichEnumInstanceFields(owner, out var name, out var ordinal)
-                    || name != first.Name || ordinal != first.Ordinal)
-                    throw new InvalidOperationException("Rich-enum indexing lost unambiguous producer metadata");
-            Func<string, bool>[] queries = {
-                owner => index.TryKotlinRichEnumStaticApis(owner, out _, out _),
-                owner => index.TryKotlinRichEnumStaticApi(owner, "values", 0, out _, out _),
-                owner => index.TryKotlinRichEnumEntryField(owner, "FIRST", out _),
-                owner => index.TryKotlinRichEnumInstanceFields(owner, out _, out _),
-            };
-            foreach (var owner in new[] { "CollisionRich", "NameConflict", "OrdinalConflict" })
-                foreach (var query in queries)
-                {
-                    var ambiguous = false;
-                    try { query(owner); }
-                    catch (InvalidOperationException) { ambiguous = true; }
-                    if (!ambiguous) throw new InvalidOperationException("Rich-enum selection chose ambiguous metadata");
-                }
             foreach (Action query in new Action[] {
                 () => index.KotlinDefaultValuesForDeclarationIdentity("default-conflict"),
                 () => index.InlineValueByDeclarationIdentity("inline-conflict"),
@@ -5931,9 +5816,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 catch (InvalidOperationException) { ambiguous = true; }
                 if (!ambiguous) throw new InvalidOperationException("Selection chose ambiguous inline/default metadata");
             }
-            index.SetLocalEmittedTypes(new HashSet<string> { "CollisionRich", "UniqueInternalRich" });
-            if (queries.Any(query => query("CollisionRich") || query("UniqueInternalRich")))
-                throw new InvalidOperationException("Referenced rich-enum metadata replaced a local declaration");
         }
     }
 
@@ -5945,7 +5827,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         NativePropertyAssociationSelfTest();
         SelectedReflectedDeclaringOwnerSelfTest();
         SelfTestPhysicalTypeNameSnapshots();
-        SelfTestRichEnumSelection();
+        SelfTestExecutablePayloadSelection();
         ClrMemberResolution.NativeSignatureLifetimeSelfTest();
         var nativeDescriptors = Build(new[] { typeof(object).Assembly.Location });
         nativeDescriptors._ownerAlias["ProofObject"] = "System.Object";
@@ -6418,8 +6300,6 @@ sealed class ReferenceDotKtMetadata
     public readonly HashSet<ReferenceMetadataReader.OwnerTypeIdentity> ByRefLikeOwners = new();
     public readonly HashSet<string> ByRefLikePhysicalOwners = new(StringComparer.Ordinal);
     public readonly HashSet<string> DotKtOwners = new(StringComparer.Ordinal);             // producer-marked DotKt assembly types
-    public readonly Dictionary<string, ReferenceMetadataReader.RichEnumMetadata> RichEnums = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, BasicEnumMetadata> BasicEnums = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> ExistentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> ExistentialPhysicalByDefinition = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> ManagedReferenceContracts = new(StringComparer.Ordinal);

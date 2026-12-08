@@ -4,10 +4,9 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// TOP-LEVEL REIFIED ENUM INTRINSICS (#73). kotc emits the FAITHFUL top-level call for `enumValues<T>()` /
-// `enumValueOf<T>(name)` — a plain
-// `callStatic owner:null method:"enumValues" typeArgs:[T] args:[…]` (the Kotlin fact; it names no CLR shape and
-// carries no `kotlin.*` FQN of the intrinsic). On the CLR every type arg is REIFIED, so these lower at the call
+// kotc emits ordinary selected Kotlin calls. The selected stdlib declaration
+// identifies which intrinsic to realize; the spelling at the use does not.
+// On the CLR every type arg is reified, so values/parse lower at the call
 // site exactly like `T.values()` / `T.valueOf(name)` — a Kotlin<->CLR equivalence, so it lives HERE:
 //
 //   enumValues<T>()                    -> rich enum: callStatic <T>.values(); otherwise an enumValues semantic node
@@ -23,19 +22,36 @@ using DotKt.Cir;
 // still available.
 static partial class EnumIntrinsicLowering
 {
-    static readonly HashSet<string> Names = new(System.StringComparer.Ordinal)
-    { "enumValues", "enumValueOf" };
+    internal enum Operation { None, Values, Parse, Entries }
 
-    // Collect the local RICH-enum type names (a `kind:"class"` decl carrying the faithful `enumRich:true` marker),
-    // across ALL input files (a cross-file `enumValues<E>()` may name an enum declared in another input).
-    public static HashSet<string> CollectRichEnums(IEnumerable<BirFileDeclaration> roots)
+    internal static Operation SelectedOperation(BirCallStatic call, Func<string, SourceModuleIndex.Declaration?> select) =>
+        call.DeclarationId.OrDefault() is { } id ? select(id) switch {
+            ("kotlin.LibraryKt", "enumValues", 0, true) => Operation.Values,
+            ("kotlin.LibraryKt", "enumValueOf", 1, true) => Operation.Parse,
+            ("kotlin.enums.EnumEntriesKt", "enumEntries", 0, true) => Operation.Entries,
+            ("kotlin.enums.EnumEntriesClrKt", "enumEntriesIntrinsic", 0, true) => Operation.Entries,
+            _ => Operation.None,
+        } : Operation.None;
+
+    internal sealed record LocalRichEnumApis(BirFunctionDeclaration Values, BirFunctionDeclaration Parse);
+
+    internal static Dictionary<string, LocalRichEnumApis> CollectRichEnums(IEnumerable<BirFileDeclaration> roots)
     {
-        var set = new HashSet<string>(System.StringComparer.Ordinal);
+        var apis = new Dictionary<string, LocalRichEnumApis>(System.StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var type in root.Types.OrEmpty().OfType<BirClassDefinition>())
                 if (type.Kind.OrDefault() == "class" && type.EnumRich.OrDefault()
                     && type.Name.OrDefault() is string n)
-                    set.Add(n);
-        return set;
+                {
+                    var link = type.RichEnum.Value;
+                    apis.Add(n, new(RichEnumMethod(type, link.Values.Value), RichEnumMethod(type, link.ValueOf.Value)));
+                }
+        return apis;
     }
+
+    // An enum type owns the two selected source declarations. Read those same
+    // identities before or after declaration-metadata transfer, never by name.
+    internal static BirFunctionDeclaration RichEnumMethod(IBirTypeDeclaration owner, string id) =>
+        owner.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == id
+            || method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
 }

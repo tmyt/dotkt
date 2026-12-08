@@ -10,11 +10,11 @@ static class EnumEntriesLowering
     const string Owner = "kotlin.enums.EnumEntriesCacheKt";
     static int counter;
 
-    public static BirGraphValue Apply(BirGraphValue node, ReferenceMetadataIndex refs,
+    public static BirGraphValue Apply(BirGraphValue node, Func<string, SourceModuleIndex.Declaration?> select,
         Func<BirCallStatic, BirCallStatic> bind)
     {
         if (node is IBirExecutablePayload) return node;
-        node.VisitChildSlots(child => child.Replace(Apply(child.Value, refs, bind)));
+        node.VisitChildSlots(child => child.Replace(Apply(child.Value, select, bind)));
         if (node is not BirCallStatic call || !call.Args.HasValue || call.Args.Value.Length != 0) return node;
 
         TypeNode enumType = null;
@@ -23,9 +23,8 @@ static class EnumEntriesLowering
             && call.Ret.OrDefault() is TypeNode.Fqn { Name: "kotlin.enums.EnumEntries", Args.Length: 1 } result
             && result.Args[0] is TypeNode.Fqn entry && entry == owner)
             enumType = entry;
-        else if (call.Method.OrDefault() is "enumEntries" or "enumEntriesIntrinsic"
-            && call.Owner.OrDefault() == null && !call.OwnerType.IsPresent && !call.Prop.IsPresent
-            && IsIntrinsic(call, refs) && call.TypeArgs.HasValue && call.TypeArgs.Value.Length == 1)
+        else if (call.TypeArgs.OrDefault() is { Length: 1 }
+            && EnumIntrinsicLowering.SelectedOperation(call, select) == EnumIntrinsicLowering.Operation.Entries)
             enumType = call.TypeArgs.Value[0];
         if (enumType == null) return node;
 
@@ -58,28 +57,22 @@ static class EnumEntriesLowering
         };
     }
 
-    static bool IsIntrinsic(BirCallStatic call, ReferenceMetadataIndex refs)
-    {
-        static bool IsEntriesOwner(string owner) => owner is "kotlin.enums.EnumEntriesKt" or "kotlin.enums.EnumEntriesClrKt";
-        // Local stdlib calls retain their frontend owner. Referenced calls retain the selected declaration identity.
-        // A same-named user function, local or imported, is not an enum intrinsic.
-        if (call.CalleeOwner.OrDefault() is TypeNode.Fqn callee && IsEntriesOwner(callee.Name)) return true;
-        return refs.TryDeclarationIdentity(call.DeclarationId.OrDefault(),
-            out _, out var owner, out _, out _) && IsEntriesOwner(owner);
-    }
-
     internal static void SelfTest()
     {
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var parameter = new TypeNode.Tv("method", 0);
-        BirCallStatic Call(string owner) => new() {
+        BirCallStatic Call(string id) => new() {
             Owner = OptionalField<TypeNode>.Null, Method = "enumEntries", Sig = Array.Empty<TypeNode>(),
             TypeArgs = new TypeNode[] { parameter }, Args = Array.Empty<IBirExpression>(),
-            CalleeOwner = new TypeNode.Fqn(owner),
+            DeclarationId = id, CalleeOwner = new TypeNode.Fqn("kotlin.enums.EnumEntriesKt"),
+        };
+        SourceModuleIndex.Declaration? Select(string id) => id switch {
+            "selected" => new("kotlin.enums.EnumEntriesKt", "enumEntries", 0, true),
+            "provider" => new("kotlin.enums.EnumEntriesKt", "enumEntries", 1, true),
+            _ => null,
         };
         var bound = new List<BirCallStatic>();
         BirCallStatic Bind(BirCallStatic call) { bound.Add(call); return call; }
-        var intrinsic = Apply(Call("kotlin.enums.EnumEntriesKt"), refs, Bind);
+        var intrinsic = Apply(Call("selected"), Select, Bind);
         if (intrinsic is not BirValueBlock block || bound.Count != 2
             || bound[0].Method.OrDefault() != "cachedEnumEntries"
             || bound[1].Method.OrDefault() != "getOrCreateEnumEntries"
@@ -88,12 +81,12 @@ static class EnumEntriesLowering
             || block.Result.OrDefault() is not BirConditional conditional
             || conditional.Then.OrDefault() is not BirCallStatic then || then.Args.Value[1] is not BirEnumValues)
             throw new InvalidOperationException("Enum entries lost its lazy cache or source-generic helper binding");
-        var shadow = Call("user.EnumEntriesKt");
-        if (!ReferenceEquals(Apply(shadow, refs, _ => throw new InvalidOperationException("A user enumEntries function became an intrinsic")), shadow))
+        var shadow = Call("namesake");
+        if (!ReferenceEquals(Apply(shadow, Select, _ => throw new InvalidOperationException("A user enumEntries function became an intrinsic")), shadow))
             throw new InvalidOperationException("A user enumEntries function was rewritten");
-        var overload = Call("kotlin.enums.EnumEntriesKt");
-        overload.Args = new IBirExpression[] { new BirLocal { Name = "provider" } };
-        Apply(overload, refs, _ => throw new InvalidOperationException("The enumEntries provider overload was rewritten"));
+        var overload = Call("provider");
+        if (!ReferenceEquals(Apply(overload, Select, _ => throw new InvalidOperationException("The enumEntries provider overload was rewritten")), overload))
+            throw new InvalidOperationException("The selected enum entries provider was replaced");
         Console.WriteLine("[enum entries] self-test OK (lazy cache, source frame, intrinsic identity, provider overload)");
     }
 }

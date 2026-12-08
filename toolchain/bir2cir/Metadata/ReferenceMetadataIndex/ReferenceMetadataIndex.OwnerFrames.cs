@@ -60,7 +60,7 @@ sealed partial class ReferenceMetadataIndex
         {
             var metadata = ScopedOwnerMetadata(scope);
             var frames = constructor ? metadata?.KotlinConstructorOwnerFrames : metadata?.NullableFrames;
-            return frames?.GetValueOrDefault(KotlinMetadataName(metadata, owner.Name));
+            return KotlinMetadataName(metadata, owner) is { } exact ? frames?.GetValueOrDefault(exact) : null;
         }
         // An already-physical CLR head does not acquire a Kotlin frame from a
         // namesake declaration. That head already has its physical arguments.
@@ -80,8 +80,7 @@ sealed partial class ReferenceMetadataIndex
     {
         if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } metadata) return null;
         var declarations = constructor ? metadata.KotlinConstructorOwnerFrames : metadata.NullableFrames;
-        var exact = KotlinMetadataName(metadata, owner.Name);
-        if (!declarations.TryGetValue(exact, out var frame)) return null;
+        if (KotlinMetadataName(metadata, owner) is not { } exact || !declarations.TryGetValue(exact, out var frame)) return null;
         var key = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(exact));
         if (!metadata.InnerSemanticOwner.ContainsKey(key)) return frame;
         return new InnerApplicationFrames(Array.Empty<BirFileDeclaration>(), this)
@@ -90,7 +89,7 @@ sealed partial class ReferenceMetadataIndex
 
     internal NullableRepresentationFrame SelectedOrdinaryOwnerFrame(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope && ScopedOwnerMetadata(scope) is { } metadata
-            && metadata.PhysicalTypeShapes.TryGetValue(KotlinMetadataName(metadata, owner.Name), out var shape)
+            && KotlinMetadataName(metadata, owner) is { } exact && metadata.PhysicalTypeShapes.TryGetValue(exact, out var shape)
             ? new NullableRepresentationFrame(shape.TypeParamCount, Array.Empty<int>()) : null;
 
     internal TypeNode[] SelectedNullableGenericConstructorSlots(TypeNode.Fqn owner, string identity)
