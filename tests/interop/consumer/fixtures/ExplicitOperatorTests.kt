@@ -18,6 +18,10 @@ class ExplicitOperatorTests {
         check(Counter.op_CheckedAddition(Counter(3), 2).Value == 5)
         val max = Counter(Int.MAX_VALUE)
         check((max + 1).Value == Int.MIN_VALUE)
+        val added: (Int) -> Counter = max::plus
+        val ordinary: (Counter) -> Counter = max::plus
+        check(added(1).Value == Int.MIN_VALUE)
+        check(ordinary(Counter(1)).Value == Int.MAX_VALUE - 1)
         var overflow = false
         try { Counter.op_CheckedAddition(max, 1) } catch (_: System.OverflowException) { overflow = true }
         check(overflow)

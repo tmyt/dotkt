@@ -138,14 +138,14 @@ static partial class NetInteropBinding
             MarkSourceReferenceOperands(operands, signatureBeforeBinding);
         if (call.ExternalMember.HasValue)
         {
-            if (!call.Static) return LowerSelectedExternalMember(call, refs);
-            BindProjectedStaticFrame(call);
+            if (call.Static) BindProjectedStaticFrame(call);
+            else if (BindProjectedInstanceFrame(call, refs) is { } constrained) return constrained;
         }
         var args = call.Arguments.OrEmpty();
         var signatures = SelectSignatures(call.ArgumentTypes.OrDefault(), call.Shapes.OrDefault(), call.Signature.OrDefault());
         var plan = SelectCall(refs, call.Owner.OrDefault(), call.Method.OrDefault(), call.Static, call.Companion,
             call.Property.OrDefault(), call.Visibility, args.Length, call.TypeArguments.OrEmpty().Length > 0,
-            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault());
+            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault(), call.NativeMethodKey.OrDefault());
         if (plan == null) return call.Node;
         if (plan.EnumApi is { } enumApi)
             return ClrMemberResolution.ExactStaticCall(null, refs, enumApi, UnwrapFqn(plan.Owner), args);
@@ -193,8 +193,9 @@ static partial class NetInteropBinding
                 Recv = plan.Static ? default : receiver, Value = args.Length == 0 ? default : OptionalField<IBirExpression>.Of(args[0]),
                 Sty = sty, Super = plan.Static ? default : super,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
-        if (plan.Kind == NativeCallKind.Operator)
+        if (plan.Kind == NativeCallKind.ReceiverAsArgument)
             return new BirNativeStatic { Type = plan.Owner, Method = plan.Method,
+                NativeMethodKey = call.NativeMethodKey,
                 ArgTypes = new[] { BirGraphValue.CopyType(plan.Owner) }.Concat(signatures.Operator).ToArray(),
                 Args = new[] { call.Receiver.OrDefault() }.Concat(args).ToArray(), Ret = call.Ret, Sty = sty, SuspendCall = suspend,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };

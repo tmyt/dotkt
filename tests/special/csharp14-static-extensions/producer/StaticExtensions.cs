@@ -24,6 +24,7 @@ public static class AlphaExtensions
 
         public static int Select(int value) => value;
         public static string Select(string value) => value;
+        public static T Echo<T>(T value) => value;
     }
 }
 

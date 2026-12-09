@@ -2,6 +2,7 @@
 """Keep frontend declaration identity distinct from a constructed native owner's coincident signatures."""
 import json
 import sys
+from collections import Counter
 
 
 def nodes(value):
@@ -112,13 +113,26 @@ assert all(member["declaringType"]["name"] == "System.Threading.Tasks.Task`1"
            and member["returnType"]["name"] == "System.Runtime.CompilerServices.TaskAwaiter`1"
            for member in awaiters), awaiters
 completions = [node["memberRef"] for node in nodes(cir)
-               if node.get("memberRef", {}).get("name") in ("Mirror", "GenericMirror")]
-assert len(completions) >= 5, completions
+               if node.get("memberRef", {}).get("name") in ("Mirror", "GenericMirror", "Defaulted")]
+completion_frames = Counter()
 for member in completions:
+    frame, = member["declaringType"]["args"]
+    assert frame == fqn(frame["name"]), member
     assert member["declaringType"] == {
-        "t": "fqn", "name": "NativeOverloadIdentity.ICompletedSlot`1", "args": [fqn("System.String")]
+        "t": "fqn", "name": "NativeOverloadIdentity.ICompletedSlot`1", "args": [frame]
     }, member
+    assert member["assembly"] == "InteropProducer" and member["callingConvention"] == "instance", member
     assert member["parameterTypes"][0] == member["returnType"] == {
         "t": "tv", "scope": "type", "i": 0
     }, member
+    name = member["name"]
+    tail = {"Mirror": [], "GenericMirror": [{"t": "tv", "scope": "method", "i": 0}],
+            "Defaulted": [fqn("System.Int32")]}[name]
+    assert member["parameterTypes"][1:] == tail and member["genericArity"] == int(name == "GenericMirror"), member
+    completion_frames[name, frame["name"]] += 1
+assert completion_frames == {
+    ("Mirror", "System.String"): 6, ("Mirror", "System.Int64"): 2,
+    ("GenericMirror", "System.String"): 3, ("GenericMirror", "System.Int64"): 1,
+    ("Defaulted", "System.String"): 1, ("Defaulted", "System.Int64"): 1,
+}, completion_frames
 print("native overload identities and result signatures survive owner substitution and adapters")

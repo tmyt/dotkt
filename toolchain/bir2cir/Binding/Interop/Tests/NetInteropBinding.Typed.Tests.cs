@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -28,6 +31,10 @@ static partial class NetInteropBinding
         var boundReceiver = Local("bound");
         var operatorReceiver = Local("left");
         var operatorArgument = Local("right");
+        using var decimalPe = new PEReader(File.OpenRead(typeof(decimal).Assembly.Location));
+        var addition = typeof(decimal).GetMethod("op_Addition", new[] { typeof(decimal), typeof(decimal) });
+        var operatorKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(decimalPe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.EntityHandle(addition.MetadataToken));
         var assigned = new BirConstant { Type = floating, Value = new BirLiteral.RealLiteral(1.0) };
         var opaqueCall = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
             Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } };
@@ -64,7 +71,8 @@ static partial class NetInteropBinding
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.DayOfWeek"), Method = "ordinal", Prop = "get",
                     Recv = Local("day"), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer }),
                 new BirSetField { OwnerType = vector, Name = "X", Recv = Local("destination"), Value = assigned },
-                Statement(new BirCallInstance { OwnerType = decimalType, Method = "plus", Recv = operatorReceiver,
+                Statement(new BirCallInstance { OwnerType = decimalType, Method = "unrelatedDisplayName", Recv = operatorReceiver,
+                    NativeMethodKey = operatorKey,
                     Args = new IBirExpression[] { operatorArgument }, ArgTypes = new TypeNode[] { decimalType }, Ret = decimalType }),
                 Statement(eventRead), Statement(protectedCall),
             },
@@ -90,6 +98,7 @@ static partial class NetInteropBinding
             || At(5) is not BirEnumOrdinal { Values.Value.Length: 7 } ordinal || ordinal.Values.Value[0].Ordinal.Value != 0
             || At(6) is not BirPropertySet { Name.Value: "X", Static.Value: false } store || !ReferenceEquals(store.Value.Value, assigned)
             || At(7) is not BirNativeStatic { Method.Value: "op_Addition", ArgTypes.Value.Length: 2, Args.Value.Length: 2 } operation
+            || operation.NativeMethodKey.Value != operatorKey
             || !ReferenceEquals(operation.Args.Value[0], operatorReceiver) || !ReferenceEquals(operation.Args.Value[1], operatorArgument)
             || operation.ArgTypes.Value.Any(type => type != decimalType))
             throw new InvalidOperationException("Native binding lost a selected member, exact signature, result stamp or occurrence");
