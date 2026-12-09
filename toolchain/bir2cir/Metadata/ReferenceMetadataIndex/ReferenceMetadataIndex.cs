@@ -557,7 +557,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out ReferencedUnsafeAccessorMethod declaration)
     {
         declaration = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return false;
+        if (id == null) return false;
+        MemberBinding binding;
+        if (_publishedMethodById.ContainsKey(id))
+        {
+            if (owner.DeclarationAssembly == null || !TryPublishedMethodDefinition(CallerDefinition(owner), id, out binding)) return false;
+        }
+        else if (!_declarationById.TryGetValue(id, out binding)) return false;
         if (!MemberIsOn(binding, owner)
             || binding.MethodArity != methodArity || binding.IsStatic != isStatic
             || binding.SignatureParameters == null || binding.SignatureReturn == null)
@@ -570,28 +576,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             binding.NullableGenericRet,
             binding.IsPublic);
         return true;
-    }
-
-    // Class-virtual Kotlin declarations intentionally have no scalar declaration identity: their physical name is
-    // shared by an override family rather than allocated per declaration. In that current-format case, select from
-    // the producing assembly's semantic declaration carriers using the complete frontend-selected signature. This is
-    // the same exact semantic selection used for referenced override slots, and refuses an ambiguous overload set.
-
-    MemberBinding SelectUnsafeAccessorVirtualMethod(TypeNode.Fqn owner, string sourceMember, int methodArity,
-        bool isStatic, IReadOnlyList<TypeNode> signature, TypeNode resolvedReturn, TypeNode[] ownerTypeArguments,
-        string selectedParameterShape)
-    {
-        if (!TryMembersByBirOwner(owner, out var members)) return null;
-        var matches = members.Where(member => member.SourcePropertyName == null
-                && member.IsStatic == isStatic
-                && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember
-                && member.MethodArity == methodArity
-                && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(member.MethodTypeParams, ownerTypeArguments)
-                    == selectedParameterShape
-                && MethodSignatureMatches(member, signature, resolvedReturn, ownerTypeArguments)
-                && member.SignatureParameters != null && member.SignatureReturn != null)
-            .ToList();
-        return matches.Count == 1 ? matches[0] : null;
     }
 
     internal ConstructorInfo SelectedReferenceConstructor(TypeNode.Fqn owner, string identity)
@@ -1462,10 +1446,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal string ValueAdapter(string declarationId) => declarationId != null
         && _declarationById.TryGetValue(declarationId, out var declaration) ? declaration.ValueAdapter : null;
 
-    internal LateinitStateTarget LateinitStateForDeclaration(string id) =>
-        _declarationById.TryGetValue(id, out var getter) && getter.LateinitState is { } target
-            ? target
-            : throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
+    internal (TypeNode.Fqn Owner, string Declaration, string Name, bool Static) LateinitStateForDeclaration(string id, TypeNode[] ownerArguments)
+    {
+        if (!_declarationById.TryGetValue(id, out var getter) || getter.LateinitState is not { } target
+            || getter.DeclaringReference is not { } origin)
+            throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
+        var owner = new TypeNode.Fqn(target.Owner, ownerArguments) { KotlinAssembly = origin.AssemblyName };
+        var method = ReadPublishedMethodDefinition(owner, target.Declaration);
+        return (method.IsStatic ? owner with { Args = null } : owner, target.Declaration, method.Name, method.IsStatic);
+    }
 
     internal IEnumerable<MemberBinding> ValueMembers => _declarationById.Values.Where(member => member.ValueAdapter != null);
 
@@ -3193,7 +3182,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
         var declarations = semanticMembers.Where(m => !m.IsStatic
             && (declarationId != null
-                ? m.DeclarationId == declarationId
+                ? (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId
                 : accessorKind is "get" or "set"
                     ? !m.IsPropertyBridge && m.SourcePropertyName == sourceMember && m.AccessorKind == accessorKind
                     : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
@@ -6220,7 +6209,7 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public NativeSignatureReader.Signature MetadataValueSignature { get; init; }
     public bool SignatureAllocated { get; init; }
     public bool IsFinal { get; init; }
-    public LateinitStateTarget LateinitState { get; init; }
+    public MemberLateinitState LateinitState { get; init; }
     public TypeNode SignatureReturn { get; init; }
     public string PhysicalVisibility { get; init; }
     public byte[][] ParameterNullableFlags { get; init; }

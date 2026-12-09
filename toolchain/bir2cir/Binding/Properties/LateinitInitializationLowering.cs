@@ -47,26 +47,32 @@ static class LateinitInitializationLowering
                 && method.DeclarationId.OrDefault() is string declarationId && identities.TryGetValue(declarationId, out var declarationStorage))
             {
                 method.Lateinit = true;
-                RoundtripMetadata.StampLateinitState(method, declarationStorage.Owner, declarationStorage.QueryMethod.Name.Value, declarationStorage.Static);
+                RoundtripMetadata.StampLateinitState(method, declarationStorage.Owner, declarationStorage.QueryMethod.DeclarationId.Value);
             }
             if (node is BirLateinitIsInitialized query)
             {
                 var id = query.LateinitDeclarationId.OrDefault();
-                var target = identities.TryGetValue(id, out var local)
-                    ? new LateinitStateTarget(local.Owner, local.QueryMethod.Name.Value, local.Static) : refs.LateinitStateForDeclaration(id);
-                var owner = new TypeNode.Fqn(target.Owner, target.Static ? null : (query.OwnerType.OrDefault() as TypeNode.Fqn)?.Args);
+                identities.TryGetValue(id, out var local);
+                var ownerArguments = (query.OwnerType.OrDefault() as TypeNode.Fqn)?.Args;
+                // This selects the source of the query, not its dispatch slot.
+                // The carrier binder may still project its selected declaration.
+                var target = local != null
+                    ? (Owner: new TypeNode.Fqn(local.Owner, local.Static ? null : ownerArguments),
+                        Declaration: (string)null, Name: local.QueryMethod.Name.Value, Static: local.Static)
+                    : refs.LateinitStateForDeclaration(id, ownerArguments);
                 var boolean = new TypeNode.Fqn("kotlin.Boolean");
                 var definition = local == null ? null : RuntimeMethodDefinitions.IdentityOf(local.QueryMethod);
+                var selectedId = target.Declaration == null ? default : OptionalField<string>.Of(target.Declaration);
                 return target.Static ? new BirCallStatic {
-                    OwnerType = owner, Method = target.Method, Args = Array.Empty<IBirExpression>(),
+                    OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean,
-                    LocalMethodDefinition = definition,
+                    LocalMethodDefinition = definition, DeclarationId = selectedId,
                 } : new BirCallInstance {
-                    OwnerType = owner, Method = target.Method, Args = Array.Empty<IBirExpression>(),
+                    OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean, Recv = query.Recv, Virtual = false,
-                    LocalMethodDefinition = definition,
+                    LocalMethodDefinition = definition, DeclarationId = selectedId,
                 };
             }
             if (node.LocalFieldDefinition is not { } selected || !fields.TryGetValue(selected, out var storage)) return node;
@@ -120,6 +126,8 @@ static class LateinitInitializationLowering
                 Rhs = new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() },
             } } },
         };
+        RoundtripMetadata.PublishPhysicalDeclaration(helper,
+            DeclarationIdentityBinding.PhysicalOnlyId(storage.Field.LateinitDeclarationId.Value, "lateinit-state"));
         var methods = existing.Append(helper).ToArray();
         if (storage.Declaration is BirFileDeclaration root) root.Methods = methods;
         else ((IBirTypeDeclaration)storage.Declaration).Methods = methods;
