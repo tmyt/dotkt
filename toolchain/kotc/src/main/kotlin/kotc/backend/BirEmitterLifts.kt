@@ -1818,6 +1818,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val ctorBody = fields.map {
 		BirSetField(captureOwner, BirThis(), it.name, BirLocal(it.name), sourceFieldId = it.sourceFieldId)
 	}
+	val constructorId = allocateLiftedDeclarationId()
 
 	val methods = listOfNotNull(getMethod, invokeMethod, setMethod)
 	// The lifted constructor delegates to ClrPropertyStub(String). Keep that Kotlin declaration identity beside
@@ -1826,7 +1827,8 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val definition = BirClassDefinition(name = cname, generated = true, companionCaptureOwner = companionCaptureOwner,
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass,
 		base = stubBase, interfaces = listOf(ifaceSpec), fields = fields,
-		ctors = listOf(BirConstructor(ctorParams, listOf(stubBaseArg), ctorBody, delegationSig = stubDelegationSig)), methods = methods)
+		ctors = listOf(BirConstructor(ctorParams, listOf(stubBaseArg), ctorBody, declarationId = constructorId,
+			delegationSig = stubDelegationSig)), methods = methods)
 	liftedTypes.add(definition)
 
 	val classType = if (freeTps.isEmpty()) TypeNode.Fqn(cname) else TypeNode.Fqn(cname, constructionTypeArgs)
@@ -1835,6 +1837,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// carries the KProperty interface identity instead of asking the representation layer to rediscover semantics from
 	// the generated class name, interfaces, or method body.
 	val creation = BirNew(type = classType, argTypes = ctorSig, args = constructionArgs,
+		constructorDeclarationId = constructorId,
 		companionCaptureOwner = companionCaptureOwner, propertyFunction = BirPropertyFunction(constructionPropertyInterface))
 	if (staticReceiverEvaluation != null)
 		kotc.bir.BirValueBlock(stmts = listOf(kotc.bir.BirExpressionStatement(expr = staticReceiverEvaluation)), result = creation)

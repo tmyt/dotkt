@@ -228,6 +228,17 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  CHECKED REFERENCE CAST BIR FAIL — see build/nunit-$name.checked-reference-casts-bir.log"
 			tail -25 "$ROOT/build/nunit-$name.checked-reference-casts-bir.log"; rc=1
 		fi
+		if ! jq -e '
+			(.types | INDEX(.name)) as $types
+			| [.. | objects | select(.k == "new" and .propertyFunction != null)] as $uses
+			| ($uses | map(.args | length) | unique) == [0, 1]
+			and all($uses[]; . as $use
+				| ($use.constructorDeclarationId | type) == "string"
+				and ($types[$use.type.name].ctors | map(.declarationId)) == [$use.constructorDeclarationId])
+			and ($uses | map(.constructorDeclarationId) | unique | length) == ($uses | length)
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/ReferencesPropertiesAndContractsTests.bir.json" >/dev/null; then
+			echo "  LIFTED PROPERTY CONSTRUCTOR FAIL — construction did not retain its lifted declaration ID"; rc=1
+		fi
 		if python3 "$ROOT/tests/basic/assert-qualified-rich-enum-owners.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/QualifiedRichEnumTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/QualifiedRichEnumTests.cir.json" \
