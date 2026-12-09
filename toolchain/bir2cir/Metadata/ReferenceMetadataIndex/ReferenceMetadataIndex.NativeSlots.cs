@@ -29,7 +29,7 @@ sealed partial class ReferenceMetadataIndex
             (scope, name) => LinkedSlotType(ScopedDefinition(method.DeclaringType, module, scope, name)), _universe.CoreType);
     }
 
-    Type LinkedSlotType(Type definition)
+    internal Type LinkedSlotType(Type definition)
     {
         if (definition == null) return null;
         var scope = definition.Assembly.GetName().Name;
@@ -62,7 +62,7 @@ sealed partial class ReferenceMetadataIndex
     {
         var signature = ScopedMethodSignature(declaration);
         NativeSignatureReader.ScopedType Link(TypeNode type) => NativeSignatureReader.ScopedType.Bind(
-            BirTypeLowering.CanonicalPhysicalSlotType(type), CallerDefinition, value => value switch {
+            BirTypeLowering.CanonicalPhysicalSlotType(type), leaf => LinkedSlotType(LinkedSlotDefinition(leaf)), value => value switch {
                 TypeNode.Nullable nullable => new TypeNode.Fqn("System.Nullable`1", [nullable.Of]),
                 TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
                 _ => null,

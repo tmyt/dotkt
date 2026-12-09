@@ -11,7 +11,7 @@ static partial class KotlinOverrideSlotBridge
         TypeNode SemanticReturn = null, OverrideMethod SelectedLocal = null, string SelectedReferencedDeclarationId = null,
         System.Reflection.MethodInfo NativeInterfaceMethod = null, TypeNode[] NativeBaseParameterViews = null,
         System.Reflection.MethodInfo NativeBaseMethod = null, OverrideEdge SelectedReferenceOverride = null,
-        System.Reflection.MethodInfo ReferencedClassMethod = null);
+        System.Reflection.MethodInfo ReferencedMethod = null);
 
     static string SelectedSlotKey(SelectedSlot slot, ReferenceMetadataIndex refs = null, Func<TypeNode,TypeNode> lower = null)
     {
@@ -458,7 +458,7 @@ static partial class KotlinOverrideSlotBridge
                         new TypeNode.Fqn(identified.Owner, spec.Args), refs.PhysicalTypeNames)) continue;
                 var nativeBaseMethod = nativeSelection.Method ?? (supIsInterface ? null : projectedMethod ?? nativeKeySlot);
                 ReferencedMethodDeclaration selectedClassDeclaration = null;
-                System.Reflection.MethodInfo referencedClassMethod = null;
+                System.Reflection.MethodInfo referencedMethod = null;
                 if (!supIsInterface && accessorKind == null && physicalProjection == null
                     && refs.HasDotKtOwner(spec.Name)
                     && !refs.TrySelectedOverrideDeclarationByShape(spec, member, null,
@@ -529,7 +529,7 @@ static partial class KotlinOverrideSlotBridge
                             semanticConstraints: false, selectedDeclarationId: o.PhysicalDeclarationId
                                 ?? o.DeclarationId, physicalValueSignature: !aliasedAccessor)) continue;
                     if (!declaration.IsOverridable) continue;
-                    referencedClassMethod = declaration.PhysicalDeclaration;
+                    referencedMethod = declaration.PhysicalDeclaration;
                     slotRet0 = declaration.PhysicalReturn;
                     slotParams0 = declaration.PhysicalParameters;
                     selectedPhysicalMember = declaration.PhysicalMember;
@@ -563,8 +563,8 @@ static partial class KotlinOverrideSlotBridge
                             // a cold entry is not another Kotlin method with the marker's source name.
                             physicalProjection, selectedId);
                     if (!foundSlot) continue;
-                    if (phase == Phase.PhysicalBridges && !supIsInterface && discovered != null)
-                        referencedClassMethod = refs.SelectedReferenceMethod(discovered);
+                    if (phase == Phase.PhysicalBridges && discovered != null)
+                        referencedMethod = refs.SelectedReferenceMethod(discovered);
                 }
                 if (slotParams0 == null || slotParams0.Length != ps.Length) continue;
                 if (refused != null && refused.Any(r => r)) continue;
@@ -764,7 +764,7 @@ static partial class KotlinOverrideSlotBridge
                     NativeInterfaceMethod: selectedInterfaceMethod,
                     NativeBaseMethod: nativeBaseMethod,
                     SelectedReferenceOverride: o,
-                    ReferencedClassMethod: descriptorIsInterface ? null : referencedClassMethod,
+                    ReferencedMethod: referencedMethod,
                     NativeBaseParameterViews: !lookupArgs.SequenceEqual(selectedSlotArgs)
                         ? slotParams0.Select(type => type is TypeNode.Tv { Scope: "type" } tv
                             ? lookupArgs[tv.I] : null).ToArray() : null));
