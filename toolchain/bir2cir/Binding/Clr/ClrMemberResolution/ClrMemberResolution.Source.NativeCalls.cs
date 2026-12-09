@@ -289,15 +289,15 @@ static partial class ClrMemberResolution
         var open = ResolveOwnerType(owner, refs: bindingReferences);
         if (open == null) return;
         var arity = call.TypeArgs.OrEmpty().Length;
-        var candidates = open.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        List<MethodInfo> Candidates() => open.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(method => method.Name == name && method.GetParameters().Length == call.Args.Value.Length
                 && (method.IsGenericMethodDefinition ? method.GetGenericArguments().Length == arity : arity == 0)).ToList();
         var selected = call.NativeMethodKey.HasValue
             ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, arity, true, call.NativeMethodKey.Value)
             : call.ResolvedMemberParams.HasValue
-            ? ClrDeclarationMatching.TryPickDeclared(bindingReferences, bindingLocalTypes, candidates, call.ResolvedMemberParams.Value.ToList(), open)
-            : !call.Sig.HasValue ? (candidates.Count == 1 ? candidates[0] : null)
-                : ClrDeclarationMatching.TryPickUnique(bindingReferences, candidates, call.Sig.Value.ToList(), owner.Args ?? Array.Empty<TypeNode>());
+            ? ClrDeclarationMatching.TryPickDeclared(bindingReferences, bindingLocalTypes, Candidates(), call.ResolvedMemberParams.Value.ToList(), open)
+            : !call.Sig.HasValue ? (Candidates() is [var only] ? only : null)
+                : ClrDeclarationMatching.TryPickUnique(bindingReferences, Candidates(), call.Sig.Value.ToList(), owner.Args ?? Array.Empty<TypeNode>());
         if (selected == null) throw new InvalidOperationException(
             $"bir2cir: constrained call '{owner.Name}.{name}' does not resolve to one declared signature");
         WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null));

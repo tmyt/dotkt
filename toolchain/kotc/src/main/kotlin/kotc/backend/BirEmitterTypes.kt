@@ -647,6 +647,21 @@ internal fun BirEmitter.clrExternalMember(
 		argument("iteratorProtocol")?.takeIf { it.isNotEmpty() })
 }
 
+/** An IR fake override can copy the annotation without owning its type-parameter frame.
+ * Use the original declaration when it carries the same selected projection. */
+internal fun BirEmitter.selectedExternalMember(
+	selected: IrSimpleFunction, original: IrSimpleFunction?,
+): Pair<IrSimpleFunction, kotc.bir.BirExternalMemberBinding>? {
+	val projected = clrExternalMember(selected)
+	val inherited = original?.takeUnless { it === selected }?.let(::clrExternalMember)
+	return when {
+		original != null && inherited != null && (projected == null || inherited == projected &&
+			nativeDeclarationKey(original, "methodKey") == nativeDeclarationKey(selected, "methodKey")) -> original to inherited
+		projected != null -> selected to projected
+		else -> null
+	}
+}
+
 /** The selected Kotlin declaration's constructed frame, not its fake override's receiver frame. */
 internal fun BirEmitter.externalMemberDeclarationOwner(declaration: IrSimpleFunction, receiver: IrType): TypeNode {
 	val owner = declaration.parent as? IrClass ?: error("Selected external member has no declaration class")

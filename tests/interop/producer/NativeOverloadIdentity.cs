@@ -47,12 +47,16 @@ public interface ICompletedSlot<T>
 {
     T Mirror(T value);
     T GenericMirror<U>(T value, U marker) where U : class;
+    T Defaulted(T value, int repeat = 1);
 }
 
-internal interface IHiddenCompletedSlot : ICompletedSlot<string>
+internal interface IHiddenCompletedSlot<T> : ICompletedSlot<T>
 {
-    string ICompletedSlot<string>.Mirror(string value) => value;
-    string ICompletedSlot<string>.GenericMirror<U>(string value, U marker) => value;
+    T ICompletedSlot<T>.Mirror(T value) => value;
+    T ICompletedSlot<T>.GenericMirror<U>(T value, U marker) => value;
+    T ICompletedSlot<T>.Defaulted(T value, int repeat) => repeat == 1 ? value : default!;
 }
 
-public sealed class CompletedSlot : IHiddenCompletedSlot { }
+public sealed class CompletedSlot : IHiddenCompletedSlot<string> { }
+public sealed class GenericCompletedSlot<A, B> : IHiddenCompletedSlot<B> { }
+public sealed class DualCompletedSlot : IHiddenCompletedSlot<string>, IHiddenCompletedSlot<long> { }

@@ -7,8 +7,12 @@ class CSharp14StaticExtensionTests {
     fun staticExtensionMethodsAndProperties() {
         assertEquals(42, Alpha.Answer())
         assertEquals(84, Beta.Answer())
+        val answer: () -> Int = Alpha::Answer
+        assertEquals(42, answer())
         assertEquals(3, Alpha.Select(3))
         assertEquals("selected", Alpha.Select("selected"))
+        val echo: (String) -> String = Alpha::Echo
+        assertEquals("referenced", echo("referenced"))
         assertEquals("alpha", Alpha.Label)
         Alpha.Mutable = 9
         assertEquals(9, Alpha.Mutable)

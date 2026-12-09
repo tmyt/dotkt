@@ -11,8 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 STACK = "StackBufferTests::stackAllocationAndSpanInterop()"
 BYREF = "ByRefParameterTests::byrefOfAStackSlotEvaluatesItsIndexOnce()"
-SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:59([S.P.CoreLib]System.Span`1<int32>)"
-SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure162::invoke()"
+SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:62([S.P.CoreLib]System.Span`1<int32>)"
+SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure165::invoke()"
 SPAN_RETURNS = (SPAN_INPUT, SPAN_HEAP, "NominalFunctionDelegateTests::heapView(int32[])")
 
 
@@ -131,10 +131,13 @@ class HarnessTests(unittest.TestCase):
     def test_span_limit_rejects_stale_and_neighbor_generated_methods(self):
         self.dll = self.work / "InteropConsumer.Tests.dll"
         self.dll.touch()
-        for number in (56, 57, 58, 60):
-            method = SPAN_INPUT.replace("lambda:59(", f"lambda:{number}(")
-            with self.subTest(method=method):
-                self.run_probe(self.complete([self.finding(method, "ReturnPtrToStack")]), 2, 1)
+        for allowed, marker, ending in ((SPAN_INPUT, "lambda:", "("), (SPAN_HEAP, "$Closure", "::")):
+            prefix, _, suffix = allowed.partition(marker)
+            number, separator, tail = suffix.partition(ending)
+            for replacement in (int(number) - 3, int(number) - 1, int(number) + 1):
+                method = f"{prefix}{marker}{replacement}{separator}{tail}"
+                with self.subTest(method=method):
+                    self.run_probe(self.complete([self.finding(method, "ReturnPtrToStack")]), 2, 1)
 
     def test_span_limit_does_not_hide_incomplete_verification(self):
         self.dll = self.work / "InteropConsumer.Tests.dll"
