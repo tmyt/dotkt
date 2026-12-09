@@ -310,7 +310,9 @@ static class ProjectedNativeIterator
         var none = new TypeNode.Fqn("void");
         var cursor = (TypeNode.Fqn)SignatureValueTypes.Of(protocol.Factory.Result);
         var self = Constructed(name, arguments);
-        BirFieldGet Cursor() => new() { OwnerType = self, Recv = E(new BirThis()), Name = CursorField, Ret = cursor };
+        var storage = new BirFieldDeclaration { Name = CursorField, Type = cursor, Vis = "private" };
+        BirFieldGet Cursor() => LocalFieldDefinitions.Select(
+            new BirFieldGet { OwnerType = self, Recv = E(new BirThis()), Name = storage.Name, Ret = cursor }, storage);
         BirFunctionDeclaration Slot(string member, TypeNode result, IBirStatement statement) => new() {
             Name = member, Params = Array.Empty<BirParameter>(), Ret = result, Body = new[] { statement },
             Vis = "public", Virtual = true,
@@ -322,12 +324,12 @@ static class ProjectedNativeIterator
         return new BirClassDefinition {
             Name = name, Kind = "class", Generated = true, Final = true, Vis = "internal", BeforeFieldInit = true,
             TypeParams = parameters, Base = OptionalField<TypeNode>.Null, Interfaces = new TypeNode[] { raw },
-            Fields = new[] { new BirFieldDeclaration { Name = CursorField, Type = cursor, Vis = "private" } },
+            Fields = new[] { storage },
             Ctors = new[] { new BirConstructor {
                 Params = new[] { new BirParameter { Name = "cursor", Type = cursor } }, Vis = "public",
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null,
-                Body = new IBirStatement[] { new BirSetField { OwnerType = self, Recv = E(new BirThis()), Name = CursorField,
-                    Value = E(new BirLocal { Name = "cursor" }) } },
+                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField { OwnerType = self,
+                    Recv = E(new BirThis()), Name = storage.Name, Value = E(new BirLocal { Name = "cursor" }) }, storage) },
             } },
             Methods = new[] {
                 Slot("MoveNext", boolean, new BirReturn { Value = E(protocol.Advance.Invoke(Cursor(), cursor, refs)) }),
