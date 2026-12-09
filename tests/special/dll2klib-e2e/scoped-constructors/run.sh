@@ -31,6 +31,12 @@ verify_scoped_constructors() (
     # Only the selected producer and contract are visible to Kotlin.
     "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib" -d "$out/consumer-bir"
+    local producer_ctor
+    producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
+        "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
+    jq -e --arg id "$producer_ctor" '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
+        | length == 1 and .[0].constructorDeclarationId == $id' \
+        "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
     local both
     both="$(refset_join "$frameworks" "$namesake" "$contract" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
@@ -48,6 +54,20 @@ verify_scoped_constructors() (
         | ([.[].clrInterfaceImpls[]?] | selectedSlots | checkSlots)
           and ([.[].clrBaseImpls[]?] | selectedSlots | checkSlots)' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "suspend overrides lost their selected CLR slots or signature markers"
+    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel") | .memberRef]
+        | length == 1 and .[0].kind == "ctor" and .[0].assembly == "ScopedConstructorProducer"' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor lost its selected assembly"
+    local namesake_ctor
+    namesake_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
+        "$out/ScopedConstructorNamesake-bir/Producer.bir.json")"
+    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel"
+        then .constructorDeclarationId = $id else . end)' "$out/consumer-bir/Consumer.bir.json" > "$out/mismatched-attribute.bir.json"
+    if dotnet "$BIR2CIR_DLL" "$out/mismatched-cir" --compile-refs "$both" "$out/mismatched-attribute.bir.json" \
+        > "$out/mismatched-attribute.log" 2>&1; then
+        die "a namesake annotation constructor identity must not be replaced by argument-shape binding"
+    fi
+    grep -Fq "Physical declaration identity '$namesake_ctor' selects 0 runtime declarations" "$out/mismatched-attribute.log" \
+        || die "mismatched annotation did not reach the selected-constructor boundary"
     jq -e '.types[] | select(.name == "EventImplementation")
         | [.methods[].clrBaseImpls[]?.memberRef]
         | (map(.name) | sort) == ["add_Changed", "raise_Changed", "remove_Changed"]
