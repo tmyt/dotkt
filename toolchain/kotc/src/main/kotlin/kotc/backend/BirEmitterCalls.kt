@@ -1751,10 +1751,10 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 				val companionReceiver = companionReceiverCallType(p, call)
 				val setter = callee === p.setter
 				// Operand types belong to the caller; only the selected accessor defines its signature.
-				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null) =
+				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null, identity: String? = null) =
 					BirCallStatic(ownerType = fileClass, method = p.name.asString(),
 						prop = if (setter) "set" else "get", sig = overloadSignature(callee), typeArgs = typeArguments(call),
-						ret = result, args = operands.map { expr(it) }, companionReceiver = companion)
+						ret = result, args = operands.map { expr(it) }, companionReceiver = companion, declarationId = identity)
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
 				// bir2cir binds that identity to the trusted producer carrier's exact CLR member.
 				if (isCompanionExtensionCallee(p) || companionReceiver != null) {
@@ -1767,13 +1767,17 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 						val value = call.arguments.lastOrNull { it != null }
 						if (value != null && positional.none { it === value }) positional + value else positional
 					} else positional
-					if (isClrField(p)) {
+					// A relocated companion property can retain the source @ClrField annotation while
+					// its published surface is an accessor. Only the projected field key selects storage.
+					val accessorId = carriedDeclarationId(callee)
+					val fieldKey = if (accessorId == null) nativeDeclarationKey(p, "fieldKey") else null
+					if (fieldKey != null) {
 						return if (setter)
-							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), companionReceiver = companionReceiver)
-						else BirStaticFieldGet(fileClass, p.name.asString(), companionReceiver = companionReceiver)
+							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), nativeFieldKey = fieldKey)
+						else BirStaticFieldGet(fileClass, p.name.asString(), nativeFieldKey = fieldKey)
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
-					return accessor(values, ret, companionReceiver)
+					return accessor(values, ret, companionReceiver.takeIf { accessorId == null }, accessorId)
 				}
 				// An accessor that takes ANY argument — an extension receiver, or a `context(...)` parameter — is a
 				// method on the file class, never a static field: route it to the accessor path

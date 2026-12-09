@@ -397,6 +397,20 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
+		if jq -e --slurpfile producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/Ctxparams.bir.json" '
+			($producer[0].fields | map(select(.companionSourceName == "relocatedContextField")
+				| .companionGetterDeclarationId)) as $ids
+			| ($ids | length == 1 and (.[0] | type == "string"))
+			and ([.. | objects | select(.method? == "relocatedContextField" or .name? == "relocatedContextField")]
+				| any(.k == "callStatic" and .prop == "get" and .declarationId == $ids[0] and .companionReceiver == null)
+				and all(.k != "staticField"))
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/KotlinMetadataRoundtripTests.bir.json" \
+			>"$ROOT/build/nunit-$name.relocated-companion-getter.log" 2>&1; then
+			echo "  relocated companion property preserves its producer-selected getter ID"
+		else
+			echo "  RELOCATED COMPANION GETTER IDENTITY FAIL"
+			tail -25 "$ROOT/build/nunit-$name.relocated-companion-getter.log"; rc=1
+		fi
 		# Both call forms must keep the imported list declaration's second type slot.
 		jq -e '[.. | objects | select(.ownerType.classifier.name? == "IndexedRows"
 			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
