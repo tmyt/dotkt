@@ -313,9 +313,9 @@ sealed partial class Emitter
         // member-lookup-residual: exact memberRef decoding — name plus complete carried field type is one identity.
         var candidates = owner.GetFields(DeclaredMembers)
             .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly).ToArray();
-        // member-lookup-residual: exact memberRef field-name+type comparison.
         var ordered = OrderedSlot(reference.ReturnType);
         var signature = ordered ? DefinitionSigCanon(reference.ReturnType, ExternalSignatureTypeDefinition) : null;
+        // member-lookup-residual: decode the exact MemberRef by name and full CLR signature on the selected TypeDef.
         var hits = candidates.Where(field => field.Name == reference.Name && CompareSignature(field)).ToList();
         if (hits.Count == 1)
         {
