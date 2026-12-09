@@ -57,7 +57,7 @@ static partial class RoundtripMetadata
                 bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor,
                 Storage: placement?.StorageOwner.HasValue == true ? new(placement.StorageOwner.Value, placement.StorageField.Value) : null,
                 LateinitState: placement?.StateOwner.HasValue == true
-                    ? new(placement.StateOwner.Value, placement.StateMethod.Value, placement.StateStatic.Value) : null,
+                    ? new(placement.StateOwner.Value, placement.StateDeclaration.Value) : null,
                 CompanionExtension: MemberExtension(method.RoundtripCompanionExtension),
                 ExtensionCore: placement?.ExtensionCore.OrDefault(),
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link

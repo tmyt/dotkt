@@ -4,20 +4,18 @@ using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
-    sealed record LocalConstructorCandidate(int Index, string Identity, TypeNode[] Parameters,
+    sealed record LocalConstructorCandidate(int Index, TypeNode[] Parameters,
         TypeNode[] DeclarationParameters);
 
-    // One exact declaration-selection rule. The owning adapter below supplies
-    // current physical rows; argument carriers never stand in for selected IDs
-    // or the frontend's open declaration signature.
+    // Some generated constructions have not selected a constructor yet.
+    // Once selected, neither open nor applied signatures may change that row.
     static LocalConstructorCandidate[] SelectLocalConstructors(
         IReadOnlyList<LocalConstructorCandidate> candidates, int argumentCount, TypeNode[] wanted,
-        string identity, TypeNode[] ownerArguments, bool declarationSignature, bool closeOwnerFrame)
+        TypeNode[] ownerArguments, bool declarationSignature, bool closeOwnerFrame)
     {
         if (wanted == null || wanted.Length != argumentCount || wanted.Any(type => type == null)) return [];
         return candidates.Where(candidate => {
             if (candidate.Parameters == null || candidate.Parameters.Length != argumentCount) return false;
-            if (identity != null) return candidate.Identity == identity;
             var parameters = declarationSignature ? candidate.DeclarationParameters : candidate.Parameters;
             if (parameters.Any(type => type == null)) return false;
             return parameters.Select(type => closeOwnerFrame && ownerArguments.Length != 0
@@ -52,6 +50,17 @@ static partial class ClrMemberResolution
             $"bir2cir: selected constructor '{identity}' is not declared on '{owner.Name.OrDefault()}'");
     }
 
+    internal static int? SelectedLocalConstructorIndex(IBirTypeDeclaration owner, string identity, OptionalField<int> ordinal)
+    {
+        if (!ordinal.HasValue) return identity == null ? null : SelectedLocalConstructorIndex(owner, identity);
+        var index = ordinal.Value;
+        var constructors = owner.Ctors.OrEmpty();
+        if ((uint)index >= (uint)constructors.Length ||
+            identity != null && constructors[index].DeclarationId.OrDefault() != identity)
+            throw new InvalidOperationException($"bir2cir: selected constructor ordinal {index} disagrees with '{owner.Name.OrDefault()}'");
+        return index;
+    }
+
     internal static void ResolveLocalConstructors(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IReadOnlyList<BirFileDeclaration> roots,
         bool metadataBuild = false)
     {
@@ -71,23 +80,38 @@ static partial class ClrMemberResolution
                     if (useSiteSignature[index] == null)
                         throw new InvalidDataException($"bir2cir: malformed current `new` node for {context}: `argTypes[{index}]` is not a structured Type node");
             }
-            var candidates = target.Ctors.Value.Select((constructor, index) => {
+            LocalConstructorCandidate Candidate(BirConstructor constructor, int index)
+            {
                 var parameters = constructor.Params.OrDefault();
-                return new LocalConstructorCandidate(index, constructor.DeclarationId.OrDefault(),
+                return new LocalConstructorCandidate(index,
                     parameters?.Select(parameter => parameter?.Type.OrDefault()).ToArray(),
                     parameters?.Select(parameter => parameter?.FunctionSignatureType.OrDefault()
                         ?? parameter?.Type.OrDefault()).ToArray());
-            }).ToArray();
+            }
             var ownerArguments = owner.Args ?? [];
-            // A delegation signature names the target declaration's frame.
-            // Only an unselected use-site new.argTypes closes that frame while
-            // matching; closing an open selected signature would merge overloads.
-            var selected = SelectLocalConstructors(candidates, arguments.Length, memberSignature ?? useSiteSignature,
-                identity, ownerArguments, declarationSignature: memberSignature != null || delegation,
-                closeOwnerFrame: memberSignature == null && !delegation);
-            if (selected.Length != 1)
-                throw new InvalidOperationException($"bir2cir: {context} resolves to {selected.Length} exact local constructors on '{owner.Name}'");
-            var winner = selected[0];
+            var ordinal = call switch {
+                BirNew construction => construction.LocalCtorIndex,
+                BirConstructor constructor => constructor.LocalCtorIndex,
+                _ => default,
+            };
+            LocalConstructorCandidate winner;
+            if (SelectedLocalConstructorIndex(target, identity, ordinal) is int selectedIndex)
+            {
+                winner = Candidate(target.Ctors.Value[selectedIndex], selectedIndex);
+                if (winner.Parameters?.Length != arguments.Length)
+                    throw new InvalidOperationException($"bir2cir: {context} disagrees with its selected local constructor on '{owner.Name}'");
+            }
+            else
+            {
+                // A delegation signature uses the target's open frame. Only an unselected
+                // use-site signature can match a constructor after closing that frame.
+                var selected = SelectLocalConstructors(target.Ctors.Value.Select(Candidate).ToArray(),
+                    arguments.Length, memberSignature ?? useSiteSignature, ownerArguments,
+                    declarationSignature: memberSignature != null || delegation, closeOwnerFrame: memberSignature == null && !delegation);
+                if (selected.Length != 1)
+                    throw new InvalidOperationException($"bir2cir: {context} resolves to {selected.Length} exact local constructors on '{owner.Name}'");
+                winner = selected[0];
+            }
             switch (call)
             {
                 case BirNew construction: construction.LocalCtorIndex = winner.Index; break;

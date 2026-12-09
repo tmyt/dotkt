@@ -170,7 +170,7 @@ static partial class RoundtripMetadata
                 Fields = new[] { field, initOnlyField, literalField } } },
             Properties = new[] { property } };
         StampPropertyStorage(method, "Probe", "storage");
-        StampLateinitState(method, "Probe", "isInitialized", false);
+        StampLateinitState(method, "Probe", "state-declaration-id");
         StampExtensionCore(late, "core");
         var encoded = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(encoded)) file.WriteJson(writer);
@@ -227,7 +227,7 @@ static partial class RoundtripMetadata
             || member.Bounds?[0].SingleOrDefault() != sourceType)
             throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
         if (member.Storage != new MemberPropertyStorage("Probe", "storage")
-            || member.LateinitState != new MemberLateinitState("Probe", "isInitialized", false)
+            || member.LateinitState != new MemberLateinitState("Probe", "state-declaration-id")
             || MemberPayload(late.Attrs.Value.Single()) != new MemberMetadata(ExtensionCore: "core")
             || method.RoundtripPropertyPlacement.IsPresent || late.RoundtripPropertyPlacement.IsPresent)
             throw new InvalidOperationException("Property placement lost an edge or crossed the CIR boundary");

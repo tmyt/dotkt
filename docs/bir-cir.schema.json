@@ -108,7 +108,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirPendingPropertyPlacement", "domain": "birLoweringValues" },
       "properties": {
         "storageOwner": { "type": "string" }, "storageField": { "type": "string" },
-        "stateOwner": { "type": "string" }, "stateMethod": { "type": "string" }, "stateStatic": { "type": "boolean" },
+        "stateOwner": { "type": "string" }, "stateDeclaration": { "type": "string" },
         "extensionCore": { "type": "string" }
       }, "additionalProperties": false
     },

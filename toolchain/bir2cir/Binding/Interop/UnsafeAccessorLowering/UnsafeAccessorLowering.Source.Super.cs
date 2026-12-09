@@ -160,17 +160,13 @@ static partial class UnsafeAccessorLowering
         if (nativeTarget == null && nativeKey == null && targetOwner.DeclarationAssembly == null
             && context.Hosts.TryGetValue(targetOwner.Name, out var targetHost))
         {
-            var candidates = targetHost.LookupMethods.Where(method => !KotlinPropertyAccessors.IsPhysicalSlotBridge(method)
-                && (edge.Identity != null ? method.DeclarationId.OrDefault() == edge.Identity : method.Name.OrDefault() == edge.Method)
-                && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == arity
-                && method.Params.OrEmpty().Length == declarationSignature.Length).ToArray();
-            target = edge.Identity != null ? candidates.SingleOrDefault()
-                : SelectSourceMethod(candidates, declarationSignature, ownerArgs, method => method.Params.OrEmpty());
-            if (target == null) throw new InvalidOperationException($"Nested Kotlin super target '{targetOwner.Name}.{edge.Method}' is not unique");
+            target = SelectedSourceMethod(node, targetHost, edge.Identity);
+            if (target == null || target.Static.OrDefault() || target.TypeParams.OrEmpty().Length != arity
+                || target.Params.OrEmpty().Length != declarationSignature.Length)
+                throw new InvalidOperationException($"Nested Kotlin super target '{targetOwner.Name}.{edge.Method}' has no matching selected MethodDef");
         }
         var referenced = nativeTarget != null || nativeKey != null || edge.PropertyKind != null && node is (BirPropertyGet or BirPropertySet)
-            ? null : SourceReferencedMethod(target, edge.Identity, resolvedOwner, edge.Method, arity, false,
-            declarationSignature, declarationReturn, edge.MethodParameters, false, context.References);
+            ? null : SourceReferencedMethod(target, edge.Identity, resolvedOwner, edge.Method, arity, false, context.References);
         var parametersOfTarget = referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters);
         if (arity != 0 && parametersOfTarget == null && nativeKey != null)
         {
@@ -186,15 +182,17 @@ static partial class UnsafeAccessorLowering
         // Two different open CLR signatures can become identical after closing
         // the declaring type. The forwarder calls the open MethodDef, not that
         // coincidentally identical applied signature.
+        var targetId = target == null ? edge.Identity : target.DeclarationId.OrDefault();
         var targetSignature = nativeTarget != null
             ? $"{nativeTarget.CallingConvention.OrDefault()}|{string.Join(";", nativeTarget.ParameterTypes.OrEmpty().Select(SourceTypeKey))}|{SourceTypeKey(nativeTarget.ReturnType.OrDefault())}"
-            : nativeKey ?? edge.Identity ?? string.Join(";", declarationSignature.Select(SourceTypeKey));
+            : nativeKey ?? targetId ?? (target == null ? string.Join(";", declarationSignature.Select(SourceTypeKey)) : "");
         var key = publishedIdentity ?? $"{host.Name}|super|{SourceTypeKey(resolvedOwner)}|{nativeTarget?.Name.OrDefault() ?? edge.Method}|{edge.PropertyKind ?? edge.Prop}|{arity}|{targetSignature}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
         // A nested super call goes through a method on the enclosing receiver.
         // Its private body is projectable; its call to the base must stay nonvirtual.
         var localEntry = publishedIdentity == null && arity != 0 ? DeclarationIdentityBinding.PhysicalOnlyId(key, "super-forwarder") : null;
-        if (!context.Accessors.TryGetValue(key, out var definition))
+        var cacheKey = (key, targetId == null ? target?.LocalMethodDefinition : null);
+        if (!context.Accessors.TryGetValue(cacheKey, out var definition))
         {
             var name = publishedIdentity == null ? SuperForwarderName(edge.Method) : "dotkt$inlineSuper$" + publishedIdentity;
             var parameters = signature.Select((type, index) => SourceParameter("arg" + index, type)).ToArray();
@@ -250,7 +248,7 @@ static partial class UnsafeAccessorLowering
             host.Append(forwarder, context.Transitions);
             definition = new(name, null, CopySourceTypes(signature), 0, arity,
                 LocalDefinition: RuntimeMethodDefinitions.IdentityOf(forwarder));
-            context.Accessors.Add(key, definition);
+            context.Accessors.Add(cacheKey, definition);
         }
         var callResult = edge.Stamp ?? edge.DynamicReturn ?? edge.Return ?? result;
         var replacement = new BirCallInstance {
