@@ -7,10 +7,9 @@ using DotKt.Cir;
 static partial class ClrEventSubscriptionBinding
 {
     internal static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<(string Owner, string Event), TypeNode> forwardedOwners,
         out IReadOnlyList<ClosureSynthesis.MaterializedOccurrence> materialized)
     {
-        var binder = new SourceBinder(root, refs, forwardedOwners);
+        var binder = new SourceBinder(root, refs);
         materialized = binder.Apply(root);
         return root;
     }
@@ -19,18 +18,15 @@ static partial class ClrEventSubscriptionBinding
     {
         readonly string scope;
         readonly ReferenceMetadataIndex refs;
-        readonly IReadOnlyDictionary<(string Owner, string Event), TypeNode> forwardedOwners;
         readonly Dictionary<BirGraphValue, Frames> scopes = new(ReferenceEqualityComparer.Instance);
         readonly List<(BirValueBlock Root, ClosureSynthesis.CaptureContext Context)> generated = new();
         int next;
         readonly record struct Frames(BirTypeParameter[] Type, BirTypeParameter[] Method);
         static readonly BirTypeParameter[] Empty = Array.Empty<BirTypeParameter>();
 
-        internal SourceBinder(BirFileDeclaration root, ReferenceMetadataIndex refs,
-            IReadOnlyDictionary<(string Owner, string Event), TypeNode> forwardedOwners)
+        internal SourceBinder(BirFileDeclaration root, ReferenceMetadataIndex refs)
         {
             this.refs = refs;
-            this.forwardedOwners = forwardedOwners;
             scope = string.Concat(root.FileClass.OrDefault("File").Select(character => char.IsLetterOrDigit(character) ? character : '_'));
             scopes[root] = new(Empty, Empty);
             foreach (var method in root.Methods.OrEmpty()) scopes[method] = new(Empty, method.TypeParams.OrEmpty());
@@ -108,7 +104,8 @@ static partial class ClrEventSubscriptionBinding
                 ? physical.OrdinaryArguments(eventType.Args) : eventType.Args;
             if (arguments.Length != 1) throw new InvalidOperationException("bir2cir: an event read has no unique handler argument");
             var handler = arguments[0];
-            var owner = EventOwner(read) ?? throw new InvalidOperationException("bir2cir: an event read is missing its event owner type");
+            // A delegated event's own accessors forward to the delegate. A handle invokes the selected event on its receiver.
+            var owner = read.Type.OrDefault() ?? throw new InvalidOperationException("bir2cir: an event read is missing its event owner type");
             var isStatic = read.Static.OrDefault();
             if (refs.TryClrEventIsStatic(owner as TypeNode.Fqn, read.Name.OrDefault(), out var declaredStatic)) isStatic = declaredStatic;
             var id = next++;
@@ -165,14 +162,6 @@ static partial class ClrEventSubscriptionBinding
                     Init = read.Recv.IsPresent ? read.Recv : OptionalField<IBirExpression>.Null } };
             return new BirValueBlock { Stmts = statements, Sty = Copy(eventType), Result = new BirNew { Type = Copy(eventType),
                 ArgTypes = new[] { Copy(callbackType), Copy(callbackType) }, Args = new IBirExpression[] { Callback(true), Callback(false) } } };
-        }
-
-        TypeNode EventOwner(BirEventGet read)
-        {
-            var owner = read.Type.OrDefault();
-            if (owner is TypeNode.Fqn named && read.Name.HasValue && forwardedOwners.TryGetValue((named.Name, read.Name.Value), out var forwarded))
-                return SubstituteTypeVariables(forwarded, named.Args);
-            return owner;
         }
 
         static BirTypeParameter SourceParameter(TypeNode.Tv variable, Frames frame)
