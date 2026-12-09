@@ -698,12 +698,16 @@ static partial class KotlinOverrideSlotBridge
                     var loweredOwner = BirTypeLowering.LowerPhysicalType(selectedDescriptorOwner,
                         new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
                         typeArg: false) as TypeNode.Fqn;
-                    // A scoped CLR name is not proof that the interface is native.
-                    // For a Kotlin interface the selected declaration above already
-                    // owns its semantic constraints and its emitted signature.
+                    var isAlias = refs.IsAliasedOwner(selectedDescriptorOwner);
+                    if (isAlias && loweredOwner is { DeclarationAssembly: null }
+                        && loweredOwner.Name != selectedDescriptorOwner.Name)
+                        loweredOwner = refs.BindAliasTarget(loweredOwner);
+                    // An explicit alias selects a CLR face even if its target
+                    // was produced by DotKt. Keep the reflected surface method
+                    // only for unaliased Kotlin slots, not as the alias's target.
                     if (loweredOwner != null
                         && refs.ResolveNetType(loweredOwner) is { IsInterface: true } reflectedOwner
-                        && !ReferenceMetadataReader.IsDotKtEmittedAssembly(reflectedOwner.Assembly))
+                        && (isAlias || !ReferenceMetadataReader.IsDotKtEmittedAssembly(reflectedOwner.Assembly)))
                     {
                         var usesSelectionFrame = selectionOwnerArgs != null
                             && selectionOwnerArgs.Length == (loweredOwner.Args?.Length ?? 0);
