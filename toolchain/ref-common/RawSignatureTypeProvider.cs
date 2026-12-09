@@ -59,6 +59,17 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     internal static string MethodKeyName(string key) =>
         Encoding.UTF8.GetString(Convert.FromBase64String(key[..key.IndexOf(':')]));
 
+    internal static bool MethodKeyIsInstance(string key)
+    {
+        var signature = key.AsSpan(key.IndexOf(':') + 1);
+        signature = signature[(signature.IndexOf(':') + 1)..]; // generic arity
+        var lengthDelimiter = signature.IndexOf(':');
+        var returnLength = int.Parse(signature[..lengthDelimiter], System.Globalization.CultureInfo.InvariantCulture);
+        signature = signature[(lengthDelimiter + 1 + returnLength + 1)..];
+        return new SignatureHeader(byte.Parse(signature[..signature.IndexOf(':')],
+            System.Globalization.CultureInfo.InvariantCulture)).IsInstance;
+    }
+
     static string DeclarationKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name)? owner)
     {
         var leaves = new List<string>();
