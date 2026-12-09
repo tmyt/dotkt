@@ -795,6 +795,7 @@ sealed partial class CirTypeReferences
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
+        VisitType(value.Ret);
     }
 
     void Visit_cirConstructedMethodInfo(CirConstructedMethodInfo value)
@@ -803,6 +804,7 @@ sealed partial class CirTypeReferences
         foreach (var item0 in value.TypeArgs)
             VisitType(item0);
         Visit_memberRef(value.FromHandleRef);
+        VisitType(value.Ret);
     }
 
     void Visit_cirFieldInfo(CirFieldInfo value)
@@ -823,6 +825,7 @@ sealed partial class CirTypeReferences
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
+        VisitType(value.Ret);
     }
 
     void Visit_cirGetTypeNode(CirGetType value)

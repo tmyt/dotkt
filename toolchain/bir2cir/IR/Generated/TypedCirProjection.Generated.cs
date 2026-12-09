@@ -1001,6 +1001,7 @@ sealed partial class TypedCirProjection
         {
             MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
+            Ret = Require(value.Ret),
             LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
@@ -1014,6 +1015,7 @@ sealed partial class TypedCirProjection
             MemberRef = Require(value.MemberRef),
             TypeArgs = Require(value.TypeArgs).Select(item0 => item0).ToArray(),
             FromHandleRef = Require(value.FromHandleRef),
+            Ret = Require(value.Ret),
         };
     }
 
@@ -1747,6 +1749,7 @@ sealed partial class TypedCirProjection
             LocalCtorIndex = ProjectOptional(value.LocalCtorIndex, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
+            Ret = Require(value.Ret),
         };
     }
 

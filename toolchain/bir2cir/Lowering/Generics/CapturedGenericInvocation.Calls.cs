@@ -8,10 +8,9 @@ static partial class CapturedGenericInvocation
     static readonly TypeNode Int = new TypeNode.Fqn("int");
     static readonly TypeNode String = new TypeNode.Fqn("string");
     static readonly TypeNode Type = new TypeNode.Fqn("System.Type");
-    static readonly TypeNode RuntimeMethod = new TypeNode.Fqn("System.Reflection.MethodInfo");
     static readonly TypeNode RuntimeMethodAlias = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionMethod");
-    static readonly TypeNode[] RuntimeSignature = { RuntimeMethod, new TypeNode.Array(Type),
-        new TypeNode.Array(Type), new TypeNode.Array(Int), new TypeNode.Array(Object) };
+    static TypeNode[] RuntimeSignature(TypeNode methodType) => [methodType, new TypeNode.Array(Type),
+        new TypeNode.Array(Type), new TypeNode.Array(Int), new TypeNode.Array(Object)];
 
     internal static BirLocal Local(int index) => new() { Name = "p" + index };
     static void ForgetReopenedMaterial(BirGraphValue call, Func<int, bool> reopened)

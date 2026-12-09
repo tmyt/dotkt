@@ -16,6 +16,18 @@ fun localConstructedOwner() = expr { owner: Owner<LocalPayload> -> owner.Age }
 fun constrainedCall() = expr { owner: NeedsDefault<LocalPayload> -> QuotedCalls.Read<LocalPayload>(owner) }
 fun nullGenericArgument() = expr<Int, String?> { QuotedCalls.Echo<String>(null) }
 
+private interface HandleInput<T> { fun read(): T }
+private class HandleAllocation<T>(val input: HandleInput<T>)
+private fun projectedAllocation(input: HandleInput<*>): HandleAllocation<*> = HandleAllocation(input)
+
+fun projectedConstructor(): Boolean =
+    projectedAllocation(object : HandleInput<String> {
+        override fun read(): String = "constructor"
+    }).input.read() == "constructor"
+
+fun projectedHandles(owner: Owner<*>): Boolean = owner.Value == 20 && owner.ReadValue() == 20
+fun preservesSelectedNamesake(): Boolean = HandleNamesake.IsOwn(HandleNamesake.Create())
+
 fun countAdults(source: System.Collections.Generic.IEnumerable<User>): Int {
     val query = System.Linq.Queryable.AsQueryable(source)
     return System.Linq.Queryable.Count(System.Linq.Queryable.Where(query, predicate()))

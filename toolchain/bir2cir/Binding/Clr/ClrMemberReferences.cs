@@ -11,12 +11,35 @@ using DotKt.Toolchain;
 // Selected declarations and explicit query/type facts produce exact physical references; no graph writes.
 static class ClrMemberReferences
 {
-    internal static MemberRefNode FromMethodHandle(ReferenceMetadataIndex refs)
+    internal static MemberRefNode FromMethodHandle(ReferenceMetadataIndex refs) =>
+        FromCoreHandle(refs, "System.Reflection.MethodBase", "GetMethodFromHandle", "System.RuntimeMethodHandle");
+
+    internal static MemberRefNode FromFieldHandle(ReferenceMetadataIndex refs) =>
+        FromCoreHandle(refs, "System.Reflection.FieldInfo", "GetFieldFromHandle", "System.RuntimeFieldHandle");
+
+    internal static TypeNode.Fqn MethodHandleResult(ReferenceMetadataIndex refs) =>
+        CoreHandleResult(refs, "System.Reflection.MethodInfo");
+
+    internal static TypeNode.Fqn ConstructorHandleResult(ReferenceMetadataIndex refs) =>
+        CoreHandleResult(refs, "System.Reflection.ConstructorInfo");
+
+    static TypeNode.Fqn CoreHandleResult(ReferenceMetadataIndex refs, string name) =>
+        ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(name)
+            ?? throw new InvalidOperationException($"bir2cir: missing core handle result '{name}'"));
+
+    // A compiler-authored handle conversion is part of the target's core ABI.
+    // It must not go through source-visible type selection.
+    private static MemberRefNode FromCoreHandle(ReferenceMetadataIndex refs, string declaring, string method, string handle)
     {
-        TypeNode[] parameters = [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")];
-        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("System.Reflection.MethodBase"), "GetMethodFromHandle",
-                0, true, parameters, out var member, out var owner))
-            throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
+        var owner = refs.CoreType(declaring);
+        var handleType = refs.CoreType(handle);
+        var contextType = refs.CoreType("System.RuntimeTypeHandle");
+        var member = owner?.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .SingleOrDefault(candidate => candidate.Name == method && !candidate.IsGenericMethod
+                && candidate.GetParameters().Select(parameter => parameter.ParameterType)
+                    .SequenceEqual([handleType, contextType]));
+        if (member == null)
+            throw new InvalidOperationException($"bir2cir: missing {declaring}.{method}({handle}, System.RuntimeTypeHandle)");
         return MemberRefOf(refs, null, member, MemberRefNode.Kinds.Method, owner, null);
     }
 
