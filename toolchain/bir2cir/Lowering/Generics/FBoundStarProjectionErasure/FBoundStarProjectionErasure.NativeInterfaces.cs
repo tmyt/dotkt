@@ -102,7 +102,7 @@ static partial class FBoundStarProjectionErasure
                     ? owners.Select(owner => (Slot: s, Projected: owner)) : [];
             }).ToArray();
             if (slots.Length == 0) continue;
-            if (slots.All(r => r.Slot.SelectedNativeInterface != null) && ProjectSelectedSlots(method, slots)) continue;
+            if (slots.All(r => r.Slot.SelectedReferenceMethod != null) && ProjectSelectedSlots(method, slots)) continue;
             // Slot bridge signatures and their boundary conversions are in
             // the implementing frame. A selected MemberRef's signature, on
             // the other hand, is in the referenced declaration's own frame.
@@ -133,7 +133,7 @@ static partial class FBoundStarProjectionErasure
                     continue;
                 }
                 var reference = ClrMemberResolution.NativeInterfaceDeclarationReference(refs, emittedTypes,
-                    slot.SelectedNativeInterface, (TypeNode.Fqn)owner, referenceBuild);
+                    slot.SelectedReferenceMethod, (TypeNode.Fqn)owner, referenceBuild);
                 var args = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? [];
                 TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, args);
                 var projected = slot with {
@@ -145,7 +145,7 @@ static partial class FBoundStarProjectionErasure
                     MemberRef = default,
                 };
                 if (slot.TypeParams.HasValue || reference.GenericArity != 0)
-                    projected.TypeParams = slot.SelectedNativeInterface.GetGenericArguments()
+                    projected.TypeParams = slot.SelectedReferenceMethod.GetGenericArguments()
                         .Select(refs.SelectedNativeTypeParameter).Select(p => CapturedGenericInvocation.CloneParameter(p, Close)).ToArray();
                 implementations.Add(projected);
             }

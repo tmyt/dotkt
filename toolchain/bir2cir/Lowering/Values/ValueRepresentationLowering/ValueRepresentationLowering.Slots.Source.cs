@@ -135,7 +135,7 @@ sealed partial class ValueRepresentationLowering
                 var implementation = new BirMethodImpl {
                     Owner = BirGraphValue.CopyType(slotType), Member = slotMember, Arity = 0,
                     Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = TypeFact(declaration.Return),
-                    SelectedNativeInterface = selectedSlot?.Method,
+                    SelectedReferenceMethod = selectedSlot?.Method,
                 };
                 var bridge = new BirFunctionDeclaration {
                     Name = name, Static = false, Virtual = true,

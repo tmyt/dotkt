@@ -14,11 +14,14 @@ static partial class SuspendColdLowering
             BirLambdaParameter parameter => parameter.Name.OrDefault(),
             _ => throw new InvalidOperationException("Not a suspend parameter"),
         };
-        internal TypeNode Type => declaration switch {
+        internal TypeNode DeclarationType => declaration switch {
             BirParameter parameter => parameter.Type.OrDefault(),
             BirLambdaParameter parameter => parameter.Type.OrDefault(),
             _ => throw new InvalidOperationException("Not a suspend parameter"),
         };
+        // Task/cold declarations retain their exact signatures. State-machine
+        // parameters and storage transport values, not signature modifiers.
+        internal TypeNode ValueType => SignatureValueTypes.Of(DeclarationType);
         internal BirModifiers Modifiers => declaration switch {
             BirParameter parameter => parameter.Mods.OrDefault(),
             BirLambdaParameter parameter => parameter.Mods.OrDefault(),

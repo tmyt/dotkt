@@ -412,6 +412,7 @@ static partial class KotlinOverrideSlotBridge
                 if (selectedAccessorId != null && selectedSpec.Assembly == null
                     && !refs.TrySelectedNullableDeclaration(selectedSpec, selectedAccessorId, accessorKind,
                         isStatic: false, ps.Length, methodArity, out selectedAccessor)) continue;
+                var aliasedAccessor = accessorKind != null && refs.IsAliasedOwner(selectedSpec);
                 BirTypeParameter[] selectedSlotTypeParams = null;
                 var slotReturnsValue = false;
                 TypeNode slotRet0;
@@ -420,6 +421,15 @@ static partial class KotlinOverrideSlotBridge
                 bool[] refused;
                 var physicalProjection = !suspendValues && accessorKind == null
                     && impl.SuspendSourceParametersPresent ? ownName : null;
+                System.Reflection.MethodInfo projectedMethod = null;
+                if (phase == Phase.PhysicalBridges && physicalProjection != null
+                    && refs.SelectedReferenceMethod(o.PhysicalDeclarationId ?? o.DeclarationId) is { } selectedProjection)
+                {
+                    if (selectedProjection.DeclaringType.IsInterface != supIsInterface
+                        || refs.CallerDefinition(spec) != selectedProjection.DeclaringType) continue;
+                    projectedMethod = selectedProjection;
+                    if (supIsInterface) nativeInterfaceSlot = projectedMethod;
+                }
                 var bindingReturn = impl.Return;
                 if (!suspendValues && physicalProjection == null)
                 {
@@ -458,12 +468,12 @@ static partial class KotlinOverrideSlotBridge
                         selectedDeclarationId: o.DeclarationId, physicalValueSignature: phase == Phase.PhysicalBridges))
                     continue;
                 if (phase == Phase.PhysicalBridges
-                    && (nativeInterfaceSlot ?? nativeSelection.Method ?? (selectedSpec.Assembly != null && nativeOwner != null
+                    && (projectedMethod ?? nativeInterfaceSlot ?? nativeSelection.Method ?? (selectedSpec.Assembly != null && nativeOwner != null
                         ? refs.SelectNativePropertyOverride(nativeOwner, selectedSpec, member, accessorKind, implementationSignature) : null))
                         is { } selectedNative)
                 {
                     if (selectedNative.DeclaringType.IsInterface) nativeInterfaceSlot = selectedNative;
-                    var nativeSignature = refs.LinkMethodSignature(selectedNative, required: true);
+                    var nativeSignature = refs.EmittedMethodSignature(selectedNative);
                     signatureParameters = nativeSignature.Parameters;
                     slotParams0 = signatureParameters.Select(SignatureValueTypes.Of).ToArray();
                     slotRet0 = nativeSignature.Return;
@@ -475,9 +485,11 @@ static partial class KotlinOverrideSlotBridge
                 else if (suspendValues)
                 {
                     var suspendDeclaration = selectedClassDeclaration;
-                    if (accessorKind != null || suspendDeclaration == null && !refs.TrySelectedOverrideDeclarationByShape(
+                    var selectedId = o.PhysicalDeclarationId ?? o.DeclarationId;
+                    if (accessorKind != null || suspendDeclaration == null && (selectedId == null || !refs.TrySelectedOverrideDeclarationByShape(
                         spec, member, null, methodArity, implementationSignature, supArgs,
-                        MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: true, out suspendDeclaration, semanticConstraints: false, selectedDeclarationId: null))
+                        MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: true,
+                        out suspendDeclaration, semanticConstraints: false, selectedDeclarationId: selectedId)))
                         continue;
                     if (!suspendDeclaration.IsOverridable) continue;
                     // The hot MethodDef states the completion type. Retain the logical result
@@ -501,13 +513,15 @@ static partial class KotlinOverrideSlotBridge
                 {
                     // A late MethodImpl names the referenced MethodDef, not its
                     // Kotlin metadata view (e.g. a constructed result stored as a carrier).
+                    // An aliased accessor takes its slot from the explicit CLR mapping below,
+                    // not from a shipped twin of its source declaration.
                     var declaration = selectedClassDeclaration;
                     if (declaration == null && !refs.TrySelectedOverrideDeclarationByShape(selectedSpec, member, accessorKind,
                             methodArity, implementationSignature, selectedArgs,
                             MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: false,
                             out declaration,
                             semanticConstraints: false, selectedDeclarationId: o.PhysicalDeclarationId
-                                ?? o.DeclarationId, physicalValueSignature: true)) continue;
+                                ?? o.DeclarationId, physicalValueSignature: !aliasedAccessor)) continue;
                     if (!declaration.IsOverridable) continue;
                     slotRet0 = declaration.PhysicalReturn;
                     slotParams0 = declaration.PhysicalParameters;
@@ -570,7 +584,7 @@ static partial class KotlinOverrideSlotBridge
                 var descriptorOwner = accessorKind != null ? physicalSelectedSpec : spec;
                 var selectedInterfaceMethod = nativeInterfaceSlot;
                 var descriptorMember = selectedPhysicalMember ?? selectedAccessor?.Name ?? ownName;
-                if (selectedAccessor != null && refs.IsAliasedOwner(selectedSpec))
+                if (aliasedAccessor && selectedAccessor != null)
                 {
                     var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true
                         ? BirTypeLowering.LowerSlot(descriptorOwner, metadataProjection, BirTypeLowering.PhysicalSlotRole.Owner)
@@ -738,7 +752,7 @@ static partial class KotlinOverrideSlotBridge
                         ? SupertypeGraph.SubstOwnerTvs(slotRet0, selectedArgs) : null,
                     SelectedReferencedDeclarationId: selectedClassDeclaration?.DeclarationId ?? o.DeclarationId,
                     NativeInterfaceMethod: selectedInterfaceMethod,
-                    NativeBaseMethod: nativeSelection.Method,
+                    NativeBaseMethod: nativeSelection.Method ?? (supIsInterface ? null : projectedMethod),
                     SelectedReferenceOverride: o,
                     NativeBaseParameterViews: !lookupArgs.SequenceEqual(selectedSlotArgs)
                         ? slotParams0.Select(type => type is TypeNode.Tv { Scope: "type" } tv
