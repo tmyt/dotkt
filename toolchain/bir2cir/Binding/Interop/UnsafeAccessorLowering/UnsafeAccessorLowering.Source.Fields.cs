@@ -27,7 +27,20 @@ static partial class UnsafeAccessorLowering
     {
         var edge = SourceFieldEdgeOf(node);
         DropSourceMemberFacts(node);
-        if (edge.Owner is not TypeNode.Fqn owner || edge.Name == null) return node;
+        var selected = node switch {
+            BirFieldGet read => read.MemberRef.OrDefault(),
+            BirSetField write => write.MemberRef.OrDefault(),
+            BirFieldSetExpression write => write.MemberRef.OrDefault(),
+            BirStaticFieldGet read => read.FieldRef.OrDefault(),
+            BirStaticFieldSet write => write.FieldRef.OrDefault(),
+            BirLateinitGet read => read.FieldRef.OrDefault(),
+            _ => null,
+        };
+        // An accessor is not a field, even if the operation carries a
+        // source storage spelling and still has a field-shaped BIR node.
+        if (selected != null && selected.Kind.OrDefault() != MemberRefNode.Kinds.Field) return node;
+        if ((ClrMemberResolution.ExactDeclaringOwner(selected) ?? edge.Owner) is not TypeNode.Fqn owner || edge.Name == null)
+            return node;
         // A delegate-storage read can name an open owner while its actual
         // receiver supplies the constructed declaring frame.
         if (owner.Args is not { Length: > 0 } && edge.Receiver is BirGraphNode receiver
@@ -36,38 +49,40 @@ static partial class UnsafeAccessorLowering
                 ?? (owner.Name == constructed.Name && owner.DeclarationAssembly == constructed.DeclarationAssembly)))
             owner = owner with { Args = constructed.Args };
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
-        var publishedId = LocalFieldDefinitions.PublishedFieldId(node, owner);
+        var publishedId = selected == null ? LocalFieldDefinitions.PublishedFieldId(node, owner) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return node;
         BirFieldDeclaration target = null;
         if (host != null)
         {
-            target = host.LookupFields.SingleOrDefault(f => f.Name.OrDefault() == edge.Name);
+            target = host.LookupFields.SingleOrDefault(f => node.LocalFieldDefinition is { } selectedField
+                ? f.LocalFieldDefinition == selectedField : f.Name.OrDefault() == edge.Name);
+            if (node.LocalFieldDefinition != null && target == null)
+                throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{edge.Name}' has no selected local FieldDef");
             if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return node;
         }
         else if (publishedId == null && edge.Visibility is not ("private" or "protected" or "internal")) return node;
-        var isStatic = edge.Static || target?.Static.OrDefault() == true;
+        var isStatic = target?.Static.OrDefault() ?? edge.Static;
         var frontendType = edge.MemberType;
         var ownerParameters = edge.OwnerParameters;
-        MemberRefNode selected = null;
         var isPublic = false;
-        if (target == null && context.References != null)
+        if (selected == null && target == null && context.References != null)
         {
-            selected = ClrMemberResolution.ResolveFieldForUnsafeAccessor(null, context.References, owner, edge.Name, isStatic,
+            var reference = ClrMemberResolution.ResolveFieldForUnsafeAccessor(null, context.References, owner, edge.Name, isStatic,
                 out BirTypeParameter[] referencedParameters, out isPublic, publishedId);
-            if (selected != null)
+            if (reference != null)
             {
-                if (publishedId != null)
-                {
-                    LocalFieldDefinitions.ConsumePublishedFieldId(node);
-                    edge = edge with { Name = selected.Name };
-                }
-                owner = ClrMemberResolution.ExactDeclaringOwner(selected);
-                frontendType = selected.ReturnType;
-                // The selected field remains authoritative; custom modifiers
-                // do not become the accessor's Kotlin-visible value type.
-                while (frontendType is TypeNode.Mod modifier) frontendType = modifier.Of;
+                selected = BirMemberReference.FromPhysical(reference);
+                if (publishedId != null) LocalFieldDefinitions.ConsumePublishedFieldId(node);
                 ownerParameters = referencedParameters;
             }
+        }
+        if (selected != null)
+        {
+            owner = ClrMemberResolution.ExactDeclaringOwner(selected);
+            edge = edge with { Name = selected.Name.Value };
+            // The selected field remains authoritative; custom modifiers
+            // do not become the accessor's Kotlin-visible value type.
+            frontendType = SignatureValueTypes.Of(selected.ReturnType.Value);
         }
         var fieldType = target?.Type.OrDefault() ?? frontendType ?? edge.Return ?? edge.Stamp;
         if (fieldType == null) return node;
@@ -80,15 +95,16 @@ static partial class UnsafeAccessorLowering
             return node;
         }
         var actualType = owner.Args is { Length: > 0 } ? SubstituteOwnerSlots(fieldType, owner.Args) : fieldType;
-        var key = $"{caller.Name}|field|{owner.DeclarationAssembly}|{owner.Name}|{edge.Name}|{isStatic}|{SourceTypeKey(fieldType)}";
+        var name = target?.Name.OrDefault() ?? edge.Name;
+        var key = $"{caller.Name}|field|{SourceOpenOwnerKey(owner)}|{name}|{isStatic}|{SourceTypeKey(fieldType)}";
         var nullableReturn = target?.NullableGeneric.OrDefault() is { } nullable ? new TypeNode.ByRef(nullable) : null;
-        var definition = EnsureSourceAccessor(caller, context, key, edge.Name, isStatic ? 4 : 3, owner,
+        var definition = EnsureSourceAccessor(caller, context, key, name, isStatic ? 4 : 3, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References), null,
             new TypeNode.ByRef(fieldType), Array.Empty<TypeNode>(), true, nullableReturn: nullableReturn, ownershipKnown: target != null);
         var pointer = SourceAccessorCall(caller, definition, owner,
             new IBirExpression[] { isStatic ? new BirDefaultValue { Type = CopySourceType(owner) } : edge.Receiver }, new TypeNode.ByRef(actualType));
         var volatileAccess = edge.Volatile || target?.Volatile.OrDefault() == true
-            || VolatileFieldLowering.IsVolatileSignature(selected?.ReturnType);
+            || VolatileFieldLowering.IsVolatileSignature(selected?.ReturnType.OrDefault());
         if (node is BirFieldGet or BirStaticFieldGet or BirLateinitGet)
         {
             var read = new BirByRefLoad { Ptr = OptionalField<IBirExpression>.Of(pointer), Elem = CopySourceType(actualType) };
@@ -103,14 +119,13 @@ static partial class UnsafeAccessorLowering
         return node is BirSetField ? new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(store) } : store;
     }
 
-    static void SetSourceSelectedField(BirGraphValue node, TypeNode owner, MemberRefNode selected)
+    static void SetSourceSelectedField(BirGraphValue node, TypeNode owner, BirMemberReference reference)
     {
-        var reference = BirMemberReference.FromPhysical(selected);
         switch (node)
         {
-            case BirFieldGet n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(selected.ReturnType); break;
-            case BirSetField n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(selected.ReturnType); break;
-            case BirFieldSetExpression n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(selected.ReturnType); break;
+            case BirFieldGet n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(reference.ReturnType.Value); break;
+            case BirSetField n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(reference.ReturnType.Value); break;
+            case BirFieldSetExpression n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(reference.ReturnType.Value); break;
             case BirStaticFieldGet n: n.OwnerType = CopySourceType(owner); n.FieldRef = reference; break;
             case BirStaticFieldSet n: n.OwnerType = CopySourceType(owner); n.FieldRef = reference; break;
             case BirLateinitGet n: n.OwnerType = CopySourceType(owner); n.FieldRef = reference; break;

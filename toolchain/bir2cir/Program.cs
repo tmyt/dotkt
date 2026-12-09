@@ -1155,7 +1155,7 @@ sealed class Pipeline
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
-            signatures, scalarSlots.Parameters, refs, suspendTransitions.ReportPhysicalIdentityConsumption);
+            signatures, scalarSlots.Parameters, suspendTransitions.ReportPhysicalIdentityConsumption);
         KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs);
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
 

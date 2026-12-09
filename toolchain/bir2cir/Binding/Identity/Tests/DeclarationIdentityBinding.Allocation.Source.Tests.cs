@@ -122,7 +122,7 @@ static partial class DeclarationIdentityBinding
         foreach (var method in owner.Methods.Value) names.Add(method.DeclarationId.Value, method.Name.Value);
         var notices = new List<BirFunctionDeclaration>();
         ApplyLocal(new[] { root }, names, new HashSet<string> { "semantic" }, semanticFacts,
-            new Dictionary<string, int[]> { [id] = new[] { 0 } }, null, (file, actualOwner, method, beforeId) => {
+            new Dictionary<string, int[]> { [id] = new[] { 0 } }, (file, actualOwner, method, beforeId) => {
                 Require(ReferenceEquals(file, root) && ReferenceEquals(actualOwner, owner)
                     && owner.Methods.Value.Contains(method, ReferenceEqualityComparer.Instance)
                     && method.DeclarationId.Value == beforeId && ReferenceEquals(method, consumed),
@@ -175,7 +175,7 @@ static partial class DeclarationIdentityBinding
         {
             ApplyLocal(new[] { new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = unresolved } } } } } },
-                new Dictionary<string, string>(), new HashSet<string>(), semanticFacts, new Dictionary<string, int[]>(), null,
+                new Dictionary<string, string>(), new HashSet<string>(), semanticFacts, new Dictionary<string, int[]>(),
                 (_, _, _, _) => { });
             throw new Exception("An unresolved current ID was silently accepted");
         }

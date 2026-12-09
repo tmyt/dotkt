@@ -4,6 +4,19 @@ using DotKt.Cir;
 
 static partial class UnsafeAccessorLowering
 {
+    static SourceMethodEdge SourceSuperEdgeOf(BirGraphValue node)
+    {
+        var super = node switch {
+            BirCallInstance call => call.Super.OrDefault(),
+            BirNativeInstance call => call.Super.OrDefault(),
+            BirGenericInstance call => call.Super.OrDefault(),
+            BirPropertyGet call => call.Super.OrDefault(),
+            BirPropertySet call => call.Super.OrDefault(),
+            _ => false,
+        };
+        return super && SourceMethodEdgeOf(node) is { ExactBridge: false } edge ? edge : null;
+    }
+
     // Bind a super call while 'this' still belongs to the inline declaration.
     // The same private nonvirtual forwarder is used by its local and exported
     // inline bodies; normal lexical-access lowering handles relocated callers.
@@ -21,12 +34,8 @@ static partial class UnsafeAccessorLowering
                 if (node is IBirExecutablePayload) return node;
                 lexicalThis &= node is not IBirTypeDeclaration;
                 node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, lexicalThis)));
-                var sourceReceiver = node switch {
-                    BirCallInstance c when c.Super.OrDefault() => c.Recv.OrDefault(),
-                    BirNativeInstance n when n.Super.OrDefault() => n.Recv.OrDefault(),
-                    BirEventRaise e when e.Super.OrDefault() => e.Recv.OrDefault(),
-                    _ => null,
-                };
+                var edge = SourceSuperEdgeOf(node);
+                var sourceReceiver = node is BirEventRaise e && e.Super.OrDefault() ? e.Recv.OrDefault() : edge?.Receiver;
                 if (sourceReceiver == null) return node;
                 if (context == null)
                 {
@@ -41,7 +50,7 @@ static partial class UnsafeAccessorLowering
                     return node;
                 var identity = method.DeclarationId.Value + "|inline-super:" + site++;
                 return node is BirEventRaise raise ? PrepareSuperRaise(raise, lexicalHost, receiver, identity)
-                    : BuildSourceSuper(node, SourceMethodEdgeOf(node), lexicalHost, receiver, context, identity);
+                    : BuildSourceSuper(node, edge, lexicalHost, receiver, context, identity);
             }
             foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement);
             foreach (var parameter in method.Params.OrEmpty())
@@ -89,7 +98,7 @@ static partial class UnsafeAccessorLowering
         }
         return null;
     }
-    static TypeNode.Fqn SourceConstructedAncestor(SourceHost start, string target, IReadOnlyDictionary<string, SourceHost> hosts)
+    static TypeNode.Fqn SourceConstructedAncestor(SourceHost start, TypeNode.Fqn target, SourceAccessContext context)
     {
         var queue = new Queue<TypeNode.Fqn>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -97,8 +106,12 @@ static partial class UnsafeAccessorLowering
         while (queue.TryDequeue(out var current))
         {
             if (!seen.Add(SourceTypeKey(current))) continue;
-            if (current.Name == target) return current;
-            if (!hosts.TryGetValue(current.Name, out var host) || host.Type == null) continue;
+            if (target.DeclarationAssembly == null
+                ? current.DeclarationAssembly == null && current.Name == target.Name
+                : current.DeclarationAssembly != null && (context.References?.SameNominalTypeDefinition(current, target)
+                    ?? (current.Name == target.Name && current.DeclarationAssembly == target.DeclarationAssembly)))
+                return current;
+            if (current.DeclarationAssembly != null || !context.Hosts.TryGetValue(current.Name, out var host) || host.Type == null) continue;
             var arguments = current.Args ?? Array.Empty<TypeNode>();
             void Enqueue(TypeNode type) { if (type is TypeNode.Fqn ancestor) queue.Enqueue((TypeNode.Fqn)SubstituteOwnerSlots(ancestor, arguments)); }
             Enqueue(host.Type.Base.OrDefault());
@@ -118,41 +131,66 @@ static partial class UnsafeAccessorLowering
     static BirGraphValue BuildSourceSuper(BirGraphValue node, SourceMethodEdge edge, SourceHost host,
         TypeNode.Fqn receiverType, SourceAccessContext context, string publishedIdentity)
     {
-        if (edge.Owner is not TypeNode.Fqn targetOwner || edge.Method == null)
+        var nativeTarget = edge.Reference;
+        var nativeKey = edge.NativeKey;
+        if ((ClrMemberResolution.ExactDeclaringOwner(nativeTarget) ?? edge.Owner) is not TypeNode.Fqn targetOwner || edge.Method == null)
             throw new InvalidOperationException("Kotlin super call is missing its target");
         // A super qualifier may inherit the selected declaration without
         // declaring it. Use the override row selected by the frontend, not
         // another class or interface that happens to declare the same name.
-        if (publishedIdentity != null && node is BirCallInstance inherited && edge.Identity != null
+        if (nativeTarget == null && nativeKey == null && publishedIdentity != null && node is BirCallInstance inherited && edge.Identity != null
             && inherited.Overrides.OrEmpty().FirstOrDefault(row => row.DeclarationId.OrDefault() == edge.Identity)
                 ?.Owner.OrDefault() is TypeNode.Fqn selectedOwner)
             targetOwner = selectedOwner;
         var suspends = publishedIdentity != null && (node is BirCallInstance c && c.SuspendCall.OrDefault()
-            || node is BirNativeInstance n && n.SuspendCall.OrDefault());
-        var resolvedOwner = SourceConstructedAncestor(host, targetOwner.Name, context.Hosts) ?? targetOwner;
+            || node is BirNativeInstance n && n.SuspendCall.OrDefault() || node is BirGenericInstance g && g.SuspendCall.OrDefault());
+        // An exact CLR operand already includes its declaring TypeSpec. Only a
+        // source-selected declaration may need its application carried from the base edge.
+        var resolvedOwner = nativeTarget != null ? targetOwner : SourceConstructedAncestor(host, targetOwner, context) ?? targetOwner;
         var ownerArgs = resolvedOwner.Args ?? Array.Empty<TypeNode>();
-        var declarationSignature = edge.MemberSignature ?? edge.Signature;
+        var declarationSignature = edge.MemberSignature
+            ?? (edge.Signature.Length == edge.Arguments.Length ? edge.Signature : nativeTarget?.ParameterTypes.OrDefault())
+            ?? throw new InvalidOperationException("Kotlin super call is missing its declaration signature");
         var signature = declarationSignature.Select(type => SubstituteOwnerSlots(type
             ?? throw new InvalidOperationException($"Kotlin super call '{edge.Method}' has an untyped parameter"), ownerArgs)).ToArray();
         var declarationReturn = edge.MemberReturn ?? edge.DynamicReturn ?? edge.Return ?? edge.Stamp ?? new TypeNode.Fqn("kotlin.Unit");
         var result = SubstituteOwnerSlots(declarationReturn, ownerArgs);
         var arity = edge.TypeArgs.OrEmpty().Length;
         BirFunctionDeclaration target = null;
-        if (context.Hosts.TryGetValue(targetOwner.Name, out var targetHost))
+        if (nativeTarget == null && nativeKey == null && targetOwner.DeclarationAssembly == null
+            && context.Hosts.TryGetValue(targetOwner.Name, out var targetHost))
         {
             var candidates = targetHost.LookupMethods.Where(method => !KotlinPropertyAccessors.IsPhysicalSlotBridge(method)
                 && (edge.Identity != null ? method.DeclarationId.OrDefault() == edge.Identity : method.Name.OrDefault() == edge.Method)
-                && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == arity).ToArray();
-            target = edge.Identity != null && candidates.Length == 1 ? candidates[0]
+                && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == arity
+                && method.Params.OrEmpty().Length == declarationSignature.Length).ToArray();
+            target = edge.Identity != null ? candidates.SingleOrDefault()
                 : SelectSourceMethod(candidates, declarationSignature, ownerArgs, method => method.Params.OrEmpty());
             if (target == null) throw new InvalidOperationException($"Nested Kotlin super target '{targetOwner.Name}.{edge.Method}' is not unique");
         }
-        var referenced = SourceReferencedMethod(target, edge.Identity, resolvedOwner, edge.Method, arity, false,
+        var referenced = nativeTarget != null || nativeKey != null || edge.PropertyKind != null && node is (BirPropertyGet or BirPropertySet)
+            ? null : SourceReferencedMethod(target, edge.Identity, resolvedOwner, edge.Method, arity, false,
             declarationSignature, declarationReturn, edge.MethodParameters, false, context.References);
-        var frame = CopySourceParameters(referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters), ownerArgs: ownerArgs);
+        var parametersOfTarget = referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters);
+        if (arity != 0 && parametersOfTarget == null && nativeKey != null)
+        {
+            // The key already selects the open MethodDef. Read its constraints
+            // without resolving the overload again from applied argument types.
+            var open = ClrMemberResolution.ResolveOwnerType(resolvedOwner, refs: context.References);
+            var selected = ClrDeclarationMatching.MethodForNativeKey(context.References, open, edge.Method, arity, true, nativeKey);
+            parametersOfTarget = ClrMemberResolution.NativeResolvedMethodTypeParameters(selected, arity).OrDefault();
+        }
+        var frame = CopySourceParameters(parametersOfTarget, ownerArgs: ownerArgs);
         if ((frame?.Length ?? 0) != arity) throw new InvalidOperationException(
             $"Kotlin super call '{targetOwner.Name}.{edge.Method}' has {arity} method arguments but {frame?.Length ?? 0} declaration parameters");
-        var key = publishedIdentity ?? $"{host.Name}|super|{targetOwner.Name}|{edge.Method}|{arity}|" + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
+        // Two different open CLR signatures can become identical after closing
+        // the declaring type. The forwarder calls the open MethodDef, not that
+        // coincidentally identical applied signature.
+        var targetSignature = nativeTarget != null
+            ? $"{nativeTarget.CallingConvention.OrDefault()}|{string.Join(";", nativeTarget.ParameterTypes.OrEmpty().Select(SourceTypeKey))}|{SourceTypeKey(nativeTarget.ReturnType.OrDefault())}"
+            : nativeKey ?? edge.Identity ?? string.Join(";", declarationSignature.Select(SourceTypeKey));
+        var key = publishedIdentity ?? $"{host.Name}|super|{SourceTypeKey(resolvedOwner)}|{nativeTarget?.Name.OrDefault() ?? edge.Method}|{edge.PropertyKind ?? edge.Prop}|{arity}|{targetSignature}|"
+            + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
         // A nested super call goes through a method on the enclosing receiver.
         // Its private body is projectable; its call to the base must stay nonvirtual.
         var localEntry = publishedIdentity == null && arity != 0 ? DeclarationIdentityBinding.PhysicalOnlyId(key, "super-forwarder") : null;
@@ -166,27 +204,32 @@ static partial class UnsafeAccessorLowering
             var args = parameters.Select(p => (IBirExpression)SourceLocal(p.Name.Value)).ToArray();
             var typeArgs = arity == 0 ? default : OptionalField<TypeNode[]>.Of(Enumerable.Range(0, arity)
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());
+            var targetRef = nativeTarget != null ? OptionalField<BirMemberReference>.Of((BirMemberReference)nativeTarget.DeepClone()) : default;
             IBirExpression targetCall = node switch {
                 BirNativeInstance native => native with {
                     Recv = self, Type = CopySourceType(resolvedOwner), Args = args, TypeArgs = typeArgs,
-                    Ret = CopySourceType(result), Sty = CopySourceType(result),
+                    Ret = CopySourceType(result), Sty = CopySourceType(result), MemberRef = targetRef,
+                },
+                BirGenericInstance native => native with {
+                    Recv = self, Type = CopySourceType(resolvedOwner), Args = args, TypeArgs = typeArgs,
+                    Ret = CopySourceType(result), Sty = CopySourceType(result), MemberRef = targetRef,
+                },
+                BirPropertyGet property => property with {
+                    Recv = self, Type = CopySourceType(resolvedOwner), Ret = CopySourceType(result), Sty = CopySourceType(result),
+                    MemberRef = targetRef,
+                },
+                BirPropertySet property => property with {
+                    Recv = self, Type = CopySourceType(resolvedOwner), Value = OptionalField<IBirExpression>.Of(args[0]),
+                    MemberRef = targetRef,
                 },
                 BirCallInstance original => original with {
                     Recv = self, OwnerType = CopySourceType(resolvedOwner), Args = args, TypeArgs = typeArgs,
                     Sig = CopySourceTypes(declarationSignature), Ret = CopySourceType(result),
-                    DynRet = CopySourceType(result), Sty = CopySourceType(result),
+                    DynRet = CopySourceType(result), Sty = CopySourceType(result), MemberRef = targetRef,
                 },
                 _ => throw new InvalidOperationException("Unsupported nested super call"),
             };
-            if (targetCall is BirCallInstance instance && instance.MemberRef.HasValue)
-            {
-                var member = (BirMemberReference)instance.MemberRef.Value.DeepClone();
-                if (member.DeclaringType.OrDefault() is TypeNode.Fqn selected)
-                    member.DeclaringType = selected with { Args = resolvedOwner.Args is { Length: > 0 }
-                        ? ((TypeNode.Fqn)ClrMemberResolution.PhysicalInstanceView(null, context.References, resolvedOwner)).Args : null };
-                instance.MemberRef = member;
-            }
-            else if (targetCall is BirCallInstance local && target != null)
+            if (targetCall is BirCallInstance local && target != null)
                 local.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target);
             if (publishedIdentity == null) DropSourceMemberFacts((BirGraphValue)targetCall);
             if (localEntry != null) ((BirGraphValue)targetCall).MethodWitnessFacts = default;
