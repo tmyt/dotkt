@@ -359,7 +359,7 @@ static partial class KotlinOverrideSlotBridge
                 {
                     // The persisted CLR declaration key selects the MethodDef.
                     // The reached edge supplies only the declaring TypeSpec.
-                    nativeKeySlot = ClrDeclarationMatching.OverrideForNativeKey(refs, markerDefinition, member, nativeKey);
+                    nativeKeySlot = ClrDeclarationMatching.OverrideForNativeKey(refs, markerDefinition, nativeKey);
                     if (refs.ResolveNetType(spec) != nativeKeySlot.DeclaringType) continue;
                     if (supIsInterface) nativeInterfaceSlot = nativeKeySlot;
                 }

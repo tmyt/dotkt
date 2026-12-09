@@ -1253,10 +1253,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     readonly Dictionary<MethodInfo, string> _nativeMethodKeys = new();
 
-    // The portable key records the owner and signature, not the metadata name.
-    internal bool MatchesNativeMethod(MethodInfo method, string name, string key)
+    // The portable key records the open CLR owner, physical name and signature.
+    internal bool MatchesNativeMethod(MethodInfo method, string key)
     {
-        if (method.Name != name) return false;
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
             var reader = _universe.ModuleMetadata(method.Module);
@@ -1297,8 +1296,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner?.DeclarationAssembly == null)
             throw new InvalidOperationException($"Omitted native method argument has no selected declaring assembly for '{owner?.Name}.{method}'");
         var declaring = ResolveSelectedType(owner);
-        var declaration = ClrDeclarationMatching.MethodForNativeKey(this, declaring,
-            RawSignatureTypeProvider<object>.MethodKeyName(nativeKey), methodArity, !isStatic, nativeKey);
+        var declaration = ClrDeclarationMatching.MethodForNativeKey(this, declaring, methodArity, !isStatic, nativeKey);
         parameterNames = declaration.GetParameters()
             .Select(parameter => string.IsNullOrEmpty(parameter.Name) ? $"arg{parameter.Position}" : parameter.Name)
             .ToArray();
@@ -1922,7 +1920,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             // For a property the metadata name comes from the selected accessor
             // of the property row below, not a name synthesized from its spelling.
-            if (nativeKey != null) return MatchesNativeMethod(method, isProperty ? method.Name : sourceName, nativeKey);
+            if (nativeKey != null) return MatchesNativeMethod(method, nativeKey);
             return selectedId != null && method.Module == selectedId.Module && method.MetadataToken == selectedId.MetadataToken;
         }
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
@@ -3847,7 +3845,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } open) return false;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, member, key));
+        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, key));
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
         var declaring = DeclaringReference.Of(selected.DeclaringType);
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
@@ -4701,7 +4699,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, member, key));
+        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, key));
     }
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
@@ -5352,7 +5350,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var key = MethodImplReferenceKey(_universe.ModuleMetadata(producer.Module),
                 (System.Reflection.Metadata.MemberReferenceHandle)declaration);
             method = declaring.GetMethods(declared).SingleOrDefault(candidate =>
-                MatchesNativeMethod(candidate, implementation.DeclarationMember, key));
+                MatchesNativeMethod(candidate, key));
         }
         return method ?? throw new InvalidOperationException(
             $"No selected MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");

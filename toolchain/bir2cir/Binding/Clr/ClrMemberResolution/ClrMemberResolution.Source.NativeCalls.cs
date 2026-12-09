@@ -193,7 +193,7 @@ static partial class ClrMemberResolution
         var context = $"{(instance ? "clrInstance" : "clrStatic")} owner={TypeNode.ToJson(owner)} .{name}({DescArgs(signature)})";
         var key = node is BirNativeStatic stat ? stat.NativeMethodKey.OrDefault() : ((BirNativeInstance)node).NativeMethodKey.OrDefault();
         var selected = key != null
-            ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, name, node.ApplicationTypeArguments.OrEmpty().Length, instance, key)
+            ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, node.ApplicationTypeArguments.OrEmpty().Length, instance, key)
             : selectedSignature != null
             ? ClrDeclarationMatching.TryPickDeclared(bindingReferences, bindingLocalTypes, SignatureCandidates(), selectedSignature.ToList(), open)
                 ?? throw new InvalidOperationException($"bir2cir: selected declaration {context} has no unique open signature")
@@ -293,7 +293,7 @@ static partial class ClrMemberResolution
             .Where(method => method.Name == name && method.GetParameters().Length == call.Args.Value.Length
                 && (method.IsGenericMethodDefinition ? method.GetGenericArguments().Length == arity : arity == 0)).ToList();
         var selected = call.NativeMethodKey.HasValue
-            ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, name, arity, true, call.NativeMethodKey.Value)
+            ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, arity, true, call.NativeMethodKey.Value)
             : call.ResolvedMemberParams.HasValue
             ? ClrDeclarationMatching.TryPickDeclared(bindingReferences, bindingLocalTypes, candidates, call.ResolvedMemberParams.Value.ToList(), open)
             : !call.Sig.HasValue ? (candidates.Count == 1 ? candidates[0] : null)

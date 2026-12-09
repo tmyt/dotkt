@@ -170,11 +170,10 @@ static partial class FBoundStarProjectionErasure
                         edge.Owner.OrDefault() is not TypeNode.Fqn slot || values.IsBindingAlias(slot) ||
                         values.OwnsValueSlots(slot) || !references.IsInterfaceType(slot)) continue;
                     var required = ClrDeclarationMatching.GenericRowsForNativeKey(references,
-                        ClrMemberResolution.ResolveOwnerType(slot, references), edge.Member.Value, key);
+                        ClrMemberResolution.ResolveOwnerType(slot, references), key);
                     if (!kotlinParent && parentKey != null)
                         nativeRows ??= ClrDeclarationMatching.GenericRowsForNativeKey(references,
-                            ClrMemberResolution.ResolveOwnerType(baseType, references), parent.Member.Value,
-                            parentKey);
+                            ClrMemberResolution.ResolveOwnerType(baseType, references), parentKey);
                     for (int i = 0; i < required.Length; i++)
                     {
                         var slotFlags = required[i].GenericParameterAttributes;
