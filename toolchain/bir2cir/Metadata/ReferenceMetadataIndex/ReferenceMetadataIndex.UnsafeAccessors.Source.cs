@@ -8,7 +8,7 @@ sealed partial class ReferenceMetadataIndex
 
     // These are the selected metadata row's canonical declaration parameters,
     // not a projection of a compiler graph or a replacement reflection search.
-    internal bool TryUnsafeAccessorSourceMethod(string id, string owner, int arity, bool isStatic,
+    internal bool TryUnsafeAccessorSourceMethod(string id, TypeNode.Fqn owner, int arity, bool isStatic,
         out SourceUnsafeAccessorMethod declaration)
     {
         declaration = null;
@@ -18,7 +18,7 @@ sealed partial class ReferenceMetadataIndex
         return true;
     }
 
-    internal bool TryUnsafeAccessorVirtualSourceMethod(string owner, string name, int arity, bool isStatic,
+    internal bool TryUnsafeAccessorVirtualSourceMethod(TypeNode.Fqn owner, string name, int arity, bool isStatic,
         IReadOnlyList<TypeNode> signature, TypeNode result, TypeNode[] ownerArguments,
         BirTypeParameter[] selectedParameters, out SourceUnsafeAccessorMethod declaration)
     {

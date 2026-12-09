@@ -9,27 +9,44 @@ static partial class UnsafeAccessorLowering
         BirTypeParameter[] OwnerParameters, BirTypeParameter[] MethodParameters, TypeNode[] MemberSignature,
         TypeNode MemberReturn, TypeNode[] Signature, OptionalField<TypeNode[]> TypeArgs,
         IBirExpression Receiver, IBirExpression[] Arguments, TypeNode DynamicReturn, TypeNode Return, TypeNode Stamp,
-        bool Static, bool Super, bool ExactBridge, string PropertyName, string PropertyKind, string Prop);
+        bool Static, bool Super, bool ExactBridge, string PropertyName, string PropertyKind, string Prop,
+        BirMemberReference Reference = null, string NativeKey = null);
     static SourceMethodEdge SourceMethodEdgeOf(BirGraphValue node) => node switch {
         BirNativeInstance c => new(c.Type.OrDefault(), c.Method.OrDefault(), null, null, null,
             c._resolvedMethodTypeParams.OrDefault(), c.ResolvedMemberParams.OrDefault(), c.ResolvedMemberReturn.OrDefault(),
             c.ArgTypes.OrDefault() ?? c.Sig.OrEmpty(), c.TypeArgs, c.Recv.OrDefault(), c.Args.OrEmpty(),
-            null, c.Ret.OrDefault(), c.Sty.OrDefault(), false, c.Super.OrDefault(), false, null, null, null),
+            null, c.Ret.OrDefault(), c.Sty.OrDefault(), false, c.Super.OrDefault(), false, null, null, null,
+            c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
+        BirGenericInstance c => new(c.Type.OrDefault(), c.Method.OrDefault(), null, null, null,
+            c._resolvedMethodTypeParams.OrDefault(), c.ResolvedMemberParams.OrDefault(), c.ResolvedMemberReturn.OrDefault(),
+            c.ResolvedMemberParams.OrEmpty(), c.TypeArgs, c.Recv.OrDefault(), c.Args.OrEmpty(),
+            null, c.Ret.OrDefault(), c.Sty.OrDefault(), false, c.Super.OrDefault(), false, null, null, null,
+            c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
+        BirPropertyGet c => new(c.Type.OrDefault(), c.Name.OrDefault(), null, c.DeclarationId.OrDefault(), null, null,
+            null, null, [], default, c.Recv.OrDefault(), [], null, c.Ret.OrDefault(), c.Sty.OrDefault(),
+            c.Static.OrDefault(), c.Super.OrDefault(), false, c.PropertyName.OrDefault(), "get", null, c.MemberRef.OrDefault()),
+        BirPropertySet c => new(c.Type.OrDefault(), c.Name.OrDefault(), null, c.DeclarationId.OrDefault(), null, null,
+            null, new TypeNode.Fqn("kotlin.Unit"), c.Sig.OrEmpty(), default,
+            c.Recv.OrDefault(), [c.Value.OrDefault()], null, null, c.Sty.OrDefault(),
+            c.Static.OrDefault(), c.Super.OrDefault(), false, c.PropertyName.OrDefault(), "set", null, c.MemberRef.OrDefault()),
         BirCallInstance c => new(c.OwnerType.OrDefault(), c.Method.OrDefault(), c.MemberVisibility.OrDefault(), c.DeclarationId.OrDefault(),
             c.MemberOwnerTypeParams.OrDefault(), c.MemberMethodTypeParams.OrDefault(), c.MemberSignature.OrDefault(), c.MemberReturnType.OrDefault(),
             c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault() ?? c.ArgTypes.OrEmpty(), c.TypeArgs, c.Recv.OrDefault(), c.Args.OrEmpty(),
             c.DynRet.OrDefault(), c.Ret.OrDefault(), c.Sty.OrDefault(), false, c.Super.OrDefault(), c._exactExistentialBridgeOwnerCall.OrDefault(),
-            c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault()),
+            c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(),
+            c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
         BirCallStatic c => new(c.OwnerType.OrDefault() ?? c.Owner.OrDefault() ?? c.CalleeOwner.OrDefault(), c.Method.OrDefault(), c.MemberVisibility.OrDefault(), c.DeclarationId.OrDefault(),
             c.MemberOwnerTypeParams.OrDefault(), c.MemberMethodTypeParams.OrDefault(), c.MemberSignature.OrDefault(), c.MemberReturnType.OrDefault(),
             c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault() ?? c.ArgTypes.OrEmpty(), c.TypeArgs, null, c.Args.OrEmpty(),
             c.DynRet.OrDefault(), c.Ret.OrDefault(), c.Sty.OrDefault(), true, false, false,
-            c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault()),
+            c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(),
+            c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
         BirConstrainedCall c => new(c.Iface.OrDefault(), c.Method.OrDefault(), c.MemberVisibility.OrDefault(), c.DeclarationId.OrDefault(),
             c.MemberOwnerTypeParams.OrDefault(), c.MemberMethodTypeParams.OrDefault(), c.MemberSignature.OrDefault(), c.MemberReturnType.OrDefault(),
             c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault() ?? c.ArgTypes.OrEmpty(), c.TypeArgs, c.Recv.OrDefault(), c.Args.OrEmpty(),
             null, c.Ret.OrDefault(), c.Sty.OrDefault(), false, c.Super.OrDefault(), c._exactExistentialBridgeOwnerCall.OrDefault(),
-            c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault()),
+            c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(),
+            c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
         _ => throw new InvalidOperationException("not an UnsafeAccessor method edge"),
     };
 
@@ -42,12 +59,7 @@ static partial class UnsafeAccessorLowering
         if (edge.ExactBridge) return node;
         DropSourceMemberFacts(node);
         // Selected native owner is authoritative even after a value-view cast.
-        var native = node switch {
-            BirCallInstance c => c.MemberRef.OrDefault(),
-            BirCallStatic c => c.MemberRef.OrDefault(),
-            BirConstrainedCall c => c.MemberRef.OrDefault(),
-            _ => null,
-        };
+        var native = edge.Reference;
         var selectedOwner = ClrMemberResolution.ExactDeclaringOwner(native);
         if (selectedOwner != null)
         {
@@ -95,8 +107,7 @@ static partial class UnsafeAccessorLowering
         id = target?.DeclarationId.OrDefault() ?? id;
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, targetName, arity, edge.Static,
             signature, edge.MemberReturn, edge.MethodParameters, propertyKind != null, context.References);
-        var nativeKey = node switch { BirCallStatic s => s.NativeMethodKey.OrDefault(),
-            BirCallInstance i => i.NativeMethodKey.OrDefault(), _ => null };
+        var nativeKey = edge.NativeKey;
         BirMemberReference keyedReference = null;
         if (nativeKey != null && native == null && targetHost == null)
         {
@@ -124,13 +135,14 @@ static partial class UnsafeAccessorLowering
             ?? throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{targetName}' has an untyped parameter")).ToArray();
         if (context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             edge.Static, scope, signature.Append(declaredReturn))) return node;
-        var key = $"{caller.Name}|method|{owner.DeclarationAssembly}|{owner.Name}|{targetName}|{edge.Static}|{arity}|"
+        var key = $"{caller.Name}|method|{SourceOpenOwnerKey(owner)}|{targetName}|{edge.Static}|{arity}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(declaredReturn) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? 2 : 1, owner,
             SourceOwnerParameters(targetHost, edge.OwnerParameters, owner, context.References),
             referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters), declaredReturn, signature, true,
-            id, referenced?.NullableGenericReturn ?? target?.NullableGenericRet.OrDefault(), target != null || referenced != null,
-            shareGenericEntry: targetHost == null && id == null);
+            target != null || referenced != null ? id : null,
+            referenced?.NullableGenericReturn ?? target?.NullableGenericRet.OrDefault(), target != null || referenced != null,
+            shareGenericEntry: targetHost == null && id == null, localTarget: target != null);
         var arguments = new IBirExpression[edge.Arguments.Length + 1];
         arguments[0] = edge.Static ? new BirDefaultValue { Type = CopySourceType(owner) } : edge.Receiver;
         Array.Copy(edge.Arguments, 0, arguments, 1, edge.Arguments.Length);
@@ -165,34 +177,47 @@ static partial class UnsafeAccessorLowering
         var methodParameters = access.MemberMethodTypeParams.OrDefault();
         var memberReturn = access.MemberReturnType.OrDefault();
         DropSourceMemberFacts(access);
-        if (access.OwnerType.OrDefault() is not TypeNode.Fqn owner || !access.Method.HasValue) return access;
-        context.Hosts.TryGetValue(owner.Name, out var host);
+        var native = access.MemberRef.OrDefault();
+        if ((ClrMemberResolution.ExactDeclaringOwner(native) ?? access.OwnerType.OrDefault()) is not TypeNode.Fqn owner || !access.Method.HasValue)
+            return access;
+        var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return access;
-        var name = access.Method.Value;
-        var signature = access.Sig.OrDefault() ?? access.ArgTypes.OrEmpty();
+        var id = access.DeclarationId.OrDefault();
+        var name = native?.Name.OrDefault() ?? access.Method.Value;
+        var signature = native?.ParameterTypes.OrDefault() ?? access.Sig.OrDefault() ?? access.ArgTypes.OrEmpty();
         var arity = access.TypeArgs.OrEmpty().Length;
         BirFunctionDeclaration target = null;
         if (host != null)
         {
-            var candidates = host.LookupMethods.Where(m => m.Name.OrDefault() == name && !m.Static.OrDefault()
-                && m.Params.OrEmpty().Length == signature.Length && m.TypeParams.OrEmpty().Length == arity).ToArray();
-            target = SelectSourceMethod(candidates, signature, owner.Args, m => m.Params.OrEmpty());
+            var candidates = host.LookupMethods.Where(m => !m.Static.OrDefault()
+                && m.Params.OrEmpty().Length == signature.Length && m.TypeParams.OrEmpty().Length == arity
+                && (id != null ? m.DeclarationId.OrDefault() == id : m.Name.OrDefault() == name)).ToArray();
+            target = id != null ? candidates.SingleOrDefault() : SelectSourceMethod(candidates, signature, owner.Args, m => m.Params.OrEmpty());
+            if (id != null && target == null && visibility is "private" or "protected" or "internal")
+                throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected local MethodDef for '{id}'");
             if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return access;
         }
         else if (visibility is not ("private" or "protected" or "internal")) return access;
-        var id = target?.DeclarationId.OrDefault() ?? access.DeclarationId.OrDefault();
-        var referenced = SourceReferencedMethod(target, id, owner, name, arity, false, signature, memberReturn,
+        id = target?.DeclarationId.OrDefault() ?? id;
+        var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, name, arity, false, signature, memberReturn,
             methodParameters, false, context.References);
         if (referenced?.IsPublic == true) return access;
         if (referenced != null) { name = referenced.PhysicalMember; signature = referenced.Parameters; }
-        var result = referenced?.Return ?? target?.Ret.OrDefault() ?? memberReturn
+        if (target != null)
+        {
+            name = target.Name.Value;
+            signature = target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        }
+        var result = native?.ReturnType.OrDefault() ?? referenced?.Return ?? target?.Ret.OrDefault() ?? memberReturn
             ?? (access.FuncType.OrDefault() is TypeNode.Fn fn ? fn.Ret : new TypeNode.Fqn("kotlin.Unit"));
         if (context.Allows(caller, access.Recv.OrDefault(), owner, target?.Vis.OrDefault() ?? visibility,
             false, scope, signature.Append(result))) return access;
-        var key = $"{caller.Name}|bound|{owner.Name}|{name}|{arity}|" + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
+        var key = $"{caller.Name}|bound|{SourceOpenOwnerKey(owner)}|{name}|{arity}|{id}|"
+            + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
         var definition = EnsureSourceAccessor(caller, context, key, name, 1, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References),
-            referenced?.TypeParams ?? SourceMethodParameters(target, methodParameters), result, signature, true, id);
+            referenced?.TypeParams ?? SourceMethodParameters(target, methodParameters), result, signature, true,
+            target != null || referenced != null ? id : null, localTarget: target != null);
         var callOwner = SourceCallOwner(caller, definition, owner);
         var replacement = new BirNewBoundDelegate { OwnerType = CopySourceType(callOwner), CalleeOwner = CopySourceType(callOwner),
             Method = definition.EntryName, DeclarationId = definition.Identity, Sig = CopySourceTypes(definition.Signature),
@@ -209,34 +234,38 @@ static partial class UnsafeAccessorLowering
     {
         var visibility = access.MemberVisibility.OrDefault();
         var ownerParameters = access.MemberOwnerTypeParams.OrDefault();
-        var signature = access.MemberSignature.OrDefault() ?? access.ArgTypes.OrEmpty();
+        var native = access.MemberRef.OrDefault();
+        var signature = native?.ParameterTypes.OrDefault() ?? access.MemberSignature.OrDefault() ?? access.ArgTypes.OrEmpty();
         // Constructor selected signatures remain live for the later constructor binder.
         access.MemberVisibility = default; access.MemberOwnerTypeParams = default; access.MemberMethodTypeParams = default;
-        if (access.Type.OrDefault() is not TypeNode.Fqn owner) return access;
-        context.Hosts.TryGetValue(owner.Name, out var host);
+        if ((ClrMemberResolution.ExactDeclaringOwner(native) ?? access.Type.OrDefault()) is not TypeNode.Fqn owner) return access;
+        var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return access;
         var id = access.ConstructorDeclarationId.OrDefault();
         BirConstructor target = null;
         if (host != null)
         {
-            var candidates = host.LookupConstructors.Where(c => c.Vis.OrDefault() is "private" or "protected"
-                && c.Params.OrEmpty().Length == signature.Length).ToArray();
-            target = id != null ? candidates.SingleOrDefault(c => c.DeclarationId.OrDefault() == id)
-                : SelectSourceMethod(candidates, signature, owner.Args, c => c.Params.OrEmpty());
-            if (target == null) return access;
+            target = id != null ? host.LookupConstructors.SingleOrDefault(c => c.DeclarationId.OrDefault() == id)
+                : access.LocalCtorIndex.HasValue ? host.LookupConstructors[access.LocalCtorIndex.Value]
+                : SelectSourceMethod(host.LookupConstructors.Where(c => c.Params.OrEmpty().Length == signature.Length
+                    && c.Vis.OrDefault() is "private" or "protected").ToArray(), signature, owner.Args, c => c.Params.OrEmpty());
+            if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return access;
+            signature = target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
         }
         else if (visibility is not ("private" or "protected" or "internal")) return access;
         id = target?.DeclarationId.OrDefault() ?? id;
-        if (target == null && id != null)
+        if (target == null && native == null && (id != null || access.ConstructorNativeKey.HasValue))
         {
-            var referenced = context.References.SelectedReferenceConstructor(owner, id);
+            var references = context.References;
+            var referenced = id != null ? references.SelectedReferenceConstructor(owner, id)
+                : references.SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, references), access.ConstructorNativeKey.Value);
             if (referenced.IsPublic) return access;
             signature = referenced.GetParameters().Select(context.References.DeclarationSignatureSlot).ToArray();
         }
         var frame = SourceOwnerParameters(host, ownerParameters, owner, context.References);
-        var key = $"{caller.Name}|ctor|{owner.Name}|" + string.Join(";", signature.Select(SourceTypeKey)) + "|declaration:" + id;
+        var key = $"{caller.Name}|ctor|{SourceOpenOwnerKey(owner)}|" + string.Join(";", signature.Select(SourceTypeKey)) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, null, 0, owner, frame, null,
-            OpenSourceOwner(owner, frame?.Length ?? 0), signature, false, id);
+            OpenSourceOwner(owner, frame?.Length ?? 0), signature, false, target != null ? id : null, localTarget: target != null);
         return SourceAccessorCall(caller, definition, owner, access.Args.OrEmpty(), owner);
     }
 }

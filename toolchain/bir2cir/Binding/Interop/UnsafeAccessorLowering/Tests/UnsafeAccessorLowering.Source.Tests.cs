@@ -91,7 +91,93 @@ static partial class UnsafeAccessorLowering
             && !first.MemberVisibility.IsPresent && !first.MemberMethodTypeParams.IsPresent, "continuing call result or consumed facts changed");
         SourceFieldAndConstructorSelfTest();
         SourceConstructorScopeSelfTest();
+        SelectedForwarderTargetSourceSelfTest();
         Console.WriteLine("[typed UnsafeAccessor] self-test OK (owning operands, exact frames, immediate births, cache and storage)");
+    }
+
+    static void SelectedForwarderTargetSourceSelfTest()
+    {
+        var owner = new TypeNode.Fqn("ForwarderStorage");
+        var integer = new TypeNode.Fqn("System.Int32");
+        var text = new TypeNode.Fqn("System.String");
+        var receiver = new BirLocal { Name = "target", Sty = owner };
+        BirFunctionDeclaration Secret(string clrName, string id) => new() {
+            Name = clrName, DeclarationId = id, Vis = "private", Ret = integer,
+            Params = Array.Empty<BirParameter>(),
+        };
+        BirNewBoundDelegate Bind(string id) => new() {
+            OwnerType = owner, Recv = receiver, Method = "read", DeclarationId = id,
+            MemberVisibility = "private", FuncType = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()),
+            Sig = Array.Empty<TypeNode>(),
+        };
+
+        foreach (var reversed in new[] { false, true })
+        {
+            var selectedMethod = Secret("allocatedRead", "selected-read");
+            var decoyMethod = Secret("read", "decoy-read");
+            var selectedField = new BirFieldDeclaration { Name = "allocatedSlot", Type = integer, Vis = "private" };
+            var decoyField = new BirFieldDeclaration { Name = "slot", Type = text, Vis = "private" };
+            var read = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = owner, Name = "slot", Recv = receiver },
+                selectedField);
+            var caller = new BirFunctionDeclaration { Name = "use", Params = new[] { SourceParameter("target", owner) },
+                Body = new IBirStatement[] { SourceTestStatement(Bind("selected-read")), SourceTestStatement(Bind("decoy-read")),
+                    SourceTestStatement(read) } };
+            var target = new BirClassDefinition {
+                Name = owner.Name,
+                Methods = reversed ? new[] { decoyMethod, selectedMethod } : new[] { selectedMethod, decoyMethod },
+                Fields = reversed ? new[] { decoyField, selectedField } : new[] { selectedField, decoyField },
+            };
+            var root = new BirFileDeclaration { FileClass = "ForwarderConsumer", Methods = new[] { caller },
+                Types = new IBirTypeDeclaration[] { target } };
+            var transitions = new SourceAccessTestTransitions();
+            ApplyAll([root], null, transitions);
+            var first = SourceTestExpression(caller, 0) as BirNewBoundDelegate;
+            var second = SourceTestExpression(caller, 1) as BirNewBoundDelegate;
+            var load = SourceTestExpression(caller, 2) as BirByRefLoad;
+            var declarationIds = transitions.Methods.Select(method => method.UnsafeTargetDeclarationId.OrDefault()).ToArray();
+            var correctCallbacks = first != null && second != null && first.DeclarationId.Value != second.DeclarationId.Value
+                && declarationIds.Contains("selected-read") && declarationIds.Contains("decoy-read");
+            var correctField = load?.Elem.OrDefault() == integer;
+            RequireSourceAccess(correctCallbacks && correctField,
+                $"selected forwarder used a spelling instead of declaration identity (callbacks={correctCallbacks}, field={correctField})");
+        }
+
+        // The two calls have the same owner spelling and signature but denote
+        // different MethodDefs. In particular, the native call has no local ID.
+        var objectType = new TypeNode.Fqn("System.Object");
+        var nativeAssembly = typeof(object).Assembly.GetName().Name;
+        BirNewBoundDelegate CloneMember() => new() {
+            OwnerType = objectType, Recv = new BirLocal { Name = "target", Sty = objectType },
+            Method = "MemberwiseClone", MemberVisibility = "protected", Sig = Array.Empty<TypeNode>(),
+            FuncType = new TypeNode.Fn(false, objectType, Array.Empty<TypeNode>()),
+        };
+        var native = CloneMember();
+        native.MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
+            nativeAssembly, objectType, "MemberwiseClone", 0, objectType,
+            MemberRefNode.Instance, Array.Empty<TypeNode>()));
+        var local = CloneMember();
+        local.DeclarationId = "local-clone";
+        var localDeclaration = new BirFunctionDeclaration {
+            Name = local.Method, DeclarationId = local.DeclarationId, Vis = "protected", Ret = objectType,
+            Params = Array.Empty<BirParameter>(),
+        };
+        var namesake = new BirClassDefinition { Name = objectType.Name, Methods = new[] { localDeclaration } };
+        var callSite = new BirFunctionDeclaration { Name = "bindBoth", Params = new[] { SourceParameter("target", objectType) },
+            Body = new IBirStatement[] { SourceTestStatement(native), SourceTestStatement(local) } };
+        var scope = new BirFileDeclaration { FileClass = "NamesakeConsumer", Methods = new[] { callSite },
+            Types = new IBirTypeDeclaration[] { namesake } };
+        var scopedTransitions = new SourceAccessTestTransitions();
+        ApplyAll([scope], null, scopedTransitions);
+        var firstForwarder = (BirNewBoundDelegate)SourceTestExpression(callSite, 0);
+        var secondForwarder = (BirNewBoundDelegate)SourceTestExpression(callSite, 1);
+        var nativeForwarder = scopedTransitions.Methods.Single(m => m.DeclarationId == firstForwarder.DeclarationId);
+        var localForwarder = scopedTransitions.Methods.Single(m => m.DeclarationId == secondForwarder.DeclarationId);
+        RequireSourceAccess(firstForwarder.DeclarationId != secondForwarder.DeclarationId
+            && !nativeForwarder.UnsafeTargetDeclarationId.IsPresent
+            && nativeForwarder.Params.Value[0].Type.Value is TypeNode.Fqn { Assembly: var assembly } && assembly == nativeAssembly
+            && localForwarder.UnsafeTargetDeclarationId.OrDefault() == "local-clone"
+            && localForwarder.Params.Value[0].Type.Value is TypeNode.Fqn { DeclarationAssembly: null },
+            "a referenced MethodDef was replaced by the local namesake or reused its bridge");
     }
 
     static void SourceConstructorScopeSelfTest()
@@ -182,6 +268,43 @@ static partial class UnsafeAccessorLowering
             && ReferenceEquals(replacement.LocalMethodDefinition, forwarder.LocalMethodDefinition)
             && baseCall.LocalMethodDefinition != null && !ReferenceEquals(baseCall.LocalMethodDefinition, replacement.LocalMethodDefinition)
             && transitions.Methods.Single() == forwarder, "super forwarder confused physical and selected declaration identity");
-        Console.WriteLine("[super forwarder] self-test OK (owning receiver, exact physical call, selected base identity)");
+        ScopedOpenSuperSignaturesSelfTest();
+        Console.WriteLine("[super forwarder] self-test OK (owning receiver, selected base identity and distinct open CLR signatures)");
+    }
+
+    static void ScopedOpenSuperSignaturesSelfTest()
+    {
+        var text = new TypeNode.Fqn("System.String");
+        var integer = new TypeNode.Fqn("System.Int32");
+        var typeVariable = new TypeNode.Tv("type", 0);
+        var open = new TypeNode.Fqn("NativeBase`1", new TypeNode[] { text });
+        var external = open with { Assembly = "NativePublisher" };
+        var lexical = new TypeNode.Fqn("LexicalReceiver");
+        var receiver = new BirLocal { Name = "lexical", Sty = lexical };
+        BirCallInstance Select(TypeNode parameter) => new() {
+            Super = true, OwnerType = external, Method = "Pick", Recv = receiver, Ret = integer,
+            MemberSignature = new[] { parameter }, Sig = new TypeNode[] { text },
+            Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = text } },
+            MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
+                external.Assembly, open, "Pick", 0, integer, "instance", new[] { parameter })),
+        };
+        var selections = new[] { Select(typeVariable), Select(text) };
+        var use = new BirFunctionDeclaration { Name = "use", Body = selections.Select<BirCallInstance, IBirStatement>(SourceTestStatement).ToArray() };
+        var declaration = new BirClassDefinition { Name = lexical.Name, Base = new TypeNode.Fqn("Intermediate"),
+            Interfaces = new TypeNode[] { open }, Methods = Array.Empty<BirFunctionDeclaration>() };
+        var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { declaration,
+            new BirClassDefinition { Name = "Intermediate", Base = external },
+            new BirInterfaceDefinition { Name = open.Name },
+            new BirClassDefinition { Name = "Relocated", NestedIn = lexical.Name, Methods = new[] { use } },
+        } };
+        ApplyAll([root], null, new SourceAccessTestTransitions());
+        var forwards = declaration.Methods.Value.Select(method =>
+            (BirCallInstance)((BirReturn)method.Body.Value.Single()).Value.Value).ToArray();
+        RequireSourceAccess(forwards.Length == selections.Length && forwards.Zip(selections).All(pair =>
+            pair.First.Super.Value && pair.First.OwnerType.Value == external
+            && pair.First.MemberRef.Value.StructurallyEquals(pair.Second.MemberRef.Value))
+            && selections.Select((selection, index) => (selection, call: (BirCallInstance)SourceTestExpression(use, index)))
+                .All(pair => ReferenceEquals(pair.call.Recv.Value, receiver) && ReferenceEquals(pair.call.Args.Value, pair.selection.Args.Value)),
+            "forwarders with the same applied signature must keep their distinct open CLR targets and original operands");
     }
 }

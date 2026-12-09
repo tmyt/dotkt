@@ -424,7 +424,7 @@ static partial class NullableRepresentationDemand
         } } } });
         DeclarationIdentityBinding.ApplyLocal(new[] { source },
             new Dictionary<string, string> { ["frame-test-method"] = "physical" }, new HashSet<string>(),
-            signatures, new Dictionary<string, int[]>(), null, (_, _, _, _) =>
+            signatures, new Dictionary<string, int[]>(), (_, _, _, _) =>
                 throw new InvalidOperationException("Authored nullable metadata unexpectedly consumed its declaration ID"));
         if (!ReferenceEquals(source.Methods.Value[0], sourceMethod) || sourceMethod.DeclarationId.Value != "frame-test-method"
             || sourceMethod.DeclarationSemanticSignature.Value.Return != sourceResult)

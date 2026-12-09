@@ -428,6 +428,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && binding.MethodArity == methodArity && binding.IsStatic == isStatic
                 ? binding.ReturnTypeNode : null;
 
+    internal bool DeclarationsShareProducer(string left, string right) =>
+        _declarationById.TryGetValue(left, out var source) && source.DeclaringReference is { } declared
+        && _declarationById.TryGetValue(right, out var companion) && companion.DeclaringReference is { } projected
+        && declared.AssemblyName == projected.AssemblyName;
+
     internal TypeNode SelectedCarrierInvocationResult(string id, TypeNode.Fqn owner, int methodArity, bool isStatic)
     {
         if (DeclarationIdentityReturn(id, owner.Name, methodArity, isStatic) is not TypeNode.Fqn result
@@ -533,15 +538,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // signature, whose concrete Kotlin projection may deliberately differ from the physical nullable-TV-erased ABI.
     public bool TryUnsafeAccessorMethod(
         string id,
-        string ownerFqn,
+        TypeNode.Fqn owner,
         int methodArity,
         bool isStatic,
         out ReferencedUnsafeAccessorMethod declaration)
     {
         declaration = null;
         if (id == null || !_declarationById.TryGetValue(id, out var binding)) return false;
-        var physicalOwner = binding.DeclarationPhysicalOwner ?? binding.Owner;
-        if (!string.Equals(BareOwnerFqn(physicalOwner), BareOwnerFqn(ownerFqn), StringComparison.Ordinal)
+        if (!MemberIsOn(binding, owner)
             || binding.MethodArity != methodArity || binding.IsStatic != isStatic
             || binding.SignatureParameters == null || binding.SignatureReturn == null)
             return false;
@@ -560,11 +564,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // the producing assembly's semantic declaration carriers using the complete frontend-selected signature. This is
     // the same exact semantic selection used for referenced override slots, and refuses an ambiguous overload set.
 
-    MemberBinding SelectUnsafeAccessorVirtualMethod(string ownerFqn, string sourceMember, int methodArity,
+    MemberBinding SelectUnsafeAccessorVirtualMethod(TypeNode.Fqn owner, string sourceMember, int methodArity,
         bool isStatic, IReadOnlyList<TypeNode> signature, TypeNode resolvedReturn, TypeNode[] ownerTypeArguments,
         string selectedParameterShape)
     {
-        if (!TryMembersByBirOwner(ownerFqn, out var members)) return null;
+        if (!TryMembersByBirOwner(owner, out var members)) return null;
         var matches = members.Where(member => member.SourcePropertyName == null
                 && member.IsStatic == isStatic
                 && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember
