@@ -44,6 +44,7 @@ static partial class ClrMemberResolution
             ?? throw new InvalidOperationException(
                 $"bir2cir: external base MethodImpl owner '{ownerSpec.Name}' does not resolve in the compile-reference universe");
         if (!exact.IsVirtual || exact.DeclaringType.IsInterface || exact.GetGenericArguments().Length != arity
+            || ClrMemberReferences.DeclarationEdge(open, ClrDeclarationMatching.SafeDef(exact.DeclaringType)) == null
             || !ExternalMethodImplSlotMatches(localTypes, bindingReferences, exact, open, ownerSpec.Args, parameters, ret))
             throw new InvalidOperationException($"bir2cir: external base MethodImpl '{ownerSpec.Name}.{name}' disagrees with its selected declaration");
         var reference = ClrMemberReferences.MemberRefOf(bindingReferences, localTypes, exact, MemberRefNode.Kinds.Method, open,
@@ -51,7 +52,6 @@ static partial class ClrMemberResolution
         if (!StringComparer.Ordinal.Equals(reference.Name, name))
             throw new InvalidOperationException($"bir2cir: external base MethodImpl '{ownerSpec.Name}.{name}' disagrees with its selected CLR name '{reference.Name}'");
         descriptor.MemberRef = BirMemberReference.FromPhysical(reference);
-        descriptor.ReferenceMember = default;
     }
 
     static bool ExternalMethodImplSlotMatches(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, MethodInfo candidate, Type open, TypeNode[] ownerArgs,

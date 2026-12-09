@@ -79,7 +79,9 @@ static partial class ClrEventImplBinding
                 if (externalSlot == null) return;
                 var reference = ClrMemberReferences.MemberRefOf(refs, null, externalSlot, MemberRefNode.Kinds.Method,
                     externalSlot.DeclaringType, baseArguments);
-                var declaring = ClrMemberResolution.ExactDeclaringOwner(reference);
+                // Keep the selected MethodDef, but leave the owner application
+                // open to the same carrier projection as the actual base edge.
+                var declaring = ClrMemberResolution.ExactDeclaringOwner(reference) with { Args = baseArguments.Length == 0 ? null : baseArguments };
                 TypeNode Close(TypeNode slot) => SupertypeGraph.SubstOwnerTvs(slot, declaring.Args ?? []);
                 var parameters = reference.ParameterTypes.Select(Close).ToArray();
                 for (var i = 0; i < parameters.Length; i++)
@@ -90,7 +92,7 @@ static partial class ClrEventImplBinding
                 method.ClrBaseImpls = new[] { new BirMethodImpl {
                     Owner = declaring, Member = reference.Name, Arity = reference.GenericArity,
                     Params = parameters.Select(Copy).ToArray(), Ret = Close(reference.ReturnType),
-                    MemberRef = BirMemberReference.FromPhysical(reference),
+                    SelectedReferenceMethod = externalSlot,
                 } };
             }
             MethodInfo Overridable(MethodInfo method) => baseEvent?.DeclaringType?.IsInterface == false

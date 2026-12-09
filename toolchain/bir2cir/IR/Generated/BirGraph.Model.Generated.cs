@@ -37469,7 +37469,6 @@ internal sealed record BirMethodImpl : BirGraphValue
     public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
     public OptionalField<SourceBoundsSnapshot> MethodTypeParameterBoundsPre { get; set; }
     public OptionalField<bool> DotktValueReturn { get; set; }
-    public OptionalField<string> ReferenceMember { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Owner.HasValue) { visit("owner", (TypeNode)Owner.Value); }
@@ -37514,7 +37513,6 @@ internal sealed record BirMethodImpl : BirGraphValue
         if (Member.HasValue) { visit((string)Member.Value); }
         if (Params.HasValue) { foreach (var item0 in Params.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (Ret.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Ret.Value, visit); }
-        if (ReferenceMember.HasValue) { visit((string)ReferenceMember.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -37637,8 +37635,7 @@ internal sealed record BirMethodImpl : BirGraphValue
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(MethodTypeParameterBoundsPre, value.MethodTypeParameterBoundsPre, (left, right) => left.FrozenText == right.FrozenText)
-            && EqualField(DotktValueReturn, value.DotktValueReturn, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(ReferenceMember, value.ReferenceMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
+            && EqualField(DotktValueReturn, value.DotktValueReturn, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -37652,7 +37649,6 @@ internal sealed record BirMethodImpl : BirGraphValue
         WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "methodTypeParameterBoundsPre", MethodTypeParameterBoundsPre, (writer, value) => { SourceBoundsSnapshot.Write(writer, value); });
         WriteOptional(writer, "dotktValueReturn", DotktValueReturn, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "referenceMember", ReferenceMember, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -37668,7 +37664,6 @@ internal sealed record BirMethodImpl : BirGraphValue
         if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
         if (MethodTypeParameterBoundsPre.IsPresent) result["methodTypeParameterBoundsPre"] = MethodTypeParameterBoundsPre.IsNull ? null : SourceBoundsSnapshot.ToDom(MethodTypeParameterBoundsPre.Value);
         if (DotktValueReturn.IsPresent) result["dotktValueReturn"] = DotktValueReturn.IsNull ? null : JsonValue.Create(DotktValueReturn.Value);
-        if (ReferenceMember.IsPresent) result["referenceMember"] = ReferenceMember.IsNull ? null : JsonValue.Create(ReferenceMember.Value);
         projected?.Invoke(this, result);
         return result;
     }

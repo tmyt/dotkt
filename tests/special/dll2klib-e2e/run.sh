@@ -552,6 +552,15 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/conversion-il/ConversionShapesConsumer.
 
 dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$compile_refs" "$explicit_ref" "$PROPERTY_SLOTS")" \
 	"$OUT/bir/consumer.bir.json" "$OUT/bir/ClosedKotlinSlots.bir.json"
+jq -e '
+    any(.types[]; (.name | endswith(".ProjectedEventOverride")) and (
+        .base.args as $base | [.methods[].clrBaseImpls[]?.memberRef]
+        | (map(.name) | sort) == ["add_Changed", "remove_Changed"]
+          and all(.[]; .assembly == "Probe" and .declaringType.args == $base)))
+    and any(.types[]; (.name | endswith(".InheritedCovariantOverride")) and (
+        [.methods[].clrBaseImpls[]?.memberRef | [.assembly, .declaringType.name, .name]] | unique
+        | . == [["Probe", "Probe.CovariantReturnBase", "Make"]]))' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "base overrides lost the selected MethodDef or used a different owner application"
 jq -e 'all(.. | objects; (.method? // .name?) != "firstStructuralValue")' "$OUT/cir/consumer.cir.json" >/dev/null \
 	|| die "the consumer retained a call to the producer instead of splicing its structural iterator"
 jq -e 'any(.. | objects | select(.name? == "checkProgressionIdentity" and has("body"));
