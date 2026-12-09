@@ -66,18 +66,11 @@ static partial class FBoundStarProjectionErasure
         {
             if (!state.References.TryExistentialInnerConstructorFactory(selectedOuter, innerType,
                 construction.ConstructorDeclarationId.OrDefault(), out physicalOwner, out physicalMethod, out parameters,
-                out result, out typeArguments, out var referenceOwner, out var invoke, out var capturedArity))
+                out result, out typeArguments, out reference, out var capturedArity))
                 throw new InvalidOperationException($"bir2cir: referenced inner construction '{innerType.Name}' through star-projected outer "
                     + $"'{referencedOuter}<*>' has no exact existential constructor factory");
-            if (referenceOwner != null)
-            {
-                reference = new SourceReferenceContract(referenceOwner, new BirFunctionDeclaration {
-                    Name = physicalMethod, Params = parameters.Select((type, index) => new BirParameter {
-                        Name = "p" + index, Type = BirGraphValue.CopyType(type),
-                    }).ToArray(), Ret = BirGraphValue.CopyType(result),
-                }, invoke);
+            if (reference != null)
                 referenceApplication = selectedOuter with { Args = innerType.Args.Take(capturedArity).ToArray() };
-            }
         }
         var replacement = new BirCallInstance {
             OwnerType = new TypeNode.Fqn(physicalOwner), Virtual = true,
@@ -170,12 +163,8 @@ static partial class FBoundStarProjectionErasure
                     TypeArgs = methodArgsOnly, Ret = innerFactory.Result,
                 };
                 BirGraphValue innerCall = virtualCall;
-                if (innerFactory.Invoke != null)
+                if (innerFactory.ReferenceContract is { } contract)
                 {
-                    var contract = innerFactory.LocalContract ?? new SourceReferenceContract(innerFactory.Owner, new BirFunctionDeclaration {
-                        Name = innerFactory.Name, Params = innerFactory.Parameters.Select(type => new BirParameter { Type = type }).ToArray(),
-                        Ret = innerFactory.Result,
-                    }, innerFactory.Invoke);
                     var outer = selectedOuter with { Args = owner.Args[..plan.Captured] };
                     innerCall = (BirGraphValue)BindReferenceContractSource(virtualCall, contract,
                         state.ReferenceArguments(outer, construction.Args.Value[0] as BirGraphValue), false, null, null);

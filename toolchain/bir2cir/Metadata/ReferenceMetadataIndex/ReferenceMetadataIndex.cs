@@ -71,7 +71,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<(string Assembly, string Owner), string> _scopedExistentialCarriers = new();
     readonly Dictionary<(string Assembly, string Carrier), string> _scopedExistentialDeclarations = new();
     readonly Dictionary<(string Assembly, string Carrier), string> _scopedExistentialSemanticOwners = new();
-    readonly Dictionary<string, List<(string Scope, string Owner, int[] Slots, string Declaration, string Invoke)>> _managedReferenceContracts = new(StringComparer.Ordinal);
+    readonly Dictionary<string, List<(string Scope, string Owner, int[] Slots, string Declaration, ManagedReferenceMethods Methods)>> _managedReferenceContracts = new(StringComparer.Ordinal);
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _existentialSemanticByPhysicalOwner = new();
     readonly ScopedOwnerFacts<bool> _companionStaticByPhysicalOwner = new();
@@ -482,11 +482,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         factory = default;
         foreach (var contract in SelectedReferenceContracts(semanticOwner))
         {
-            if (contract.Declaration != id || !TryMembersByBirOwner(contract.Owner, out var members)) continue;
-            var member = members.SingleOrDefault(m => m.DeclarationId == id && !m.IsStatic);
-            if (member == null) continue;
+            if (contract.Declaration != id) continue;
+            var member = ManagedReferenceSlot(contract.Owner, contract.Methods);
             var owner = contract.Owner with { Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray() };
-            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, member.ReturnTypeNode, contract.Invoke);
+            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, member.ReturnTypeNode,
+                ImportManagedReferenceContract(owner, member, contract.Methods));
             return true;
         }
         if (!TryReferenceExistentialCarrier(semanticOwner, out var carrier)
@@ -793,7 +793,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (!TryMembersByBirOwner(owner, out var members))
             throw new InvalidOperationException($"Compiler-authored helper owner '{owner}' is absent");
-        var matches = members.Where(member => member.IsStatic == isStatic && member.DeclarationId != null
+        var matches = members.Where(member => member.DeclaringReference is { } declaring
+            && string.Equals(declaring.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
+            && member.IsStatic == isStatic && member.DeclarationId != null
             && (member.DeclarationSourceName ?? member.Name) == name
             && (member.NullableFrame?.SourceArity ?? member.MethodArity) == sourceArity
             && member.ParamCount == sourceParameters.Count).Where(member => {
@@ -915,8 +917,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
 
     // A same-named application file class is not the compiler runtime.
-    internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
-        (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
+    internal bool CompilesStdlib => _runtimeStdlibBuild || _metadataBuild;
+    internal bool OwnsStdlibRuntimeDeclaration(string owner) => CompilesStdlib && IsLocalEmittedType(owner);
     internal bool EmitsReferenceStdlib => _metadataBuild;
     internal CanonicalDelegateSynthesis.Definitions LocalCanonicalDelegates { get; set; }
 
@@ -1013,7 +1015,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 if (!_managedReferenceContracts.TryGetValue(semantic, out var current))
                     _managedReferenceContracts.Add(semantic, current = new());
-                current.AddRange(contracts.Select(contract => (asm.Name, contract.Owner, contract.Slots, contract.Declaration, contract.Invoke)));
+                current.AddRange(contracts.Select(contract => (asm.Name, contract.Owner, contract.Slots, contract.Declaration, contract.Methods)));
             }
             foreach (var kv in asm.DotKt.CompanionStaticByPhysicalOwner)
             {
@@ -3040,7 +3042,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    IEnumerable<(TypeNode.Fqn Owner, int[] Slots, string Declaration, string Invoke)> SelectedReferenceContracts(TypeNode.Fqn owner)
+    IEnumerable<(TypeNode.Fqn Owner, int[] Slots, string Declaration, ManagedReferenceMethods Methods)> SelectedReferenceContracts(TypeNode.Fqn owner)
     {
         if (!_managedReferenceContracts.TryGetValue(StripGenericArity(DottedFqn(owner.Name)), out var contracts))
             yield break;
@@ -3049,47 +3051,70 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         foreach (var contract in contracts)
             if (scope == null || string.Equals(scope, contract.Scope, StringComparison.OrdinalIgnoreCase))
                 yield return (new TypeNode.Fqn(contract.Owner) { Assembly = LinkAssemblyName(contract.Scope) },
-                    contract.Slots, contract.Declaration, contract.Invoke);
+                    contract.Slots, contract.Declaration, contract.Methods);
+    }
+
+    MemberBinding ManagedReferenceSlot(TypeNode.Fqn owner, ManagedReferenceMethods methods)
+    {
+        if (!TryMembersByBirOwner(owner, out var members))
+            throw new InvalidOperationException($"Managed-reference contract '{owner.Name}' has no indexed methods");
+        return members.Single(member => member.DeclaringReference == methods.Declaring &&
+            member.MetadataToken == methods.Slot);
+    }
+
+    internal FBoundStarProjectionErasure.SourceReferenceContract ImportManagedReferenceContract(
+        TypeNode.Fqn owner, MemberBinding member, ManagedReferenceMethods methods)
+    {
+        var slot = new BirFunctionDeclaration {
+            Name = member.Name, Ret = BirGraphValue.CopyType(member.ReturnTypeNode),
+            Params = member.ParamTypeNodes.Select((type, index) => new BirParameter {
+                Name = "p" + index, Type = BirGraphValue.CopyType(type),
+            }).ToArray(),
+            DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId,
+        };
+        // Freeze the exact open slot signatures on the selected MethodDefs.
+        // Only their declaring TypeSpec is closed in the caller's frame.
+        var declaring = ResolveDeclarationOwner(member);
+        var definitions = declaring.GetMethods(MemberProbeFlags);
+        BirMemberReference Reference(int token) => BirMemberReference.FromPhysical(
+            ClrMemberReferences.MethodOnPhysicalOwner(this, null,
+                definitions.Single(method => method.MetadataToken == token), declaring, owner.Args));
+        return new(owner, slot, Reference(methods.Slot), Reference(methods.Invoker));
     }
 
     public bool TryManagedReferenceContract(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, int parameterCount, string declarationId,
-        out TypeNode.Fqn owner, out MemberBinding member, out string invoke)
+        out TypeNode.Fqn owner, out MemberBinding member, out ManagedReferenceMethods methods)
     {
         owner = null;
         member = null;
-        invoke = null;
+        methods = null;
         if (sourceOwner.Args == null) return false;
-        var matches = new List<(TypeNode.Fqn, MemberBinding, string)>();
+        var matches = new List<(TypeNode.Fqn, MemberBinding, ManagedReferenceMethods)>();
         foreach (var contract in SelectedReferenceContracts(sourceOwner))
         {
             if (declarationId != null && declarationId != contract.Declaration) continue;
-            if (!TryMembersByBirOwner(contract.Owner, out var members)) continue;
-            foreach (var candidate in members.Where(candidate => !candidate.IsStatic
-                && candidate.MethodArity == methodArity && candidate.ParamCount == parameterCount))
+            var candidate = ManagedReferenceSlot(contract.Owner, contract.Methods);
+            if (candidate.MethodArity != methodArity || candidate.ParamCount != parameterCount) continue;
+            if (declarationId == null)
             {
-                // Each contract owns one operational slot. Its exact declaration
-                // identity is authoritative when the source call carries it.
-                if (declarationId == null)
-                {
-                    if (accessorKind is "get" or "set"
-                        ? candidate.SourcePropertyName != sourceMember || candidate.AccessorKind != accessorKind
-                        : candidate.SourceMethodName != sourceMember) continue;
-                    var source = candidate.KotlinParameterTypes ?? candidate.ParamTypeNodes;
-                    if (signature == null || source == null || source.Length != signature.Count
-                        || !source.Select((parameter, index) => ForeignStarDeclarationDescribesCall(
-                            candidate.NullableGenericParams?[index] ?? parameter,
-                            signature[index], sourceOwner.Args)).All(match => match)) continue;
-                }
-                if (contract.Slots.Any(index => index >= sourceOwner.Args.Length))
-                    throw new InvalidOperationException("Managed-reference contract application has an incomplete owner frame");
-                matches.Add((contract.Owner with {
-                    Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
-                }, candidate, contract.Invoke));
+                if (accessorKind is "get" or "set"
+                    ? candidate.SourcePropertyName != sourceMember || candidate.AccessorKind != accessorKind
+                    : candidate.SourceMethodName != sourceMember) continue;
+                var source = candidate.KotlinParameterTypes ?? candidate.ParamTypeNodes;
+                if (signature == null || source == null || source.Length != signature.Count
+                    || !source.Select((parameter, index) => ForeignStarDeclarationDescribesCall(
+                        candidate.NullableGenericParams?[index] ?? parameter,
+                        signature[index], sourceOwner.Args)).All(match => match)) continue;
             }
+            if (contract.Slots.Any(index => index >= sourceOwner.Args.Length))
+                throw new InvalidOperationException("Managed-reference contract application has an incomplete owner frame");
+            matches.Add((contract.Owner with {
+                Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
+            }, candidate, contract.Methods));
         }
         if (matches.Count != 1) return false;
-        (owner, member, invoke) = matches[0];
+        (owner, member, methods) = matches[0];
         return true;
     }
 
@@ -3263,14 +3288,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         string constructorDeclaration,
         out string physicalOwner, out string physicalMethod, out TypeNode[] physicalParameters,
         out TypeNode physicalResult, out TypeNode[] physicalTypeArguments,
-        out TypeNode.Fqn referenceOwner, out string referenceInvoke, out int referenceCapturedArity)
+        out FBoundStarProjectionErasure.SourceReferenceContract reference, out int referenceCapturedArity)
     {
         physicalOwner = physicalMethod = null;
         physicalParameters = null;
         physicalResult = null;
         physicalTypeArguments = null;
-        referenceOwner = null;
-        referenceInvoke = null;
+        reference = null;
         referenceCapturedArity = 0;
         if (semanticOuter == null || innerType == null || constructorDeclaration == null
             || !TryReferenceExistentialCarrier(semanticOuter, out var owner)) return false;
@@ -3312,10 +3336,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
 
         var candidates = new List<(MemberBinding Member, TypeNode[] TypeArguments,
-            TypeNode.Fqn Owner, int[] Slots, string Invoke)>();
-        void SelectFactories(TypeNode.Fqn candidateOwner, int[] slots, string invoke)
+            TypeNode.Fqn Owner, int[] Slots, ManagedReferenceMethods Methods)>();
+        void SelectFactories(TypeNode.Fqn candidateOwner, int[] slots, IReadOnlyList<MemberBinding> members,
+            ManagedReferenceMethods methods)
         {
-            if (!TryMembersByBirOwner(candidateOwner, out var members)) return;
             foreach (var member in members.Where(member =>
                 !member.IsStatic
                 && member.InnerConstructorOwner != null && DescribesInnerClassifier(member)
@@ -3326,14 +3350,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     if (slots != null && slots.Any(index =>
                             index >= arguments.Length - member.InnerConstructorTypeArguments.Length))
                         throw new InvalidOperationException("Managed-reference factory has an incomplete captured owner frame");
-                    candidates.Add((member, typeArguments, candidateOwner, slots, invoke));
+                    candidates.Add((member, typeArguments, candidateOwner, slots, methods));
                 }
         }
-        SelectFactories(owner, null, null);
+        if (TryMembersByBirOwner(owner, out var ambient))
+            SelectFactories(owner, null, ambient, null);
         foreach (var contract in SelectedReferenceContracts(semanticOuter))
-            SelectFactories(contract.Owner, contract.Slots, contract.Invoke);
+            SelectFactories(contract.Owner, contract.Slots, [ManagedReferenceSlot(contract.Owner, contract.Methods)], contract.Methods);
         if (candidates.Count != 1) return false;
-        var (match, selectedTypeArguments, selectedOwner, selectedSlots, selectedInvoke) = candidates[0];
+        var (match, selectedTypeArguments, selectedOwner, selectedSlots, selectedMethods) = candidates[0];
         physicalOwner = selectedOwner.Name;
         physicalMethod = match.Name;
         physicalParameters = match.ParamTypeNodes;
@@ -3341,10 +3366,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         physicalTypeArguments = selectedTypeArguments;
         if (selectedSlots != null)
         {
-            referenceOwner = selectedOwner with {
+            var referenceOwner = selectedOwner with {
                 Args = selectedSlots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
             };
-            referenceInvoke = selectedInvoke;
+            reference = ImportManagedReferenceContract(referenceOwner, match, selectedMethods);
             referenceCapturedArity = arguments.Length - match.InnerConstructorTypeArguments.Length;
         }
         return true;
@@ -6098,7 +6123,7 @@ sealed class ReferenceDotKtMetadata
     public readonly HashSet<string> DotKtOwners = new(StringComparer.Ordinal);             // producer-marked DotKt assembly types
     public readonly Dictionary<string, string> ExistentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> ExistentialPhysicalByDefinition = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> ManagedReferenceContracts = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, ManagedReferenceMethods Methods)>> ManagedReferenceContracts = new(StringComparer.Ordinal);
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
@@ -6164,6 +6189,10 @@ readonly record struct SlotFact(TypeNode Node, bool Refused);
 // owner's declaration frame and are mapped through each supertype edge in lockstep with the slot types.
 sealed record MethodSlotIdentity(string PhysicalMember, BirTypeParameter[] TypeParams, bool ReturnsValue,
     TypeNode[] SignatureParameters, MemberBinding Declaration);
+
+// Scan contexts are disposable. Retain the selected MethodDef rows and the
+// exact containing module, not the reflection objects used to discover them.
+sealed record ManagedReferenceMethods(DeclaringReference Declaring, int Slot, int Invoker);
 
 sealed record DeclaringReference(string AssemblyName, string MetadataName, Guid ModuleVersionId)
 {

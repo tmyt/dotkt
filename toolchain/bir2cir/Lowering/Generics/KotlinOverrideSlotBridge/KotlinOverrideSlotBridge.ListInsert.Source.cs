@@ -136,10 +136,8 @@ static partial class KotlinOverrideSlotBridge
             MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(binding.Slot, context.LocalNames, context.References) : default,
             SourceClrBoundary = true,
         };
-        var sameTarget = new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Delegate"), Method = "Equals",
-            Recv = Capture(false), Virtual = true, Sig = new[] { InsertElement }, Ret = InsertResult,
-            Args = new IBirExpression[] { Capture(true) },
-        };
+        var sameTarget = ClrMemberResolution.DelegateTargetEquals(context.LocalNames, context.References,
+            Capture(false), Capture(true));
         return new() {
             Type = InsertResult,
             Cond = OptionalField<IBirExpression>.Of(new BirBinaryOperation { Op = "==", Lhs = Local("face"),

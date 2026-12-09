@@ -1732,24 +1732,29 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	}
 	fun companionExtensionAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
 		val targetAccessor = if (isSetter) setterFn!! else getterFn
-		val owner = clrExternalOwnerType(targetAccessor) ?: clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
-		// Deserialized properties can expose a synthetic backingField regardless of producer storage. Across a module
-		// boundary only dll2klib's explicit ClrField marker is authoritative; source IR retains the real field fact.
-		val storage = if (clrExternalOwner(prop) != null) isClrField(prop)
+		val externalOwner = clrExternalOwnerType(targetAccessor) ?: clrExternalOwnerType(prop)
+		val owner = externalOwner ?: TypeNode.Fqn(fileClassOf(prop))
+		// A projected accessor can retain the source @ClrField annotation. The selected CLR field key,
+		// not that annotation or a deserialized backing field, identifies a projected storage access.
+		val accessorId = if (externalOwner == null) null else carriedDeclarationId(targetAccessor)
+		val methodKey = nativeDeclarationKey(targetAccessor, "methodKey")
+		val selectedAccessor = accessorId != null || methodKey != null
+		val storage = if (externalOwner != null) !selectedAccessor && nativeFieldKey != null
 			else if (isSetter) writesAsStaticField(prop) else readsAsStaticField(prop)
 		if (storage) {
+			val placement = companionReceiver.takeIf { externalOwner == null }
 			return if (isSetter)
-				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = placement, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 			else if (isLateinitProperty(prop))
-				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver,
+				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = placement,
 					sourceFieldId = propertyStorageId)
-			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+			else BirStaticFieldGet(owner, name, companionReceiver = placement, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
 		return BirCallStatic(owner = BirField.Value(owner), method = name, prop = if (isSetter) "set" else "get",
-			sig = overloadSignature(fn), args = args, companionReceiver = companionReceiver,
-			declarationId = declarationIdForPhysicalAllocation(fn), nativeMethodKey = nativeDeclarationKey(fn, "methodKey"))
+			sig = overloadSignature(fn), args = args, companionReceiver = companionReceiver.takeUnless { selectedAccessor },
+			declarationId = accessorId ?: declarationIdForPhysicalAllocation(fn), nativeMethodKey = methodKey)
 	}
 
 	val readBody = BirReturn(when {

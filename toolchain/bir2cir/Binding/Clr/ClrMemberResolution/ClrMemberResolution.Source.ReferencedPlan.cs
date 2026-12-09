@@ -26,6 +26,10 @@ static partial class ClrMemberResolution
         if (owner.DeclarationAssembly == null && localTypes.Contains(owner.Name) && !externalCanonicalTypes.Contains(owner.Name))
             return new(ClearIdentity: call.Identity != null && !localDeclarationIds.Contains(call.Identity));
         if (call.Identity != null && localDeclarationIds.Contains(call.Identity)) return new();
+        var isStatic = call.Kind is "callStatic" or "newDelegate";
+        // Static producers own their target. An unresolved descriptor cannot
+        // admit a referenced MethodDef or accessor by name.
+        if (isStatic && call.Identity == null && call.NativeMethodKey == null) return new();
         var signature = call.SourceSignature ?? call.Signature;
         if (signature.Any(type => type == null)) return new();
         KotlinPropertyAccessors.TryCallIdentity(call.PropertyName, call.PropertyKind, call.Name, call.Prop,
@@ -41,7 +45,6 @@ static partial class ClrMemberResolution
             // A virtual declaration does not override Kotlin's selected super dispatch.
             setVirtual = accessorVirtual && !call.Super;
         }
-        var isStatic = call.Kind is "callStatic" or "newDelegate";
         if (call.NativeMethodKey != null)
         {
             var open = ResolveOwnerType(owner, refs);
@@ -67,11 +70,10 @@ static partial class ClrMemberResolution
                 DelegateOwnerArguments: (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>(),
                 IdentityBound: true, StampReturn: call.Kind == "constrainedCall");
         }
-        // A generated call without a selected declaration can still be bound
-        // from its full descriptor. It cannot replace a frontend-selected slot.
+        // The remaining descriptor path applies only to instance dispatch.
         var plan = new ReferencedCallPlan(ClearIdentity: property, PropertySelected: property,
             PropertyName: propertyName, PropertyKind: propertyKind, PhysicalName: name, SetVirtual: setVirtual);
-        if (!refs.TryResolveStaticMemberSignature(owner, name, call.MethodArity, isStatic, signature,
+        if (!refs.TryResolveStaticMemberSignature(owner, name, call.MethodArity, false, signature,
             out var declaration, out var declaringOwner))
             return plan;
         // Use the selected declaring view, not the receiver's first view of this open interface.

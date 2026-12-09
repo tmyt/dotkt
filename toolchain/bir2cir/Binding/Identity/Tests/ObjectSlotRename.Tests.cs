@@ -41,7 +41,8 @@ static partial class ObjectSlotRename
                 DeclarationId = "source-delegate", Recv = new BirLocal { Name = "receiver" },
                 TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) } });
             if (staticCall.Method.OrDefault() != physical || bound.Method.OrDefault() != physical
-                || staticCall.DeclarationId.IsPresent || bound.DeclarationId.IsPresent
+                || staticCall.DeclarationId.OrDefault() != "source-static"
+                || bound.DeclarationId.OrDefault() != "source-delegate"
                 || staticCall.AnySlot.OrDefault() != (physical is "Equals" or "GetHashCode")
                 || bound.AnySlot.OrDefault() != (physical is "Equals" or "GetHashCode")
                 || bound.TypeArgs.Value[0] is not TypeNode.Tv)
@@ -68,7 +69,7 @@ static partial class ObjectSlotRename
             call.OwnerType = new TypeNode.Fqn(owner);
             Apply(call);
             var retained = owner != "probe.Value" || !superCall && (!virtualCall.HasValue || virtualCall.Value);
-            if (call.Method.OrDefault() != "ToString" || call.DeclarationId.IsPresent
+            if (call.Method.OrDefault() != "ToString" || call.DeclarationId.OrDefault() != "source-slot"
                 || call.AnySlot.IsPresent != retained || call.AnySlot.OrDefault() != retained
                 || call.Super.OrDefault() != superCall || !call.Virtual.Equals(virtualCall)
                 || call.Sty.OrDefault() is not TypeNode.Tv)
@@ -95,11 +96,11 @@ static partial class ObjectSlotRename
             Idempotent(normalized);
         }
         var preserved = (BirCallInstance)Apply(Call("equals", superCall: true));
-        if (!preserved.AnySlot.OrDefault() || preserved.DeclarationId.IsPresent)
-            throw new InvalidOperationException("Representation entry lost super intent or retained a consumed declaration identity");
+        if (!preserved.AnySlot.OrDefault() || preserved.DeclarationId.OrDefault() != "source-slot")
+            throw new InvalidOperationException("Representation entry lost super intent or the selected declaration");
         var late = (BirCallInstance)KotlinEqualityLowering.Apply(preserved);
         if (!ReferenceEquals(late, preserved) || late.AnySlot.IsPresent || !late.Super.OrDefault()
-            || late.Method.OrDefault() != "Equals")
+            || late.Method.OrDefault() != "Equals" || late.DeclarationId.OrDefault() != "source-slot")
             throw new InvalidOperationException("Late equality must consume super intent without changing its nonvirtual target");
         var payloadCall = Call("equals");
         var payload = new BirInlinePayload { Body = new IBirStatement[] { new BirReturn { Value = payloadCall } } };

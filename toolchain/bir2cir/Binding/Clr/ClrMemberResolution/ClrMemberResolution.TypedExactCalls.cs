@@ -7,6 +7,30 @@ static partial class ClrMemberResolution
 {
     internal enum OperandBinding { ExactNative, FinalSlot }
 
+    // Bridge guards compare already-constructed CLR delegates. Select the
+    // framework declaration here, where this operation is authored.
+    internal static BirCallInstance DelegateTargetEquals(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+        IBirExpression receiver, IBirExpression argument) =>
+        CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Delegate"), "Equals", receiver,
+            [refs.CoreType("System.Object")], [argument], localTypes);
+
+    // These are compiler-authored calls on known core CLR slots. Their
+    // operands are already physical; don't insert casts or source stamps.
+    internal static BirCallInstance CompilerCoreInstanceCall(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string name, IBirExpression receiver, Type[] parameters, IBirExpression[] arguments, IReadOnlySet<string> localTypes = null)
+    {
+        var definition = refs.CoreType(owner.Name);
+        var method = definition?.GetMethod(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
+            null, parameters, null)
+            ?? throw new InvalidOperationException($"The target framework has no '{owner.Name}.{name}' declaration");
+        var plan = PlanExactDispatch(localTypes, refs, method, owner, isStatic: false);
+        return new BirCallInstance {
+            OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
+            Virtual = true, Ret = plan.Result, Sig = plan.Reference.ParameterTypes, Args = arguments,
+            MemberRef = BirMemberReference.FromPhysical(plan.Reference),
+        };
+    }
+
     internal static BirCallStatic ExactStaticCall(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, MethodInfo method,
         TypeNode.Fqn declaringOwner, IReadOnlyList<IBirExpression> arguments, OperandBinding operands = OperandBinding.ExactNative)
     {

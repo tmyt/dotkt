@@ -109,7 +109,7 @@ static partial class StarProjectionLowering
                 }
                 if (IsStarCollection(call.OwnerType.OrDefault(), out _) && call.Recv.OrDefault() is BirCast receiver
                     && IsStarCollection(receiver.Type.OrDefault(), out var physical)
-                    && LowerIterableMember(call, receiver, physical, IsMutableStarCollection(call.OwnerType.OrDefault())) is { } iterable)
+                    && LowerIterableMember(call, receiver, physical, IsMutableStarCollection(call.OwnerType.OrDefault()), refs, context) is { } iterable)
                 {
                     slot.Replace(iterable);
                     // This branch's authored operands are final, as on the DOM path.
@@ -183,8 +183,8 @@ static partial class StarProjectionLowering
                 _ => throw new InvalidOperationException("Unknown collection classifier"),
             }, new[] { Any }, Int, CopyExpression(receiver)),
             "isEmpty" => CollectionHelper(MemberCallSubstitution.ProjectedIsEmptyHelper(IdentityKind.Single(pair => pair.Value == kind).Key), Bool, refs, context, receiver),
-            "iterator" when kind is 2 or 4 or 5 => IteratorCall(true, receiver),
-            "iterator" => IteratorCall(false, Cast("System.Collections.IEnumerable", receiver)), _ => null,
+            "iterator" when kind is 2 or 4 or 5 => IteratorCall(true, receiver, refs, context),
+            "iterator" => IteratorCall(false, Cast("System.Collections.IEnumerable", receiver), refs, context), _ => null,
         };
     }
     static BirCallStatic LowerCollectionCount(BirCallInstance call, int kind, IReadOnlyDictionary<string, TypeNode.Fqn> views)
@@ -209,17 +209,26 @@ static partial class StarProjectionLowering
             : kind == 4 ? Call("mutableListGetErased", new[] { Any, Int, AnyN }, AnyN, receiver, CopyExpression(call.Args.Value[0]), Null())
             : Call("projectedListGetErased", new[] { Any, Int }, AnyN, receiver, CopyExpression(call.Args.Value[0]));
     }
-    static BirCallStatic LowerIterableMember(BirCallInstance call, BirCast cast, string physical, bool mutable)
+    static BirCallStatic LowerIterableMember(BirCallInstance call, BirCast cast, string physical, bool mutable,
+        ReferenceMetadataIndex refs, CollectionHelperBinding.CollectionSourceContext context)
         // Preserve the observable cast: enumerable storage alone must not make
         // a rejected mutable collection cast succeed.
-        => call.Method.OrDefault() == "iterator" ? IteratorCall(mutable, Cast(mutable ? physical : "System.Collections.IEnumerable", CopyExpression(cast.E.Value))) : null;
-    static BirCallStatic IteratorCall(bool mutable, IBirExpression receiver) => new() {
+        => call.Method.OrDefault() == "iterator"
+            ? IteratorCall(mutable, Cast(mutable ? physical : "System.Collections.IEnumerable", CopyExpression(cast.E.Value)), refs, context) : null;
+    static BirCallStatic IteratorCall(bool mutable, IBirExpression receiver, ReferenceMetadataIndex refs,
+        CollectionHelperBinding.CollectionSourceContext context)
+    {
         // Kotlin hasNext is idempotent; CLR MoveNext is not. The immutable raw
         // enumerator therefore needs the bridge implementing Kotlin Iterator.
-        Owner = new TypeNode.Fqn(mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt"),
-        Method = mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable", Sig = new[] { Any }, Args = new[] { receiver },
-        Ret = new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { AnyN }),
-    };
+        var call = new BirCallStatic {
+            Owner = new TypeNode.Fqn(mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt"),
+            Method = mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable",
+            Sig = new[] { Any }, Args = new[] { receiver }, TypeArgs = Array.Empty<TypeNode>(),
+            Ret = new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { AnyN }),
+        };
+        MemberCallSubstitution.BindAuthoredHelper(call, refs, context, refs.IsValueType);
+        return call;
+    }
     static BirCallStatic CollectionHelper(string method, TypeNode result, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, params IBirExpression[] arguments)
     {

@@ -2560,7 +2560,8 @@ internal static class BirGraphDom
             {
                 case "owner": break;
                 case "declaration": break;
-                case "invoke": break;
+                case "slotId": break;
+                case "invokerId": break;
                 case "slots": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirManagedReferenceContract at {source.GetPath()}");
             }
@@ -2568,7 +2569,8 @@ internal static class BirGraphDom
         {
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
             Declaration = Field<string>(fields, "declaration", value => value!.GetValue<string>()),
-            Invoke = Field<string>(fields, "invoke", value => value!.GetValue<string>()),
+            SlotId = Field<string>(fields, "slotId", value => value!.GetValue<string>()),
+            InvokerId = Field<string>(fields, "invokerId", value => value!.GetValue<string>()),
             Slots = Field<int[]>(fields, "slots", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
         };
     }

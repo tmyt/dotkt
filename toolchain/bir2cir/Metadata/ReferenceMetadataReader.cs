@@ -357,7 +357,15 @@ static class ReferenceMetadataReader
                         var semantic = StripGenericArity(DottedFqn(referenceContract.Owner));
                         if (!metadata.ManagedReferenceContracts.TryGetValue(semantic, out var contracts))
                             metadata.ManagedReferenceContracts.Add(semantic, contracts = new());
-                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration, referenceContract.Invoke));
+                        var methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
+                            BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                            .Select(method => (Id: ReadMethodDefinitionId(method), Method: method)).ToArray();
+                        int Selected(string id, bool isStatic) => methods
+                            .Where(row => row.Id == id && row.Method.IsStatic == isStatic)
+                            .Select(row => row.Method.MetadataToken).Single();
+                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration,
+                            new ManagedReferenceMethods(DeclaringReference.Of(type), Selected(referenceContract.SlotId, false),
+                                Selected(referenceContract.InvokerId, true))));
                     }
                     AddExactPhysicalTypeName(metadata.ExactPhysicalTypeByDottedName,
                         OwnerIdentity(ownerFqn, type.IsGenericType ? type.GetGenericArguments().Length : 0),

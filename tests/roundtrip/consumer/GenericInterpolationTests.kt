@@ -23,6 +23,8 @@ class GenericInterpolationTests {
         native.Add(2)
         native.Add(4)
         check(renderListDefault(native as List<Int>) == "xs=[2, 4]")
+        check(renderDefault(42) == "value=42")
+        check(DotKt.Runtime.CompilerServices.kotlinValueDescription(null, null, 0) == "consumer namesake")
         check(safeRender<String>(null) == "[null]")
         check("[${System.Threading.ThreadLocal<String>().Value}]" == "[null]")
         check("[${System.Threading.ThreadLocal<Int>().Value}]" == "[0]")
