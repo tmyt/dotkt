@@ -149,6 +149,8 @@ class NativeOverloadIdentityTests {
         check(dual.Mirror("string-slot") == "string-slot")
         check(dual.Mirror(17L) == 17L)
         check(dual.GenericMirror(19L, "marker") == 19L)
+        check(dual.Defaulted("string-default") == "string-default")
+        check(dual.Defaulted(21L) == 21L)
         val boundLong: (Long) -> Long = dual::Mirror
         val unboundString: (DualCompletedSlot, String) -> String = DualCompletedSlot::Mirror
         check(boundLong(23L) == 23L)

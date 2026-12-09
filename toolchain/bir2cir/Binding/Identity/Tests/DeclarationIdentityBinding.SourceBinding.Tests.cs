@@ -57,6 +57,14 @@ static partial class DeclarationIdentityBinding
         ValidateImportedCallSelections(importedStatic, "test");
         importedStatic.NativeMethodKey = default;
         Require(MissingSelectionRejected(importedStatic), "a scoped static method still needs an exact declaration");
+        var nativeOwner = importedStatic.OwnerType.Value;
+        var nativeStatic = new BirNativeStatic { Type = nativeOwner, Method = "staticLabel", NativeMethodKey = "selected" };
+        ValidateImportedCallSelections(nativeStatic, "test");
+        nativeStatic.NativeMethodKey = default;
+        foreach (var request in new BirGraphValue[] { nativeStatic,
+            new BirNativeInstance { Type = nativeOwner }, new BirGenericStatic { Type = nativeOwner },
+            new BirGenericInstance { Type = nativeOwner }, new BirConstrainedCall { Iface = nativeOwner } })
+            Require(MissingSelectionRejected(request), $"scoped {((BirGraphNode)request).Tag} cannot enter with only a signature");
         var methods = root.Methods.Value;
         var body = method.Body.Value;
         BindReferenced(root, refs, new HashSet<string>(), deferUnknown: true);

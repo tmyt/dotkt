@@ -90,9 +90,7 @@ static partial class NetInteropBinding
             throw new InvalidOperationException("Projected CLR instance call has no selected MethodDef");
         var sourceOwner = call.Owner.OrDefault() as TypeNode.Fqn
             ?? throw new InvalidOperationException("Selected external member has no declaration owner frame");
-        var owner = SupertypeGraph.SubstOwnerTvs(binding.Owner.Value.Type,
-            sourceOwner.Args ?? []) as TypeNode.Fqn
-            ?? throw new InvalidOperationException("Selected external member owner is not a named declaration");
+        var owner = SelectedProjectedInstanceOwner(sourceOwner, binding);
         // A reference receiver can be a subtype of its declaration owner. Its
         // value is interface-compatible, but &Subtype is not &DeclarationOwner.
         if (!refs.IsValueType(sourceOwner))
@@ -110,4 +108,11 @@ static partial class NetInteropBinding
             _capturedGenericResult = call.CapturedResult,
         };
     }
+
+    // Dispatch and default expansion run at different clocks, but must both
+    // apply the exact same selected interface construction.
+    internal static TypeNode.Fqn SelectedProjectedInstanceOwner(TypeNode sourceOwner, BirExternalMemberBinding binding)
+        => SupertypeGraph.SubstOwnerTvs(binding.Owner.Value.Type,
+            (sourceOwner as TypeNode.Fqn ?? throw new InvalidOperationException("Selected external member has no declaration owner frame")).Args ?? [])
+            as TypeNode.Fqn ?? throw new InvalidOperationException("Selected external member owner is not a named declaration");
 }

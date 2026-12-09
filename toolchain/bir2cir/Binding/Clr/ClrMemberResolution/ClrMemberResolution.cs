@@ -112,6 +112,8 @@ static partial class ClrMemberResolution
         bool valueOwner; try { valueOwner = owner.IsValueType; } catch { valueOwner = false; }
         bool isVirtual; try { isVirtual = mi.IsVirtual; } catch { isVirtual = false; }
         bool isFinal; try { isFinal = mi.IsFinal; } catch { isFinal = false; }
+        if (superCall && mi.IsAbstract)
+            throw new InvalidOperationException($"Cannot call abstract CLR declaration '{mi.DeclaringType}.{mi.Name}' nonvirtually");
         if (superCall && !valueOwner) return "call";
         if (!isVirtual) return "call";
         if (!valueOwner) return "callvirt";

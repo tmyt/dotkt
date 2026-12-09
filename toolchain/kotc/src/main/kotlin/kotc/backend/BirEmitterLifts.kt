@@ -798,6 +798,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	if (dispatchIdx < 0 && !hasExt) {
 		val targetName = fn.name.asString()
 		val companionReceiver = companionReceiverCallType(fn, node)
+		val methodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey")
 		// The companion receiver is an association fact, not overload identity. Keep both: bir2cir first uses the
 		// association to choose the physical extension container, then uses the FIR-selected declaration identity to
 		// bind the exact MethodDef when two overloads erase to the same CLR signature.
@@ -805,7 +806,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val refFuncType = birType(node.type) as? TypeNode.Fn
 			?: return unsupported(node, "this top-level function reference",
 				"its FIR-resolved use-site type was not a function type")
-		if (companionReceiver == null || fn.typeParameters.isNotEmpty()) {
+		if (companionReceiver == null || fn.typeParameters.isNotEmpty() || methodKey != null) {
 			// Bind an ordinary top-level reference through a compiler-owned adapter. The reference may later flow into an
 			// open function slot whose nullable type variable is physically `object`; bir2cir can move this generated
 			// target with the delegate without rewriting the referenced declaration. The same adapter closes a generic
@@ -828,7 +829,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 					?: error("validated top-level function reference lost its type arguments in its lifted method frame")
 				val call = enumApiInvocation(physicalIdentityDeclaration) { arguments }
 					?: BirCallStatic(owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
-					nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
+					nativeMethodKey = methodKey,
 					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret,
 					calleeOwner = calleeOwnerType(fn), companionReceiver = companionReceiver, declarationId = declarationIdentity)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)

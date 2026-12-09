@@ -32,8 +32,25 @@ static partial class DeclarationIdentityBinding
                     && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue):
                     MissingSelection(owner, call.Method.OrDefault());
                     break;
+                case BirNativeStatic call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirNativeInstance call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirGenericStatic call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirGenericInstance call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirConstrainedCall call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                    && !call.DeclarationId.HasValue && !call.LocalMethodDefinitionSlot.HasValue:
+                    RequireSelectedNativeOwner(call.Iface.OrDefault(), call.Method.OrDefault()); break;
             }
             node.VisitChildren(visit);
+
+            void RequireSelectedNativeOwner(TypeNode type, string method)
+            {
+                if (type is TypeNode.Fqn { DeclarationAssembly: not null } owner)
+                    MissingSelection(owner, method);
+            }
 
             void MissingSelection(TypeNode.Fqn owner, string method) => throw new InvalidOperationException(
                 $"bir2cir: {path}: imported call '{owner.Name}.{method}' has no selected declaration");

@@ -88,6 +88,14 @@ static partial class NetInteropBinding
         if (mapped.Type.Value is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Collections.Generic.List`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }] }
             || mapped.MemberRef.Value.ParameterTypes.Value is not [TypeNode.Tv { Scope: "type", I: 0 }])
             throw new InvalidOperationException("Selected external member used the caller's frame instead of the declaring owner's frame");
+        var nonvirtual = Selected(stringType, stringType);
+        nonvirtual.Super = true;
+        var rejectedSuper = false;
+        var superFile = File(nonvirtual);
+        Apply(superFile, refs);
+        try { ClrMemberResolution.Apply(superFile, refs, null); }
+        catch (InvalidOperationException error) when (error.Message.Contains("Cannot call abstract CLR declaration")) { rejectedSuper = true; }
+        if (!rejectedSuper) throw new InvalidOperationException("Projected super call was allowed to call an abstract MethodDef");
         var pending = Selected(stringType, stringType);
         var rejected = false;
         try { BirCallConversion.MoveInstanceToStatic(pending); }
