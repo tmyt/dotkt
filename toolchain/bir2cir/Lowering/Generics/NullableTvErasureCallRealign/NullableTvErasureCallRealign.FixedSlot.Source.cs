@@ -24,8 +24,28 @@ static partial class NullableTvErasureCallRealign
         var selection = SelectFixedSlotCoercion(graph.Tag,
             value is BirCast cast ? cast.Type.OrDefault() : null,
             src, target, exactPropertyTarget, isValue, refs);
+        return MaterializeSlotCoercion(value, selection, copyOperand);
+    }
+
+    // An already selected physical slot needs only the concrete Nullable<V>
+    // conversion, not source-level inference about erased or projected values.
+    internal static IBirExpression CoerceForPhysicalNullableSlot(IBirExpression value, TypeNode source, TypeNode target,
+        ValueTypeOracle isValue, ReferenceMetadataIndex refs)
+    {
+        static bool MayBeNullable(TypeNode type) => type is TypeNode.Nullable
+            or TypeNode.Fqn { DeclarationAssembly: null, Name: "System.Nullable" or "System.Nullable`1", Args.Length: 1 };
+        source = PhysicalTopLevel(source);
+        target = PhysicalTopLevel(target);
+        if (!MayBeNullable(source) && !MayBeNullable(target)) return null;
+        var selection = SelectNullableSlotCoercion(BirTypeLowering.CanonicalPhysicalSlotType(source),
+            BirTypeLowering.CanonicalPhysicalSlotType(target), isValue, refs);
+        return MaterializeSlotCoercion(value, selection, copyOperand: false);
+    }
+
+    static IBirExpression MaterializeSlotCoercion(IBirExpression value, SlotCoercion selection, bool copyOperand)
+    {
         if (selection.Kind == SlotCoercionKind.None) return null;
-        var operand = OptionalField<IBirExpression>.Of(copyOperand ? (IBirExpression)graph.DeepClone() : value);
+        var operand = OptionalField<IBirExpression>.Of(copyOperand ? (IBirExpression)((BirGraphValue)value).DeepClone() : value);
         var type = BirGraphValue.CopyType(selection.Type);
         return selection.Kind switch {
             SlotCoercionKind.NullableWrap => new BirNullableWrap { Elem = type, E = operand },

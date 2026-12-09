@@ -25,6 +25,7 @@ static partial class FBoundStarProjectionErasure
         } }
         internal OptionalField<TypeNode[]> ArgumentTypes => node is BirCallInstance call ? call.ArgTypes : ((BirNewBoundDelegate)node).ArgTypes;
         internal string Identity => node.DeclarationIdentityFact.OrDefault();
+        internal string NativeIdentity => (node as BirCallInstance)?.NativeMethodKey.OrDefault();
         internal TypeNode DeclaredReturn { get => node is BirCallInstance call ? call.Ret.OrDefault() : null; set {
             if (node is BirCallInstance call) call.Ret = BirGraphValue.CopyType(value);
         } }
@@ -61,6 +62,8 @@ static partial class FBoundStarProjectionErasure
         if (node is not (BirCallInstance or BirNewBoundDelegate)) return node;
         var call = new SourceMemberUse(node);
         if (call.Exact || call.Owner is not TypeNode.Fqn { Args: { } args } owner || call.Name == null) return node;
+        if (call.NativeIdentity != null && node is BirCallInstance invocation
+            && (invocation.ExternalMember.HasValue || invocation.Super.OrDefault())) return node;
         var context = state.Demand;
         var refs = state.References;
         var start = owner.DeclarationAssembly == null ? state.Owners.GetValueOrDefault(owner.Name) : null;
@@ -119,9 +122,15 @@ static partial class FBoundStarProjectionErasure
                 RetainSelection);
         }
         if (start is { Needed: true } && FindDeclaringSourceOwner(start, sourceMember, accessor, count, arity,
-            authored, call.Identity, node.LocalMethodDefinition, context, state.Declarations) is { } selected)
+            authored, call.Identity, node.LocalMethodDefinition, context, state.Declarations, call.NativeIdentity) is { } selected)
         {
             var (declaring, row) = selected;
+            if (call.NativeIdentity != null)
+            {
+                if (row.EmittedSlot == null) return node;
+                // The selected CLR declaration is now represented by this exact carrier slot.
+                ((BirCallInstance)node).NativeMethodKey = default;
+            }
             if (row.ReferenceContract != null)
             {
                 var application = new TypeNode.Fqn(declaring.Name, OwnerArguments(declaring.Name)?.ToArray());
@@ -141,6 +150,7 @@ static partial class FBoundStarProjectionErasure
             var declarationResult = row.Declaration.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");
             return Align(EraseOwnerTv(declarationResult, state.Owners, refs), declarationResult, OwnerArguments(declaring.Name));
         }
+        if (call.NativeIdentity != null) return node;
         if (start is { Needed: true } && FindInheritedSourceBaseMember(start, sourceMember, accessor, count, arity,
             call.Identity, context) is { } inherited)
         {
@@ -215,7 +225,7 @@ static partial class FBoundStarProjectionErasure
 
     static (Owner Owner, SourceSlot Slot)? FindDeclaringSourceOwner(Owner start, string member, string accessor,
         int count, int arity, IReadOnlyList<TypeNode> signature, string identity, MethodDefinitionIdentity definition, CarrierDemandPlan context,
-        SourceCarrierDeclarations declarations)
+        SourceCarrierDeclarations declarations, string nativeIdentity = null)
     {
         var frontier = new List<Owner> { start };
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -225,17 +235,29 @@ static partial class FBoundStarProjectionErasure
             foreach (var owner in frontier)
                 if (seen.Add(owner.Name))
                     foreach (var row in declarations.Slots(owner).Values)
-                        if ((identity != null ? row.Declaration.DeclarationId.OrDefault() == identity
+                        if ((nativeIdentity != null ? MatchesSelectedNativeOverride(row.Declaration, nativeIdentity)
+                                    && (identity == null || row.Declaration.DeclarationId.OrDefault() == identity)
+                                : identity != null ? row.Declaration.DeclarationId.OrDefault() == identity
                                 : definition != null ? row.Declaration.LocalMethodDefinition == definition
                                 : MatchesSourceMember(row.Declaration, member, accessor))
                             && !row.Declaration.Static.OrDefault() && row.Declaration.Params.OrEmpty().Length == count
                             && row.Declaration.TypeParams.OrEmpty().Length == arity
-                            && (identity != null || definition != null || signature == null || row.FrozenSignature.SequenceEqual(signature))) matches.Add((owner, row));
+                            && (nativeIdentity != null || identity != null || definition != null
+                                || signature == null || row.FrozenSignature.SequenceEqual(signature))) matches.Add((owner, row));
             if (matches.Count == 1) return matches[0];
             if (matches.Count > 1) return null;
             frontier = frontier.SelectMany(owner => SourceAncestors(owner, context.Owners)).ToList();
         }
         return null;
+    }
+
+    static bool MatchesSelectedNativeOverride(BirFunctionDeclaration declaration, string identity)
+    {
+        // A MethodDef key is open. Do not use it to collapse multiple constructed
+        // applications of the same declaring interface into a single forwarding slot.
+        return declaration.Overrides.OrEmpty()
+            .Where(edge => edge.NativeMethodKey.OrDefault() == identity)
+            .Select(edge => edge.Owner.OrDefault()).OfType<TypeNode.Fqn>().Distinct().Take(2).Count() == 1;
     }
 
     static (Owner BridgeOwner, string Declaring, BirFunctionDeclaration Declaration)? FindInheritedSourceBaseMember(

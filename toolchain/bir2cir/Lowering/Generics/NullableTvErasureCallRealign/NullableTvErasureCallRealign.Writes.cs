@@ -104,12 +104,8 @@ static partial class NullableTvErasureCallRealign
         if ((IsBareObject(src) && IsSemanticObject(target))
             || (IsSemanticObject(src) && (IsBareObject(target) || IsSemanticObject(target)))) return default;
         if (kind is "throwExpr" or "throw") return default;
-        if (target is TypeNode.Nullable { Of: TypeNode.Fqn targetElem }
-            && SameNominalSlot(src, targetElem, refs) && isValue(targetElem))
-            return new(SlotCoercionKind.NullableWrap, targetElem);
-        if (src is TypeNode.Nullable { Of: TypeNode.Fqn sourceElem }
-            && SameNominalSlot(target, sourceElem, refs) && isValue(sourceElem))
-            return new(SlotCoercionKind.NullableValue, sourceElem);
+        var nullable = SelectNullableSlotCoercion(src, target, isValue, refs);
+        if (nullable.Kind != SlotCoercionKind.None) return nullable;
         // The nullable-generic declaration `Array<T?>` is physically `object[]`. At a concrete REFERENCE
         // instantiation, compiler-produced values retain their reified runtime array (`String[]`, `Slot[]`) and CLR
         // covariance lets that value inhabit the open object[] declaration slot. Reading it into a concrete Kotlin
@@ -124,6 +120,18 @@ static partial class NullableTvErasureCallRealign
     enum SlotCoercionKind { None, NullableWrap, NullableValue, Cast }
     readonly record struct SlotCoercion(SlotCoercionKind Kind, TypeNode Type);
 
+    static SlotCoercion SelectNullableSlotCoercion(TypeNode source, TypeNode target,
+        ValueTypeOracle isValue, ReferenceMetadataIndex refs)
+    {
+        if (source == null || target == null) return default;
+        if (target is TypeNode.Nullable { Of: TypeNode.Fqn targetElement }
+            && SameNominalSlot(source, targetElement, refs) && isValue(targetElement))
+            return new(SlotCoercionKind.NullableWrap, targetElement);
+        if (source is TypeNode.Nullable { Of: TypeNode.Fqn sourceElement }
+            && SameNominalSlot(target, sourceElement, refs) && isValue(sourceElement))
+            return new(SlotCoercionKind.NullableValue, sourceElement);
+        return default;
+    }
 
     static TypeNode PhysicalTopLevel(TypeNode type) => type is TypeNode.Oblivious o ? o.Of : type;
 

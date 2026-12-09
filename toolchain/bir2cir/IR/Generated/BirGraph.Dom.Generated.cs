@@ -408,8 +408,8 @@ internal static class BirGraphDom
                 case "name": break;
                 case "property": break;
                 case "methodKey": break;
-                case "memberSignature": break;
-                case "memberReturnType": break;
+                case "declarationId": break;
+                case "externalMember": break;
                 case "methodTypeArgs": break;
                 case "receiver": break;
                 case "arguments": break;
@@ -421,8 +421,8 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Property = Field<bool>(fields, "property", value => value!.GetValue<bool>()),
             MethodKey = Field<string>(fields, "methodKey", value => value!.GetValue<string>()),
-            MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
             MethodTypeArgs = Field<TypeNode[]>(fields, "methodTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Receiver = Field<BirQuotedOperation>(fields, "receiver", value => ReadBirQuotedOperation(value!)),
             Arguments = Field<BirQuotedOperation[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirQuotedOperation(item0!)).ToArray()),
@@ -3940,6 +3940,22 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirEnumEntries ReadBirEnumEntries(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "enumEntries") throw new FormatException(); break;
+                case "type": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirEnumEntries at {source.GetPath()}");
+            }
+        return new BirEnumEntries
+        {
+            Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
+        };
+    }
+
     internal static BirCompanionValue ReadBirCompanionValue(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5943,6 +5959,7 @@ internal static class BirGraphDom
         "nullableValue" => ReadBirNullableValue(source),
         "enumValue" => ReadBirEnumValue(source),
         "enumValues" => ReadBirEnumValues(source),
+        "enumEntries" => ReadBirEnumEntries(source),
         "companionValue" => ReadBirCompanionValue(source),
         "classRef" => ReadBirClassReference(source),
         "typeOf" => ReadBirReflectedType(source),
