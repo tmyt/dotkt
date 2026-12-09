@@ -19,7 +19,7 @@ import scoped.constructor.SuspendParent
 import scoped.constructor.SuspendResult
 import scoped.constructor.Tag
 
-@SelectedLabel("producer")
+@SelectedLabel("explicit")
 private class Relay<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {
     fun create(marker: Int): Any = Holder<A, B>(marker)
 }
@@ -40,6 +40,7 @@ private class SuspendDefaultImplementation : SuspendDefault
 
 private class RefinedSuspendResult(value: String) : SuspendResult(value)
 
+@SelectedLabel
 private class DerivedChoice : DefaultChoice<Int>(3)
 
 private class CovariantSuspendImplementation : CovariantSuspendContract {

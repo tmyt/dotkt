@@ -1,3 +1,5 @@
 package scoped.constructor
 
-open class DefaultChoice<T>(argument: T, val label: String = "namesake:$argument")
+internal const val constructorLabel = "namesake"
+
+open class DefaultChoice<T>(argument: T, val label: String = "$constructorLabel:$argument")
