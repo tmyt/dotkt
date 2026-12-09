@@ -128,21 +128,12 @@ internal fun BirEmitter.bodyStatements(body: org.jetbrains.kotlin.ir.IrElement?)
 	else -> emptyList()
 }
 
-/** SAME-MODULE inline (#75): a call to a user/stdlib-self-build `inline fun` (body present in THIS run) taking ANY
- *  lambda arg (AXIS ①). Retires mechanism-1 (the old `inlineCall` splicer): instead of splicing the body HERE, kotc
- *  emits the SAME generic `callInline` node the cross-module emitters do (`inlineSpliceCall`/
- *  `inlineSpliceCallOwnerless`) and bir2cir's InlineSplice owns the splice — resolving the raw-BIR body from
- *  `InlineBirStash.Current.Candidates` (keyed `owner|name|pc|ga` -> candidate list, disambiguated by structural `paramSig` match,
- *  spanning ALL files of this run). The ONLY difference from the owner-less emitter is that kotc CAN name the owner from
- *  its OWN naming: the enclosing type name for a member inline fun (`typeName`), else the top-level fun's file-facade
- *  class (`fileClassOf` — a cross-FILE same-module call works, the stash spans all files). A member fn's DISPATCH
- *  receiver rides `recvs.dispatch` (the payload's `{k:this}` refs bind to it, §4.3); an extension receiver rides
- *  `recvs.extension` (the leading `__self` payload param). One `args` entry per POSITIONAL param: a normal/crossinline
- *  literal lambda -> `emitInlineLambdaCarrier` (splice carrier), a NOINLINE lambda / any other arg -> its `expr` (a real
- *  delegate value) — AXIS ②. NO fallback slot: the engine fails loud if it cannot splice. A lambda-less inline call
- *  never reaches here — it falls through to the ordinary member-call path (a real emitted generic method; the JIT
- *  inlines it). */
+/** Emit the selected local inline invocation; bir2cir retrieves its body by declaration ID. */
 internal fun BirEmitter.inlineSpliceCallSameModule(call: IrCall): BirCallInline = emitOwnerfulInlineNode(call)
+
+private fun BirEmitter.selectedInlineDeclarationId(call: IrCall, declaration: IrSimpleFunction): String =
+	declarationIdForPhysicalAllocation(call.symbol.owner) ?: declarationIdForPhysicalAllocation(declaration)
+		?: error("Selected inline declaration '${declaration.name}' has no declaration identity")
 
 /** Render one `callInline` argument slot — GRANULARITY trigger (d) of §2.7, shared by the three inline emitters.
  *
@@ -187,26 +178,10 @@ private fun BirEmitter.inlineArgument(
 		}
 	}
 
-/** The shared OWNER-FUL `callInline` node builder for an inline call whose hosting .NET type kotc CAN name — used by
- *  BOTH the same-module member/top-level splice (`inlineSpliceCallSameModule`, body present) and the CROSS-MODULE inline
- *  MEMBER call (#60/W1: `body==null`, a dispatch receiver present — a dll2klib-projected DotKt member OR a KLIB stdlib
- *  member; the call-site gate in BirEmitterCalls invokes this DIRECTLY, unconditionally, because kotc is body-blind and
- *  bir2cir owns the splice-or-fail-loud decision off the ref.dll `[KotlinInline]` payload). The emitted shape — `owner`,
- *  `pc`, `ga`,
- *  `typeArgs`, `recvs` (dispatch/extension + F2A `dispatchTypeArgs`), the per-POSITIONAL-param `args`, `retType`, `paramSig`
- *  — is IDENTICAL for both callers, so bir2cir's InlineSplice consumes them the same whether the payload is same-module
- *  (`InlineBirStash.Current.Candidates`) or cross-module (ref.dll `InlineValueCandidates`). */
+/** Emit a local or referenced inline invocation with its known declaration owner. */
 internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
-	// #87: an INHERITED inline member (declared on a superclass, called through a subclass receiver) resolves to a
-	// FAKE OVERRIDE whose `parent` is the subclass and whose `body` is null. The [KotlinInline] payload is stashed
-	// (bir2cir InlineBirStash) — or carried on the ref.dll — under the REAL DECLARING class, so the callInline `owner`
-	// (the stash/ref key) MUST name that class, and `params`/`paramSig`/`typeParams`/`retType` must come from the real
-	// declaration's OWN type-param frame (a fake override substitutes the subclass's type args, which would not match
-	// the stashed decl-fact signature). Resolve the fake override for ALL declaration-derived facts; the call-derived
-	// facts (receiver values, type args, argument expressions) stay from `call`. This mirrors the ordinary member-call
-	// owner resolution (BirEmitterCalls `resolveFakeOverride` at the CLR-interop/indexer paths); the inline path
-	// previously used `callee.parent` verbatim, so an inherited member inline fn keyed under the subclass and bir2cir
-	// InlineSplice failed loud with "no [KotlinInline] payload found".
+	// The selected declaration supplies the generic frame, not the inherited fake override.
+	// Receiver and argument values still come from the original invocation.
 	val callee = call.symbol.owner.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
@@ -214,15 +189,9 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	val extParam = extensionReceiverParam(callee).takeUnless { companionExtension }
 	val extRecv = extensionReceiver(call).takeIf { extParam != null }
 	val dispatchArg = dispatchReceiver(call)
-	// The callee's POSITIONAL params ([isValueParameter]: contexts then regulars) — the SAME sequence the DECLARATION
-	// emits and `parameterSignature` keys by, so `pc` and `args` below index the payload's own `params` array one-for-one.
+	// Positional arguments match the callee's declared context and regular parameters.
 	val params = callee.parameters.filter { isValueParameter(it) }
-	// One arg per positional param, INDEX-ALIGNED with `params` (an omitted-default slot stays null): `regularArgs` drops
-	// omitted-default nulls, which — now that ANY inline+lambda call splices (AXIS ①) — would shift the lambda into the
-	// wrong param slot (a wrong AXIS-② noinline read / a carrier in the wrong slot). A null here lands in the CORRECT
-	// param slot so bir2cir can attribute it to the right param; today bir2cir InlineSplice FAILS LOUD on a leftover
-	// null (filling it from the payload param's carried default is a bir2cir follow-up — DefaultArgSplice today rewrites
-	// only callStatic/callInstance, never callInline).
+	// Retain the parameter slots for omitted defaults.
 	val phantomReceiverIndex = if (companionExtension)
 		callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
 	else -1
@@ -232,17 +201,10 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 			val ai = if (phantomReceiverIndex >= 0 && i > phantomReceiverIndex) i - 1 else i
 			call.arguments.getOrNull(ai)
 		}
-	// owner = kotc's OWN name for the hosting .NET type: the enclosing type name for a member inline fun, else the
-	// top-level fun's file-facade class. Matches the stash key (a member is stashed under its type's `name`, a
-	// top-level fun under the file's `fileClass` = `fileClassName`, which `fileClassOf` reproduces cross-file); the
-	// cross-module member's `typeName(enclosingClass)` = the projected class's Kotlin FQN = the ref.dll's reflected
-	// `ownerFqn`, so `InlineValueCandidates` keys match.
+	// The semantic owner is independent of the declaration ID used to retrieve the payload.
 	val owner = (callee.parent as? IrClass)?.let { importedTypeHead(it) ?: TypeNode.Fqn(typeName(it)) }
 		?: TypeNode.Fqn(clrExternalOwner(callee) ?: fileClassOf(callee))
-	// pc = emitted param count (extension receiver counted as a leading `__self`, then contexts, then regulars — the
-	// [isValueParameter] sequence, so it matches the payload declaration's own `params.size`); ga = type-param arity. The
-	// `owner|name|pc|ga` key selects a candidate LIST; bir2cir picks the unique one whose `params[i].type` structurally
-	// equals `paramSig[i]` (see `parameterSignature`).
+	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size
 	val typeArgs = callee.typeParameters.indices.map { i ->
@@ -269,7 +231,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), owner, pc, ga,
-		typeArgs, recvs, arguments, retType, parameterSignature(callee, includeExtensionReceiver = !companionExtension),
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
 		semanticOwner = activeSemanticOwner ?: fileClass, companionReceiver = companionReceiver)
 }
 
@@ -359,37 +321,21 @@ internal fun BirEmitter.correspondingSupertypeInstantiation(
 	return superType
 }
 
-/** CROSS-MODULE inline: a call to a dll2klib-projected `inline fun` taking ANY lambda arg (AXIS ①; its `[KotlinInline]`
- *  body lives on the referenced assembly). kotc emits a GENERIC `callInline` node carrying the call bindings — the type
- *  args, one entry per regular param (a normal/crossinline literal lambda as an `inlineLambda` carrier, a NOINLINE
- *  lambda / any other arg as its `expr` = a real delegate — AXIS ②). bir2cir OWNS the splice: it re-lowers the carried
- *  body in the app context (so it binds against app types). There is NO `fallback` slot — the engine fails loud if it
- *  cannot splice. An EXTENSION-receiver call (`Cell<T>.update { … }`, #133 case1) rides through here too: the receiver
- *  goes in `recvs.extension` (the SAME shape the owner-less path uses); owner stays the projected file class so bir2cir
- *  resolves the payload via its OWNER-FUL path (the owner-less resolver only searches `kotlin.*`). */
+/** Emit a projected top-level inline call with its known file facade and receiver arguments. */
 internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCallInline {
 	val callee = call.symbol.owner
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
-	// A dll2klib-projected cross-module inline EXTENSION fun (`Cell<T>.update { … }`, #133 case1): the extension receiver
-	// rides in `recvs.extension` (the SAME shape the owner-less path threads) — bir2cir's InlineSplice binds it to
-	// payload param[0] (`__self`). owner STAYS the projected file class so bir2cir resolves the [KotlinInline] payload via
-	// the OWNER-FUL ResolveInlinePayload (the owner-less path only searches `kotlin.*`, which a `LibKt` owner is not).
+	// The extension receiver travels separately from the declaration's positional arguments.
 	val extParam = extensionReceiverParam(callee).takeUnless { companionExtension }
 	// A lazy companion-extension call can retain a phantom source receiver even though its restored declaration and
 	// physical payload have no receiver parameter. Do not evaluate or count that phantom value; the companion tag is
 	// the semantic association that bir2cir binds to the trusted physical member.
 	val extRecv = extensionReceiver(call).takeIf { extParam != null }
-	// The callee's POSITIONAL params ([isValueParameter]: contexts then regulars) — the SAME sequence the DECLARATION
-	// emits and `parameterSignature` keys by, so `pc` and `args` below index the payload's own `params` array one-for-one.
+	// Positional arguments match the callee's declared context and regular parameters.
 	val params = callee.parameters.filter { isValueParameter(it) }
-	// One arg per positional param, INDEX-ALIGNED with `params` (an omitted-default slot stays null): `regularArgs` drops
-	// omitted-default nulls, which — now that ANY inline+lambda call splices (AXIS ①) — would shift the lambda into the
-	// wrong param slot (a wrong AXIS-② noinline read / a carrier in the wrong slot). A null here lands in the CORRECT
-	// param slot so bir2cir can attribute it to the right param; today bir2cir InlineSplice FAILS LOUD on a leftover
-	// null (filling it from the payload param's carried default is a bir2cir follow-up — DefaultArgSplice today rewrites
-	// only callStatic/callInstance, never callInline).
+	// Retain the parameter slots for omitted defaults.
 	val phantomReceiverIndex = if (companionExtension)
 		callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
 	else -1
@@ -399,9 +345,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCa
 			val ai = if (phantomReceiverIndex >= 0 && i > phantomReceiverIndex) i - 1 else i
 			call.arguments.getOrNull(ai)
 		}
-	// Disambiguate the file-facade overload (forEach/count/... exist for Iterable/Array/CharSequence): the .NET method's
-	// param count = positional params (contexts + regulars) + the receiver-as-__self, and its generic arity = the fn's type params. SAME as the
-	// retired inlineSplice node's pc/ga.
+	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size
 	// One type-arg entry per callee type param (a null/star projection -> object; bir2cir's SubstTv resolves it).
@@ -420,7 +364,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCa
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), TypeNode.Fqn(fileClass), pc, ga,
-		typeArgs, recvs, arguments, retType, parameterSignature(callee, includeExtensionReceiver = !companionExtension),
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
 		semanticOwner = activeSemanticOwner ?: this.fileClass, companionReceiver = companionReceiver)
 }
 
@@ -431,31 +375,6 @@ internal fun BirEmitter.callableIdentity(callee: IrSimpleFunction, name: String)
 	val source = callee.fqNameWhenAvailable?.asString() ?: return name
 	val dot = source.lastIndexOf('.')
 	return if (dot < 0) name else source.substring(0, dot + 1) + name
-}
-
-/** paramSig (#95 §4.2, overload disambiguator): one TYPE NODE per callee DECLARED parameter in the SAME order the
- *  DECLARATION emits `params` — the extension receiver as element 0 (the leading `__self`), then the Regular+Context
- *  params. bir2cir keys `InlineBirStash.Current.Candidates` by `owner|name|pc|ga` (a candidate LIST) and picks the unique candidate
- *  whose `params[i].type` DeepEquals this `paramSig[i]`. recv0 (first-param FQN) was insufficient — Kotlin inline
- *  overloads differ at ANY param position (Duration.toComponents ×4 by lambda arity; flatMap/maxOf by the lambda's
- *  return type). CRITICAL: each type is emitted in the callee's OWN type-parameter frame — `typeArgSubst` is BYPASSED
- *  so a param `(T)->R` serializes as `{t:fn,params:[{t:tv,scope:method,i:0}],ret:{t:tv,scope:method,i:1}}` IDENTICALLY
- *  here and at the decl site (never instantiated to the call's type args). */
-internal fun BirEmitter.parameterSignature(callee: IrSimpleFunction, includeExtensionReceiver: Boolean = true): List<TypeNode> {
-	val extParam = extensionReceiverParam(callee).takeIf { includeExtensionReceiver }
-	val sigParams = buildList {
-		extParam?.let { add(it) }
-		callee.parameters.filter { isValueParameter(it) }.forEach { add(it) }
-	}
-	// Bypass any ambient type-arg substitution so the callee's declared param types render in their un-instantiated
-	// frame (matching the DECLARATION's `params[i].type`, which InlineBirStash reads).
-	val saved = HashMap(typeArgSubst)
-	typeArgSubst.clear()
-	return try {
-		sigParams.map { birValueParameterType(it) }
-	} finally {
-		typeArgSubst.clear(); typeArgSubst.putAll(saved)
-	}
 }
 
 /** An `inlineLambda` carrier for a literal lambda arg of a cross-module inline call: the lambda's OWN params
@@ -563,32 +482,17 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 			sourceValueBlock(stmts = body.toList(), result = result).copy(sourceScope = sourceScope))
 }
 
-/** CROSS-MODULE inline of ANY klib stdlib inline+lambda fn taking ANY lambda arg (AXIS ①) — the scope/util fns
- *  (let/run/with/apply/also/use), collection ops (forEach/map/filter), takeIf/takeUnless, etc. — whose `[KotlinInline]`
- *  raw-BIR body lives on the ref.dll. Unlike `inlineSpliceCall`, kotc CANNOT name the hosting file class — the whole
- *  stdlib rides the KLIB without physical file-class annotations — so the node is OWNER-LESS: bir2cir resolves the
- *  hosting file class from the ref.dll `[KotlinInline]` index keyed `name|pc|ga` (a candidate list, disambiguated by
- *  structural `paramSig` match). An extension receiver rides in `recvs.extension`; `with`'s receiver is a REGULAR param
- *  and rides as a plain arg. Each regular arg splits per AXIS ②: a normal/crossinline literal lambda -> an `inlineLambda`
- *  carrier, a NOINLINE lambda / any other arg -> its `expr` (a real delegate). There is NO `fallback` slot — the engine
- *  fails loud if it cannot splice. */
+/** The stdlib frontend KLIB carries Kotlin identities without naming physical file facades. */
 internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, extRecv: IrExpression?): BirCallInline {
 	val callee = call.symbol.owner
 	val name = callee.name.asString()
-	// The callee's POSITIONAL params ([isValueParameter]: contexts then regulars) — the SAME sequence the DECLARATION
-	// emits and `parameterSignature` keys by, so `pc` and `args` below index the payload's own `params` array one-for-one.
+	// Positional arguments match the callee's declared context and regular parameters.
 	val params = callee.parameters.filter { isValueParameter(it) }
-	// One arg per positional param, INDEX-ALIGNED with `params` (an omitted-default slot stays null): `regularArgs` drops
-	// omitted-default nulls, which — now that ANY inline+lambda call splices (AXIS ①) — would shift the lambda into the
-	// wrong param slot (a wrong AXIS-② noinline read / a carrier in the wrong slot). A null here lands in the CORRECT
-	// param slot so bir2cir can attribute it to the right param; today bir2cir InlineSplice FAILS LOUD on a leftover
-	// null (filling it from the payload param's carried default is a bir2cir follow-up — DefaultArgSplice today rewrites
-	// only callStatic/callInstance, never callInline).
+	// Retain the parameter slots for omitted defaults.
 	val args: List<IrExpression?> = callee.parameters.withIndex()
 		.filter { isValueParameter(it.value) }
 		.map { call.arguments.getOrNull(it.index) }
 	// The .NET method param count = positional params (contexts + regulars) + the receiver-as-__self; generic arity = the fn's type params.
-	// Matches the ref.dll payload key owner|name|pc|ga.
 	val pc = params.size + (if (extRecv != null) 1 else 0)
 	val ga = callee.typeParameters.size
 	val typeArgs = callee.typeParameters.indices.map { i ->
@@ -604,11 +508,9 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, extRecv: IrExpre
 	val recvs = BirInlineReceivers(extension = extRecvJson)
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
-	// The §4.2 overload disambiguator (see `parameterSignature`): one TYPE NODE per callee declared param (extension receiver as
-	// element 0), in the callee's OWN un-instantiated frame. bir2cir keys the ref.dll payload by owner(null)|name|pc|ga
-	// (a candidate list) and picks the candidate whose `params[i].type` DeepEquals this `paramSig[i]`.
 	return BirCallInline(TypeNode.Fqn(callee.fqNameWhenAvailable?.asString() ?: name), null, pc, ga,
-		typeArgs, recvs, arguments, retType, parameterSignature(callee), semanticOwner = activeSemanticOwner ?: fileClass)
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
+		semanticOwner = activeSemanticOwner ?: fileClass)
 }
 
 /** True iff [body] contains an IrReturn TARGETING [target] anywhere other than as the body's LAST top-level
