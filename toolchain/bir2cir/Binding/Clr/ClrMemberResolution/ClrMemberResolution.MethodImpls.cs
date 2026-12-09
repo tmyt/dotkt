@@ -101,6 +101,8 @@ static partial class ClrMemberResolution
         TypeNode.Fqn Nominal(TypeNode.Fqn head)
         {
             var args = head.Args?.Select(Compare).ToArray();
+            if (ownerIndex?.LocalCanonicalDelegate(head) != null)
+                return head with { Args = args, Classifier = null };
             if ((linkedDefinition ? ownerIndex?.LinkedSlotDefinition(head) : ownerIndex?.CallerDefinition(head)) is { } definition)
             {
                 var scope = definition.Assembly.GetName().Name;

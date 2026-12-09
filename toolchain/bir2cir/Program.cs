@@ -337,6 +337,8 @@ sealed class Pipeline
 
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
+        if (_options.StdlibMode != BuildStdlibMode.App)
+            refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize(_options.Release);
         // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
         // whole scan). Surface them here — a silent ref-scan miss otherwise surfaces as a distant EntryPointNotFound/NRE
         // with no "ref scan failed" signal. An empty Diagnostics stays silent (the happy path prints nothing).
@@ -1442,7 +1444,7 @@ sealed class Pipeline
             referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
         var nextLocalFieldSlot = 0;
         var nativeViews = _options.StdlibMode == BuildStdlibMode.App
-            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, firstMethodSlot: 0,
+            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
                 allocateFieldSlot: () => nextLocalFieldSlot++);
         foreach (var root in physicalDocuments)
         {
@@ -1515,15 +1517,13 @@ sealed class Pipeline
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
-        IReadOnlySet<string> localWideDelegates = null;
         var nextLocalMethodSlot = nativeViews?.NextMethodSlot ?? 0;
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
                 throw new InvalidOperationException(
                     $"bir2cir: reserved synthetic CIR name '{CanonicalDelegateSynthesis.OutputName}' collides with an input file");
-            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile(_options.Release);
-            localWideDelegates = delegateDefinitions.Types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+            var delegateDefinitions = refs.LocalCanonicalDelegates.File;
             if (fixedMemberTable != null) delegateDefinitions = delegateDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
@@ -1565,10 +1565,10 @@ sealed class Pipeline
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in
         // declaration/inline payloads were frozen before this projection.
+        TypeNode ProjectPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, name => name,
+            delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
         foreach (var file in pendingOutput)
-            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(type =>
-                SourceDeclarationSignature.RewriteType(type, name => name,
-                    delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs, localWideDelegates))));
+            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(ProjectPhysicalType));
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
@@ -1584,7 +1584,7 @@ sealed class Pipeline
         {
             var source = pendingOutput[index].Root;
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
-                typeVariance.Apply(source, declarations[index], _options.Release));
+                typeVariance.Apply(source, declarations[index], _options.Release), ProjectPhysicalType);
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));

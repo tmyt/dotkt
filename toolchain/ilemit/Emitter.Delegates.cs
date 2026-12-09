@@ -5,6 +5,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
+using DotKt.Cir;
 
 // Encoding of selected delegate members, including composite CLR TypeSpecs.
 sealed partial class Emitter
@@ -88,26 +89,29 @@ sealed partial class Emitter
     // The delegate a construction builds is the one its node names: bir2cir decided which delegate the construction
     // physically is (its natural one, or the slot's — including authoring a void-to-value adapter when no method
     // pointer could be compatible at all), and stated it as `funcType` + `delegateCtorRef`. Nothing is chosen here.
-    void EmitDelegateCtor(ILGenerator il, MemberRefNode reference)
+    void EmitDelegateCtor(ILGenerator il, TypeNode application, Type delegateType,
+        OptionalField<MemberRefNode> reference, OptionalField<int> localIndex)
     {
-        var ctor = RequiredRef<ConstructorInfo>(reference, "a delegate construction");
+        ConstructorInfo ctor;
+        if (localIndex.IsPresent)
+        {
+            if (reference.IsPresent || application is not TypeNode.Fqn owner ||
+                EmittedMemberOwner(owner) is not { TypeDeclaration.Kind: CirTypeKind.Delegate } definition)
+                throw new InvalidOperationException("ilemit: invalid selected local delegate constructor");
+            var declared = LinkLocalCtor(definition, localIndex);
+            ctor = delegateType == definition.AsType ? declared : AnchorConstructor(delegateType, declared);
+        }
+        else ctor = RequiredRef<ConstructorInfo>(reference.OrDefault(), "a delegate construction");
         // PersistableConstructor already encodes composite open owners without changing their identity.
         // Keep ldftn/ldvirtftn and newobj in this body: passing the method pointer through an IntPtr
         // helper parameter loses the target-method information needed to verify delegate construction.
         EmitConstructor(il, OpCodes.Newobj, ctor);
     }
 
-    // Runtime members of delegate TypeBuilders declared by CIR. Reflection.Emit cannot reflect members from an
-    // unbaked generic TypeBuilder instantiation, so construction/invocation anchors through these declared handles.
-    readonly Dictionary<TypeBuilder, ConstructorBuilder> _declaredDelegateCtors = new();
-
-    ConstructorInfo LocalDelegateConstructor(Type type)
-    {
-        var open = IsGenericInst(type) ? type.GetGenericTypeDefinition() : type;
-        if (open is not TypeBuilder builder || !_declaredDelegateCtors.TryGetValue(builder, out var constructor))
-            throw new InvalidOperationException($"ilemit: '{type}' has no locally declared delegate constructor");
-        return type == open ? constructor : AnchorConstructor(type, constructor);
-    }
+    MethodInfo LinkDelegateInvoke(TypeNode application, OptionalField<MemberRefNode> reference,
+        OptionalField<int> localSlot, string operation) =>
+        localSlot.IsPresent ? LinkSelectedLocalMethod(localSlot, reference, application, 0, isStatic: false, operation)
+            : RequiredRef<MethodInfo>(reference.OrDefault(), operation);
 
     // A generic INSTANTIATION test that does NOT depend on `IsGenericType`, whose value for a TypeBuilderInstantiation is
     // version-dependent and unreliable (SDK 10.0.101 empirically reports IsGenericType=TRUE for a TypeBuilder-defined
@@ -137,7 +141,7 @@ sealed partial class Emitter
             parameters.Select(p => p.Required).ToArray(), parameters.Select(p => p.Optional).ToArray());
         RecordMethodSignature(invoke, method, result, parameters);
         invoke.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
-        _declaredDelegateCtors[ti.TB] = ctor;
+        ti.Ctors.Add(ctor);
         RecordMethodDefinition(ti, method, invoke);
     }
 

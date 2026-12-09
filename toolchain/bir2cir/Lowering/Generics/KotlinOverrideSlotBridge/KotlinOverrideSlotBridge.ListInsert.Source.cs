@@ -126,8 +126,7 @@ static partial class KotlinOverrideSlotBridge
         var parms = binding.Slot.Params.Value;
         var nativeType = BirTypeLowering.SelectedDelegateCarrier(
             MemberRefNode.Void, parms.Select(SignatureValueTypes.Of).ToArray(), context.References);
-        var ctor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(
-            context.LocalNames, context.References, nativeType));
+        var ctor = ClrMemberResolution.DelegateConstructorReference(context.LocalNames, context.References, nativeType);
         BirNewBoundDelegate Capture(bool actual) => new() {
             OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
             Recv = new BirThis(), Method = actual ? binding.Slot.Member.Value : binding.Native.Name.Value,

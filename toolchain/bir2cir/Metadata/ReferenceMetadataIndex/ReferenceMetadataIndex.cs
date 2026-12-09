@@ -922,6 +922,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
         (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
     internal bool EmitsReferenceStdlib => _metadataBuild;
+    internal CanonicalDelegateSynthesis.Definitions LocalCanonicalDelegates { get; set; }
+
+    internal CirTypeDeclaration LocalCanonicalDelegate(TypeNode.Fqn owner) =>
+        owner.DeclarationAssembly == null ? LocalCanonicalDelegates?.Types.GetValueOrDefault(owner.Name) : null;
 
     // Foundational REFERENCE-type aliases known to bir2cir directly (the same principle as the foundational
     // kotlin.* -> CLR type map already hardcoded in this file). Listed here so member-call / construction
@@ -1974,7 +1978,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (openDeclaration == null) return false;
         selectedDeclaration = openDeclaration;
-        declarationReturn = DeclarationTypeNode(selected.ReturnType, nominalDelegates: true);
+        declarationReturn = ClrDeclarationMatching.RefTypeOf(this, null, selected.ReturnType, scoped: true);
         // `selected` belongs to MetadataLoadContext. Its System.Void Type is not reference/equality-compatible
         // with the runtime's typeof(void), even though both have the same CLR identity; compare metadata names.
         returnsVoid = selected.ReturnType.FullName == "System.Void";
@@ -2129,7 +2133,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var openDeclaring = ClrMemberReferences.OpenFieldDeclarationOf(selected).DeclaringType;
         reference = ClrMemberReferences.FieldRefOf(this, null, selected, openDeclaring,
             openDeclaring.GetGenericArguments().Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-        declarationType = DeclarationTypeNode(selected.FieldType, nominalDelegates: true);
+        declarationType = ClrDeclarationMatching.RefTypeOf(this, null, selected.FieldType, scoped: true);
         return declarationType != null;
     }
 

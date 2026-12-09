@@ -17,4 +17,12 @@ namespace ScopeCase
         public static System.Func<int, int> Create() => value => value + 35;
 #pragma warning restore CS0436
     }
+
+    public sealed class NativeCallbackSource<T>
+    {
+#pragma warning disable CS0436 // Use the nominal delegate from the same assembly as the source.
+        public readonly System.Func<int, int> Transform = value => value * 6;
+        public System.Func<int, int> Callback() => NativeCallbackFactory.Create();
+#pragma warning restore CS0436
+    }
 }

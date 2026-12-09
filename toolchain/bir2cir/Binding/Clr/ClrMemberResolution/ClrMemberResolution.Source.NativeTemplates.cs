@@ -32,8 +32,12 @@ static partial class ClrMemberResolution
                 break;
             case BirNewArrayInit value:
                 if (!value.InvokeRef.IsPresent)
+                {
                     value.InvokeRef = NativeInvokeReference(bindingLocalTypes, bindingReferences, value.FuncType.OrDefault()
                         ?? NativeInitializerFunction(value.Init.OrDefault() as BirGraphValue), "init");
+                    if (value.InvokeRef.Value.LocalDelegateSlot.HasValue && !value.FuncType.HasValue)
+                        value.FuncType = value.InvokeRef.Value.DeclaringType;
+                }
                 break;
             case BirNewDelegate value:
                 if (!value.DelegateCtorRef.IsPresent)
@@ -148,12 +152,12 @@ static partial class ClrMemberResolution
     static BirMemberReference NativeInvokeReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode type, string key)
         => type == null ? throw new InvalidOperationException(
             $"bir2cir: a function-type call states no type under funcType/clrType/{key}")
-            : BirMemberReference.FromPhysical(DelegateInvokeReference(bindingLocalTypes, bindingReferences, type));
+            : DelegateInvokeReference(bindingLocalTypes, bindingReferences, type);
 
     static BirMemberReference NativeDelegateConstructor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode type, string key)
         => type == null ? throw new InvalidOperationException(
             $"bir2cir: a delegate construction states no function type under funcType/clrType/{key}")
-            : BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, bindingReferences, type));
+            : DelegateConstructorReference(bindingLocalTypes, bindingReferences, type);
 
     // This is solely the old array-initializer's own funcType -> own sty read.
     // It is not a general expression type inference or executable subtree walk.

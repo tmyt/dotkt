@@ -323,7 +323,7 @@ sealed partial class Emitter
                 var fnType = EmitExpr(init); var fn = _il.DeclareLocal(fnType); _il.Emit(OpCodes.Stloc, fn);
                 // The selected open Invoke and its stated application also own the stack signature.
                 // ParametersOf/ReturnTypeOf expose the substituted view for TypeBuilder owners.
-                var invoke = RequiredRef<MethodInfo>(e.InvokeRef, "an array initializer delegate");
+                var invoke = LinkDelegateInvoke(e.FuncType.OrDefault(), e.InvokeRef, e.LocalDelegateInvokeSlot, "an array initializer delegate");
                 var pType = ParametersOf(invoke).Single().ParameterType;
                 var rType = ReturnTypeOf(invoke);
                 _il.Emit(OpCodes.Ldloc, size); _il.Emit(OpCodes.Newarr, elem);
@@ -584,7 +584,7 @@ sealed partial class Emitter
                     : mb;
                 _il.Emit(OpCodes.Ldnull);
                 EmitMethod(_il, OpCodes.Ldftn, target);
-                EmitDelegateCtor(_il, e.DelegateCtorRef);
+                EmitDelegateCtor(_il, e.FuncType, ft, e.DelegateCtorRef, e.LocalDelegateCtorIndex);
                 return ft;
             }
             case CirBoundDelegate e:
@@ -611,8 +611,7 @@ sealed partial class Emitter
                 if (NeedsBoxToRef(recvT)) _il.Emit(OpCodes.Box, recvT);
                 if (e.Virtual.OrDefault()) { _il.Emit(OpCodes.Dup); EmitMethod(_il, OpCodes.Ldvirtftn, boundTarget); }
                 else EmitMethod(_il, OpCodes.Ldftn, boundTarget);
-                if (e.DelegateCtorRef.HasValue) EmitDelegateCtor(_il, e.DelegateCtorRef.Value);
-                else EmitConstructor(_il, OpCodes.Newobj, LocalDelegateConstructor(ft));
+                EmitDelegateCtor(_il, e.FuncType, ft, e.DelegateCtorRef, e.LocalDelegateCtorIndex);
                 return ft;
             }
             case CirBoundClrDelegate e:
@@ -633,7 +632,7 @@ sealed partial class Emitter
                 if (NeedsBoxToRef(recvTc)) _il.Emit(OpCodes.Box, recvTc);
                 if (e.Virtual.OrDefault()) { _il.Emit(OpCodes.Dup); EmitMethod(_il, OpCodes.Ldvirtftn, mi); }
                 else EmitMethod(_il, OpCodes.Ldftn, mi);
-                EmitDelegateCtor(_il, e.DelegateCtorRef);
+                EmitDelegateCtor(_il, e.FuncType, ft, e.DelegateCtorRef, e.LocalDelegateCtorIndex);
                 return ft;
             }
             case CirClrStaticDelegate e:
@@ -647,13 +646,13 @@ sealed partial class Emitter
                         e.TypeArgs.Value.Select(MapType).ToArray());
                 _il.Emit(OpCodes.Ldnull);
                 EmitMethod(_il, OpCodes.Ldftn, mi);
-                EmitDelegateCtor(_il, e.DelegateCtorRef);
+                EmitDelegateCtor(_il, e.FuncType, ft, e.DelegateCtorRef, e.LocalDelegateCtorIndex);
                 return ft;
             }
             case CirDelegateInvoke e:
             {
                 var ft = MapType(e.FuncType);
-                var invoke = RequiredRef<MethodInfo>(e.InvokeRef, "a function-type call");
+                var invoke = LinkDelegateInvoke(e.FuncType, e.InvokeRef, e.LocalDelegateInvokeSlot, "a function-type call");
                 EmitExpr(e.Recv);
                 // bir2cir has made every argument conversion explicit against the resolved Invoke contract.
                 foreach (var argument in e.Args) EmitExpr(argument);

@@ -82,6 +82,7 @@ static partial class ClrMemberResolution
             typeArg: false);
         if (physical is TypeNode.Fn fn) physical = BirTypeLowering.SelectedDelegateCarrier(fn, refs);
         if (physical is not TypeNode.Fqn named) return null;
+        if (refs.LocalCanonicalDelegate(named) != null) return named;
         var open = ResolveOwnerType(named, refs);
         return open != null && IsDelegate(open) ? named : null;
     }
@@ -93,15 +94,23 @@ static partial class ClrMemberResolution
     internal static TypeNode.Fn PhysicalFunctionShape(ReferenceMetadataIndex bindingReferences, TypeNode type, bool includeNominal = false)
     {
         if (type is TypeNode.Fn fn) return fn;
-        if (type is not TypeNode.Fqn named || ResolveOwnerType(named, refs: bindingReferences) is not Type owner
-            || !IsDelegate(owner)) return null;
-        var family = ClrDeclarationMatching.DelegateFamily(owner);
+        if (type is not TypeNode.Fqn named) return null;
+        var args = named.Args ?? Array.Empty<TypeNode>();
+        TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, args, []);
+        if (bindingReferences.LocalCanonicalDelegate(named) is { } local)
+        {
+            var selected = local.Methods.Value.Single();
+            var localFamily = ClrDeclarationMatching.IsVoidNode(selected.Ret)
+                ? "DotKt.Runtime.CompilerServices.KAction" : "DotKt.Runtime.CompilerServices.KFunc";
+            return new TypeNode.Fn(false, Close(selected.Ret),
+                selected.Params.Select(parameter => Close(parameter.Type)).ToArray(), null, localFamily);
+        }
+        if (ResolveOwnerType(named, refs: bindingReferences) is not Type owner || !IsDelegate(owner)) return null;
+        var family = ClrDeclarationMatching.CanonicalDelegateFamily(bindingReferences, owner);
         if (family == null && !includeNominal) return null;
         var invoke = owner.GetMethod("Invoke");
         if (invoke == null) return null;
-        var args = named.Args ?? Array.Empty<TypeNode>();
         var signature = bindingReferences.LinkMethodSignature(invoke, required: true);
-        TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, args, []);
         var ret = Close(signature.Return);
         return new TypeNode.Fn(false, ret,
             signature.Parameters.Select(Close).ToArray(), null, family);
@@ -215,6 +224,8 @@ static partial class ClrMemberResolution
     // substituted positionally, exactly as the constructed type would report it.
     static TypeNode SlotInvokeReturn(ReferenceMetadataIndex bindingReferences, TypeNode.Fqn slot)
     {
+        if (bindingReferences.LocalCanonicalDelegate(slot) is { } local)
+            return CloseDelegateArgumentSlot(local.Methods.Value.Single().Ret, slot.Args ?? [], []);
         var open = ResolveOwnerType(slot, refs: bindingReferences);
         if (open == null) return null;
         var invoke = open.GetMethods(BindingFlags.Public | BindingFlags.Instance)

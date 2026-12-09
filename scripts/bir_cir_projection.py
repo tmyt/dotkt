@@ -102,12 +102,19 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
             lines += [f"        return new {target}", "        {"]
             for name, field in shape["properties"].items():
                 if name == "k" and info.get("domain") == "cirExecutable": continue
+                if field.get("x-dotkt-local-delegate-link"):
+                    ref = field["x-dotkt-local-delegate-link"]
+                    owner = field["x-dotkt-local-delegate-owner"]
+                    lines += [f"            {name[0].upper() + name[1:]} = ProjectDelegateSlot(value.{ref}, value.{owner}),"]
+                    continue
                 if field.get("x-dotkt-cir-only"): continue
                 member = name[0].upper() + name[1:]
                 source_field = "value." + member
                 if name not in source["properties"]:
                     raise ValueError(f"Missing typed physical field {source_key}.{name}")
-                if target == "CirConstant" and name == "value":
+                if any(f.get("x-dotkt-local-delegate-link") == member for f in shape["properties"].values()):
+                    expression = f"ProjectExternalDelegateMember({source_field})"
+                elif target == "CirConstant" and name == "value":
                     expression = "ProjectExecutableLiteral(value.Value.IsNull ? new BirLiteral.NullLiteral() : Require(value.Value), Require(value.Type))"
                 elif target == "CirField" and name == "constant":
                     expression = "value.Constant.IsPresent ? OptionalField<AttributeArgument>.Of(AttributeProjection.Literal(value.Constant.IsNull ? new BirLiteral.NullLiteral() : value.Constant.Value, Require(value.Type))) : default"

@@ -337,11 +337,11 @@ Notes:
 - `fn` subsumes both plain and suspend function types; the H2 position metadata is just an `fn` with
   `suspend:true` in a param/return/field slot — no separate `sfunc:` token, no `BirTokenToMeta`.
   kotc BIR contains only that Kotlin function shape and MUST omit `clr`. During type lowering bir2cir
-  adds the CIR-only `clr` delegate-family field: `System.Action` for a void return and arity 0–16,
+  records the `clr` delegate family on the lowered shape: `System.Action` for a void return and arity 0–16,
   `System.Func` for a value return and arity 0–16, otherwise
   `DotKt.Runtime.CompilerServices.KAction`/`KFunc`. Arity includes an extension receiver.
-  Every `fn` reaching ilemit MUST carry this field; ilemit realizes that exact nominal delegate type
-  and never chooses a family from TypeBuilder state or assembly names.
+  A physical CIR slot carries the selected nominal CLR type, not an `fn`. Source metadata may still
+  carry `fn` without describing an emitted signature. ilemit never chooses the delegate family.
   The stdlib builds also receive CIR-only `kind:"delegate"` type declarations for the selected wide family.
   Such a declaration carries its exact arity-qualified CLR metadata name, type parameters and variance, `params`,
   and `ret`; ilemit maps that physical declaration to the conventional `MulticastDelegate` `.ctor`/`Invoke`
@@ -351,11 +351,11 @@ Notes:
   bir2cir copies the exact CLR constraint flags of a referenced classifier onto a C# 14 static-extension grouping
   and its implementation wrapper. These are physical CLR facts; kotc does not author them, and ilemit stamps them
   one-to-one alongside the descriptor's structured `constraints`.
-  In CIR, `newBoundDelegate` names its delegate type in `funcType`.
-  Its `delegateCtorRef` identifies an external constructor; without that
-  reference, the type must be a delegate declared in this compilation and
-  its own runtime-provided constructor is used. There is no external lookup
-  on this local path.
+  A CIR delegate construction names the applied delegate type in `funcType` and
+  selects exactly one constructor: `delegateCtorRef` for an external member or
+  `localDelegateCtorIndex` for a definition on that local type. Invoke likewise
+  selects either `invokeRef` or `localDelegateInvokeSlot` on the stated type.
+  Missing references do not select a local member.
   BIR `newClosure` is lowered to a `newBoundDelegate` whose receiver allocates the
   exact local closure constructor. The function pointer names the synthesized
   method definition on the same applied type; ilemit does not resolve `invoke`

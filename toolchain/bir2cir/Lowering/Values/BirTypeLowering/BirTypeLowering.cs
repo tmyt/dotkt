@@ -718,15 +718,15 @@ static partial class BirTypeLowering
             : new TypeNode.Fqn(lowered.Clr, args);
     }
 
-    internal static TypeNode.Fqn SelectedDelegateCarrier(TypeNode.Fn lowered, ReferenceMetadataIndex references,
-        IReadOnlySet<string> localWideDelegates = null)
+    internal static TypeNode.Fqn SelectedDelegateCarrier(TypeNode.Fn lowered, ReferenceMetadataIndex references)
     {
         if (lowered.Clr == null) return null;
         var args = DelegateTypeArguments(lowered);
         var name = args.Length == 0 ? lowered.Clr : lowered.Clr + "`" + args.Length;
         var wide = lowered.Clr is "DotKt.Runtime.CompilerServices.KAction" or "DotKt.Runtime.CompilerServices.KFunc";
         var applied = args.Length == 0 ? null : args;
-        if (wide && localWideDelegates?.Contains(name) == true) return new TypeNode.Fqn(name, applied);
+        var owner = new TypeNode.Fqn(name, applied);
+        if (wide && references.LocalCanonicalDelegate(owner) != null) return owner;
         var definition = references.CanonicalDelegateDefinition(name, wide)
             ?? throw new InvalidOperationException($"No selected canonical delegate '{name}'");
         return ReferenceMetadataIndex.ClrDefinitionType(definition) with {

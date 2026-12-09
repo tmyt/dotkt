@@ -94,7 +94,12 @@ sealed partial class Emitter
 
     void RecordMethodSignature(MethodBuilder declaration, CirMethod method, DeclaredSignatureSlot result, DeclaredSignatureSlot[] parameters)
     {
-        if (RememberOrderedDeclaration(declaration, method.Ret, method.Params) || result.HasModifiers || parameters.Any(slot => slot.HasModifiers))
+        // An open MethodBuilder keeps its declaration types even when the
+        // operand has an applied TypeSpec. AnchorMethod needs the declared
+        // slots to supply the substituted stack view without changing the
+        // open signature encoded in the MemberRef.
+        if (RememberOrderedDeclaration(declaration, method.Ret, method.Params) || declaration.DeclaringType.IsGenericType
+            || result.HasModifiers || parameters.Any(slot => slot.HasModifiers))
             _declaredMethodSignatures[declaration] = new(result, parameters);
     }
 
