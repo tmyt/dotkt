@@ -174,14 +174,20 @@ static partial class FBoundStarProjectionErasure
         var call = new BirCallStatic { Owner = new TypeNode.Fqn("Normalization"), Method = "provider",
             DeclarationId = "provider", Ret = logical, Args = Array.Empty<IBirExpression>() };
         var consumer = Method("consumer", logical, new BirReturn { Value = OptionalField<IBirExpression>.Of(call) });
-        var fallbackProvider = Method("fallbackProvider", logical,
+        var staticProvider = Method("staticProvider", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", physical)) });
-        fallbackProvider.DeclarationId = default;
-        var fallbackCall = new BirCallStatic { Owner = new TypeNode.Fqn("Normalization"),
-            CalleeOwner = new TypeNode.Fqn("Normalization"), Method = "fallbackProvider",
+        var staticCall = new BirCallStatic { Owner = new TypeNode.Fqn("Normalization"),
+            CalleeOwner = new TypeNode.Fqn("Normalization"), Method = "staticProvider",
+            DeclarationId = "staticProvider",
             Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>() };
-        var fallbackConsumer = Method("fallbackConsumer", logical,
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(fallbackCall) });
+        var staticConsumer = Method("staticConsumer", logical,
+            new BirReturn { Value = OptionalField<IBirExpression>.Of(staticCall) });
+        var importedOwner = new TypeNode.Fqn("Normalization") { Assembly = "Imported" };
+        var importedCall = new BirCallStatic { Owner = importedOwner, CalleeOwner = importedOwner,
+            Method = "staticProvider", DeclarationId = "staticProvider",
+            Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>() };
+        var importedConsumer = Method("importedConsumer", logical,
+            new BirReturn { Value = OptionalField<IBirExpression>.Of(importedCall) });
         var factoryType = new TypeNode.Fqn("Factory");
         var instanceProvider = Method("instanceProvider", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", physical)) });
@@ -211,7 +217,7 @@ static partial class FBoundStarProjectionErasure
         var factory = new BirClassDefinition { Name = "Factory", Kind = "class", Vis = "public",
             Methods = new[] { instanceProvider }, Interfaces = Array.Empty<TypeNode>() };
         var root = new BirFileDeclaration { FileClass = "Normalization", Types = new IBirTypeDeclaration[] { owner, factory },
-            Methods = new[] { consumer, provider, fallbackConsumer, fallbackProvider, instanceConsumer, arrays } };
+            Methods = new[] { consumer, provider, staticConsumer, staticProvider, importedConsumer, instanceConsumer, arrays } };
         var context = SourceSynthesisTestContext(root, refs);
         context.Owners["Box"].Needed = true;
         var state = new SourceRewriteState(context, (_, _) => null);
@@ -231,10 +237,12 @@ static partial class FBoundStarProjectionErasure
             && state.ProjectedType(firstRead)?.Name == "Box" && constructorLocal.Type.Value == physical,
             "local-function return filtering, semantic local projection, first-writer return fact or constructor locals changed");
         Require(call.Sty.Value == physical && call.Ret.Value == physical && consumer.Ret.Value == physical
-            && fallbackCall.Sty.Value == physical && fallbackCall.Ret.Value == physical && fallbackCall.DynRet.Value == physical
+            && staticCall.Sty.Value == physical && staticCall.Ret.Value == physical && staticCall.DynRet.Value == physical
             && instanceCall.Sty.Value == physical && instanceCall.Ret.Value == physical && instanceCall.DynRet.IsNull
-            && instanceConsumer.Ret.Value == physical && fallbackConsumer.Ret.Value == physical,
-            "declaration-ID/fallback return fixed point, mandatory sty or explicit-null dynRet preservation changed");
+            && instanceConsumer.Ret.Value == physical && staticConsumer.Ret.Value == physical,
+            "selected declaration return fixed point, mandatory sty or explicit-null dynRet preservation changed");
+        Require(importedCall.Ret.Value == logical && importedCall.DynRet.Value == logical,
+            "a static call with a selected external declaration took the return carrier of a local namesake");
         Require(array.Type.Value == physicalArray && element.Type.Value == physical && arrays.Ret.Value == physicalArray
             && element.Init.Value is BirCast { E.Value: BirArrayGet current } && ReferenceEquals(current, read)
             && state.ProjectedRead(read),

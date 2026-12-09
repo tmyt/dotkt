@@ -158,23 +158,15 @@ static partial class FBoundStarProjectionErasure
         {
             if (cells is { Count: > 0 }) ExistentialSharedCellAlignment.ApplyAll(roots, cells, localCarriers, state.References);
         }
-        var normalized = new NormalizedReturnBindings();
+        var normalized = new Dictionary<(string Owner, string Identity), TypeNode>();
         void Walk(BirGraphSlot slot)
         {
             var node = slot.Value;
             if (node is IBirExecutablePayload) return;
-            var (id, owner, member) = node switch {
-                BirCallStatic call => (call.DeclarationId.OrDefault(), call.CalleeOwner.OrDefault() as TypeNode.Fqn, call.Method.OrDefault()),
-                // Instance calls carry their selected declaration ID, not a
-                // calleeOwner fact. Do not recover one from ownerType/name.
-                BirCallInstance call => (call.DeclarationId.OrDefault(), (TypeNode.Fqn)null, call.Method.OrDefault()),
-                _ => (null, null, null),
-            };
-            TypeNode result = null;
-            if (id != null) normalized.ByDeclaration.TryGetValue(id, out result);
-            if (result == null && owner != null && member != null)
-                normalized.ByPhysicalMethod.TryGetValue(PhysicalMethodKey(owner.Name, member), out result);
-            if (result != null)
+            if (node is BirCallStatic { MemberRef.IsPresent: false } or BirCallInstance { MemberRef.IsPresent: false }
+                && node.DeclarationIdentityFact.OrDefault() is string id
+                && SourceSelectedOwner(node) is TypeNode.Fqn { DeclarationAssembly: null } owner
+                && normalized.TryGetValue((owner.Name, id), out var result))
             {
                 var semantic = SourceCarrierExpressionType(node);
                 // This pass publishes sty even if absent. Other result stamps
@@ -218,15 +210,12 @@ static partial class FBoundStarProjectionErasure
                 foreach (var method in methods)
                 {
                     if (!state.TakeNormalized(method) || !method.Body.HasValue || !method.Params.HasValue
-                        || !method.Name.HasValue || !method.Ret.HasValue
+                        || method.DeclarationId.OrDefault() is not string id || !method.Ret.HasValue
                         || !ContainsPhysicalExistential(method.Ret.Value, state.Owners, state.References)) continue;
-                    var table = method.DeclarationId.HasValue ? normalized.ByDeclaration : normalized.ByPhysicalMethod;
-                    var key = method.DeclarationId.OrDefault() ?? PhysicalMethodKey(owner, method.Name.Value);
-                    if (table.TryGetValue(key, out var prior) && prior != method.Ret.Value)
-                        throw new InvalidOperationException(method.DeclarationId.HasValue
-                            ? $"normalized declaration '{key}' has conflicting physical return carriers"
-                            : $"normalized method '{owner}.{method.Name.Value}' has conflicting physical return carriers");
-                    table[key] = method.Ret.Value;
+                    var key = (owner, id);
+                    if (normalized.TryGetValue(key, out var prior) && prior != method.Ret.Value)
+                        throw new InvalidOperationException($"normalized declaration '{owner}:{id}' has conflicting physical return carriers");
+                    normalized[key] = method.Ret.Value;
                     found = true;
                 }
             }

@@ -17,7 +17,6 @@ static partial class FBoundStarProjectionErasure
         node = BindProjectedArrayReadSource(node, state);
         node = BindProjectedArrayGenericCallSource(node, state);
         BindCarrierArgumentMergeSource(node, state);
-        node = BindCarrierPropertyResultSource(node, state);
         node = BindDeclarationCarrierResultSource(node, state);
         return BindInheritedStarMemberSource(node, state);
     }
@@ -93,20 +92,6 @@ static partial class FBoundStarProjectionErasure
         var semantic = node.ResultTypeStamp;
         return IsExistentialPhysicalCarrier(result, state.Owners, state.References) && semantic != null && result != semantic
             ? state.AlignExistential((IBirExpression)node, result, semantic) : node;
-    }
-
-    static BirGraphValue BindCarrierPropertyResultSource(BirGraphValue node, SourceRewriteState state)
-    {
-        if (node is not BirCallInstance call || !new SourceMemberUse(call).Property(out var property, out var accessor)
-            || accessor != "get" || call.OwnerType.OrDefault() is not TypeNode.Fqn owner
-            || state.Demand.Preparation.Bindings.SourceDefinitions.ContainsKey(owner.Name) || !state.References.HasDotKtOwner(owner.Name)
-            || !call.Sig.HasValue || !state.References.TrySelectedSourceMethodDeclaration(owner.Name, property, 0,
-                call.Sig.Value, call.ResultTypeStamp, owner.Args ?? Array.Empty<TypeNode>(), Array.Empty<BirTypeParameter>(),
-                Array.Empty<TypeNode>(), out var selected, accessor)) return node;
-        var result = SubstituteDeclarationTypeArguments(selected.PhysicalReturn, owner.Args ?? Array.Empty<TypeNode>(), Array.Empty<TypeNode>());
-        var semantic = call.ResultTypeStamp;
-        return IsExistentialPhysicalCarrier(result, state.Owners, state.References) && semantic != null && !result.Equals(semantic)
-            ? state.AlignExistential(call, result, semantic) : node;
     }
 
     static void BindCarrierArgumentMergeSource(BirGraphValue node, SourceRewriteState state)
