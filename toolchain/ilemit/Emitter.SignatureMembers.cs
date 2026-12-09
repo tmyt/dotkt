@@ -347,13 +347,13 @@ sealed partial class Emitter
     void EmitField(ILGenerator il, OpCode opcode, FieldInfo field)
     {
         AuditExternal(field, "a field operand");
-        il.Emit(opcode, PersistableField(field));
+        EmitFieldInstruction(il, opcode, PersistableField(field));
     }
 
     void EmitOpenFieldToken(FieldInfo field)
     {
         AuditExternal(field, "a field definition operand");
-        _il.Emit(OpCodes.Ldtoken,
+        EmitFieldInstruction(_il, OpCodes.Ldtoken,
             new SignatureField(new PersistableMemberOwnerType(field.DeclaringType), field));
     }
 

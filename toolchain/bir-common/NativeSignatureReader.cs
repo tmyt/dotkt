@@ -253,6 +253,18 @@ public sealed class NativeSignatureReader
 
     public TypeNode ExactField(FieldInfo field)
     {
+        try { return ReadExactField(field); }
+        catch (UnrepresentableArrayShape ex) { throw new InvalidDataException(ex.Message, ex); }
+    }
+
+    public TypeNode? TryExactField(FieldInfo field)
+    {
+        try { return ReadExactField(field); }
+        catch (UnrepresentableArrayShape) { return null; }
+    }
+
+    TypeNode ReadExactField(FieldInfo field)
+    {
         var key = (field.Module.FullyQualifiedName, field.Module.ModuleVersionId, field.MetadataToken);
         if (_fields.TryGetValue(key, out var cached)) return cached;
         using var stream = File.OpenRead(key.FullyQualifiedName);

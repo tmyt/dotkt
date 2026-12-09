@@ -167,11 +167,12 @@ for fault in missing wrong-owner; do
     fi
     grep -Fq "$expected" "$OUT/static-$fault.log" || { tail -8 "$OUT/static-$fault.log"; exit 1; }
 done
+ordered_fields="$OUT/signatures/OrderedFieldRows.dll"
 dotnet run --project "$signature_project" -c Release --no-build -- consumer \
-    "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json"
+    "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json" "$ordered_fields"
 dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureConsumer \
-    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/ref/SignatureEmission.dll")" \
-    --runtime-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/SignatureEmission.dll")" \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/ref/SignatureEmission.dll" "$ordered_fields")" \
+    --runtime-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/SignatureEmission.dll" "$ordered_fields")" \
     "$OUT/signatures-consumer.cir.json"
 dotnet run --project "$signature_project" -c Release --no-build -- verify-consumer \
     "$OUT/signatures/SignatureConsumer.dll" "$OUT/signatures/SignatureEmission.dll"

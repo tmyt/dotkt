@@ -12,6 +12,8 @@ sealed partial class Emitter
     readonly Dictionary<MethodBase, OrderedMethodShape> _orderedDeclarations = new();
     readonly List<(MethodBase Declaration, OrderedMethodShape Shape, Func<PEReader, MetadataReader, int> Token)> _orderedOperands = [];
     readonly Dictionary<ConstructorInfo, (MethodBase Declaration, OrderedMethodShape Shape)> _orderedAttributeConstructors = new();
+    readonly Dictionary<(Module Module, int Token), TypeNode> _orderedFieldDeclarations = new();
+    readonly List<(TypeNode Shape, Func<PEReader, MetadataReader, int> Token)> _orderedFieldOperands = [];
 
     readonly record struct MethodImplSite(TypeBuilder Owner, MethodInfo Body, MethodInfo Target, MethodInfo Definition, TypeNode[] OwnerArguments);
     readonly List<MethodImplSite> _methodImpls = [];
@@ -140,29 +142,52 @@ sealed partial class Emitter
         _orderedOperands.Add((definition, shape, (pe, metadata) => {
             if (source == null) return method is ConstructorInfo ctor
                 ? _mod.GetMethodMetadataToken(ctor) : _mod.GetMethodMetadataToken((MethodInfo)method);
-            // The generator has fixed up this exact instruction. Its table
-            // token, not a fresh ModuleBuilder request, identifies the use.
-            var handle = (MethodDefinitionHandle)MetadataTokens.Handle(source.MetadataToken);
-            var reader = pe.GetMethodBody(metadata.GetMethodDefinition(handle).RelativeVirtualAddress).GetILReader();
-            var value = unchecked((ushort)opcode.Value);
-            if (start < 0 || start + opcode.Size + sizeof(int) > reader.Length)
-                throw new InvalidOperationException("ilemit: ordered signature instruction moved after allocation");
-            reader.Offset = start;
-            if (reader.ReadByte() != (opcode.Size == 1 ? (byte)value : (byte)(value >> 8))
-                || opcode.Size == 2 && reader.ReadByte() != (byte)value)
-                throw new InvalidOperationException("ilemit: ordered signature instruction moved after allocation");
-            return reader.ReadInt32();
+            return InstructionToken(source, opcode, start, pe, metadata);
         }));
+    }
+
+    void EmitFieldInstruction(ILGenerator il, OpCode opcode, FieldInfo target)
+    {
+        var start = il.ILOffset;
+        il.Emit(opcode, target);
+        if (_orderedFieldDeclarations.Count == 0 || il.ILOffset == start || target is not SignatureField view) return;
+        var definition = FieldDeclaration(view.Declaration);
+        if (!_orderedFieldDeclarations.TryGetValue((definition.Module, definition.MetadataToken), out var shape)) return;
+        var source = il == _il ? _sourceMethod : null;
+        if (source == null) throw new InvalidOperationException("ilemit: no body owns the selected field operand");
+        _orderedFieldOperands.Add((shape, (pe, metadata) => InstructionToken(source, opcode, start, pe, metadata)));
+    }
+
+    static int InstructionToken(MethodBase source, OpCode opcode, int start, PEReader pe, MetadataReader metadata)
+    {
+        // Read the token PAB fixed up on the selected instruction.
+        var handle = (MethodDefinitionHandle)MetadataTokens.Handle(source.MetadataToken);
+        var reader = pe.GetMethodBody(metadata.GetMethodDefinition(handle).RelativeVirtualAddress).GetILReader();
+        var value = unchecked((ushort)opcode.Value);
+        if (start < 0 || start + opcode.Size + sizeof(int) > reader.Length)
+            throw new InvalidOperationException("ilemit: ordered signature instruction moved after allocation");
+        reader.Offset = start;
+        if (reader.ReadByte() != (opcode.Size == 1 ? (byte)value : (byte)(value >> 8))
+            || opcode.Size == 2 && reader.ReadByte() != (byte)value)
+            throw new InvalidOperationException("ilemit: ordered signature instruction moved after allocation");
+        return reader.ReadInt32();
     }
 
     Action<byte[]> PrepareOrderedSignatures(MetadataBuilder metadata)
     {
-        var signatures = new OrderedMethodSignatures();
+        var signatures = new OrderedSignatureBlobs();
         foreach (var (declaration, shape) in _orderedDeclarations)
             if (declaration is MethodBuilder or ConstructorBuilder)
                 signatures.Add(metadata.GetOrAddBlob(EncodeSignature(metadata, declaration, shape)), (_, _) => declaration.MetadataToken);
         foreach (var (declaration, shape, token) in _orderedOperands)
             signatures.Add(metadata.GetOrAddBlob(EncodeSignature(metadata, declaration, shape)), token);
+        foreach (var (shape, token) in _orderedFieldOperands)
+        {
+            var field = new BlobBuilder();
+            field.WriteByte((byte)SignatureKind.Field);
+            EncodeType(metadata, field, shape, ExternalSignatureTypeDefinition);
+            signatures.Add(metadata.GetOrAddBlob(field), token);
+        }
         foreach (var (constructor, (declaration, shape)) in _orderedAttributeConstructors)
         {
             // PAB has already written the CustomAttribute rows using this
