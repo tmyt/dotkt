@@ -92,40 +92,44 @@ static partial class ClrMemberResolution
         return (selected, ClrDeclarationMatching.MethodForNativeKey(refs, selected, 0, !isStatic, key, declaredOnly: true));
     }
 
+    static (Type Open, MethodInfo Accessor) SelectedReferencedEventAccessor(ReferenceMetadataIndex refs, TypeNode owner,
+        bool isStatic, string key, string eventId, string role)
+    {
+        if (key != null && eventId == null) return SelectedEventAccessor(refs, owner, isStatic, key);
+        if (key == null && eventId != null && owner is TypeNode.Fqn { KotlinAssembly: not null } publisher)
+        {
+            var method = refs.ReadPublishedMethodDefinition(publisher, ClrEventImplBinding.EventAccessorIdentity(eventId, role));
+            if (method.IsStatic != isStatic)
+                throw new InvalidOperationException($"bir2cir: the published event accessor '{method}' has the wrong dispatch kind");
+            return (method.DeclaringType, method);
+        }
+        throw new InvalidOperationException("bir2cir: referenced event requires exactly one selected accessor");
+    }
+
     static NativeStorageSelection SelectNativeEventStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
-        TypeNode owner, string name, bool isStatic, bool add, TypeNode selectedOwner, string key)
+        TypeNode owner, string name, bool isStatic, TypeNode selectedOwner, string key, string eventId, string role)
     {
         if (owner is not TypeNode.Fqn ownerFqn)
             throw new InvalidOperationException($"bir2cir: clrEvent owner is not a .NET FQN slot ({TypeNode.ToJson(owner)})");
-        if (ownerFqn.DeclarationAssembly == null && bindingLocalTypes.Contains(ownerFqn.Name))
-            throw new InvalidOperationException($"bir2cir: local clrEvent '{ownerFqn.Name}' reached final member resolution without an exact accessor binding");
+        if (key == null && eventId == null)
+            throw new InvalidOperationException($"bir2cir: event '{ownerFqn.Name}.{name}' reached final member resolution without a selected accessor");
+        var (declaring, method) = SelectedReferencedEventAccessor(bindingReferences, selectedOwner, isStatic, key, eventId, role);
         var open = ResolveOwnerType(ownerFqn, refs: bindingReferences) ?? throw new InvalidOperationException(
             $"bir2cir: clrEvent owner '{ownerFqn.Name}' does not resolve to a .NET type");
-        if (key != null)
+        // An existential receiver may dispatch through a different MethodDef.
+        // Its slot implements the selected declaration, not a same-name event.
+        if (bindingReferences.IsExistentialPhysicalOwner(ownerFqn))
         {
-            var (declaring, method) = SelectedEventAccessor(bindingReferences, selectedOwner, isStatic, key);
-            // The receiver's existential ABI may use another MethodDef. It
-            // implements the selected declaration, not an EventDef with the
-            // same name on the erased receiver.
-            if (bindingReferences.IsExistentialPhysicalOwner(ownerFqn))
-            {
-                if (!bindingReferences.TryProjectedMethodSlot(ownerFqn, method, out var slotOwner, out var slot))
-                    throw new InvalidOperationException($"bir2cir: selected event accessor has no projection on '{ownerFqn.Name}'");
-                var projected = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, slot,
-                    MemberRefNode.Kinds.EventAccessor, slot.DeclaringType, slotOwner.Args);
-                return new(ExactDeclaringOwner(projected), null, projected.Name, projected, Dispatch(slot, open, false), Write: true);
-            }
-            var exact = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, method,
-                MemberRefNode.Kinds.EventAccessor, declaring, ((TypeNode.Fqn)selectedOwner).Args);
-            return new(NativeAccessorReceiver(open, method, ownerFqn, exact), null, exact.Name, exact,
-                isStatic ? null : Dispatch(method, open, false), Write: true);
+            if (!bindingReferences.TryProjectedMethodSlot(ownerFqn, method, out var slotOwner, out var slot))
+                throw new InvalidOperationException($"bir2cir: selected event accessor has no projection on '{ownerFqn.Name}'");
+            var projected = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, slot,
+                MemberRefNode.Kinds.EventAccessor, slot.DeclaringType, slotOwner.Args);
+            return new(ExactDeclaringOwner(projected), null, projected.Name, projected, Dispatch(slot, open, false), Write: true);
         }
-        var flags = BindingFlags.Public | BindingFlags.FlattenHierarchy | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        var accessor = FindEventAccessor(open, name, add, flags) ?? throw new InvalidOperationException(
-            $"bir2cir: no event '{name}' on .NET type '{open}' (clrEvent{(add ? "Add" : "Remove")})");
-        var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor, MemberRefNode.Kinds.EventAccessor, open, ownerFqn.Args);
-        return new(NativeAccessorReceiver(open, accessor, ownerFqn, reference), null, reference.Name, reference,
-            isStatic ? null : Dispatch(accessor, open, false), Write: true);
+        var exact = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, method,
+            MemberRefNode.Kinds.EventAccessor, declaring, ((TypeNode.Fqn)selectedOwner).Args);
+        return new(NativeAccessorReceiver(open, method, ownerFqn, exact), null, exact.Name, exact,
+            isStatic ? null : Dispatch(method, open, false), Write: true);
     }
 
     // UnsafeAccessor binds a field on its declaring TypeDef, unlike ordinary inherited
@@ -267,82 +271,34 @@ static partial class ClrMemberResolution
             ? ExactDeclaringOwner(reference)
             : receiver;
 
-    // ---- events --------------------------------------------------------------------------------
-
-
-    // The authoritative add/remove accessor for `name`: own (including inherited class events), else the implemented
-    // or base interfaces. A class's private explicit MethodImpl body is intentionally not surfaced as an EventInfo,
-    // but its public interface declaration is the callable slot; resolving that declaration makes a subscription call
-    // the existing body instead of inventing a second event store. Reflection also excludes base-interface EventInfo
-    // rows, so class and interface owners share this fallback. Own declarations win; a surviving interface collision
-    // is a hard ambiguity, never a first-pick.
-    static MethodInfo FindEventAccessor(Type open, string name, bool add, BindingFlags flags, bool allowNonPublic = false)
-    {
-        MethodInfo Accessor(Type type, bool declaredOnly)
-        {
-            try
-            {
-                var ev = type.GetEvent(name,
-                    declaredOnly ? flags | BindingFlags.DeclaredOnly : flags);
-                var method = add
-                    ? ev?.GetAddMethod(nonPublic: true)
-                    : ev?.GetRemoveMethod(nonPublic: true);
-                return method != null && (allowNonPublic || IsPublicOrProtected(method)) ? method : null;
-            }
-            catch { return null; }
-        }
-
-        var own = Accessor(open, declaredOnly: false);
-        if (own != null) return own;
-        if ((flags & BindingFlags.Instance) == 0) return null;
-        List<MethodInfo> hits;
-        try
-        {
-            hits = ClrDeclarationMatching.MostDerived(ClrDeclarationMatching.SafeInterfaces(open).Select(type => Accessor(type, declaredOnly: true))
-                .Where(method => method != null)
-                .GroupBy(method => (method.Module, method.MetadataToken)).Select(group => group.First()).ToList());
-        }
-        catch { return null; }
-        return hits.Count == 0 ? null : UniqueAccessor(hits, open, (add ? "add_" : "remove_") + name);
-    }
-
     // Retained event callbacks are physical callers outside the source declaration's lexical family. Resolve a
     // restricted referenced accessor through Event/MethodSemantics, then use the ordinary member-call path before
     // UnsafeAccessorLowering. No target is widened and ilemit need not infer visibility or event semantics.
     sealed record RestrictedEventDispatch(MemberRefNode Reference, bool Virtual, string Visibility);
-    static RestrictedEventDispatch RestrictedEventPlan(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
-        string name, bool add, bool isStatic, TypeNode selectedOwner, string key)
+    static RestrictedEventDispatch RestrictedEventPlan(ReferenceMetadataIndex refs, bool isStatic, TypeNode selectedOwner,
+        string key, string eventId, string role)
     {
-        Type declaration;
-        MethodInfo accessor;
-        if (key != null)
-            (declaration, accessor) = SelectedEventAccessor(refs, selectedOwner, isStatic, key);
-        else
-        {
-            declaration = ResolveOwnerType(owner, refs);
-            if (declaration == null) return null;
-            var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy
-                | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-            accessor = FindEventAccessor(declaration, name, add, flags, allowNonPublic: true);
-        }
-        if (accessor == null || !(accessor.IsPrivate || accessor.IsFamily || accessor.IsFamilyOrAssembly || accessor.IsAssembly)) return null;
+        if (key == null && eventId == null) return null;
+        var (declaration, accessor) = SelectedReferencedEventAccessor(refs, selectedOwner, isStatic, key, eventId, role);
+        if (!(accessor.IsPrivate || accessor.IsFamily || accessor.IsFamilyOrAssembly || accessor.IsAssembly)) return null;
         var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor, MemberRefNode.Kinds.EventAccessor,
-            declaration, key != null ? ((TypeNode.Fqn)selectedOwner).Args : owner.Args);
+            declaration, ((TypeNode.Fqn)selectedOwner).Args);
         return new(reference, accessor.IsVirtual,
             accessor.IsPrivate ? "private" : accessor.IsAssembly ? "internal" : "protected");
     }
 
     internal static BirGraphValue RestrictedEventCall(BirEventAdd node, ReferenceMetadataIndex refs)
-        => RestrictedEventSourceCall(refs, node.Type.OrDefault(), node.Event.OrDefault(), true,
-            node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault());
+        => RestrictedEventSourceCall(refs,
+            node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(),
+            node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "add");
     internal static BirGraphValue RestrictedEventCall(BirEventRemove node, ReferenceMetadataIndex refs)
-        => RestrictedEventSourceCall(refs, node.Type.OrDefault(), node.Event.OrDefault(), false,
-            node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault());
-    static BirGraphValue RestrictedEventSourceCall(ReferenceMetadataIndex refs, TypeNode type, string name,
-        bool add, bool isStatic, IBirExpression receiver, IBirExpression handler, TypeNode selectedOwner, string key)
+        => RestrictedEventSourceCall(refs,
+            node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(),
+            node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "remove");
+    static BirGraphValue RestrictedEventSourceCall(ReferenceMetadataIndex refs, bool isStatic,
+        IBirExpression receiver, IBirExpression handler, TypeNode selectedOwner, string key, string eventId, string role)
     {
-        if (type is not TypeNode.Fqn owner) return null;
-        var plan = RestrictedEventPlan(refs, owner, name, add, isStatic, selectedOwner, key);
+        var plan = RestrictedEventPlan(refs, isStatic, selectedOwner, key, eventId, role);
         if (plan == null) return null;
         var reference = plan.Reference;
         var declaring = ExactDeclaringOwner(reference);

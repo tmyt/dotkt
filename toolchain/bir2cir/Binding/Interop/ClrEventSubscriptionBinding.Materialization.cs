@@ -111,6 +111,8 @@ static partial class ClrEventSubscriptionBinding
             TypeNode selectedOwner = null;
             if (binding != null)
                 selectedOwner = ClrEventImplBinding.ApplySelectedEventOwner(owner, binding);
+            else if (read.EventDeclarationId.HasValue && owner is TypeNode.Fqn { KotlinAssembly: not null })
+                selectedOwner = owner; // Keep the publisher's constructed declaring owner for the selected accessor.
             var id = next++;
             var receiverLocal = $"__clrEventReceiver{id}";
             var free = selectedOwner == null ? FreeVariables(owner, handler) : FreeVariables(owner, handler, selectedOwner);
@@ -139,11 +141,13 @@ static partial class ClrEventSubscriptionBinding
                 }
                 IBirExpression operation = add
                     ? new BirEventAdd { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,
+                        EventDeclarationId = read.EventDeclarationId,
                         NativeMethodKey = binding?.AddKey ?? default, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                         Static = isStatic, Handler = new BirLocal { Name = "handler", Sty = Copy(handler) }, HandlerExact = true,
                         Recv = isStatic ? default : OptionalField<IBirExpression>.Of(receiver),
                         MemberVisibility = read.MemberVisibility.HasValue ? read.MemberVisibility : default }
                     : new BirEventRemove { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,
+                        EventDeclarationId = read.EventDeclarationId,
                         NativeMethodKey = binding?.RemoveKey ?? default, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                         Static = isStatic, Handler = new BirLocal { Name = "handler", Sty = Copy(handler) }, HandlerExact = true,
                         Recv = isStatic ? default : OptionalField<IBirExpression>.Of(receiver),

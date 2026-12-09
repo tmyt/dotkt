@@ -213,7 +213,7 @@ static partial class FBoundStarProjectionErasure
             // carrier. Its declaring MethodDef remains on the original head.
             // Close the dispatch source before stars become ordinary object arguments.
             if (field == "type"
-                && node is (BirEventAdd { NativeMethodKey.HasValue: true } or BirEventRemove { NativeMethodKey.HasValue: true })
+                && node is (BirEventAdd { NativeDeclaringOwner.HasValue: true } or BirEventRemove { NativeDeclaringOwner.HasValue: true })
                 && type is TypeNode.Fqn { Args: { } eventArguments } eventOwner && eventArguments.Any(IsExistentialArgument)
                 && state.References.TryReferenceExistentialCarrier(eventOwner, out var carrier))
                 return carrier;

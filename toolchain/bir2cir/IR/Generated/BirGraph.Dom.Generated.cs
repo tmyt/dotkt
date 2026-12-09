@@ -2929,6 +2929,7 @@ internal static class BirGraphDom
                 case "eventDeclarationId": break;
                 case "handlerType": break;
                 case "modality": break;
+                case "classOverrideEventDeclarationId": break;
                 case "classOverrideOwner": break;
                 case "policyField": break;
                 case "eventRaiseDeclarationId": break;
@@ -2947,6 +2948,7 @@ internal static class BirGraphDom
             EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             HandlerType = Field<TypeNode>(fields, "handlerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Modality = Field<string>(fields, "modality", value => value!.GetValue<string>()),
+            ClassOverrideEventDeclarationId = Field<string>(fields, "classOverrideEventDeclarationId", value => value!.GetValue<string>()),
             ClassOverrideOwner = Field<TypeNode>(fields, "classOverrideOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             PolicyField = Field<string>(fields, "policyField", value => value!.GetValue<string>()),
             EventRaiseDeclarationId = Field<string>(fields, "eventRaiseDeclarationId", value => value!.GetValue<string>()),
@@ -2965,6 +2967,8 @@ internal static class BirGraphDom
             {
                 case "name": break;
                 case "propertyAssociation": break;
+                case "eventDeclarationId": break;
+                case "targetEventDeclarationId": break;
                 case "ownerType": break;
                 case "recv": break;
                 case "nativeEvent": break;
@@ -2974,6 +2978,8 @@ internal static class BirGraphDom
         {
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
+            TargetEventDeclarationId = Field<string>(fields, "targetEventDeclarationId", value => value!.GetValue<string>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
@@ -2988,13 +2994,13 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "clrEventAccessor") throw new FormatException(); break;
                 case "kind": break;
-                case "event": break;
+                case "eventDeclarationId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirClrEventAccessor at {source.GetPath()}");
             }
         return new BirClrEventAccessor
         {
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
-            Event = Field<string>(fields, "event", value => value!.GetValue<string>()),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
         };
     }
 
@@ -3266,6 +3272,7 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "clrEventGet") throw new FormatException(); break;
+                case "eventDeclarationId": break;
                 case "nativeEvent": break;
                 case "companionCall": break;
                 case "type": break;
@@ -3282,6 +3289,7 @@ internal static class BirGraphDom
             }
         return new BirEventGet
         {
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -5240,6 +5248,7 @@ internal static class BirGraphDom
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
+                case "eventDeclarationId": break;
                 case "nativeMethodKey": break;
                 case "nativeDeclaringOwner": break;
                 case "event": break;
@@ -5264,6 +5273,7 @@ internal static class BirGraphDom
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             NativeDeclaringOwner = Field<TypeNode>(fields, "nativeDeclaringOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Event = Field<string>(fields, "event", value => value!.GetValue<string>()),
@@ -5294,6 +5304,7 @@ internal static class BirGraphDom
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
+                case "eventDeclarationId": break;
                 case "nativeMethodKey": break;
                 case "nativeDeclaringOwner": break;
                 case "event": break;
@@ -5318,6 +5329,7 @@ internal static class BirGraphDom
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             NativeDeclaringOwner = Field<TypeNode>(fields, "nativeDeclaringOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Event = Field<string>(fields, "event", value => value!.GetValue<string>()),

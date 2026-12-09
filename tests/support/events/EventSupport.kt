@@ -27,10 +27,21 @@ class NominalLocalSource {
     fun fire(value: Int) { Changed(value) }
 }
 
+inline fun <R> NominalLocalSource.withInlineHandle(block: (ClrEvent<System.Action1<Int>>) -> R): R = block(Changed)
+
+inline fun NominalLocalSource.inlineFire(value: () -> Int) { Changed(value()) }
+
+fun nominalHandle(
+    source: NominalLocalSource,
+    handle: ClrEvent<System.Action1<Int>> = source.Changed,
+): ClrEvent<System.Action1<Int>> = handle
+
 class GenericSource<A, B> {
     val Changed: ClrEvent<(B) -> Unit> by clrEvent()
     fun fire(value: B) { Changed(value) }
 }
+
+inline fun <B, R> GenericSource<*, B>.withProjectedHandle(block: (ClrEvent<(B) -> Unit>) -> R): R = block(Changed)
 
 class ReorderedSource<A, B>(private val source: GenericSource<B, A>) {
     fun handle(): ClrEvent<(A) -> Unit> = source.Changed

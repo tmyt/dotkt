@@ -14,7 +14,7 @@ using DotKt.Cir;
 //
 // kotc emits a per-event `clrEventBacking{name, handlerType}` directive (the handler as a
 // Kotlin function or nominal handler type) in the type's `clrEvents` array, plus three synthesized accessor methods add_/remove_/raise_<E>
-// whose bodies are tagged `clrEventAccessor{kind,event}`. Imported override edges carry the event's selected
+// whose bodies are tagged `clrEventAccessor{kind,eventDeclarationId}`. Imported override edges carry the event's selected
 // add/remove MethodDefs and its declaring application. This pass reads their exact EventDef and
 // resolves the concrete delegate `D` (the selected event's EventHandlerType, or the physical delegate selected from the
 // handler fn for a new event) and:
@@ -88,7 +88,7 @@ static partial class ClrEventImplBinding
             FakeOverride = true, EventProperty = true,
         };
         BirFunctionDeclaration Accessor(string kind, OptionalField<TypeNode> previous) => new() {
-            Name = kind, Body = new IBirStatement[] { new BirClrEventAccessor { Kind = kind, Event = "Changed" } },
+            Name = kind, Body = new IBirStatement[] { new BirClrEventAccessor { Kind = kind, EventDeclarationId = "event-source" } },
             Params = new[] { new BirParameter { Name = "handler", Type = handler, KotlinType = previous } },
         };
         var methods = new[] { Getter("Changed.日本", "decl"), Getter("Forwarded", "forward"),
@@ -144,17 +144,6 @@ static partial class ClrEventImplBinding
             throw new InvalidOperationException("Typed event facts changed absent/null metadata at the codec boundary");
         Console.WriteLine("[event source facts] self-test OK (declared/forwarded/inherited association, source frame, first writer, typed leaf codec)");
     }
-
-    sealed record LocalEventBinding(
-        TypeNode DelegateType,
-        TypeNode.Fqn AccessorOwner,
-        BirFunctionDeclaration Add,
-        BirFunctionDeclaration Remove);
-
-    // Select the kotc-synthesized shell by its semantic marker, never a user overload that merely shares `add_E`.
-    static bool IsEventAccessor(string actualName, string expectedName, int statements,
-        string marker, string actualKind, string expectedKind) => actualName == expectedName
-        && statements == 1 && marker == "clrEventAccessor" && actualKind == expectedKind;
 
     internal static TypeNode.Fqn ApplySelectedEventOwner(TypeNode owner, BirNativeEventBinding binding)
     {

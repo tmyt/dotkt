@@ -1366,8 +1366,12 @@ class V:
                         self.err(f, p, "nativeEvent is a BIR-only event binding")
                     self.native_event_binding(f, p, val)
                     continue
-                if key == "eventDeclarationId":
-                    if (not f.endswith(".bir.json") or o.get("k") not in ("clrEventBacking", "clrEventRaise")
+                if key in ("eventDeclarationId", "targetEventDeclarationId", "classOverrideEventDeclarationId"):
+                    forwarder = key != "classOverrideEventDeclarationId" and "/clrEventForwarders[" in path and set(
+                        _definitions["birClrEventForwarder"]["required"]) <= set(o)
+                    event = (key == "eventDeclarationId" and o.get("k") in ("clrEventAccessor", "clrEventBacking", "clrEventGet", "clrEventRaise")
+                             or key == "classOverrideEventDeclarationId" and o.get("k") == "clrEventBacking")
+                    if (not f.endswith(".bir.json") or not (event or forwarder)
                             or not isinstance(val, str) or not val):
                         self.err(f, p, "eventDeclarationId must select a Kotlin event declaration in BIR")
                     continue

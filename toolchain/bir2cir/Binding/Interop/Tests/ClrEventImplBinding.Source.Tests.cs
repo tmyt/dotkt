@@ -38,10 +38,10 @@ static partial class ClrEventImplBinding
                     || !function.Args.SequenceEqual(expected.Append(text)) || !resultParameters.SequenceEqual(expected))
                     throw new InvalidOperationException("Value-returning event delegate shape lost receiver or result type");
             }
-            BirFunctionDeclaration Accessor(string kind, TypeNode sourceHandler) => new() {
+            BirFunctionDeclaration Accessor(string kind, TypeNode sourceHandler, string eventId) => new() {
                 Name = kind + "_Changed", Params = kind == "raise" ? Array.Empty<BirParameter>()
                     : new[] { new BirParameter { Name = "value", Type = sourceHandler, KotlinType = sourceHandler } },
-                Body = new IBirStatement[] { new BirClrEventAccessor { Kind = kind, Event = "Changed" } },
+                Body = new IBirStatement[] { new BirClrEventAccessor { Kind = kind, EventDeclarationId = eventId } },
                 Overrides = Array.Empty<BirOverride>(),
             };
             BirClassDefinition Owner(string name, TypeNode sourceHandler, string modality = "open") => new() {
@@ -49,10 +49,12 @@ static partial class ClrEventImplBinding
                 ClrEvents = new[] { new BirClrEventBacking { K = "clrEventBacking", Name = "Changed",
                     HandlerType = sourceHandler, Modality = modality, PropertyAssociation = "property",
                     EventDeclarationId = name + "-event" } },
-                Methods = new[] { Accessor("add", sourceHandler), Accessor("remove", sourceHandler), Accessor("raise", sourceHandler),
+                Methods = new[] { Accessor("add", sourceHandler, name + "-event"), Accessor("remove", sourceHandler, name + "-event"),
+                    Accessor("raise", sourceHandler, name + "-event"),
                     new BirFunctionDeclaration { Name = "getChanged", PropertyAssociation = "property", PropertyAccessor = "get", Virtual = true } },
             };
             var sourceBase = Owner("LocalBase", handler);
+            sourceBase.ClrEvents.Value[0].Name = "BaseDisplayLabel";
             var baseAdd = sourceBase.Methods.Value[0];
             baseAdd.Params.Value[0].FunctionSignatureType = handler;
             var unrelated = new BirFunctionDeclaration { Name = "add_Changed", Params = new[] { new BirParameter { Type = text } },
@@ -61,6 +63,7 @@ static partial class ClrEventImplBinding
             var baseFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sourceBase } };
             var localDerived = Owner("LocalDerived", new TypeNode.Fqn("kotlin.Nothing"), "final");
             localDerived.ClrEvents.Value[0].ClassOverrideOwner = new TypeNode.Fqn("LocalBase", new TypeNode[] { text });
+            localDerived.ClrEvents.Value[0].ClassOverrideEventDeclarationId = "LocalBase-event";
             var derivedAdd = localDerived.Methods.Value[0];
             var existingParameter = derivedAdd.Params.Value[0];
             var existingField = new BirFieldDeclaration { Name = "existing", Type = text };
@@ -91,8 +94,8 @@ static partial class ClrEventImplBinding
                     reader, MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff));
                 return new BirNativeEventBinding { AddKey = Key(@event.GetAddMethod()), RemoveKey = Key(@event.GetRemoveMethod()) };
             }
-            var forwardAdd = Accessor("add", handler);
-            var forwardRemove = Accessor("remove", handler);
+            var forwardAdd = Accessor("add", handler, "forwarded-event");
+            var forwardRemove = Accessor("remove", handler, "forwarded-event");
             foreach (var method in new[] { forwardAdd, forwardRemove }) {
                 method.Name = method.Name.Value.Replace("Changed", "PropertyChanged");
                 method.Overrides = new[] { new BirOverride { Owner = interfaceOwner, Member = "DisplayOnly", Arity = 1,
@@ -101,7 +104,7 @@ static partial class ClrEventImplBinding
             var receiver = new BirLocal { Name = "receiver", Sty = interfaceOwner };
             var forwarding = new BirClassDefinition { Name = "Forwarding", Kind = "class",
                 ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "PropertyChanged", OwnerType = interfaceOwner,
-                    Recv = receiver, NativeEvent = selectedEvent } },
+                    Recv = receiver, NativeEvent = selectedEvent, EventDeclarationId = "forwarded-event" } },
                 Methods = new[] { forwardAdd, forwardRemove },
             };
             var owners = new IBirTypeDeclaration[] { localDerived, nativeDerived, staticOwner, forwarding };
@@ -153,7 +156,7 @@ static partial class ClrEventImplBinding
                 || forwardRemove.Body.Value.Single() is not BirExpressionStatement { Expr.Value: BirEventRemove remove }
                 || ReferenceEquals(add.Recv.Value, remove.Recv.Value) || !remove.HandlerExact.Value)
                 throw new InvalidOperationException("Typed delegated event forwarding lost exact handlers or independent receiver occurrences");
-            if (!locals.TryGetSource(new TypeNode.Fqn("LocalBase"), "Changed", out var recipe)
+            if (!locals.TryGetSource(new TypeNode.Fqn("LocalBase"), "LocalBase-event", out var recipe)
                 || recipe.Add.Params.Value[0].Type.Value is not TypeNode.Fn { Params: [TypeNode.Tv] })
                 throw new InvalidOperationException("Typed event binding recaptured a changed or detached source accessor");
 

@@ -42,12 +42,13 @@ static partial class DeclarationIdentityBinding
                 case BirConstrainedCall call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.DeclarationId.HasValue && !call.LocalMethodDefinitionSlot.HasValue:
                     RequireSelectedNativeOwner(call.Iface.OrDefault(), call.Method.OrDefault()); break;
-                case BirEventGet read when read.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
-                    && !read.NativeEvent.HasValue:
-                    throw new InvalidOperationException($"bir2cir: {path}: imported event '{owner.Name}.{read.Name.OrDefault()}' has no selected accessors");
-                case BirClrEventForwarder forwarder when forwarder.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
-                    && !forwarder.NativeEvent.HasValue:
-                    throw new InvalidOperationException($"bir2cir: {path}: imported delegated event '{owner.Name}.{forwarder.Name.OrDefault()}' has no selected accessors");
+                case BirEventGet read:
+                    RequireEventSelection(read.Type.OrDefault(), read.Name.OrDefault(), read.EventDeclarationId, read.NativeEvent.HasValue);
+                    break;
+                case BirClrEventForwarder forwarder:
+                    RequireEventSelection(forwarder.OwnerType.OrDefault(), forwarder.Name.OrDefault(),
+                        forwarder.TargetEventDeclarationId, forwarder.NativeEvent.HasValue);
+                    break;
             }
             node.VisitChildren(visit);
 
@@ -60,6 +61,13 @@ static partial class DeclarationIdentityBinding
             {
                 if (type is TypeNode.Fqn { DeclarationAssembly: not null } owner)
                     MissingSelection(owner, method);
+            }
+
+            void RequireEventSelection(TypeNode type, string name, OptionalField<string> local, bool native)
+            {
+                if (type is not TypeNode.Fqn owner || local.HasValue == native
+                    || local.HasValue && (owner.DeclarationAssembly != null || string.IsNullOrEmpty(local.Value)))
+                    throw new InvalidOperationException($"bir2cir: {path}: event '{(type as TypeNode.Fqn)?.Name}.{name}' must have exactly one selected declaration");
             }
 
             void MissingSelection(TypeNode.Fqn owner, string method) => throw new InvalidOperationException(

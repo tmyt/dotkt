@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -11,6 +14,8 @@ static partial class ClrMemberResolution
         { if (!value) throw new InvalidOperationException("Native storage binding: " + reason); }
         static TypeNode.Fqn Type(string name, params TypeNode[] arguments)
             => new(name, arguments.Length == 0 ? null : arguments);
+        static string Key(PEReader pe, MethodInfo method) => DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(
+            pe.GetMetadataReader(), MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff));
         static void Reject(Action action)
         {
             try { action(); } catch (InvalidOperationException) { return; }
@@ -123,9 +128,18 @@ static partial class ClrMemberResolution
                 && nullReference.FieldRef.IsNull, "static storage or explicit-null field identity guard changed");
 
             var appDomain = Type("System.AppDomain");
+            var appDomainDeclaration = appDomain with { Assembly = typeof(AppDomain).Assembly.GetName().Name };
+            using var corePe = new PEReader(File.OpenRead(typeof(AppDomain).Assembly.Location));
+            var assemblyLoad = typeof(AppDomain).GetEvent(nameof(AppDomain.AssemblyLoad));
+            var addKey = Key(corePe, assemblyLoad.GetAddMethod());
+            var removeKey = Key(corePe, assemblyLoad.GetRemoveMethod());
             var handler = new BirLocal { Name = "storedHandler", Sty = Type("System.AssemblyLoadEventHandler") };
-            var add = new BirEventAdd { Type = appDomain, Event = "AssemblyLoad", Handler = handler, Recv = receiver };
-            var remove = new BirEventRemove { Type = appDomain, Event = "AssemblyLoad", Handler = handler, Recv = receiver };
+            var add = new BirEventAdd { Type = appDomainDeclaration, Event = "DisplayOnly", Handler = handler, Recv = receiver,
+                NativeDeclaringOwner = appDomainDeclaration, NativeMethodKey = addKey };
+            var remove = new BirEventRemove { Type = appDomainDeclaration, Event = "DisplayOnly", Handler = handler, Recv = receiver,
+                NativeDeclaringOwner = appDomainDeclaration, NativeMethodKey = removeKey };
+            Reject(() => Resolve(new BirEventAdd { Type = appDomainDeclaration, Event = "AssemblyLoad" }));
+            Reject(() => Resolve(new BirEventRemove { Type = appDomainDeclaration, Event = "AssemblyLoad" }));
             Resolve(add); Resolve(remove);
             Need(add.Accessor.Value == "add_AssemblyLoad" && remove.Accessor.Value == "remove_AssemblyLoad"
                 && add.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.EventAccessor
@@ -136,9 +150,8 @@ static partial class ClrMemberResolution
                 && remove.Handler.Value is BirCast removeCast && ReferenceEquals(removeCast.E.Value, handler)
                 && ReferenceEquals(add.Recv.Value, receiver), "event accessor, foreign void or actual handler MOVE changed");
             localTypes.Add("System.AppDomain");
-            Reject(() => Resolve(new BirEventAdd { Type = appDomain, Event = "AssemblyLoad" }));
-            var sameName = new BirEventAdd { Type = appDomain with { Assembly = add.MemberRef.Value.Assembly.Value },
-                Event = "AssemblyLoad", Handler = handler, Recv = receiver };
+            var sameName = new BirEventAdd { Type = appDomainDeclaration, Event = "AssemblyLoad", Handler = handler, Recv = receiver,
+                NativeDeclaringOwner = appDomainDeclaration, NativeMethodKey = addKey };
             Resolve(sameName);
             Need(sameName.MemberRef.Value.StructurallyEquals(add.MemberRef.Value),
                 "a local namesake must not shadow an already scoped event accessor");
@@ -165,17 +178,33 @@ static partial class ClrMemberResolution
                 && FindPropAccessor(typeof(NativeStorageNearestProperty), "Slot", false, flags)?.DeclaringType == typeof(NativeStorageNearestProperty)
                 && FindPropAccessor(typeof(NativeStorageProtected), "Slot", true, flags)?.IsFamily == true,
                 "nearest field/property precedence or protected accessor visibility changed");
-            Reject(() => FindEventAccessor(typeof(INativeStorageAmbiguousEvents), "Changed", true,
-                BindingFlags.Public | BindingFlags.Instance));
             var eventAssembly = typeof(NativeStorageEventChild).Assembly;
             var eventScope = eventAssembly.GetName().Name;
+            using var eventPe = new PEReader(File.OpenRead(eventAssembly.Location));
             using var eventRefs = ReferenceMetadataIndex.Build(
                 [typeof(object).Assembly.Location, Assembly.Load("System.Runtime").Location, eventAssembly.Location]);
+            var ambiguousOwner = Type(nameof(INativeStorageAmbiguousEvents)) with { Assembly = eventScope };
+            var selectedInterface = Type(nameof(INativeStorageEventRight)) with { Assembly = eventScope };
+            var selectedEvent = typeof(INativeStorageEventRight).GetEvent("Changed").GetAddMethod();
+            var ambiguous = new BirEventAdd { Type = ambiguousOwner, Event = "Changed",
+                Recv = new BirLocal { Name = "ambiguous", Sty = ambiguousOwner }, Handler = handler };
+            Reject(() => Apply(ambiguous, eventRefs, localTypes));
+            ambiguous.NativeDeclaringOwner = selectedInterface;
+            ambiguous.NativeMethodKey = Key(eventPe, selectedEvent);
+            Apply(ambiguous, eventRefs, localTypes);
+            Need(ambiguous.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: nameof(INativeStorageEventRight) },
+                "an inherited same-name event must use the selected interface declaration");
             var eventOwner = Type(nameof(NativeStorageEventChild)) with { Assembly = eventScope };
+            var eventDeclaration = Type(typeof(NativeStorageEventBase<>).Name, integer) with { Assembly = eventScope };
+            var protectedEvent = typeof(NativeStorageEventBase<>).GetEvent("Changed", BindingFlags.Instance | BindingFlags.NonPublic);
             var eventReceiver = new BirLocal { Name = "derived", Sty = eventOwner };
+            Need(RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler },
+                eventRefs) == null, "a restricted event cannot be selected by name");
             foreach (var (call, name) in new[] {
-                (RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "add_Changed"),
-                (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "remove_Changed"),
+                (RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "DisplayOnly", Recv = eventReceiver, Handler = handler,
+                    NativeDeclaringOwner = eventDeclaration, NativeMethodKey = Key(eventPe, protectedEvent.GetAddMethod(true)) }, eventRefs), "add_Changed"),
+                (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "DisplayOnly", Recv = eventReceiver, Handler = handler,
+                    NativeDeclaringOwner = eventDeclaration, NativeMethodKey = Key(eventPe, protectedEvent.GetRemoveMethod(true)) }, eventRefs), "remove_Changed"),
             })
                 Need(call is BirCallInstance instance && instance.DotktDeclarationIdentityBound.OrDefault()
                     && instance.MemberRef.OrDefault() is { } selected

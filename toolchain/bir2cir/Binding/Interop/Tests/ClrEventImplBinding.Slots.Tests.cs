@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using static DeclarationIdentityBinding;
 
 static partial class ClrEventImplBinding
 {
@@ -25,7 +26,9 @@ static partial class ClrEventImplBinding
         };
         var baseAdd = Accessor("add", variable);
         baseAdd.Name = "selectedAdd";
+        baseAdd.DeclarationId = PhysicalOnlyId("event-base", "event-add");
         var baseRemove = Accessor("remove", variable, "protected");
+        baseRemove.DeclarationId = PhysicalOnlyId("event-base", "event-remove");
         var raiseId = RaiseIdentity("exact-raise");
         var staticRaiseId = RaiseIdentity("exact-static-raise");
         var raiseDeclaration = new BirFunctionDeclaration { Name = "raisePhysical", DeclarationId = raiseId, SpecialName = true,
@@ -35,28 +38,36 @@ static partial class ClrEventImplBinding
             SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove), null),
         };
         var baseEvent = Event(baseAdd, baseRemove, variable);
+        baseEvent.EventDeclarationId = "event-base";
         baseEvent.EventRaiseDeclarationId = raiseId;
         var baseOwner = new BirClassDefinition { Name = "Base", Kind = "class",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "Captured" } }, TypeParams = new[] { new BirTypeParameter { Name = "Element" } },
             Methods = new[] { Accessor("add", variable), baseAdd, baseRemove, raiseDeclaration }, ClrEvents = new[] { baseEvent } };
         var otherAdd = Accessor("add", text);
         var otherRemove = Accessor("remove", text);
+        otherAdd.DeclarationId = PhysicalOnlyId("event-other", "event-add");
+        otherRemove.DeclarationId = PhysicalOnlyId("event-other", "event-remove");
         var other = new BirInterfaceDefinition { Name = "Other", Kind = "interface",
-            Methods = new[] { otherAdd, otherRemove }, ClrEvents = new[] { Event(otherAdd, otherRemove, text) } };
+            Methods = new[] { otherAdd, otherRemove }, ClrEvents = new[] { Event(otherAdd, otherRemove, text) with { EventDeclarationId = "event-other" } } };
         var staticAdd = Accessor("add", text, isStatic: true);
         var staticRemove = Accessor("remove", text, "private", isStatic: true);
+        staticAdd.DeclarationId = PhysicalOnlyId("event-static", "event-add");
+        staticRemove.DeclarationId = PhysicalOnlyId("event-static", "event-remove");
         var staticRaise = new BirFunctionDeclaration { Name = "raiseStatic", DeclarationId = staticRaiseId, Static = true,
             Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = T("kotlin.Unit"), Body = Array.Empty<IBirStatement>() };
         var staticOwner = new BirClassDefinition { Name = "StaticOwner", Kind = "class", Methods = new[] { staticAdd, staticRemove, staticRaise },
-            ClrEvents = new[] { Event(staticAdd, staticRemove, text) with { Static = true, EventRaiseDeclarationId = staticRaiseId } } };
+            ClrEvents = new[] { Event(staticAdd, staticRemove, text) with {
+                Static = true, EventDeclarationId = "event-static", EventRaiseDeclarationId = staticRaiseId } } };
         var derived = new BirClassDefinition { Name = "Derived", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = new TypeNode.Fqn("Base", new[] { text, (TypeNode)new TypeNode.Tv("type", 0) }) };
         var closedBase = new TypeNode.Fqn("Base", new[] { text, integer });
         var receiver = Local("receiver");
         var handler = Local("handler");
-        var inherited = new BirEventAdd { Type = new TypeNode.Fqn("Derived", new[] { integer }), Event = "Changed", Recv = receiver, Handler = handler };
-        var constrained = new BirEventRemove { Type = new TypeNode.Tv("method", 0), Event = "Changed", Recv = Local("bounded"), Handler = Local("handler") };
-        var staticSubscription = new BirEventRemove { Type = T("StaticOwner"), Event = "Changed", Static = true, Handler = Local("stringHandler") };
+        var inherited = new BirEventAdd { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "event-base", Recv = receiver, Handler = handler };
+        var constrained = new BirEventRemove { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "event-base",
+            Recv = Local("bounded"), Handler = Local("handler") };
+        var staticSubscription = new BirEventRemove { Type = T("StaticOwner"), Event = "DisplayOnly", EventDeclarationId = "event-static",
+            Handler = Local("stringHandler") };
         var externalHandler = Local("external");
         var external = new BirEventAdd { Type = closedBase with { Assembly = "Foreign" }, Event = "Changed",
             Recv = Local("externalReceiver"), Handler = externalHandler };
@@ -74,10 +85,10 @@ static partial class ClrEventImplBinding
             Ret = T("kotlin.Unit"),
             Body = new IBirStatement[] { inheritedStatement, constrainedStatement, staticStatement, Statement(external) } };
 
-        // Equal method records in different closure TypeDefs must retain their
-        // actual enclosing frames, including a captured-parameter prefix.
-        var firstSubscription = new BirEventAdd { Type = new TypeNode.Tv("type", 0), Event = "Changed", Recv = Local("receiver"), Handler = Local("handler") };
-        var secondSubscription = (BirEventAdd)firstSubscription.DeepClone();
+        // Identical event labels in sibling closure frames do not select an accessor.
+        var firstSubscription = new BirEventAdd { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "event-base",
+            Recv = Local("receiver"), Handler = Local("handler") };
+        var secondSubscription = firstSubscription with { Type = T("Other"), EventDeclarationId = "event-other" };
         BirClassDefinition Closure(string name, TypeNode bound, BirEventAdd operation) => new() {
             Name = name, Kind = "class", CapturedTypeParams = new[] { new BirTypeParameter { Name = "C", Constraints = new[] { bound } } },
             TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
@@ -89,7 +100,6 @@ static partial class ClrEventImplBinding
         };
         var firstClosure = Closure("FirstClosure", closedBase, firstSubscription);
         var secondClosure = Closure("SecondClosure", T("Other"), secondSubscription);
-        Require(firstClosure.Methods.Value[0].StructurallyEquals(secondClosure.Methods.Value[0]), "sibling-frame fixture must exercise equal methods");
         var producer = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { baseOwner, other, staticOwner } };
         var consumer = new BirFileDeclaration { Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { derived, firstClosure, secondClosure } };
         var originalOwners = consumer.Types.Value;

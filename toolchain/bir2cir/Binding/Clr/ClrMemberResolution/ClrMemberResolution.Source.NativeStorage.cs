@@ -131,8 +131,8 @@ static partial class ClrMemberResolution
     static void ResolveNativeEventSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventAdd node)
     {
         var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(),
-            node.Static.OrDefault(), true, node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault());
-        node.NativeDeclaringOwner = default; node.NativeMethodKey = default;
+            node.Static.OrDefault(), node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "add");
+        node.NativeDeclaringOwner = default; node.NativeMethodKey = default; node.EventDeclarationId = default;
         node.Type = selected.Owner; node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
         node.Handler = NativeEventHandler(node.Handler, selected.WrittenSlot);
@@ -143,8 +143,8 @@ static partial class ClrMemberResolution
     static void ResolveNativeEventSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventRemove node)
     {
         var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(),
-            node.Static.OrDefault(), false, node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault());
-        node.NativeDeclaringOwner = default; node.NativeMethodKey = default;
+            node.Static.OrDefault(), node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "remove");
+        node.NativeDeclaringOwner = default; node.NativeMethodKey = default; node.EventDeclarationId = default;
         node.Type = selected.Owner; node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
         node.Handler = NativeEventHandler(node.Handler, selected.WrittenSlot);

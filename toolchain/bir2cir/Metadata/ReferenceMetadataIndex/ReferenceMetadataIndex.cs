@@ -139,6 +139,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool HasPublishedMethodDefinition(TypeNode.Fqn owner, string id) =>
         owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
             && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
+
+    internal MethodInfo ReadPublishedMethodDefinition(TypeNode.Fqn owner, string id)
+    {
+        if (owner.DeclarationAssembly != null && TryPublishedMethodDefinition(CallerDefinition(owner), id, out var binding)
+            && SelectedReferenceMethod(binding) is { } method)
+            return method;
+        throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no published MethodDef for '{id}'");
+    }
     readonly Dictionary<string, DeclaringReference> _constructorOwnerById = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingConstructorOwners = new(StringComparer.Ordinal);
     readonly Dictionary<(string Owner, string SourceName, int MethodArity, bool IsStatic, int ParamCount), int>

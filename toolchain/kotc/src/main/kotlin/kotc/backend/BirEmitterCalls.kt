@@ -1076,6 +1076,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			return BirEventGet(type = eventOwnerType(localEventProp, eventRecv), name = localEventProp.name.asString(),
 				isStatic = isStatic, recv = receiver, sty = birType(call.type),
 				memberVisibility = eventVisibilityFact(localEventProp), overrides = overrideDeclarations(callee),
+				eventDeclarationId = if (nativeEvent == null) selectedLocalEvent(localEventProp)?.let(::eventDeclarationId) else null,
 				nativeEvent = nativeEvent?.second)
 		}
 	}
@@ -1112,7 +1113,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val declaration = importedEvent?.first ?: prop.takeUnless { it.isFakeOverride }
 			?: prop.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: prop
 		val localId = if (importedEvent == null && clrEventDelegateCall(declaration) != null)
-			declaration.getter?.let(::declarationIdForPhysicalAllocation) else null
+			eventDeclarationId(declaration) else null
 		return BirEventRaise(type = eventOwnerType(prop, eventRecv), event = prop.name.asString(),
 			isStatic = isStatic, superCall = eventAccess.superQualifierSymbol != null,
 			recv = receiver, args = direct?.map { expr(it) },
@@ -1301,9 +1302,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
 				staticProperty.name.asString(), propKind)?.let(::birType)
 				?: classifierHead(staticOwner)
-			if (!isSetter && isClrEventProperty(staticProperty))
+			if (!isSetter && isClrEventProperty(staticProperty)) {
+				val event = selectedClrEvent(staticProperty)
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
-					memberVisibility = eventVisibilityFact(staticProperty), nativeEvent = selectedClrEvent(staticProperty)?.second)
+					memberVisibility = eventVisibilityFact(staticProperty), nativeEvent = event?.second,
+					eventDeclarationId = if (event == null) selectedLocalEvent(staticProperty)?.let(::eventDeclarationId) else null)
+			}
 			val ret = if (isSetter) null else birType(call.type)
 			// A property whose storage IS its user-visible member — `const`, `@ClrField` — emits no
 			// accessor at all (the declaration side gates on the same [fieldRoutedProperty] rule), so its access is

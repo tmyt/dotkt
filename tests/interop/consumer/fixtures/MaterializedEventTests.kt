@@ -16,6 +16,10 @@ import dotkt.support.events.InferredHandlerSource
 import dotkt.support.events.NullableHandlerSource
 import dotkt.support.events.localInferredHandler
 import dotkt.support.events.NominalLocalSource
+import dotkt.support.events.inlineFire
+import dotkt.support.events.nominalHandle
+import dotkt.support.events.withInlineHandle
+import dotkt.support.events.withProjectedHandle
 import dotkt.support.events.StoredEvent
 import dotkt.support.events.ForwardedEvent
 import dotkt.support.events.InheritedForwardedEvent
@@ -192,6 +196,12 @@ class MaterializedEventTests {
         projectedSubscription.close()
         source.Changed(99)
         assertEquals(44, value)
+
+        val projectedInline = projected.withProjectedHandle { it.subscribe(handler) }
+        source.Changed(45)
+        projectedInline.close()
+        source.Changed(99)
+        assertEquals(45, value)
     }
 
     @TestAttribute
@@ -240,5 +250,16 @@ class MaterializedEventTests {
         subscription.close()
         source.fire(99)
         assertEquals(42, value)
+
+        var sum = 0
+        val fromInline = source.withInlineHandle { handle -> handle.subscribe { sum += it } }
+        val fromDefault = nominalHandle(source).subscribe { sum += 2 * it }
+        source.inlineFire { 7 }
+        assertEquals(21, sum)
+        fromInline.close()
+        source.inlineFire { 11 }
+        fromDefault.close()
+        source.inlineFire { 13 }
+        assertEquals(43, sum)
     }
 }

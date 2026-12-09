@@ -1473,6 +1473,19 @@ private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty
 		nativeEvent = selected?.second)
 }
 
+internal fun BirEmitter.selectedLocalEvent(property: IrProperty): IrProperty? {
+	val original = property.takeUnless { it.isFakeOverride }
+		?: property.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner
+		?: return null
+	return original.takeIf { clrEventDelegateCall(it) != null ||
+		it.origin == IrDeclarationOrigin.DELEGATED_MEMBER && isClrEventProperty(it) }
+}
+
+internal fun BirEmitter.eventDeclarationId(property: IrProperty): String =
+	requireNotNull(property.getter?.let(::declarationIdForPhysicalAllocation)) {
+		"Local event '${property.name}' has no declaration identity"
+	}
+
 /** Synthesize event backing directives and accessor shells for `val E by clrEvent()` on [klass].
  *  The shells preserve the Kotlin override edges and any imported add/remove selections.
  *  bir2cir chooses the concrete delegates and emits the CLR implementation slots. */
@@ -1505,14 +1518,18 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 		// The Kotlin override edge selects the event. Its projected metadata
 		// keeps the actual MethodSemantics, including inherited CLR applications.
 		val overridden = clrEventOverrideProperties(p)
-		val classOwner = overridden.mapNotNull { (selectedClrEvent(it)?.first ?: it).parent as? IrClass }
-			.firstOrNull { it.kind == ClassKind.CLASS || it.kind == ClassKind.ENUM_CLASS }
-		val classOverride = classOwner?.let { overrideOwnerType(p.getter!!, it) }
+		val classTarget = overridden.map { selectedClrEvent(it)?.first ?: it }.firstOrNull {
+			val kind = (it.parent as? IrClass)?.kind
+			kind == ClassKind.CLASS || kind == ClassKind.ENUM_CLASS
+		}
+		val classOverride = (classTarget?.parent as? IrClass)?.let { overrideOwnerType(p.getter!!, it) }
+		val baseEventId = classTarget?.takeIf { clrEventDelegateCall(it) != null }?.let(::eventDeclarationId)
+		val eventId = eventDeclarationId(p)
 		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		val visibility = visOf(p)
 		val publishedApi = sourceAttributes(p.annotations.filter { it.type.classFqName?.asString() == "kotlin.PublishedApi" })
 		fun accessor(mname: String, kind: String, ov: List<BirOverride>?) =
-			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, name)),
+			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = mname, isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = false, isVirtual = false,
 				isAbstract = false, objectOverride = false, vis = visibility, attrs = publishedApi, overrides = ov)
 		val policyField = if (delegateCall.symbol.owner.parameters.any(::isValueParameter)) {
@@ -1520,8 +1537,8 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 			field.name.asString()
 		} else null
 		backings.add(BirClrEventBacking(name, isStatic, propertyAssociation(p), handlerType = handler, modality = p.modality.name.lowercase(),
-			eventDeclarationId = requireNotNull(p.getter?.let(::declarationIdForPhysicalAllocation)),
-			classOverrideOwner = classOverride, policyField = policyField))
+			eventDeclarationId = eventId,
+			classOverrideOwner = classOverride, classOverrideEventDeclarationId = baseEventId, policyField = policyField))
 		// Preserve source override owners and modality; bir2cir selects native slot reuse, delegate signatures and
 		// whether a referenced event has a raise slot at all. These shells do not choose that physical representation.
 		methods.add(accessor("add_$name", kind = "add", ov = overridesFor("event-add")))
@@ -1549,17 +1566,21 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
 		val handlerType = handlerArg?.type ?: continue
 		val name = p.name.asString()
 		val handler = birType(handlerType)
+		val eventId = eventDeclarationId(p)
 		val overridden = clrEventOverrideProperties(p)
 		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		fun accessor(kind: String) =
-			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, name)),
+			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = "${kind}_$name", isStatic = false, isOverride = false, isVirtual = true, isAbstract = false,
 				objectOverride = false, vis = "public", overrides = overridesFor("event-$kind"))
 
-		val selected = targetCall.symbol.owner.correspondingPropertySymbol?.owner?.let(::selectedClrEvent)
-		val owner = selected?.first?.parent as? IrClass
+		val targetProperty = targetCall.symbol.owner.correspondingPropertySymbol?.owner
+		val selected = targetProperty?.let(::selectedClrEvent)
+		val localTarget = if (selected == null) targetProperty?.let(::selectedLocalEvent) else null
+		val owner = (selected?.first ?: localTarget)?.parent as? IrClass
 		val declarationType = owner?.let { selectedMemberOwner(it, target.type) } ?: birType(target.type)
-		forwards.add(BirClrEventForwarder(name, propertyAssociation(p), declarationType, expr(target), nativeEvent = selected?.second))
+		forwards.add(BirClrEventForwarder(name, propertyAssociation(p), eventId, declarationType, expr(target),
+			targetEventDeclarationId = localTarget?.let(::eventDeclarationId), nativeEvent = selected?.second))
 		methods.add(accessor("add"))
 		methods.add(accessor("remove"))
 	}
@@ -1639,14 +1660,15 @@ private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction): List<BirStateme
 	if (property != null && acc === property.getter && isClrEventProperty(property)) {
 		val selected = selectedInheritedImplementation(acc)?.correspondingPropertySymbol?.owner ?: property
 		val event = selectedClrEvent(selected)
-		val declaration = event?.first ?: selected
+		val local = if (event == null) selectedLocalEvent(selected) else null
+		val declaration = event?.first ?: local ?: selected
 		val owner = declaration.parent as IrClass
 		val receiver = acc.parameters.first { it.kind == IrParameterKind.DispatchReceiver }
 		val ownerType = correspondingSupertypeInstantiation(receiver.type, owner)?.let(::birType)
 			?: ownerSpec(owner, receiver.type)
 		val read = BirEventGet(type = ownerType, name = declaration.name.asString(), isStatic = false,
 			recv = BirField.Value(BirThis()), sty = birType(acc.returnType), memberVisibility = visOf(declaration),
-			nativeEvent = event?.second)
+			nativeEvent = event?.second, eventDeclarationId = local?.let(::eventDeclarationId))
 		return listOf(BirReturn(read))
 	}
 	val render = {

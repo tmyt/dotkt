@@ -18151,6 +18151,7 @@ internal sealed record BirClrEventBacking : BirGraphValue
     public OptionalField<string> EventDeclarationId { get; set; }
     public OptionalField<TypeNode> HandlerType { get; set; }
     public OptionalField<string> Modality { get; set; }
+    public OptionalField<string> ClassOverrideEventDeclarationId { get; set; }
     public OptionalField<TypeNode> ClassOverrideOwner { get; set; }
     public OptionalField<string> PolicyField { get; set; }
     public OptionalField<string> EventRaiseDeclarationId { get; set; }
@@ -18199,6 +18200,7 @@ internal sealed record BirClrEventBacking : BirGraphValue
         if (EventDeclarationId.HasValue) { visit((string)EventDeclarationId.Value); }
         if (HandlerType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)HandlerType.Value, visit); }
         if (Modality.HasValue) { visit((string)Modality.Value); }
+        if (ClassOverrideEventDeclarationId.HasValue) { visit((string)ClassOverrideEventDeclarationId.Value); }
         if (ClassOverrideOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ClassOverrideOwner.Value, visit); }
         if (PolicyField.HasValue) { visit((string)PolicyField.Value); }
         if (EventRaiseDeclarationId.HasValue) { visit((string)EventRaiseDeclarationId.Value); }
@@ -18302,6 +18304,7 @@ internal sealed record BirClrEventBacking : BirGraphValue
             && EqualField(EventDeclarationId, value.EventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(HandlerType, value.HandlerType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Modality, value.Modality, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(ClassOverrideEventDeclarationId, value.ClassOverrideEventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ClassOverrideOwner, value.ClassOverrideOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(PolicyField, value.PolicyField, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(EventRaiseDeclarationId, value.EventRaiseDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -18319,6 +18322,7 @@ internal sealed record BirClrEventBacking : BirGraphValue
         WriteOptional(writer, "eventDeclarationId", EventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "handlerType", HandlerType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "modality", Modality, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "classOverrideEventDeclarationId", ClassOverrideEventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "classOverrideOwner", ClassOverrideOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "policyField", PolicyField, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "eventRaiseDeclarationId", EventRaiseDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
@@ -18338,6 +18342,7 @@ internal sealed record BirClrEventBacking : BirGraphValue
         if (EventDeclarationId.IsPresent) result["eventDeclarationId"] = EventDeclarationId.IsNull ? null : JsonValue.Create(EventDeclarationId.Value);
         if (HandlerType.IsPresent) result["handlerType"] = HandlerType.IsNull ? null : TypeNode.Write(HandlerType.Value);
         if (Modality.IsPresent) result["modality"] = Modality.IsNull ? null : JsonValue.Create(Modality.Value);
+        if (ClassOverrideEventDeclarationId.IsPresent) result["classOverrideEventDeclarationId"] = ClassOverrideEventDeclarationId.IsNull ? null : JsonValue.Create(ClassOverrideEventDeclarationId.Value);
         if (ClassOverrideOwner.IsPresent) result["classOverrideOwner"] = ClassOverrideOwner.IsNull ? null : TypeNode.Write(ClassOverrideOwner.Value);
         if (PolicyField.IsPresent) result["policyField"] = PolicyField.IsNull ? null : JsonValue.Create(PolicyField.Value);
         if (EventRaiseDeclarationId.IsPresent) result["eventRaiseDeclarationId"] = EventRaiseDeclarationId.IsNull ? null : JsonValue.Create(EventRaiseDeclarationId.Value);
@@ -18354,6 +18359,8 @@ internal sealed record BirClrEventForwarder : BirGraphValue
 {
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> PropertyAssociation { get; set; }
+    public OptionalField<string> EventDeclarationId { get; set; }
+    public OptionalField<string> TargetEventDeclarationId { get; set; }
     public OptionalField<TypeNode> OwnerType { get; set; }
     public OptionalField<IBirExpression> Recv { get; set; }
     public OptionalField<BirNativeEventBinding> NativeEvent { get; set; }
@@ -18390,6 +18397,8 @@ internal sealed record BirClrEventForwarder : BirGraphValue
     {
         if (Name.HasValue) { visit((string)Name.Value); }
         if (PropertyAssociation.HasValue) { visit((string)PropertyAssociation.Value); }
+        if (EventDeclarationId.HasValue) { visit((string)EventDeclarationId.Value); }
+        if (TargetEventDeclarationId.HasValue) { visit((string)TargetEventDeclarationId.Value); }
         if (OwnerType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)OwnerType.Value, visit); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
@@ -18487,6 +18496,8 @@ internal sealed record BirClrEventForwarder : BirGraphValue
         => other is BirClrEventForwarder value
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(PropertyAssociation, value.PropertyAssociation, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(EventDeclarationId, value.EventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(TargetEventDeclarationId, value.TargetEventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(OwnerType, value.OwnerType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Recv, value.Recv, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(NativeEvent, value.NativeEvent, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
@@ -18495,6 +18506,8 @@ internal sealed record BirClrEventForwarder : BirGraphValue
         writer.WriteStartObject();
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "propertyAssociation", PropertyAssociation, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "eventDeclarationId", EventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "targetEventDeclarationId", TargetEventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "ownerType", OwnerType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "recv", Recv, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "nativeEvent", NativeEvent, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
@@ -18505,6 +18518,8 @@ internal sealed record BirClrEventForwarder : BirGraphValue
         var result = new JsonObject();
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (PropertyAssociation.IsPresent) result["propertyAssociation"] = PropertyAssociation.IsNull ? null : JsonValue.Create(PropertyAssociation.Value);
+        if (EventDeclarationId.IsPresent) result["eventDeclarationId"] = EventDeclarationId.IsNull ? null : JsonValue.Create(EventDeclarationId.Value);
+        if (TargetEventDeclarationId.IsPresent) result["targetEventDeclarationId"] = TargetEventDeclarationId.IsNull ? null : JsonValue.Create(TargetEventDeclarationId.Value);
         if (OwnerType.IsPresent) result["ownerType"] = OwnerType.IsNull ? null : TypeNode.Write(OwnerType.Value);
         if (Recv.IsPresent) result["recv"] = Recv.IsNull ? null : ((BirGraphValue)Recv.Value).ToDom(projected);
         if (NativeEvent.IsPresent) result["nativeEvent"] = NativeEvent.IsNull ? null : ((BirGraphValue)NativeEvent.Value).ToDom(projected);
@@ -18517,7 +18532,7 @@ internal sealed record BirClrEventAccessor : BirGraphNode, IBirStatement
 {
     public override string Tag => "clrEventAccessor";
     public OptionalField<string> Kind { get; set; }
-    public OptionalField<string> Event { get; set; }
+    public OptionalField<string> EventDeclarationId { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -18539,7 +18554,7 @@ internal sealed record BirClrEventAccessor : BirGraphNode, IBirStatement
     public override void VisitStringFields(Action<string> visit)
     {
         if (Kind.HasValue) { visit((string)Kind.Value); }
-        if (Event.HasValue) { visit((string)Event.Value); }
+        if (EventDeclarationId.HasValue) { visit((string)EventDeclarationId.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -18602,13 +18617,13 @@ internal sealed record BirClrEventAccessor : BirGraphNode, IBirStatement
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirClrEventAccessor value
             && EqualField(Kind, value.Kind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(Event, value.Event, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
+            && EqualField(EventDeclarationId, value.EventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         writer.WriteString("k", "clrEventAccessor");
         WriteOptional(writer, "kind", Kind, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "event", Event, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "eventDeclarationId", EventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -18616,7 +18631,7 @@ internal sealed record BirClrEventAccessor : BirGraphNode, IBirStatement
         var result = new JsonObject();
         result["k"] = "clrEventAccessor";
         if (Kind.IsPresent) result["kind"] = Kind.IsNull ? null : JsonValue.Create(Kind.Value);
-        if (Event.IsPresent) result["event"] = Event.IsNull ? null : JsonValue.Create(Event.Value);
+        if (EventDeclarationId.IsPresent) result["eventDeclarationId"] = EventDeclarationId.IsNull ? null : JsonValue.Create(EventDeclarationId.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -20469,6 +20484,7 @@ internal sealed record BirNativeEventBinding : BirGraphValue
 internal sealed record BirEventGet : BirGraphNode, IBirExpression, IBirAttributeValue
 {
     public override string Tag => "clrEventGet";
+    public OptionalField<string> EventDeclarationId { get; set; }
     public OptionalField<BirNativeEventBinding> NativeEvent { get; set; }
     public OptionalField<bool> CompanionCall { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
@@ -20530,6 +20546,7 @@ internal sealed record BirEventGet : BirGraphNode, IBirExpression, IBirAttribute
     public override void ClearResultTypeStamp() => Sty = default;
     public override void VisitStringFields(Action<string> visit)
     {
+        if (EventDeclarationId.HasValue) { visit((string)EventDeclarationId.Value); }
         if (Type.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Type.Value, visit); }
         if (Name.HasValue) { visit((string)Name.Value); }
         if (Sty.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Sty.Value, visit); }
@@ -20672,6 +20689,7 @@ internal sealed record BirEventGet : BirGraphNode, IBirExpression, IBirAttribute
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirEventGet value
+            && EqualField(EventDeclarationId, value.EventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeEvent, value.NativeEvent, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(CompanionCall, value.CompanionCall, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -20688,6 +20706,7 @@ internal sealed record BirEventGet : BirGraphNode, IBirExpression, IBirAttribute
     {
         writer.WriteStartObject();
         writer.WriteString("k", "clrEventGet");
+        WriteOptional(writer, "eventDeclarationId", EventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeEvent", NativeEvent, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "companionCall", CompanionCall, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
@@ -20706,6 +20725,7 @@ internal sealed record BirEventGet : BirGraphNode, IBirExpression, IBirAttribute
     {
         var result = new JsonObject();
         result["k"] = "clrEventGet";
+        if (EventDeclarationId.IsPresent) result["eventDeclarationId"] = EventDeclarationId.IsNull ? null : JsonValue.Create(EventDeclarationId.Value);
         if (NativeEvent.IsPresent) result["nativeEvent"] = NativeEvent.IsNull ? null : ((BirGraphValue)NativeEvent.Value).ToDom(projected);
         if (CompanionCall.IsPresent) result["companionCall"] = CompanionCall.IsNull ? null : JsonValue.Create(CompanionCall.Value);
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
@@ -33944,6 +33964,7 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
+    public OptionalField<string> EventDeclarationId { get; set; }
     public OptionalField<string> NativeMethodKey { get; set; }
     public OptionalField<TypeNode> NativeDeclaringOwner { get; set; }
     public OptionalField<string> Event { get; set; }
@@ -34021,6 +34042,7 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
         if (AccessorOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)AccessorOwner.Value, visit); }
         if (Sig.HasValue) { foreach (var item0 in Sig.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (CalleeParams.HasValue) { foreach (var item0 in CalleeParams.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
+        if (EventDeclarationId.HasValue) { visit((string)EventDeclarationId.Value); }
         if (NativeMethodKey.HasValue) { visit((string)NativeMethodKey.Value); }
         if (NativeDeclaringOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)NativeDeclaringOwner.Value, visit); }
         if (Event.HasValue) { visit((string)Event.Value); }
@@ -34214,6 +34236,7 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(EventDeclarationId, value.EventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeDeclaringOwner, value.NativeDeclaringOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Event, value.Event, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -34238,6 +34261,7 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "eventDeclarationId", EventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeDeclaringOwner", NativeDeclaringOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "event", Event, (writer, value) => { writer.WriteStringValue(value); });
@@ -34264,6 +34288,7 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (EventDeclarationId.IsPresent) result["eventDeclarationId"] = EventDeclarationId.IsNull ? null : JsonValue.Create(EventDeclarationId.Value);
         if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
         if (NativeDeclaringOwner.IsPresent) result["nativeDeclaringOwner"] = NativeDeclaringOwner.IsNull ? null : TypeNode.Write(NativeDeclaringOwner.Value);
         if (Event.IsPresent) result["event"] = Event.IsNull ? null : JsonValue.Create(Event.Value);
@@ -34292,6 +34317,7 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
+    public OptionalField<string> EventDeclarationId { get; set; }
     public OptionalField<string> NativeMethodKey { get; set; }
     public OptionalField<TypeNode> NativeDeclaringOwner { get; set; }
     public OptionalField<string> Event { get; set; }
@@ -34369,6 +34395,7 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
         if (AccessorOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)AccessorOwner.Value, visit); }
         if (Sig.HasValue) { foreach (var item0 in Sig.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (CalleeParams.HasValue) { foreach (var item0 in CalleeParams.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
+        if (EventDeclarationId.HasValue) { visit((string)EventDeclarationId.Value); }
         if (NativeMethodKey.HasValue) { visit((string)NativeMethodKey.Value); }
         if (NativeDeclaringOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)NativeDeclaringOwner.Value, visit); }
         if (Event.HasValue) { visit((string)Event.Value); }
@@ -34562,6 +34589,7 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(EventDeclarationId, value.EventDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeDeclaringOwner, value.NativeDeclaringOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Event, value.Event, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -34586,6 +34614,7 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "eventDeclarationId", EventDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeDeclaringOwner", NativeDeclaringOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "event", Event, (writer, value) => { writer.WriteStringValue(value); });
@@ -34612,6 +34641,7 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (EventDeclarationId.IsPresent) result["eventDeclarationId"] = EventDeclarationId.IsNull ? null : JsonValue.Create(EventDeclarationId.Value);
         if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
         if (NativeDeclaringOwner.IsPresent) result["nativeDeclaringOwner"] = NativeDeclaringOwner.IsNull ? null : TypeNode.Write(NativeDeclaringOwner.Value);
         if (Event.IsPresent) result["event"] = Event.IsNull ? null : JsonValue.Create(Event.Value);

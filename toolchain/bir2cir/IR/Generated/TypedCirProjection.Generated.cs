@@ -470,7 +470,7 @@ sealed partial class TypedCirProjection
 
     internal CirEvent ProjectCirEvent(BirClrEventBacking value)
     {
-        if (value.ClassOverrideOwner.IsPresent || value.EventDeclarationId.IsPresent || value.EventRaiseDeclarationId.IsPresent || value.HandlerType.IsPresent || value.Modality.IsPresent || value.PolicyField.IsPresent || value.PropertyAssociation.IsPresent || value.Static.IsPresent)
+        if (value.ClassOverrideEventDeclarationId.IsPresent || value.ClassOverrideOwner.IsPresent || value.EventDeclarationId.IsPresent || value.EventRaiseDeclarationId.IsPresent || value.HandlerType.IsPresent || value.Modality.IsPresent || value.PolicyField.IsPresent || value.PropertyAssociation.IsPresent || value.Static.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirClrEventBacking");
         return new CirEvent
         {
