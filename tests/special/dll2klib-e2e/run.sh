@@ -502,6 +502,16 @@ default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
 	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
+# Swap only the CLR Event row labels. The Kotlin properties and MethodSemantics slots
+# are unchanged; using the event name would silently select the other subscription.
+explicit_slot_cir="$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"
+jq -e '
+    def source: .name == "explicitslotprobe.EventPropertySlotSource";
+    if ([.types[] | select(source) | .clrEvents[].name] | sort) == ["First", "Second"] then
+        (.types[] | select(source) | .clrEvents[].name) |= (if . == "First" then "Second" else "First" end)
+    else error("event property fixture must have two concrete Event rows") end' \
+	"$explicit_slot_cir" > "$OUT/swapped-event-rows.cir.json"
+mv -- "$OUT/swapped-event-rows.cir.json" "$explicit_slot_cir"
 dotnet "$ILEMIT_DLL" "$OUT/explicit-slot-il" ExplicitSlotProbe \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$PROPERTY_SLOTS" "$STRUCTURAL_REF")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$STRUCTURAL_REF")" \

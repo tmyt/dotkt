@@ -36,6 +36,7 @@ import Probe.PublicAndExplicitPropertyCarrier
 import Probe.PublicAndExplicitIndexerCarrier
 import Probe.PublicAndExplicitEventCarrier
 import Probe.StructuralEnumeration.StructuralSourceWithOtherFaces
+import kotlin.clr.ClrEvent
 import kotlin.clr.clrEvent
 
 inline fun firstStructuralValue(source: StructuralSourceWithOtherFaces, transform: (Int) -> Int): Int =
@@ -129,6 +130,18 @@ class KotlinEventReimplementation : ExplicitEventReimplementationBase(), IReimpl
 
 class KotlinUnlistedEvent : ExplicitEventReimplementationBase() {
     override val Updated by clrEvent()
+}
+
+interface EventPropertySlots {
+    val First: ClrEvent<System.Action>
+    val Second: ClrEvent<System.Action>
+}
+
+class EventPropertySlotSource : EventPropertySlots {
+    override val First: ClrEvent<System.Action> by clrEvent()
+    override val Second: ClrEvent<System.Action> by clrEvent()
+
+    fun fireFirst() { First() }
 }
 
 private class DerivedProperty : PropertySlots.Base() { override val Value: Int get() = 2 }
