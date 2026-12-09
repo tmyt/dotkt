@@ -249,7 +249,7 @@ static class ClrMemberReferences
     {
         var lowered = BirTypeLowering.LowerPhysicalType(arg, new BirTypeLowering.PhysicalTypeContext(references, localTypes: localTypes), typeArg: typeArg);
         return lowered is TypeNode.Fn fn
-            ? BirTypeLowering.DelegateFqnOf(fn)
+            ? BirTypeLowering.SelectedDelegateCarrier(fn, references)
                 ?? throw new InvalidOperationException("bir2cir: a lowered owner function argument has no CLR delegate family")
             : lowered;
     }

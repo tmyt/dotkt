@@ -999,10 +999,12 @@ public sealed partial record CirNewArrayInitialized : CirNode, ICirExpression
     public required ICirExpression Size { get; init; }
     [JsonPropertyName("init"), JsonRequired]
     public required ICirExpression Init { get; init; }
-    [JsonPropertyName("invokeRef"), JsonRequired]
-    public required MemberRefNode InvokeRef { get; init; }
+    [JsonPropertyName("invokeRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> InvokeRef { get; init; }
     [JsonPropertyName("funcType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> FuncType { get; init; }
+    [JsonPropertyName("localDelegateInvokeSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateInvokeSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2056,6 +2058,8 @@ public sealed partial record CirEventAccessorBody : CirNode, ICirStatement
     public OptionalField<MemberRefNode> RemoveRef { get; init; }
     [JsonPropertyName("compareExchangeRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> CompareExchangeRef { get; init; }
+    [JsonPropertyName("localDelegateInvokeSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateInvokeSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2357,8 +2361,10 @@ public sealed partial record CirDelegateInvoke : CirNode, ICirExpression
     public required ICirExpression Recv { get; init; }
     [JsonPropertyName("args"), JsonRequired]
     public required ICirExpression[] Args { get; init; }
-    [JsonPropertyName("invokeRef"), JsonRequired]
-    public required MemberRefNode InvokeRef { get; init; }
+    [JsonPropertyName("invokeRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> InvokeRef { get; init; }
+    [JsonPropertyName("localDelegateInvokeSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateInvokeSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2502,8 +2508,8 @@ public sealed partial record CirBoundClrDelegate : CirNode, ICirExpression
     public OptionalField<bool> Virtual { get; init; }
     [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("delegateCtorRef"), JsonRequired]
-    public required MemberRefNode DelegateCtorRef { get; init; }
+    [JsonPropertyName("delegateCtorRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> DelegateCtorRef { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2514,6 +2520,8 @@ public sealed partial record CirBoundClrDelegate : CirNode, ICirExpression
     public OptionalField<TypeNode[]> Sig { get; init; }
     [JsonPropertyName("calleeParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> CalleeParams { get; init; }
+    [JsonPropertyName("localDelegateCtorIndex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateCtorIndex { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2557,6 +2565,8 @@ public sealed partial record CirBoundDelegate : CirNode, ICirExpression
     public OptionalField<TypeNode[]> Sig { get; init; }
     [JsonPropertyName("calleeParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> CalleeParams { get; init; }
+    [JsonPropertyName("localDelegateCtorIndex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateCtorIndex { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2582,8 +2592,8 @@ public sealed partial record CirClrStaticDelegate : CirNode, ICirExpression
     public required string Method { get; init; }
     [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("delegateCtorRef"), JsonRequired]
-    public required MemberRefNode DelegateCtorRef { get; init; }
+    [JsonPropertyName("delegateCtorRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> DelegateCtorRef { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2594,6 +2604,8 @@ public sealed partial record CirClrStaticDelegate : CirNode, ICirExpression
     public OptionalField<TypeNode[]> Sig { get; init; }
     [JsonPropertyName("calleeParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> CalleeParams { get; init; }
+    [JsonPropertyName("localDelegateCtorIndex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateCtorIndex { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2617,8 +2629,8 @@ public sealed partial record CirDelegate : CirNode, ICirExpression
     public required string Method { get; init; }
     [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("delegateCtorRef"), JsonRequired]
-    public required MemberRefNode DelegateCtorRef { get; init; }
+    [JsonPropertyName("delegateCtorRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> DelegateCtorRef { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2629,6 +2641,8 @@ public sealed partial record CirDelegate : CirNode, ICirExpression
     public OptionalField<TypeNode[]> Sig { get; init; }
     [JsonPropertyName("calleeParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> CalleeParams { get; init; }
+    [JsonPropertyName("localDelegateCtorIndex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalDelegateCtorIndex { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get

@@ -46,6 +46,7 @@ semantic = {
     "t": "fqn",
     "name": "RuntimeTypesExistentialFlow",
     "args": [{"t": "tv", "scope": "method", "i": 0}],
+    "producerRelative": True,
 }
 
 for method_name in (
@@ -70,7 +71,7 @@ for method_name in (
             f"{method_name} did not retain its exact ordinary carrier target: {exact_casts!r}"
         )
     if exact_upcasts[0].get("ret") != physical or logical_return(exact_upcasts[0]) != semantic:
-        raise SystemExit(f"{method_name} lost the physical/logical return distinction")
+        raise SystemExit(f"{method_name} lost the physical/logical return distinction: {logical_return(exact_upcasts[0])!r}")
 
 this_upcasts = [
     method
@@ -81,6 +82,7 @@ this_target = {
     "t": "fqn",
     "name": "RuntimeTypesExistentialFlow",
     "args": [{"t": "tv", "scope": "type", "i": 0}],
+    "producerRelative": True,
 }
 if len(this_upcasts) != 1 or not any(
     node.get("k") == "cast" and node.get("type") == physical
@@ -219,6 +221,7 @@ closure_semantic = {
     "t": "fqn",
     "name": "RuntimeTypesExistentialFlow",
     "args": [{"t": "tv", "scope": "type", "i": 0}],
+    "producerRelative": True,
 }
 invoke = invokes[0]
 returns = [node for node in invoke.get("body", []) if node.get("k") == "return"]

@@ -950,8 +950,7 @@ internal sealed record CompanionCatalogEntry(
     string MetadataName,
     string SemanticPackage,
     string[] SemanticClasses,
-    string DefinitionPath,
-    string SemanticClassifier);
+    string DefinitionPath);
 
 // A TypeRef carries only the CLR carrier identity. Recovering its Kotlin companion identity therefore requires the
 // compiler-owned carrier on the referenced TypeDef. Build that trusted relation once from the complete resolved
@@ -960,7 +959,6 @@ internal sealed record CompanionCatalogEntry(
 internal sealed class CompanionReferenceCatalog
 {
     private readonly Dictionary<string, CompanionCatalogEntry> _entries;
-    private readonly IReadOnlyDictionary<string, CompanionCatalogEntry[]> _classifierEntries;
 
     private CompanionReferenceCatalog(IEnumerable<CompanionCatalogEntry> entries)
     {
@@ -971,21 +969,11 @@ internal sealed class CompanionReferenceCatalog
             if (_entries.TryGetValue(key, out var existing) &&
                 (!StringComparer.Ordinal.Equals(existing.SemanticPackage, entry.SemanticPackage) ||
                  !existing.SemanticClasses.SequenceEqual(entry.SemanticClasses, StringComparer.Ordinal) ||
-                 !StringComparer.Ordinal.Equals(existing.DefinitionPath, entry.DefinitionPath) ||
-                 !StringComparer.Ordinal.Equals(existing.SemanticClassifier, entry.SemanticClassifier)))
+                 !StringComparer.Ordinal.Equals(existing.DefinitionPath, entry.DefinitionPath)))
                 throw new InvalidOperationException(
                     $"companion carrier '{entry.MetadataName}' is ambiguous for assembly '{entry.AssemblyIdentity}'");
             _entries[key] = entry;
         }
-        // Index both physical spellings and the source classifier carried by declaration TypeNodes. All names
-        // come from the discovered definition or its trusted companion owner/name facts, never a generated-name guess.
-        _classifierEntries = _entries.Values.SelectMany(entry => new[] {
-                (Name: entry.MetadataName, Entry: entry),
-                (Name: entry.MetadataName.Replace('+', '.'), Entry: entry),
-                (Name: entry.SemanticClassifier, Entry: entry) })
-            .GroupBy(item => item.Name, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Select(item => item.Entry).Distinct().ToArray(),
-                StringComparer.Ordinal);
     }
 
     public static CompanionReferenceCatalog Discover(IEnumerable<ReferenceMetadataSnapshot> inputs)
@@ -1009,8 +997,7 @@ internal sealed class CompanionReferenceCatalog
                     DefinitionName(md, handle),
                     semanticPackage,
                     SourceClasses(carrier, semanticPackage),
-                    path,
-                    carrier.Owner + ".<companion:" + carrier.Name + ">"));
+                    path));
             }
         }
 
@@ -1056,19 +1043,6 @@ internal sealed class CompanionReferenceCatalog
 
     private bool TryGet(string assemblyIdentity, string metadataName, out CompanionCatalogEntry entry) =>
         _entries.TryGetValue(Key(assemblyIdentity, metadataName), out entry!);
-
-    public bool TryResolveClassifier(string name, out CompanionCatalogEntry entry)
-    {
-        entry = null!;
-        if (!_classifierEntries.TryGetValue(name, out var matches)) return false;
-        var selected = matches[0];
-        if (matches.Any(candidate => candidate.SemanticPackage != selected.SemanticPackage
-            || !candidate.SemanticClasses.SequenceEqual(selected.SemanticClasses)
-            || candidate.DefinitionPath != selected.DefinitionPath))
-            throw new InvalidDataException($"companion classifier '{name}' has conflicting definitions");
-        entry = selected;
-        return true;
-    }
 
     private static string Key(string assemblyIdentity, string metadataName) =>
         assemblyIdentity + "\0" + metadataName;
@@ -1808,7 +1782,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                     sourceSupertypes,
                     result,
                     signatures,
-                    names,
                     capturedSourceIndices,
                     projectedBaseIndex: 0);
             }
@@ -1844,7 +1817,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 sourceSupertypes,
                 result,
                 signatures,
-                names,
                 capturedSourceIndices,
                 projectedBaseIndex);
         }
@@ -4414,7 +4386,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         Google.Protobuf.Collections.RepeatedField<Annotation> annotations,
         NameTable names)
     {
-        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", SignatureDecoderSeeds.StdlibClassifierAssembly);
+        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", MetadataAttributes.StdlibClassifierAssembly);
         if (!annotations.Any(a => a.Id == id)) annotations.Add(new Annotation { Id = id });
     }
 
@@ -6554,7 +6526,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     // CLR GenericParam flags provide the variance unless a source delta exists: classes cannot express source
     // variance on CLR, and a physical interface signature may require an invariant parameter as well.
     private void RestoreErasedSupertypes(TypeHierarchyMetadata? hierarchy, Class result, SignatureDecoder signatures,
-        NameTable names, IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
+        IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
     {
         if (hierarchy is null) return;
         var pre = new List<KType>();
@@ -6577,16 +6549,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             var cur = result.Supertype[i];
             if (!cur.HasClassName) continue;
-            var curName = names.ClassName(cur.ClassName);
-            var match = pre.FirstOrDefault(p => p.HasClassName
-                                                && names.ClassName(p.ClassName) == curName);
+            var match = pre.FirstOrDefault(p => p.HasClassName && p.ClassName == cur.ClassName);
             if (match is not null) result.Supertype[i] = match;
         }
         // A physical projection can collapse a generic interface into its non-generic CLR face. That face is
         // deliberately absent from the Kotlin projection, so restore its declaration-owned source edge as well.
         foreach (var source in pre)
             if (source.HasClassName && !result.Supertype.Any(current => current.HasClassName
-                    && names.ClassName(current.ClassName) == names.ClassName(source.ClassName)))
+                    && current.ClassName == source.ClassName))
                 result.Supertype.Add(source);
     }
 
@@ -7319,41 +7289,7 @@ internal sealed record SignatureDecoderSeeds(
     internal static MetadataAttributes Attributes(MetadataReader reader) =>
         ReaderAttributes.GetValue(reader, value => new MetadataAttributes(value));
 
-    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
-
-    internal static string? ClassifierAssembly(MetadataReader reader) => !reader.IsAssembly ? null
-        // Neither CLR stdlib twin has a projected KLIB. Their shared, marked
-        // source authority is the compiler-supplied frontend stdlib KLIB.
-        : Attributes(reader).IsStandardLibrary ? StdlibClassifierAssembly
-        : reader.GetString(reader.GetAssemblyDefinition().Name);
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
-        Dictionary<string, EntityHandle>> PhysicalTypes = new();
-    internal static EntityHandle PhysicalType(MetadataReader reader, string name) =>
-        PhysicalTypes.GetValue(reader, value =>
-        {
-            string DefinitionName(TypeDefinitionHandle handle)
-            {
-                var type = value.GetTypeDefinition(handle);
-                var parent = type.GetDeclaringType();
-                return parent.IsNil
-                    ? string.IsNullOrEmpty(value.GetString(type.Namespace)) ? value.GetString(type.Name)
-                        : value.GetString(type.Namespace) + "." + value.GetString(type.Name)
-                    : DefinitionName(parent) + "+" + value.GetString(type.Name);
-            }
-            var names = value.TypeDefinitions.ToDictionary(DefinitionName, handle => (EntityHandle)handle,
-                StringComparer.Ordinal);
-            string ReferenceName(TypeReferenceHandle handle)
-            {
-                var type = value.GetTypeReference(handle);
-                return type.ResolutionScope.Kind == HandleKind.TypeReference
-                    ? ReferenceName((TypeReferenceHandle)type.ResolutionScope) + "+" + value.GetString(type.Name)
-                    : string.IsNullOrEmpty(value.GetString(type.Namespace)) ? value.GetString(type.Name)
-                        : value.GetString(type.Namespace) + "." + value.GetString(type.Name);
-            }
-            foreach (var handle in value.TypeReferences)
-                names.TryAdd(ReferenceName(handle), handle);
-            return names;
-        }).GetValueOrDefault(name);
+    internal static string? ClassifierAssembly(MetadataReader reader) => Attributes(reader).ClassifierAssembly;
 
     internal static TypeDefinitionHandle StaticTypeSourceOwner(MetadataReader reader, TypeDefinitionHandle physical) =>
         StaticTypeOwners.GetValue(reader, DiscoverStaticTypeOwners).GetValueOrDefault(physical);
@@ -7625,6 +7561,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     private readonly Dictionary<KType, int[]> _semanticInnerTypes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<KType, NullableRepresentationFrame> _nullableTypeFrames = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, KType> _externalDelegateShapes = new(StringComparer.Ordinal);
+    private readonly Dictionary<MetadataReader, SignatureDecoder> _representationDecoders = new(ReferenceEqualityComparer.Instance);
     // The struct-ness oracle for the NRT byte walk, keyed by the PROJECTED name a KType carries. An ECMA signature
     // states value-ness at every occurrence (`ELEMENT_TYPE_VALUETYPE` vs `ELEMENT_TYPE_CLASS`, the `rawTypeKind` the
     // provider callbacks receive), so no cross-assembly resolution is needed: a name observed once as a value type is
@@ -7660,8 +7597,10 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         _delegateDefinitions = seeds.DelegateDefinitions;
         _seedValueTypeNames = seeds.ValueTypeNames;
         _semanticTypeNames = semanticTypeNames ?? new Dictionary<TypeDefinitionHandle, int>();
-        _semanticCompanionClassifiers = _semanticTypeNames.ToDictionary(
-            association => DefinitionKotlinName(md, association.Key), association => association.Value,
+        // A producer-relative classifier is tied to this module's companion link, not a reference-set name search.
+        _semanticCompanionClassifiers = attrs.CompanionAssociations.ToDictionary(
+            association => association.Value.Facts.Owner + ".<companion:" + association.Value.Facts.Name + ">",
+            association => DefinitionKotlinClassName(md, association.Key),
             StringComparer.Ordinal);
         _restoreKotlinCollections = kotlinAbi ?? attrs.IsDotKtAssembly;
     }
@@ -7910,8 +7849,8 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             return semantic;
         }
         var typeFacts = SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle);
-        if (typeFacts?.Representation is { } representation)
-            return FromTypeNode(representation);
+        if (SourceTypeFromDefinition(reader, handle) is { } representation)
+            return representation;
         if (_delegateDefinitions.ContainsKey(name) && IsCanonicalLocalFunctionDelegate(name)
             && !def.GetGenericParameters().Any())
             return DecodeDelegate(handle);
@@ -7971,9 +7910,9 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             return marker;
         }
         if (_restoreKotlinCollections && KotlinCollection(full) is string collection)
-            return Platform(collection);
+            return Platform(_names.Class(collection, declaringAssembly: MetadataAttributes.StdlibClassifierAssembly));
         if (_restoreKotlinCollections && metadataFull == "System.IComparable")
-            return Named("kotlin.Comparable");
+            return Named(_names.Class("kotlin.Comparable", declaringAssembly: MetadataAttributes.StdlibClassifierAssembly));
         var result = full switch
         {
             "System.String" => Platform("kotlin.String"),
@@ -7984,13 +7923,27 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return result;
     }
 
-    private KType? SourceTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle) =>
-        SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle)?.Representation is { } source
-            ? FromTypeNode(source) : null;
+    private KType? SourceTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, string? definitionPath = null)
+    {
+        if (SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle)?.Representation is not { } source)
+            return null;
+        if (ReferenceEquals(reader, _md)) return FromTypeNode(source);
+        // The source representation belongs to its selected TypeDef's
+        // module, even when a TypeRef to it occurs in another assembly.
+        if (!_representationDecoders.TryGetValue(reader, out var decoder))
+        {
+            var definition = _externalSignatureDecoders.Get(definitionPath
+                ?? throw new InvalidDataException("External representation requires its definition path"), reader);
+            decoder = new SignatureDecoder(definition.Reader, _names, definition.Attributes, definition.ArityNames,
+                _delegateCatalog, _companionCatalog, _innerCatalog, definition.Seeds, _externalSignatureDecoders, _publicTypeCatalog);
+            _representationDecoders.Add(reader, decoder);
+        }
+        return decoder.FromTypeNode(source);
+    }
 
     private KType? SourceTypeFromReference(MetadataReader reader, TypeReferenceHandle handle) =>
         _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true)
-            ? SourceTypeFromDefinition(definition.Reader, definition.Handle) : null;
+            ? SourceTypeFromDefinition(definition.Reader, definition.Handle, definition.DefinitionPath) : null;
 
     private void RememberExternalNullableFrame(MetadataReader reader, TypeReferenceHandle handle, KType type)
     {
@@ -8277,16 +8230,22 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
 
     private KType NamedCarrierClassifier(TypeNode.Fqn type)
     {
-        var assembly = type.DeclarationAssembly;
+        var assembly = type.ProducerRelative == true
+            ? SignatureDecoderSeeds.ClassifierAssembly(_md)
+                ?? throw new InvalidDataException("A producer-relative Kotlin classifier requires an owning assembly")
+            : type.DeclarationAssembly;
         if (type.Classifier is { } source)
             return Named(_names.Class(source.PackageName, source.OwnerPath.Append(source.Name), assembly));
-        var name = NormalizeKotlinName(type.Name);
+        if (type.ProducerRelative == true)
+            return _semanticCompanionClassifiers.TryGetValue(type.Name, out var relativeCompanion)
+                ? Named(relativeCompanion)
+                : ProjectCarrierMetadataPath(type.Name, assembly);
         if (type.KotlinAssembly is not null)
-            return Named(_names.Class(name, declaringAssembly: assembly));
-        if (assembly is null) return NamedUnscopedCarrierClassifier(name);
-        if (_publicTypeCatalog.ResolveScopedDefinition(assembly, name) is { } definition)
+            return Named(_names.Class(type.Name, declaringAssembly: assembly));
+        if (assembly is null) return ProjectCarrierMetadataPath(NormalizeKotlinName(type.Name));
+        if (_publicTypeCatalog.ResolveScopedDefinition(assembly, type.Name) is { } definition)
             return Named(DefinitionKotlinClassName(definition.Reader, definition.Handle));
-        return ProjectCarrierMetadataPath(name, assembly);
+        return ProjectCarrierMetadataPath(type.Name, assembly);
     }
 
     private KType.Types.Argument FromTypeArgument(TypeNode argument) => argument switch
@@ -8324,21 +8283,6 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     // Carrier TypeNodes can name an exact nested metadata path with '+'. Keep the package/class boundary and each
     // nesting segment explicit in the KLIB qualified-name table; treating the whole suffix as one top-level simple
     // name creates a different Kotlin classifier even when its rendered text looks similar.
-    private KType NamedUnscopedCarrierClassifier(string name)
-    {
-        if (_semanticCompanionClassifiers.TryGetValue(name, out var companionName)) return Named(companionName);
-        if (_companionCatalog.TryResolveClassifier(name, out var companion))
-            return ExternalCompanion(companion, platform: false);
-        var physical = SignatureDecoderSeeds.PhysicalType(_md, name);
-        if (!physical.IsNil && _publicTypeCatalog.TryResolveDefinition(_md, physical, out var definition)
-            && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
-        {
-            var source = DefinitionKotlinPath(definition.Reader, definition.Handle);
-            return Named(_names.Class(source.Package, source.Names));
-        }
-        return ProjectCarrierMetadataPath(name);
-    }
-
     private KType ProjectCarrierMetadataPath(string name, string? assembly = null)
     {
         var firstNested = name.IndexOf('+');
@@ -8543,14 +8487,20 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         // NameTable path assembled above: an arity-disambiguated display name can differ from metadataFull without
         // being a semantic projection, and reparsing it would turn its last declaring-type segment into a package.
         if (_restoreKotlinCollections && KotlinCollection(name) is string collection)
-            return platform ? Platform(collection) : Named(collection);
+            return KotlinStdlib(collection);
         if (_restoreKotlinCollections && metadataFull == "System.IComparable")
-            return platform ? Platform("kotlin.Comparable") : Named("kotlin.Comparable");
+            return KotlinStdlib("kotlin.Comparable");
         if (metadataFull == "System.String")
             return platform ? Platform("kotlin.String") : Named("kotlin.String");
         if (metadataFull == "System.Object")
             return platform ? Platform("kotlin.Any") : Named("kotlin.Any");
         return platform ? Platform(className) : Named(className);
+
+        KType KotlinStdlib(string kotlinName)
+        {
+            var stdlib = _names.Class(kotlinName, declaringAssembly: MetadataAttributes.StdlibClassifierAssembly);
+            return platform ? Platform(stdlib) : Named(stdlib);
+        }
     }
     private static KType Nullable(KType type)
     {

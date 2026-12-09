@@ -43,6 +43,13 @@ internal sealed record TypeHierarchyMetadata(
     ImmutableSortedDictionary<int, string>? Variances = null,
     NullableRepresentationFrame? NullableFrame = null)
 {
+    internal TypeHierarchyMetadata RewriteTypes(Func<TypeNode, TypeNode> rewrite) => this with {
+        Base = Base is { } parent ? rewrite(parent) : null,
+        Interfaces = Interfaces.IsDefault ? default : Interfaces.Select(rewrite).ToImmutableArray(),
+        Bounds = Bounds?.ToImmutableSortedDictionary(pair => pair.Key,
+            pair => pair.Value.Select(rewrite).ToImmutableArray()),
+    };
+
     // A bound row with no entries is significant even when the other facts are absent.
     internal int PartCount => (Base is null ? 0 : 1) + (Interfaces.IsDefaultOrEmpty ? 0 : 1) +
         (InterfaceAliasTargets is { Count: > 0 } ? 1 : 0) + (Bounds is { Count: > 0 } ? 1 : 0) +

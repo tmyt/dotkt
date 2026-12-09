@@ -18,9 +18,29 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star", "ScopeSelector$selection`1",
         "SuspendReceiver", "ForeignSuspendReceiver", "RestrictedReceiver"]);
     var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
+    var expectedFuncScopes = new HashSet<string>(["System.Runtime", "ScopePublic"]);
+    var wideDelegateSeen = false;
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
+        var ns = metadata.GetString(type.Namespace);
+        var typeName = metadata.GetString(type.Name);
+        if ((ns, typeName) is ("System", "Func`2") or ("DotKt.Runtime.CompilerServices", "KFunc`18"))
+        {
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference)
+                throw new InvalidOperationException("A delegate TypeRef must name its declaring assembly");
+            var scope = metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name);
+            if (ns == "System")
+            {
+                if (!expectedFuncScopes.Remove(scope))
+                    throw new InvalidOperationException($"Unexpected Func`2 declaration scope: {scope}");
+            }
+            else if (scope == "DotKt.Stdlib" && !wideDelegateSeen)
+                wideDelegateSeen = true;
+            else
+                throw new InvalidOperationException($"Unexpected KFunc`18 declaration scope: {scope}");
+            continue;
+        }
         if (metadata.GetString(type.Namespace) == "kotlin.ranges" && metadata.GetString(type.Name) == "IntRange")
         {
             if (type.ResolutionScope.Kind != HandleKind.AssemblyReference || !expectedRangeScopes.Remove(
@@ -48,6 +68,8 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         throw new InvalidOperationException($"Missing TypeRefs: {string.Join(", ", expected)}");
     if (expectedRangeScopes.Count != 0)
         throw new InvalidOperationException("Both selected IntRange TypeRefs must be emitted");
+    if (expectedFuncScopes.Count != 0 || !wideDelegateSeen)
+        throw new InvalidOperationException("All three selected delegate TypeRefs must be emitted");
 
     var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
         .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"

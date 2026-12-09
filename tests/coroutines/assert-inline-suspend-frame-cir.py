@@ -84,7 +84,8 @@ if len(helper_declarations) != 1 or len(helper_declarations[0].get("ctors", []))
 parameters = helper_declarations[0]["ctors"][0].get("params", [])
 if len(parameters) != 1 or helper.get("argTypes") != [parameters[0].get("type")]:
     raise SystemExit("CIR: helper application and its selected constructor disagree on the physical collector slot")
-semantic_collector = {"t": "fqn", "name": "CrossinlineGenericCollector", "args": [carrier_t]}
+semantic_collector = {"t": "fqn", "name": "CrossinlineGenericCollector", "args": [carrier_t],
+                      "producerRelative": True}
 if list(slot_payloads([(parameters[0], "attrs", "Parameter")], sys.argv[2]).values()) != [semantic_collector]:
     raise SystemExit("CIR: helper constructor metadata lost caller method#1 to carrier type#0 renumbering")
 collector_slot = parameters[0]["type"]
@@ -93,7 +94,9 @@ if collector_slot.get("t") != "fqn" or collector_slot.get("args"):
 collector_carriers = [item for item in root.get("types", []) if item.get("name") == collector_slot.get("name")]
 if len(collector_carriers) != 1 or collector_carriers[0].get("kind") != "interface" or collector_carriers[0].get("typeParams"):
     raise SystemExit("CIR: collector slot has no unique non-generic interface declaration")
-if kotlin_type(collector_carriers[0]) != {"t": "fqn", "name": "CrossinlineGenericCollector", "args": [{"t": "star"}]}:
+carrier_representation = {"t": "fqn", "name": "CrossinlineGenericCollector",
+                          "args": [{"t": "star"}], "producerRelative": True}
+if kotlin_type(collector_carriers[0]) != carrier_representation:
     raise SystemExit("CIR: collector carrier lost its semantic classifier association")
 collector_declarations = [item for item in root.get("types", []) if item.get("name") == "CrossinlineGenericCollector"]
 if len(collector_declarations) != 1 or collector_slot not in collector_declarations[0].get("interfaces", []):

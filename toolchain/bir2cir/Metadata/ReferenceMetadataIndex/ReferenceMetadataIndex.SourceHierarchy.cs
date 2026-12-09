@@ -89,7 +89,7 @@ sealed partial class ReferenceMetadataIndex
             {
                 if (sourceType is TypeNode.Fn) continue; // function values are not nominal CLR interface edges
                 var edge = (TypeNode.Fqn)Restore(sourceType, source: true);
-                restored.RemoveAll(candidate => candidate.Name == edge.Name);
+                restored.RemoveAll(candidate => SameNominalTypeDefinition(edge, candidate));
                 restored.Add(edge);
             }
         interfaces = restored.Distinct().ToArray();
