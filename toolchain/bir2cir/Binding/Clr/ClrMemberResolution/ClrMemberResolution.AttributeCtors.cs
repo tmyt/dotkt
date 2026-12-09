@@ -5,10 +5,9 @@
 // stated with no identity at all: the document carried the attribute TYPE and the declared argument types,
 // and left picking the constructor to whoever encoded the blob.
 //
-// The argument-type vector is a descriptor, not an identity: it says what the call site passes, not which
-// declaration answers. Two constructors can accept the same arity while differing in a way the vector does
-// not spell, and the encoder would then be choosing. So the constructor is selected HERE, by the same
-// structural match every other member goes through, and written down.
+// A source attribute already carries a constructor selection. Bind that declaration in its selected TypeDef
+// before writing the MemberRef. An argument-type vector is not a substitute for a selected constructor;
+// it describes the initial binding only for a compiler-authored attribute without a constructor key.
 //
 // Local attributes are bound separately to the selected constructor ordinal
 // on their emitted TypeDef, not to an external MemberRef.
@@ -51,7 +50,7 @@ static partial class ClrMemberResolution
         var assembly = attr.AttrAssembly.OrDefault();
         var arguments = attr.ArgTypes.OrEmpty();
         if (ResolveAppliedAttributeCtor(bindingLocalTypes, bindingReferences, attrFqn, assembly, arguments,
-            attr.ConstructorNativeKey.OrDefault(), out var constructor) is { } selected)
+            attr.ConstructorDeclarationId.OrDefault(), attr.ConstructorNativeKey.OrDefault(), out var constructor) is { } selected)
         {
             attr.AttrExternal = true;
             attr.MemberRef = BirMemberReference.FromPhysical(selected);
@@ -134,20 +133,28 @@ static partial class ClrMemberResolution
     }
 
     static MemberRefNode ResolveAppliedAttributeCtor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
-        TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments, string nativeKey, out ConstructorInfo constructor)
+        TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments,
+        string declarationId, string nativeKey, out ConstructorInfo constructor)
     {
+        if (declarationId != null && nativeKey != null)
+            throw new InvalidOperationException($"Attribute '{attrFqn.Name}' has two constructor identities");
         // The exact declaring scope when one is stated: a compiler-synthesized attribute can share its FQN with
         // a private lookalike, which is why that key exists at all.
         constructor = null;
         var open = attrFqn.DeclarationAssembly != null ? bindingReferences.ResolveSelectedType(attrFqn) : assembly != null
             ? bindingReferences.ResolveRefTypeIn(attrFqn.Name, assembly)
             : ResolveOwnerType(attrFqn, refs: bindingReferences);
-        // An attribute type outside the reference set is already skipped downstream — a compile-time opt-in
-        // marker that need not survive into IL. Nothing to name, so nothing is claimed.
-        if (open == null) return null;
-        if (nativeKey != null)
+        if (open == null)
         {
-            constructor = bindingReferences.SelectedNativeConstructor(open, nativeKey);
+            if (declarationId != null || nativeKey != null)
+                throw new InvalidOperationException($"Selected attribute constructor owner '{attrFqn.Name}' is absent");
+            return null;
+        }
+        if (declarationId != null || nativeKey != null)
+        {
+            constructor = declarationId != null
+                ? bindingReferences.SelectConstructorDeclaration(open.GetConstructors(BindingFlags.Public | BindingFlags.Instance), declarationId)
+                : bindingReferences.SelectedNativeConstructor(open, nativeKey);
             return ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
                 MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
         }
@@ -159,11 +166,8 @@ static partial class ClrMemberResolution
         if (argNodes.Any(t => t == null)) return null;
         var ctors = open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .Where(c => c.GetParameters().Length == argNodes.Count).ToList();
-        // ONE POLICY for the whole lane. An annotation whose constructor this cannot select is left unnamed,
-        // exactly as an annotation whose type does not resolve is — never an abort. The frontend accepted the
-        // program, and an attribute is decoration: refusing to compile over one would reject source because a
-        // marker could not be encoded. (`PickUnique` throws, which is right where a MEMBER is being called and
-        // wrong here, and the difference is the whole reason this uses the quiet form.)
+        // A synthesized attribute with no selected constructor can still be omitted if its initial binding
+        // cannot be established. An inconsistent source selection does not reach this path.
         constructor = ClrDeclarationMatching.TryPickUniqueCtor(bindingReferences, ctors, argNodes, attrFqn.Args);
         return constructor == null ? null : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
             MemberRefNode.Kinds.Ctor, open, attrFqn.Args);

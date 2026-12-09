@@ -48,6 +48,20 @@ verify_scoped_constructors() (
         | ([.[].clrInterfaceImpls[]?] | selectedSlots | checkSlots)
           and ([.[].clrBaseImpls[]?] | selectedSlots | checkSlots)' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "suspend overrides lost their selected CLR slots or signature markers"
+    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel") | .memberRef]
+        | length == 1 and .[0].kind == "ctor" and .[0].assembly == "ScopedConstructorProducer"' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor lost its selected assembly"
+    local namesake_ctor
+    namesake_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
+        "$out/ScopedConstructorNamesake-bir/Producer.bir.json")"
+    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel"
+        then .constructorDeclarationId = $id else . end)' "$out/consumer-bir/Consumer.bir.json" > "$out/mismatched-attribute.bir.json"
+    if dotnet "$BIR2CIR_DLL" "$out/mismatched-cir" --compile-refs "$both" "$out/mismatched-attribute.bir.json" \
+        > "$out/mismatched-attribute.log" 2>&1; then
+        die "a namesake annotation constructor identity must not be replaced by argument-shape binding"
+    fi
+    rg -F "Physical declaration identity '$namesake_ctor' selects 0 runtime declarations" "$out/mismatched-attribute.log" >/dev/null \
+        || die "mismatched annotation did not reach the selected-constructor boundary"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
         --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/consumer-cir/"*.cir.json
