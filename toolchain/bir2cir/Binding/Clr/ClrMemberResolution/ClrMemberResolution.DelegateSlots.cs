@@ -80,7 +80,7 @@ static partial class ClrMemberResolution
         var physical = BirTypeLowering.LowerPhysicalType(shape,
             new BirTypeLowering.PhysicalTypeContext(refs, refBuild: metadataBuild, localTypes: localTypes),
             typeArg: false);
-        if (physical is TypeNode.Fn fn) physical = BirTypeLowering.DelegateFqnOf(fn);
+        if (physical is TypeNode.Fn fn) physical = BirTypeLowering.SelectedDelegateCarrier(fn, refs);
         if (physical is not TypeNode.Fqn named) return null;
         var open = ResolveOwnerType(named, refs);
         return open != null && IsDelegate(open) ? named : null;

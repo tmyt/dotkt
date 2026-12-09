@@ -470,11 +470,10 @@ static partial class FBoundStarProjectionErasure
         while (argument is TypeNode.Nullable nullable) argument = nullable.Of;
         while (argument is TypeNode.Oblivious oblivious) argument = oblivious.Of;
         if (ContainsExistentialProjection(argument)) argument = new TypeNode.Fqn("kotlin.Any");
-        var physical = BirTypeLowering.LowerPhysicalType(argument, new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames), typeArg: true);
-        return physical is TypeNode.Fn function
-            ? BirTypeLowering.DelegateFqnOf(function)
-                ?? throw new InvalidOperationException("projected constructor fallback has no CLR delegate family")
-            : physical;
+        // Function shapes in class literals use the same selected delegate
+        // carrier as other physical type operands at the CIR boundary.
+        return BirTypeLowering.LowerPhysicalType(argument,
+            new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames), typeArg: true);
     }
 
     static TypeNode ReplaceEquivalentType(TypeNode type, TypeNode expected, TypeNode replacement)

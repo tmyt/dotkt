@@ -58,7 +58,7 @@ sealed class TypedPhysicalDelegateAdapter
     // a ref store. Give the delegate itself the CLR-facing Invoke at construction.
     internal BirNewClosure WithNativeResult(BirFileDeclaration document, TypeNode.Fn natural, IBirExpression raw)
     {
-        var slot = BirTypeLowering.DelegateFqnOf(natural);
+        var slot = BirTypeLowering.SelectedDelegateCarrier(natural, references);
         var plan = ClrMemberResolution.BoxedDelegateAdapterPlan(natural, natural, references) with { PublishReturn = true };
         var adapter = AdapterClass(document, plan);
         return new BirNewClosure { ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",

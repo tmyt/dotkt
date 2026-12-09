@@ -124,7 +124,8 @@ static partial class KotlinOverrideSlotBridge
     {
         var face = (TypeNode.Fqn)binding.Slot.Owner.Value;
         var parms = binding.Slot.Params.Value;
-        var nativeType = new TypeNode.Fqn("System.Action`2", parms.Select(SignatureValueTypes.Of).ToArray());
+        var nativeType = BirTypeLowering.SelectedDelegateCarrier(
+            MemberRefNode.Void, parms.Select(SignatureValueTypes.Of).ToArray(), context.References);
         var ctor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(
             context.LocalNames, context.References, nativeType));
         BirNewBoundDelegate Capture(bool actual) => new() {

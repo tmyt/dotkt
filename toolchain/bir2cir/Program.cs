@@ -1515,6 +1515,7 @@ sealed class Pipeline
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
+        IReadOnlySet<string> localWideDelegates = null;
         var nextLocalMethodSlot = nativeViews?.NextMethodSlot ?? 0;
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
@@ -1522,6 +1523,7 @@ sealed class Pipeline
                 throw new InvalidOperationException(
                     $"bir2cir: reserved synthetic CIR name '{CanonicalDelegateSynthesis.OutputName}' collides with an input file");
             var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile(_options.Release);
+            localWideDelegates = delegateDefinitions.Types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
             if (fixedMemberTable != null) delegateDefinitions = delegateDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
@@ -1561,6 +1563,12 @@ sealed class Pipeline
         RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs, nextLocalMethodSlot);
         VolatileFieldLowering.ApplyAll(pendingOutput.Select(file => file.Root));
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
+        // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in
+        // declaration/inline payloads were frozen before this projection.
+        foreach (var file in pendingOutput)
+            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(type =>
+                SourceDeclarationSignature.RewriteType(type, name => name,
+                    delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs, localWideDelegates))));
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);

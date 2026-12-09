@@ -79,7 +79,6 @@ sealed partial class Emitter
         TypeNode.Ptr pointer => InteriorSlot(pointer.Of),
         TypeNode.Oblivious oblivious => NeedsExactSlot(oblivious.Of, outermost),
         TypeNode.Nullable nullable => InteriorSlot(nullable.Of),
-        TypeNode.Fn function => InteriorSlot(function.Ret) || function.DelegateParams.Any(InteriorSlot),
         TypeNode.FnPtr pointer => InteriorSlot(pointer.Ret) || pointer.Params.Any(InteriorSlot),
         _ => false,
     };
@@ -241,12 +240,6 @@ sealed partial class Emitter
                     else Encode(nullable.Of);
                     break;
                 case TypeNode.Fqn name: EncodeNamed(resolve(name), name.Args); break;
-                case TypeNode.Fn function:
-                    var family = function.Clr ?? throw new InvalidOperationException("ilemit: missing CLR delegate family");
-                    var arguments = function.DelegateParams;
-                    if (family is "System.Func" or "DotKt.Runtime.CompilerServices.KFunc") arguments = arguments.Append(function.Ret).ToArray();
-                    EncodeNamed(DelegateDefinition(family, arguments.Length), arguments);
-                    break;
                 case TypeNode.FnPtr function:
                     blob.WriteByte((byte)SignatureTypeCode.FunctionPointer);
                     blob.WriteByte((byte)function.CallingConvention);

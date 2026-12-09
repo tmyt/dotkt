@@ -11,6 +11,10 @@ static partial class ClrMemberResolution
         { if (!value) throw new InvalidOperationException("Physical local delegate targets: " + reason); }
         static TypeNode.Fqn Named(string name, params TypeNode[] arguments) => new(name, arguments.Length == 0 ? null : arguments);
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        TypeNode.Fqn Core(string metadataName, params TypeNode[] arguments) =>
+            ReferenceMetadataIndex.ClrDefinitionType(refs.CoreCollectionType(metadataName)) with {
+                Args = arguments.Length == 0 ? null : arguments,
+            };
         {
             var unit = Named("kotlin.Unit"); var none = Named("void"); var text = Named("System.String");
             var erased = Named("System.Object"); var integer = Named("System.Int32");
@@ -70,8 +74,8 @@ static partial class ClrMemberResolution
             var second = new BirFileDeclaration { FileClass = "Functions", Methods = new[] { other } };
             var methodVector = first.Methods.Value; var declarationVector = first.Types.Value;
             ResolvePhysicalLocalDelegateTargets(new[] { first, second }, refs);
-            Need(fromVoid.FuncType.Value == action && fromVoid.DotktDelegateSlot.Value == Named("System.Func", unit)
-                && fromGeneric.FuncType.Value == unitFunction && fromGeneric.DotktDelegateSlot.Value == Named("System.Action")
+            Need(fromVoid.FuncType.Value == action && fromVoid.DotktDelegateSlot.Value == Core("System.Func`1", unit)
+                && fromGeneric.FuncType.Value == unitFunction && fromGeneric.DotktDelegateSlot.Value == Core("System.Action")
                 && unchangedValue.FuncType.Value == unitFunction && !unchangedValue.DotktDelegateSlot.IsPresent,
                 "declared Unit/void was confused with a generic Unit value or a needless adapter slot was stamped");
             Need(nullDestination.DotktDelegateSlot.IsNull && nullDestination.FuncType.Value == action
@@ -85,7 +89,7 @@ static partial class ClrMemberResolution
                 "exact ID, current merged membership, open signature or function discriminator changed");
             Need(closure.FuncType.Value == BirTypeLowering.PhysicalDelegate(unit, new TypeNode[] { erased })
                 && ReferenceEquals(closure.LocalMethodDefinition, invoke.LocalMethodDefinition)
-                && closure.DotktDelegateSlot.Value == Named("System.Action", erased)
+                && closure.DotktDelegateSlot.Value == Core("System.Action`1", erased)
                 && ReferenceEquals(closure.Captures.Value, captures) && ReferenceEquals(captures[0], captured),
                 "closure construction typeArgs did not close the owner frame or captures became call arguments");
             Need(ReferenceEquals(first.Methods.Value, methodVector) && ReferenceEquals(first.Types.Value, declarationVector)
@@ -123,7 +127,7 @@ static partial class ClrMemberResolution
             ResolvePhysicalLocalDelegateTargets(new[] { externalRoot }, refs);
             Need(ReferenceEquals(referenced.MemberRef.Value, reference) && reference.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
                 && referenced.FuncType.Value == BirTypeLowering.PhysicalDelegate(unit, new TypeNode[] { integer })
-                && referenced.DotktDelegateSlot.Value == Named("System.Action", integer)
+                && referenced.DotktDelegateSlot.Value == Core("System.Action`1", integer)
                 && ReferenceEquals(referencedMethod.MemberRef.Value, arrayReference)
                 && referencedMethod.FuncType.Value == BirTypeLowering.PhysicalDelegate(new TypeNode.Array(text), Array.Empty<TypeNode>())
                 && unresolvedForeign.StructurallyEquals(unresolvedSnapshot),

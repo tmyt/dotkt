@@ -299,7 +299,7 @@ A `Type` is ALWAYS a JSON object with a `t` discriminator. **There is no bare-st
 | `tv` | `scope:"type"\|"method"`, `i:int` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
 | `star` | — | a Kotlin `*` projection; preserved in BIR so bir2cir can choose a provenance-backed CLR existential representation | no CIR form |
 | `projection` | `variance:"in"\|"out"`, `of:T` | a Kotlin use-site `in T` / `out T` projection; preserved in BIR so bir2cir can choose a CLR-safe representation | no CIR form |
-| `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a function type; `suspend` is a flag, `recv` = extension receiver | `func:ret:args`, `sfunc:ret:args` |
+| `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. | `func:ret:args`, `sfunc:ret:args` |
 | `nullable` | `of:T` | `T?` (NRT-annotated nullable, `NullableAttribute`=2) | `nullable:X` |
 | `oblivious` | `of:T` | `T!` — an NRT-*oblivious* flexible type `(T..T?)` (`NullableAttribute`=0); the CLR term, not the Kotlin-consumer "platform" name | the META `!` platform suffix |
 | `array` | `elem:T`, `rank?:1..32` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]` | `array:X` |
@@ -365,21 +365,14 @@ Notes:
   constructed declaring type and method arguments are separate from that
   selection. Materialized local progression loops carry the exact getter
   slots (`firstSlot`, `lastSlot`, `stepSlot`) under one `accessOwner`.
-  **STATUS (#49): the `funcType` slot is FOLDED.** The delegate-view function type on
-  `newClosure`/`newDelegate`/`newSam`/`newSuspendLambda`/`newBoundDelegate`/`delegateInvoke` was the LAST
-  string-typed type slot (`func:<ret>:<args>` / `sfunc:<ret>:<args>`); kotc now emits it as the structured
-  `fn` node (0 `func:`/`sfunc:` strings in the emitted BIR), bir2cir's physical `Delegate` slot role lowers the `fn`
-  node through the shared `LowerFnDelegate` core (suspend→delegate shape kept for the sequence/iterator closure path; a suspend
-  `fn` in a plain type slot still erases to `object`), and ilemit realizes the CIR-selected delegate from the `fn` node
-  (`MapType(Fn)`→`FuncType(Fn)`, `FuncArityOf`/`FuncRetType`/`FuncArgTypes` read the node). The dead
-  `func:`/`sfunc:` STRING-parsing scanners are deleted from the serialized-type paths.
-  **A delegate CONSTRUCTION's `funcType` may also be a named `fqn`.** `newClosure`/`newDelegate` state the delegate
-  they PHYSICALLY build, and a literal lambda whose slot declares a different delegate (a custom .NET delegate, or a
-  construction of the same family whose return the slot widened) is pointed at that slot's delegate by
-  `bir2cir`'s `ClrMemberResolution.DelegateSlots`, which names it directly rather than as a Kotlin function type —
-  a custom delegate has no `fn` spelling at all. `delegateInvoke`, whose reader needs the parameter/return vector,
-  keeps the structured `fn`. A construction carries no `invokeRef`: it names the constructor it runs, and the
-  Invoke its value is called through is stated by the CALL.
+  **A Kotlin function shape and a CLR delegate slot are distinct.** BIR can carry the structured `fn` in
+  `funcType`. bir2cir lowers its shape and selects the exact CLR delegate declaration, including any
+  extension receiver and physical type arguments. A suspend function in an ordinary value slot can erase
+  to `object`; the sequence/iterator closure path still uses a delegate.
+  In CIR the delegate slot uses a nominal `fqn`, with its declaring scope for an external TypeDef.
+  This applies to compiler-selected carriers and user-selected nominal CLR delegates alike.
+  A construction names its constructor; `delegateInvoke` and `newArrayInit` get their callable signature
+  from the selected `invokeRef`, not from the type arguments of the delegate.
   A non-literal projected SAM conversion is a BIR `samConvert` expression with its frontend-selected interface
   in `type`, operand function type in `funcType`, and the operand in `e`. The conversion is independent of operand
   replacement during inline expansion, call evaluation and suspension lowering. bir2cir realizes it when the

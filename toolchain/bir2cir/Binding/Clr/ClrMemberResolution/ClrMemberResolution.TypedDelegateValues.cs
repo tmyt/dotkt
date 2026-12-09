@@ -54,7 +54,7 @@ static partial class ClrMemberResolution
         var view = knownView ?? FunctionValueRepresentation.OrdinaryView(selected, references.IsByRefLikeFqn);
         natural = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(view, DelegatePhysicalContext(localTypes, references), false);
         compatible = slot;
-        var same = SameDelegate(BirTypeLowering.DelegateFqnOf(natural), slot, references);
+        var same = SameDelegate(BirTypeLowering.SelectedDelegateCarrier(natural, references), slot, references);
         if (same && !nativeExport) return null;
         var target = PhysicalFunctionShape(references, slot, includeNominal: true);
         if (same && (target == null || !TypedPhysicalValueCoercion.MayHoldArray(target.Ret, references))) return null;
@@ -84,8 +84,8 @@ static partial class ClrMemberResolution
         slot with { Args = [.. slot.Args[..^1], result] };
 
     internal static TypeNode.Fqn OrdinarySlot(TypeNode.Fn physical, IReadOnlySet<string> locals, ReferenceMetadataIndex refs) =>
-        BirTypeLowering.DelegateFqnOf((TypeNode.Fn)BirTypeLowering.LowerFnDelegate(
-            FunctionValueRepresentation.OrdinaryView(physical, refs.IsByRefLikeFqn), DelegatePhysicalContext(locals, refs), false));
+        BirTypeLowering.SelectedDelegateCarrier((TypeNode.Fn)BirTypeLowering.LowerFnDelegate(
+            FunctionValueRepresentation.OrdinaryView(physical, refs.IsByRefLikeFqn), DelegatePhysicalContext(locals, refs), false), refs);
 
     internal static TypeNode.Fn FunctionTypeOf(TypeNode type) => DelegateSlotCore(type) as TypeNode.Fn;
     internal static TypeNode.Fn ReturnedFunctionType(TypeNode.Fn function) => FunctionTypeOf(function?.Ret);
@@ -214,7 +214,7 @@ static partial class ClrMemberResolution
             || PhysicalFunctionShape(references, target) is not TypeNode.Fn {
                 Ret: TypeNode.Fqn { Name: "kotlin.Unit" or "object" or "System.Object", Args: null } } wanted)
             return null;
-        slot = BirTypeLowering.DelegateFqnOf(wanted);
+        slot = BirTypeLowering.SelectedDelegateCarrier(wanted, references);
         return VoidDelegateAdapterPlan(references, localCarriers, natural, slot, wanted.Ret);
     }
 
@@ -224,8 +224,8 @@ static partial class ClrMemberResolution
         var context = DelegatePhysicalContext(bindingLocalTypes, references);
         var physical = BirTypeLowering.LowerSlot(stated, context, BirTypeLowering.PhysicalSlotRole.Value);
         if (physical is TypeNode.Fn fnNode)
-            physical = BirTypeLowering.DelegateFqnOf(
-                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate));
+            physical = BirTypeLowering.SelectedDelegateCarrier(
+                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate), references);
         if (physical is not TypeNode.Fqn delegateFqn)
             throw new InvalidOperationException(
                 $"bir2cir: a function-type call lowers to {TypeNode.ToJson(physical)}, which is not a named type");
@@ -248,8 +248,8 @@ static partial class ClrMemberResolution
         var context = DelegatePhysicalContext(bindingLocalTypes, references, metadataBuild);
         var physical = BirTypeLowering.LowerSlot(stated, context, BirTypeLowering.PhysicalSlotRole.Value);
         if (physical is TypeNode.Fn fnNode)
-            physical = BirTypeLowering.DelegateFqnOf(
-                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate));
+            physical = BirTypeLowering.SelectedDelegateCarrier(
+                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate), references);
         if (physical is not TypeNode.Fqn delegateFqn)
             throw new InvalidOperationException(
                 $"bir2cir: a delegate construction lowers to {TypeNode.ToJson(physical)}, which is not a named type");

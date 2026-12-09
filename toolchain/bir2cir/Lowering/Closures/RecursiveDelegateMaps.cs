@@ -46,7 +46,7 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
     }
 
     static TypeNode.Tv Tv(int i) => new("type", i);
-    static TypeNode.Fqn FuncOf(TypeNode a, TypeNode b) => new("System.Func`2", [a, b]);
+    TypeNode.Fqn FuncOf(TypeNode a, TypeNode b) => BirTypeLowering.SelectedDelegateCarrier(b, [a], refs);
     static BirLocal Local(string name) => new() { Name = name };
     static IBirExpression Cast(TypeNode t, IBirExpression e) => new BirCast { Type = t, E = OptionalField<IBirExpression>.Of(e) };
     static BirReturn Return(IBirExpression e) => new() { Value = OptionalField<IBirExpression>.Of(e) };

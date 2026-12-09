@@ -123,8 +123,14 @@ static partial class ClrMemberResolution
                     throw new InvalidOperationException($"Equivalent CLR argument spellings split one construction: {left} and {right}");
             }
             SameArgument(new TypeNode.Nullable(valueArg), new TypeNode.Fqn("System.Nullable`1", [valueArg]));
-            SameArgument(new TypeNode.Fn(false, valueArg, [valueArg], Clr: "System.Func`2"),
-                new TypeNode.Fqn("System.Func`2", [valueArg, valueArg]));
+            var function = new TypeNode.Fn(false, valueArg, [valueArg], Clr: "System.Func");
+            var selectedDelegate = new TypeNode.Fqn("System.Func`2", [valueArg, valueArg]) {
+                Assembly = typeof(object).Assembly.GetName().Name,
+            };
+            var fake = selectedDelegate with { Assembly = "ScopedValueA" };
+            SameArgument(function, selectedDelegate);
+            if (!SameDelegate(function, selectedDelegate, refs) || SameDelegate(function, fake, refs))
+                throw new InvalidOperationException("Function slot comparison lost the canonical delegate's scope");
             SameArgument(new TypeNode.Fqn("System.Environment.SpecialFolder"), new TypeNode.Fqn("System.Environment+SpecialFolder"));
             var partial = refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn("IPermuted`2", "ScopedJoin"), [valueArg])
                 .Single(row => row.Definition.Name == "ISlot`1");
@@ -260,8 +266,15 @@ static partial class ClrMemberResolution
         metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("N"), metadata.GetOrAddString("Value"), parent,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         if (name == "ScopedValueA")
+        {
             metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static, metadata.GetOrAddString("Slot"),
                 metadata.GetOrAddBlob(new byte[] { 0x06, 0x08 })); // FIELD, I4
+            var shadow = metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("System"),
+                metadata.GetOrAddString("Func`2"), parent,
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(1));
+            metadata.AddGenericParameter(shadow, GenericParameterAttributes.None, metadata.GetOrAddString("T"), 0);
+            metadata.AddGenericParameter(shadow, GenericParameterAttributes.None, metadata.GetOrAddString("R"), 1);
+        }
         return ScopedImage(metadata);
     }
 

@@ -83,8 +83,11 @@ static partial class ClrMemberResolution
             var span = quote.Span.OrDefault();
             var input = RequireType(quote.Input.OrDefault(), span);
             var result = RequireType(quote.Result.OrDefault(), span);
-            var delegateType = new TypeNode.Fqn("System.Func", [input, result]);
-            var lambdaType = new TypeNode.Fqn("System.Linq.Expressions.Expression", [delegateType]);
+            var delegateType = BirTypeLowering.SelectedDelegateCarrier(result, [input], refs);
+            var lambdaRef = Fixed(Expression, "Lambda",
+                new TypeNode.Fqn("System.Linq.Expressions.Expression", [new TypeNode.Tv("method", 0)]),
+                [Expression, new TypeNode.Array(ParameterExpression)], arity: 1);
+            var lambdaType = TypedExecutableFrames.SubstituteType(lambdaRef.ReturnType, [delegateType], 1, null, false);
             if (!SameType(Physical(quote.Type.OrDefault()), lambdaType))
                 throw Error(span, "the CLR expression-tree signature does not match the quoted input and result");
 
@@ -259,11 +262,8 @@ static partial class ClrMemberResolution
             }
 
             var body = Node(quote.Tree.Value);
-            var lambdaRef = Fixed(Expression, "Lambda",
-                new TypeNode.Fqn("System.Linq.Expressions.Expression", [new TypeNode.Tv("method", 0)]),
-                [Expression, new TypeNode.Array(ParameterExpression)], arity: 1);
             var lambda = new BirGenericStatic {
-                Type = Expression, Method = "Lambda", MemberRef = BirMemberReference.FromPhysical(lambdaRef),
+                Type = lambdaRef.DeclaringType, Method = "Lambda", MemberRef = BirMemberReference.FromPhysical(lambdaRef),
                 TypeArgs = new[] { delegateType }, Ret = lambdaType, ResolvedMemberReturn = lambdaRef.ReturnType,
                 Args = new[] { Convert(body.Value, body.Type, result, span), Array(ParameterExpression, [parameter with { }]) },
             };

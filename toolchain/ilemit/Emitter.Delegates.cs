@@ -97,7 +97,6 @@ sealed partial class Emitter
     // Runtime members of delegate TypeBuilders declared by CIR. Reflection.Emit cannot reflect members from an
     // unbaked generic TypeBuilder instantiation, so construction/invocation anchors through these declared handles.
     readonly Dictionary<TypeBuilder, ConstructorBuilder> _declaredDelegateCtors = new();
-    readonly Dictionary<TypeBuilder, MethodBuilder> _declaredDelegateInvokes = new();
 
     ConstructorInfo LocalDelegateConstructor(Type type)
     {
@@ -107,23 +106,6 @@ sealed partial class Emitter
         return type == open ? constructor : AnchorConstructor(type, constructor);
     }
 
-    ConstructorInfo DelegateCtor(Type ft)
-    {
-        var sig = new[] { Bcl("System.Object"), Bcl("System.IntPtr") };
-        // #150: key the self-defined-delegate ctor fast-path on IsGenericInst (GetGenericArguments-based), SYMMETRIC with
-        // InvokeOf/ContainsTypeBuilder. `IsGenericType` is UNRELIABLE for a TypeBuilderInstantiation across Reflection.Emit
-        // versions (see IsGenericInst) — was `ft.IsGenericType`, which only fires because this SDK happens to report True;
-        // a version reporting False would skip this branch and hit `ft.GetConstructor(sig)` on the un-baked builder
-        // instantiation -> NotSupportedException. GetGenericArguments().Length is always populated, so this is robust.
-        if (IsGenericInst(ft) && ft.GetGenericTypeDefinition() is TypeBuilder dtb && _declaredDelegateCtors.TryGetValue(dtb, out var dctor))
-            return AnchorConstructor(ft, dctor);
-        return (IsGenericInst(ft) && ContainsTypeBuilder(ft))
-            // member-lookup-residual: a delegate has exactly one .ctor(object, native int) (ECMA-335 II.14.6) — no candidate set to choose from
-            ? AnchorConstructor(ft, ft.GetGenericTypeDefinition().GetConstructor(sig))
-            // member-lookup-residual: a delegate has exactly one .ctor(object, native int) (ECMA-335 II.14.6) — no candidate set to choose from
-            : ft.GetConstructor(sig);
-    }
-
     // A generic INSTANTIATION test that does NOT depend on `IsGenericType`, whose value for a TypeBuilderInstantiation is
     // version-dependent and unreliable (SDK 10.0.101 empirically reports IsGenericType=TRUE for a TypeBuilder-defined
     // generic delegate instantiated over concrete args; older Reflection.Emit reported FALSE — the measurement was
@@ -131,46 +113,6 @@ sealed partial class Emitter
     // TypeBuilder-instantiation branching here keys on this, never on IsGenericType.
     static bool IsGenericInst(Type t) => !t.IsGenericParameter && t.GetGenericArguments().Length > 0;
 
-    // The delegate's `Invoke` method, bridged via TypeBuilder.GetMethod for a TypeBuilder-involving instantiation.
-    MethodInfo InvokeOf(Type ft)
-    {
-        if (IsGenericInst(ft) && ft.GetGenericTypeDefinition() is TypeBuilder dtb && _declaredDelegateInvokes.TryGetValue(dtb, out var invoke))
-            return AnchorMethod(ft, invoke);
-        if (IsGenericInst(ft) && ContainsTypeBuilder(ft))
-            // member-lookup-residual: a delegate has exactly one Invoke (ECMA-335 II.14.6) — no candidate set to choose from
-            return AnchorMethod(ft, ft.GetGenericTypeDefinition().GetMethod("Invoke"));
-        // member-lookup-residual: a delegate has exactly one Invoke (ECMA-335 II.14.6) — no candidate set to choose from
-        return ft.GetMethod("Invoke");
-    }
-
-    // The delegate's RETURN / PARAMETER .NET types from a structured `funcType` (a Fn node) — carried by the BIR, so we
-    // never reflect the Invoke of a TypeBuilder-baked delegate (unreliable on an un-baked generic instantiation). The
-    // funcType is always a structured Fn node (#37/#49).
-    Type FuncRetType(TypeNode type) =>
-        type is TypeNode.Fn fn
-            ? MapType(fn.Ret) : throw new NotSupportedException("funcType is not a structured fn node");
-
-    List<Type> FuncArgTypes(TypeNode type) =>
-        type is TypeNode.Fn fn
-            ? fn.DelegateParams.Select(MapType).ToList()
-            : throw new NotSupportedException("funcType is not a structured fn node");
-
-    // Resolve the exact physical family selected in CIR. In a stdlib self-build the matching kind:"delegate"
-    // declaration is in `_types`; every app resolves the same metadata identity from its stdlib reference.
-    Type CanonicalDelegateDef(string baseName, int genericArity)
-    {
-        var name = CompilerServicesNs + baseName + "`" + genericArity;
-        return _types.TryGetValue(name, out var own) ? own.AsType : ResolveType(name);
-    }
-
-    Type CanonicalFuncType(Type[] args, Type ret)
-    {
-        var all = args.Append(ret).ToArray();
-        return ConstructedType(CanonicalDelegateDef("KFunc", all.Length), all);
-    }
-
-    Type CanonicalActionType(Type[] args) =>
-        ConstructedType(CanonicalDelegateDef("KAction", args.Length), args);
 
     void DefineDelegateMembers(TypeInfo ti)
     {
@@ -193,7 +135,6 @@ sealed partial class Emitter
         RecordMethodSignature(invoke, method, result, parameters);
         invoke.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
         _declaredDelegateCtors[ti.TB] = ctor;
-        _declaredDelegateInvokes[ti.TB] = invoke;
         RecordMethodDefinition(ti, method, invoke);
     }
 

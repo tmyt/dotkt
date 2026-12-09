@@ -127,7 +127,7 @@ static partial class CovariantInterfaceReturnBridge
                     };
                     owner.Declaration.Fields = owner.Declaration.Fields.OrEmpty().Append(cache).ToArray();
                     BirFieldGet State() => LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = self, Recv = new BirThis(), Name = field }, cache);
-                    var function = new TypeNode.Fqn("System.Func`2", new[] { descriptor.Params.Value[0], descriptor.Ret.Value });
+                    var function = BirTypeLowering.SelectedDelegateCarrier(descriptor.Ret.Value, descriptor.Params.Value, refs);
                     var constructor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(physicalLocalTypes, refs, function));
                     BirNewBoundDelegate Capture(bool actual) => new() {
                         OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,

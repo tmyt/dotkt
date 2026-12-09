@@ -321,14 +321,11 @@ sealed partial class Emitter
                 EmitExpr(e.Size); var size = _il.DeclareLocal(Bcl("System.Int32")); _il.Emit(OpCodes.Stloc, size);
                 var init = e.Init;
                 var fnType = EmitExpr(init); var fn = _il.DeclareLocal(fnType); _il.Emit(OpCodes.Stloc, fn);
-                // `Func<int,elem>` over an EMITTED elem (kotlin.Any / kotlin.UInt / a user class) is a TypeBuilder
-                // instantiation whose .GetMethod / .GetParameters / .ReturnType all throw -- resolve Invoke via
-                // InvokeOf, and read the param/return shapes off the delegate's type ARGS (GetGenericArguments is
-                // safe on an instantiation; reflecting the Invoke signature is not).
-                var ga = fnType.IsGenericType ? fnType.GetGenericArguments() : null;
-                var invoke = ga == null ? InvokeOf(fnType) : null;
-                var pType = ga != null ? ga[0] : invoke.GetParameters()[0].ParameterType;
-                var rType = ga != null ? ga[^1] : invoke.ReturnType;
+                // The selected open Invoke and its stated application also own the stack signature.
+                // ParametersOf/ReturnTypeOf expose the substituted view for TypeBuilder owners.
+                var invoke = RequiredRef<MethodInfo>(e.InvokeRef, "an array initializer delegate");
+                var pType = ParametersOf(invoke).Single().ParameterType;
+                var rType = ReturnTypeOf(invoke);
                 _il.Emit(OpCodes.Ldloc, size); _il.Emit(OpCodes.Newarr, elem);
                 var arr = _il.DeclareLocal(elem.MakeArrayType()); _il.Emit(OpCodes.Stloc, arr);
                 var i = _il.DeclareLocal(Bcl("System.Int32")); _il.Emit(OpCodes.Ldc_I4_0); _il.Emit(OpCodes.Stloc, i);
@@ -338,8 +335,7 @@ sealed partial class Emitter
                 _il.Emit(OpCodes.Ldloc, arr); _il.Emit(OpCodes.Ldloc, i);                       // arr, i (for stelem)
                 _il.Emit(OpCodes.Ldloc, fn); _il.Emit(OpCodes.Ldloc, i);                         // fn, i
                 if (!IsValueType(pType)) _il.Emit(OpCodes.Box, Bcl("System.Int32"));
-                EmitDelegateInvoke(_il, fnType,
-                    RequiredRef<MethodInfo>(e.InvokeRef, "an array initializer delegate"));                  // init(i)
+                EmitDelegateInvoke(_il, fnType, invoke);                                               // init(i)
                 if (rType != elem) { if (IsValueType(elem) || elem.IsGenericParameter) _il.Emit(OpCodes.Unbox_Any, elem); else _il.Emit(OpCodes.Castclass, elem); }
                 EmitStelem(elem);                                                                // arr[i] = init(i)
                 _il.Emit(OpCodes.Ldloc, i); _il.Emit(OpCodes.Ldc_I4_1); _il.Emit(OpCodes.Add); _il.Emit(OpCodes.Stloc, i);
@@ -656,16 +652,16 @@ sealed partial class Emitter
             }
             case CirDelegateInvoke e:
             {
-                var ftNode = e.FuncType;
-                var ft = MapType(ftNode);
+                var ft = MapType(e.FuncType);
+                var invoke = RequiredRef<MethodInfo>(e.InvokeRef, "a function-type call");
                 EmitExpr(e.Recv);
                 // bir2cir has made every argument conversion explicit against the resolved Invoke contract.
                 foreach (var argument in e.Args) EmitExpr(argument);
                 // The node names the DECLARATION it calls through; the delegate value on the stack is what it
                 // gets anchored onto. Emitting the declaration unanchored is emitting a member of the open
                 // definition, which the constructed type has no token for.
-                EmitDelegateInvoke(_il, ft, RequiredRef<MethodInfo>(e.InvokeRef, "a function-type call"));
-                return FuncRetType(ftNode);
+                EmitDelegateInvoke(_il, ft, invoke);
+                return ReturnTypeOf(invoke);
             }
             case CirSam e:
             {

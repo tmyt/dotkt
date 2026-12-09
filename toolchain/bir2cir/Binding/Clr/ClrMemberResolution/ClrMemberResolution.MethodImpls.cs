@@ -135,7 +135,9 @@ static partial class ClrMemberResolution
                 Ret = Compare(pointer.Ret),
                 Params = pointer.Params.Select(Compare).ToArray(),
             },
-            TypeNode.Fn { Clr: not null } fn when !linkScopes => Compare(BirTypeLowering.DelegateFqnOf(fn)),
+            TypeNode.Fn { Clr: not null } fn when !linkScopes => Compare(ownerIndex != null
+                ? BirTypeLowering.SelectedDelegateCarrier(fn, ownerIndex)
+                : BirTypeLowering.DelegateFqnOf(fn)),
             // A value descriptor can state a Kotlin function before delegate-family lowering.
             TypeNode.Fn { Suspend: false, Clr: null } fn when valueShape
                 && fn.DelegateParams.Length <= BirTypeLowering.CanonicalDelegateMaxArity =>

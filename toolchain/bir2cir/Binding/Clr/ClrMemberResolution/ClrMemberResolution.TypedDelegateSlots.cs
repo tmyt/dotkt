@@ -55,7 +55,7 @@ static partial class ClrMemberResolution
         var target = construction.Slot.OrDefault() as TypeNode.Fqn;
         construction.Clear();
         if (target == null || construction.Natural is not TypeNode.Fn natural) return value;
-        var naturalDelegate = BirTypeLowering.DelegateFqnOf(natural);
+        var naturalDelegate = BirTypeLowering.SelectedDelegateCarrier(natural, refs);
         if (naturalDelegate == null) return value;
         // Metadata keeps declaration arrays; native-result publication belongs
         // to the runtime representation, just like the later value-flow pass.

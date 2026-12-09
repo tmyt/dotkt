@@ -264,19 +264,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
         => ReadMetadataOwner(root, args, openShape, argument => LinkedSlotType(CallerDefinition(argument)));
 
-    static MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
+    MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
         Func<TypeNode.Fqn, Type> definition)
     {
         var arguments = args.Select((argument, index) => {
-            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, type => type switch {
-                TypeNode.Nullable n => new TypeNode.Fqn("System.Nullable`1", [n.Of]),
-                TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
-                _ => null,
-            });
+            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, NominalNativeSlot);
             return openShape ? scoped.WithShape(new TypeNode.Tv("type", index)) : scoped;
         }).ToArray();
         return new(root, NativeSignatureReader.ScopedType.Owner(root, arguments));
     }
+
+    TypeNode.Fqn NominalNativeSlot(TypeNode type) => type switch {
+        TypeNode.Nullable nullable => new TypeNode.Fqn("System.Nullable`1", [nullable.Of]),
+        TypeNode.Fn { Clr: not null } function => BirTypeLowering.SelectedDelegateCarrier(function, this),
+        _ => null,
+    };
 
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(MetadataInterfaceOwner root) => WalkInterfaceOwners([root]);
 
@@ -1537,6 +1539,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // constructed interface identities, including substitutions through foreign base classes.
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreCollectionType(string metadataName) => _universe.CoreType(metadataName);
+
+    internal Type CanonicalDelegateDefinition(string metadataName, bool wide) =>
+        wide ? ResolveRefTypeIn(metadataName, CompileStdlibName) : _universe.CoreType(metadataName);
 
     internal (HashSet<Type> All, HashSet<Type> Independent)? ForeignCollectionFaces(TypeNode.Fqn owner)
     {

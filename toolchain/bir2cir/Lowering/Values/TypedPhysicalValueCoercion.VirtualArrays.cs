@@ -63,9 +63,8 @@ static partial class TypedPhysicalValueCoercion
         if (call is BirConstrainedCall concrete && concrete.RecvType.OrDefault() is TypeNode.Fqn receiver && index.References.IsByRefLikeFqn(receiver))
             return _ => new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(true) };
         bool local = args.Length > 16 || args.Append(result).Any(t => t is TypeNode.ByRef or TypeNode.FnPtr or TypeNode.Ptr or TypeNode.Mod);
-        var signature = IsVoid(result) ? args : args.Append(result).ToArray();
         var slot = local ? index.Declarations.DispatchDelegate(index.Document, args, result)
-            : new TypeNode.Fqn(IsVoid(result) ? "System.Action" : "System.Func", signature.Length == 0 ? null : signature);
+            : BirTypeLowering.SelectedDelegateCarrier(result, args, index.References);
         var boolean = new TypeNode.Fqn("System.Boolean");
         IBirExpression Inspects(IBirExpression receiver) => ArrayRuntimeCall("virtualTargetPublishesArrays", boolean, [Object],
             bound with {
