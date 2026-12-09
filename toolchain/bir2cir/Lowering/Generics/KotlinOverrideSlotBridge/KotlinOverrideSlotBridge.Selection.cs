@@ -56,6 +56,12 @@ static partial class KotlinOverrideSlotBridge
             // These declarations own Kotlin dispatch, not matching IDictionary MethodDefs.
             // The map capability and native-facade passes own the two independent obligations.
             if (!refBuild && KotlinCollectionSlotSynthesis.IsMapContractOwner(spec.Name)) continue;
+            // A semantic interface edge can project to a CLR class. It cannot
+            // contribute an interface MethodImpl; actual interface ancestors
+            // and the independently reached base-class slots are still visited.
+            if (phase == Phase.PhysicalBridges && supIsInterface
+                && refs?.ResolveNetType(physicalSlotType?.Invoke(spec) as TypeNode.Fqn ?? spec) is { IsInterface: false })
+                continue;
             if (spec.DeclarationAssembly != null || !defs.TryGetValue(spec.Name, out var sup))
             {
                 // A referenced BASE CLASS reaches the same arm; only its wiring differs (a MethodImpl against the
