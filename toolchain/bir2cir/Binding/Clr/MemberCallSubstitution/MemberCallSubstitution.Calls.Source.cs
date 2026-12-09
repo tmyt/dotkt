@@ -662,8 +662,8 @@ static partial class MemberCallSubstitution
             && refs.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
-            && ClrMemberResolution.TryResolveExternalMethodForDefaults(null, refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
-                intrinsic, 0, false, source.Skip(1).ToArray(), out var target))
+            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
+                intrinsic, source.Skip(1).ToArray(), out var target))
         {
             var openOwner = ClrMemberResolution.ResolveOwnerType(physicalReceiver, refs);
             var targetOwner = ClrMemberResolution.DeclaringTypeRef(null, refs, target, openOwner, physicalReceiver.Args) as TypeNode.Fqn

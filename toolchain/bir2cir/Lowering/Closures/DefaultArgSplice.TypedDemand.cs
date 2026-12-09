@@ -8,14 +8,14 @@ using DotKt.Cir;
 static partial class DefaultArgSplice
 {
     readonly record struct DefaultCallFacts(TypeNode Owner, TypeNode DefaultOwner, string Method, int Arity,
-        bool Static, string Property, string Identity, string DefaultIdentity, TypeNode[] Signature, string NativeKey, string DefaultNativeKey);
+        bool Static, string Identity, string DefaultIdentity, TypeNode[] Signature, string NativeKey, string DefaultNativeKey);
 
     static DefaultCallFacts CallFacts(BirGraphValue node) => node switch {
         BirCallStatic call => new(call.OwnerType.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault(),
-            call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length, true, call.Prop.OrDefault(),
+            call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length, true,
             call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(), call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault(), call.DefaultNativeMethodKey.OrDefault()),
         BirCallInstance call => new(call.OwnerType.OrDefault(), call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, false, call.Prop.OrDefault(), call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, false, call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(),
             call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault(), call.DefaultNativeMethodKey.OrDefault()), _ => default,
     };
 
@@ -23,24 +23,11 @@ static partial class DefaultArgSplice
     {
         names = null;
         if (call.DefaultIdentity != null) return refs.KotlinDefaultValuesForDeclarationIdentity(call.DefaultIdentity);
+        // A distinct inherited default is not owned by the selected call target.
+        if (call.DefaultOwner != null || call.DefaultNativeKey != null)
+            return refs.DefaultValuesForNativeMethod(call.DefaultOwner as TypeNode.Fqn, call.Method, call.Arity, call.Static, call.DefaultNativeKey, out names);
         if (call.Identity != null) return refs.KotlinDefaultValuesForDeclarationIdentity(call.Identity);
-        if (call.Signature == null) return null;
-        var key = ReferenceMetadataIndex.SignatureKeyOf(call.Signature);
-        var relaxed = ReferenceMetadataIndex.SignatureKeyOf(call.Signature, relaxed: true);
-        if (call.DefaultOwner is TypeNode.Fqn inherited)
-        {
-            if (refs.TryKotlinDefaultValuesForSelectedMethod(inherited, call.Method, call.Arity, call.Static,
-                call.Signature, out var selected, out names, call.Property, call.DefaultNativeKey)) return selected;
-            return refs.KotlinDefaultValuesFor(inherited.Name, call.Method, call.Signature.Length, key, relaxed)
-                ?? refs.KotlinDefaultValuesForImplementedInterface(inherited.Name, inherited.Args?.Length ?? 0,
-                    call.Method, call.Signature.Length, key, relaxed);
-        }
-        if (call.Owner is TypeNode.Fqn owner && refs.TryKotlinDefaultValuesForSelectedMethod(owner, call.Method, call.Arity,
-            call.Static, call.Signature, out var own, out names, call.Property, call.NativeKey)) return own;
-        var ownerName = (call.Owner as TypeNode.Fqn)?.Name;
-        return refs.KotlinDefaultValuesFor(ownerName, call.Method, call.Signature.Length, key, relaxed)
-            ?? refs.KotlinDefaultValuesForImplementedInterface(ownerName, (call.Owner as TypeNode.Fqn)?.Args?.Length ?? 0,
-                call.Method, call.Signature.Length, key, relaxed);
+        return refs.DefaultValuesForNativeMethod(call.Owner as TypeNode.Fqn, call.Method, call.Arity, call.Static, call.NativeKey, out names);
     }
 
     internal static BirFileDeclaration CreateDemandView(BirFileDeclaration source, ReferenceMetadataIndex refs, TypedInlineBirIndex declarations)

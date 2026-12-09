@@ -732,3 +732,8 @@ public class CovariantReturnBase
 }
 
 public class InheritingReturnBase : CovariantReturnBase { }
+
+public class OptionalDefaultBase
+{
+    public virtual int InheritedDefault(int value = 43) => value;
+}

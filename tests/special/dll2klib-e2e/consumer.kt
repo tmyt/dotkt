@@ -187,6 +187,7 @@ fun consume(): Int {
 
 fun main() {
     checkSelectedBaseSlots()
+    check(explicitslotprobe.DefaultOverride().InheritedDefault() == 143)
     checkStructuralEnumeration()
     checkSuspendingEnumeration()
     checkProgressionIdentity()

@@ -530,6 +530,10 @@ explicit_impl="$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
 	-no-stdlib -classpath "$consumer_classpath$KLIB_CP_SEP$OUT/consumer-klib/ExplicitSlotProbe.klib" -d "$OUT/bir"
 jq -e 'any(.. | objects; .k? == "callInline" and .callee.name? == "explicitslotprobe.firstStructuralValue")' \
 	"$OUT/bir/consumer.bir.json" >/dev/null || die "structural iterator was not imported through the inline path"
+jq -e 'any(.. | objects; .method? == "InheritedDefault"
+    and .declarationId? != null and .defaultNativeMethodKey? != null
+    and .defaultOwnerType.name? == "Probe.OptionalDefaultBase" and .defaultOwnerType.assembly? == "Probe")' \
+    "$OUT/bir/consumer.bir.json" >/dev/null || die "the Kotlin override did not keep the selected CLR default declaration"
 grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
 	|| die "frontend did not preserve the projected ClrPointer<T> vocabulary in BIR"
 

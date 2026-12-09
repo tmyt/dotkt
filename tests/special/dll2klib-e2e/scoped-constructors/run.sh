@@ -23,8 +23,9 @@ verify_scoped_constructors() (
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     local selected_classpath="$classpath$KLIB_CP_SEP$out/klib/ScopedConstructorContract.klib"
     emit_module ScopedConstructorProducer "$selected_classpath" "$(refset_join "$frameworks" "$contract")" \
-        "$(refset_join "$STDLIB_RT_DLL" "$contract")" "$fixture/Producer.kt"
-    emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" "$fixture/Producer.kt" "$fixture/Contract.kt"
+        "$(refset_join "$STDLIB_RT_DLL" "$contract")" "$fixture/Producer.kt" "$fixture/SelectedDefault.kt"
+    emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" \
+        "$fixture/Producer.kt" "$fixture/Contract.kt" "$fixture/NamesakeDefault.kt"
 
     printf '%s\n' "$producer" >> "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
@@ -34,6 +35,9 @@ verify_scoped_constructors() (
     local both
     both="$(refset_join "$frameworks" "$namesake" "$contract" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
+    jq -e '[.. | objects | select(.k? == "new" and .memberRef.declaringType.name? == "scoped.constructor.DefaultChoice")]
+        | length == 1 and .[0].memberRef.assembly == "ScopedConstructorProducer" and .[0].args[0].value.value == 17' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "constructor and its default value came from different declarations"
     jq -e '[.. | objects | select(.k? == "callStatic" and .memberRef.declaringType.name? == "scoped.constructor.Holder$star")]
         | length == 3 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
         and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1,1]' \

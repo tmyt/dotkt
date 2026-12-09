@@ -5,6 +5,7 @@ import kotlin.coroutines.startCoroutine
 import scoped.contract.ImportedTag
 import scoped.constructor.Base
 import scoped.constructor.CovariantSuspendContract
+import scoped.constructor.DefaultChoice
 import scoped.constructor.EventBase
 import scoped.constructor.EventMiddle
 import scoped.constructor.Holder
@@ -55,6 +56,8 @@ fun main() {
     val forwarded = Relay<Marked<*>, Marked<*>>().create(17)
     check(exact.toString() == "42" && default.toString() == "default")
     check(forwarded.toString() == "17")
+    val defaultChoice = DefaultChoice(label = "selected")
+    check(defaultChoice.number == 17 && defaultChoice.label == "selected")
 
     val publisher: EventBase<Int, String> = EventImplementation()
     var received = ""

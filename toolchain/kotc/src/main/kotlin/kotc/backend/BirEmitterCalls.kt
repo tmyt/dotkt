@@ -947,9 +947,7 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	}
 }
 
-/** Close the class frame in which a cross-module default carrier was authored. The call itself continues to name the
- * selected override; this second owner is transported by declaration identity when available and by its exact
- * constructed type otherwise. */
+/** Close the class frame of the selected default declaration, separately from the selected override. */
 private fun BirEmitter.defaultOwnerType(call: IrCall, defaultOwner: IrFunction): TypeNode? {
 	val owner = defaultOwner.parent as? IrClass ?: return null
 	val ownerTypeParameters = owner.typeParameters + innerSemanticEnclosingTypeParams(owner)
@@ -957,7 +955,7 @@ private fun BirEmitter.defaultOwnerType(call: IrCall, defaultOwner: IrFunction):
 		withDefaultTypeScope(call, defaultOwner) {
 			ownerTypeParameters.map { typeParameter -> birTypeArgument(typeParameter.symbol.classifierDefaultType) }
 		}
-	return TypeNode.Fqn(typeName(owner), args)
+	return classifierApplication(owner, args)
 }
 
 private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
