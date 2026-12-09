@@ -3,9 +3,9 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 
-// PAB allocates the selected MethodDef and MemberRef and still writes the PE.
+// PAB allocates the selected MethodDef and MemberRef rows and still writes the PE.
 // Only the associated signature blob index is updated, and only on that row.
-sealed class OrderedMethodSignatures
+sealed class OrderedSignatureBlobs
 {
     readonly List<(BlobHandle Signature, Func<PEReader, MetadataReader, int> Token)> _uses = [];
 
@@ -36,7 +36,7 @@ sealed class OrderedMethodSignatures
             var (table, prior) = member.Kind switch {
                 HandleKind.MethodDefinition => (TableIndex.MethodDef, reader.GetMethodDefinition((MethodDefinitionHandle)member).Signature),
                 HandleKind.MemberReference => (TableIndex.MemberRef, reader.GetMemberReference((MemberReferenceHandle)member).Signature),
-                _ => throw new InvalidOperationException("ilemit: ordered modifiers require a method declaration token"),
+                _ => throw new InvalidOperationException("ilemit: ordered modifiers require a MethodDef or MemberRef token"),
             };
             if (prior == ordered) continue;
             var trailing = table == TableIndex.MethodDef ? paramWidth : 0;
