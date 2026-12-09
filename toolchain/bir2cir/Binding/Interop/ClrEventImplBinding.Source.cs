@@ -9,7 +9,7 @@ static partial class ClrEventImplBinding
         ReferenceMetadataIndex refs, LocalEvents locals)
     {
         locals.IndexSource(file);
-        foreach (var owner in file.Types.OrEmpty()) BindType(owner, refs, locals);
+        foreach (var owner in file.Types.OrEmpty()) BindType(owner, refs, locals, file.DeclarationAssembly.OrDefault());
         return file;
     }
 
@@ -19,7 +19,7 @@ static partial class ClrEventImplBinding
             && IsEventAccessor(method.Name.OrDefault(), name, method.Body.Value.Length,
                 marker.Tag, marker.Kind.OrDefault(), kind));
 
-    static void BindType(IBirTypeDeclaration type, ReferenceMetadataIndex refs, LocalEvents locals)
+    static void BindType(IBirTypeDeclaration type, ReferenceMetadataIndex refs, LocalEvents locals, string declarationAssembly)
     {
         var backings = type.ClrEvents.OrEmpty();
         var forwarders = type is BirClassDefinition cls ? cls.ClrEventForwarders.OrEmpty()
@@ -77,19 +77,20 @@ static partial class ClrEventImplBinding
                 method.Virtual = isVirtual;
                 method.ClrFinal = isVirtual && !openEvent;
                 if (externalSlot == null) return;
-                var parameters = externalSlot.GetParameters().Select(parameter =>
-                    SupertypeGraph.SubstOwnerTvs(refs.DeclarationSignatureSlot(parameter), baseArguments)).ToArray();
+                var reference = ClrMemberReferences.MemberRefOf(refs, null, externalSlot, MemberRefNode.Kinds.Method,
+                    externalSlot.DeclaringType, baseArguments);
+                var declaring = ClrMemberResolution.ExactDeclaringOwner(reference);
+                TypeNode Close(TypeNode slot) => SupertypeGraph.SubstOwnerTvs(slot, declaring.Args ?? []);
+                var parameters = reference.ParameterTypes.Select(Close).ToArray();
                 for (var i = 0; i < parameters.Length; i++)
                 {
                     method.Params.Value[i].Type = Copy(parameters[i]);
                     method.Params.Value[i].FunctionSignatureType = default;
                 }
                 method.ClrBaseImpls = new[] { new BirMethodImpl {
-                    Owner = new TypeNode.Fqn(externalSlot.DeclaringType.FullName,
-                        baseArguments.Length == 0 ? null : baseArguments.Select(Copy).ToArray()),
-                    Member = externalSlot.Name, Arity = 0, Params = parameters.Select(Copy).ToArray(),
-                    Ret = SupertypeGraph.SubstOwnerTvs(
-                        refs.DeclarationSignatureSlot(externalSlot.ReturnParameter), baseArguments),
+                    Owner = declaring, Member = reference.Name, Arity = reference.GenericArity,
+                    Params = parameters.Select(Copy).ToArray(), Ret = Close(reference.ReturnType),
+                    MemberRef = BirMemberReference.FromPhysical(reference),
                 } };
             }
             MethodInfo Overridable(MethodInfo method) => baseEvent?.DeclaringType?.IsInterface == false
@@ -111,8 +112,7 @@ static partial class ClrEventImplBinding
             Slot(remove, baseRemove, localBase || baseRemove != null, true);
             Slot(raise, baseRaise, localBase || baseRaise != null, false);
             // Physical-only identity is the same scalar event-accessor identity used by late subscriptions.
-            var identity = DeclarationIdentityBinding.PhysicalOnlyId(
-                "clr-event-accessor:" + EventAccessorIdentity(type.Name.OrDefault(), raise.Name.OrDefault()), "accessor");
+            var identity = EventAccessorIdentity(declarationAssembly, type.Name.OrDefault(), raise.Name.OrDefault());
             raise.DeclarationId = identity;
             declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name,
                 DelegateType = Copy(delegateType), EventRaiseDeclarationId = identity,
@@ -141,12 +141,16 @@ static partial class ClrEventImplBinding
     static TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
 
     // This is scalar identity serialization, not a graph/metadata roundtrip.
-    static string EventAccessorIdentity(string owner, string name)
+    static string EventAccessorIdentity(string declarationAssembly, string owner, string name)
     {
         using var stream = new System.IO.MemoryStream();
         using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
-        { writer.WriteStartArray(); writer.WriteStringValue(owner); writer.WriteStringValue(name); writer.WriteEndArray(); }
-        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+        {
+            writer.WriteStartArray(); writer.WriteStringValue(declarationAssembly);
+            writer.WriteStringValue(owner); writer.WriteStringValue(name); writer.WriteEndArray();
+        }
+        return DeclarationIdentityBinding.PhysicalOnlyId(
+            "clr-event-accessor:" + System.Text.Encoding.UTF8.GetString(stream.ToArray()), "accessor");
     }
 
     static (TypeNode Delegate, TypeNode[] Parameters, TypeNode Signature, TypeNode NativeSignature)

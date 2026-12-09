@@ -90,17 +90,18 @@ static partial class ClrEventImplBinding
             if (owner.Name.HasValue) owners[owner.Name.Value] = owner;
         var resolver = new LocalEventResolver(definitions, owners);
         var empty = Array.Empty<BirTypeParameter>();
-        var scopes = new Dictionary<BirGraphValue, (BirTypeParameter[] Owner, BirTypeParameter[] Method)>(ReferenceEqualityComparer.Instance);
+        var scopes = new Dictionary<BirGraphValue, (BirTypeParameter[] Owner, BirTypeParameter[] Method, string Assembly)>(ReferenceEqualityComparer.Instance);
         foreach (var root in roots)
         {
-            scopes[root] = (empty, empty);
-            foreach (var method in root.Methods.OrEmpty()) scopes[method] = (empty, method.TypeParams.OrDefault() ?? empty);
+            var assembly = root.DeclarationAssembly.OrDefault();
+            scopes[root] = (empty, empty, assembly);
+            foreach (var method in root.Methods.OrEmpty()) scopes[method] = (empty, method.TypeParams.OrDefault() ?? empty, assembly);
             foreach (var owner in root.Types.OrEmpty())
             {
                 var frame = TypeParameterFrame.CloneDeclarations(owner);
-                scopes[(BirGraphValue)owner] = (frame, empty);
-                foreach (var constructor in owner.Ctors.OrEmpty()) scopes[constructor] = (frame, empty);
-                foreach (var method in owner.Methods.OrEmpty()) scopes[method] = (frame, method.TypeParams.OrDefault() ?? empty);
+                scopes[(BirGraphValue)owner] = (frame, empty, assembly);
+                foreach (var constructor in owner.Ctors.OrEmpty()) scopes[constructor] = (frame, empty, assembly);
+                foreach (var method in owner.Methods.OrEmpty()) scopes[method] = (frame, method.TypeParams.OrDefault() ?? empty, assembly);
             }
         }
         foreach (var root in roots)
@@ -110,7 +111,7 @@ static partial class ClrEventImplBinding
         {
             var node = slot.Value;
             if (node == null || node is IBirExecutablePayload) return;
-            if (scopes.TryGetValue(node, out var scope)) (ownerParameters, methodParameters) = scope;
+            if (scopes.TryGetValue(node, out var scope)) (ownerParameters, methodParameters) = (scope.Owner, scope.Method);
             var (owner, name) = node switch {
                 BirEventAdd value => (value.Type.OrDefault(), value.Event.OrDefault()),
                 BirEventRemove value => (value.Type.OrDefault(), value.Event.OrDefault()),
@@ -122,26 +123,25 @@ static partial class ClrEventImplBinding
             });
             if (binding != null)
             {
-                node = BindSourceSubscription(node, binding);
+                var accessor = node is BirEventAdd ? binding.Add : binding.Remove;
+                node = BindSourceSubscription(node, binding, accessor, scopes[accessor].Assembly);
                 if (!ReferenceEquals(node, slot.Value)) slot.Replace(node);
             }
             node.VisitChildSlots(child => Stamp(child, ownerParameters, methodParameters));
         }
     }
 
-    static BirGraphValue BindSourceSubscription(BirGraphValue node, LocalEventBinding binding)
+    static BirGraphValue BindSourceSubscription(BirGraphValue node, LocalEventBinding binding,
+        BirFunctionDeclaration selected, string declarationAssembly)
     {
-        var add = node is BirEventAdd;
         var (isStatic, receiver, handler) = node switch {
             BirEventAdd value => (value.Static.OrDefault(), value.Recv, value.Handler),
             BirEventRemove value => (value.Static.OrDefault(), value.Recv, value.Handler),
             _ => throw new InvalidOperationException("Not an event subscription"),
         };
-        var selected = add ? binding.Add : binding.Remove;
         var accessor = selected.Name.Value;
         if (!selected.DeclarationId.HasValue)
-            selected.DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(
-                "clr-event-accessor:" + EventAccessorIdentity(binding.AccessorOwner.Name, accessor), "accessor");
+            selected.DeclarationId = EventAccessorIdentity(declarationAssembly, binding.AccessorOwner.Name, accessor);
         var identity = selected.DeclarationId.Value;
         var signature = selected.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Copy).ToArray();
         var cast = new BirCast { Type = Copy(binding.DelegateType), E = handler.IsPresent ? handler : OptionalField<IBirExpression>.Null };

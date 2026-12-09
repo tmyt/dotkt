@@ -166,6 +166,15 @@ static partial class FBoundStarProjectionErasure
         if (!typesOnly) RewriteSourceRuntimeClassifier(node, scope.ThisType, state);
         var positions = new Dictionary<string, int>(StringComparer.Ordinal);
         node.RewriteOwnFieldsInPlace((field, _, type) => {
+            // The MemberRef already selects the CLR declaration. Apply its
+            // argument frame using that scope, without projecting its head.
+            if (node is BirMemberReference reference && field == "declaringType" && type is TypeNode.Fqn declaring)
+            {
+                var selected = ClrMemberResolution.ExactDeclaringOwner(reference);
+                var application = (TypeNode.Fqn)state.Projection.Rewrite(selected, scope.Bound,
+                    preserveConstructedHead: true, preserveArrayShape: scope.ArrayShape);
+                return declaring with { Args = application.Args };
+            }
             // A final MethodImpl describes a closed declaration, not independently erasable values.
             if (node is BirMethodImpl descriptor && state.SelectedSlotOwners?.Contains(descriptor) == true
                 && field is "owner" or "params" or "ret")

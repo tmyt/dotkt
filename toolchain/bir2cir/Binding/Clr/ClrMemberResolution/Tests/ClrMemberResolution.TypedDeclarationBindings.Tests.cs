@@ -50,8 +50,11 @@ static partial class ClrMemberResolution
 
             var comparer = new TypeNode.Fqn("System.Collections.Generic.Comparer", new TypeNode[] { integer });
             var compare = Slot(comparer, "Compare", integer, integer, integer);
+            var objectDefinition = refs.ResolveRefType("System.Object");
+            compare.SelectedReferenceMethod = refs.ResolveRefType("System.Collections.Generic.Comparer`1").GetMethod("Compare");
             compare.ReferenceMember = "Compare";
             var inherited = Slot(comparer, "Equals", boolean, obj);
+            inherited.SelectedReferenceMethod = objectDefinition.GetMethod("Equals", [objectDefinition]);
             var compareMethod = Method("Compare", integer, integer, integer);
             compareMethod.ClrBaseImpls = new[] { compare };
             var equalsMethod = Method("Equals", boolean, obj);
@@ -59,6 +62,7 @@ static partial class ClrMemberResolution
             var generic = Owner("Fixture.Generic", comparer, compareMethod, equalsMethod);
 
             var stringSlot = Slot(obj, "ToString", text);
+            stringSlot.SelectedReferenceMethod = objectDefinition.GetMethod("ToString", Type.EmptyTypes);
             stringSlot.ReferenceMember = OptionalField<string>.Null;
             stringSlot.MemberRef = OptionalField<BirMemberReference>.Null;
             var toString = Method("ToString", text);
