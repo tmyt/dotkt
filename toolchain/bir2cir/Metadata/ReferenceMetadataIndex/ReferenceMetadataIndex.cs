@@ -785,7 +785,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (!TryMembersByBirOwner(owner, out var members))
             throw new InvalidOperationException($"Compiler-authored helper owner '{owner}' is absent");
-        var matches = members.Where(member => member.IsStatic == isStatic && member.DeclarationId != null
+        var matches = members.Where(member => member.DeclaringReference is { } declaring
+            && string.Equals(declaring.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
+            && member.IsStatic == isStatic && member.DeclarationId != null
             && (member.DeclarationSourceName ?? member.Name) == name
             && (member.NullableFrame?.SourceArity ?? member.MethodArity) == sourceArity
             && member.ParamCount == sourceParameters.Count).Where(member => {
@@ -907,8 +909,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
 
     // A same-named application file class is not the compiler runtime.
-    internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
-        (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
+    internal bool CompilesStdlib => _runtimeStdlibBuild || _metadataBuild;
+    internal bool OwnsStdlibRuntimeDeclaration(string owner) => CompilesStdlib && IsLocalEmittedType(owner);
     internal bool EmitsReferenceStdlib => _metadataBuild;
     internal CanonicalDelegateSynthesis.Definitions LocalCanonicalDelegates { get; set; }
 

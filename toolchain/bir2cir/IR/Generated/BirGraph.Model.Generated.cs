@@ -38385,8 +38385,8 @@ internal sealed record BirMemberReference : BirGraphValue
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
         DeclaringType = DeclaringType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, DeclaringType.Value)) : DeclaringType,
-        ParameterTypes = ParameterTypes.HasValue ? OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : ParameterTypes,
-        ReturnType = ReturnType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ReturnType.Value)) : ReturnType,
+        ParameterTypes = ParameterTypes.HasValue ? OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.ReferencedDeclaration, item0)).ToArray()) : ParameterTypes,
+        ReturnType = ReturnType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.ReferencedDeclaration, ReturnType.Value)) : ReturnType,
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
@@ -38399,24 +38399,24 @@ internal sealed record BirMemberReference : BirGraphValue
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
         if (DeclaringType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)DeclaringType.Value); }
-        if (ParameterTypes.HasValue) { foreach (var item0 in ParameterTypes.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
-        if (ReturnType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)ReturnType.Value); }
+        if (ParameterTypes.HasValue) { foreach (var item0 in ParameterTypes.Value) { type(BirGenericFrameRole.ReferencedDeclaration, (TypeNode)item0); } }
+        if (ReturnType.HasValue) { type(BirGenericFrameRole.ReferencedDeclaration, (TypeNode)ReturnType.Value); }
     }
     public override void RewriteGenericFrameInPlace(
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
         if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, DeclaringType.Value)); }
-        if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
-        if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ReturnType.Value)); }
+        if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.ReferencedDeclaration, item0)).ToArray()); }
+        if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.ReferencedDeclaration, ReturnType.Value)); }
     }
     public override void RewriteRepresentationInPlace(
         Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
         if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, DeclaringType.Value)); }
-        if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
-        if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, ReturnType.Value)); }
+        if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.Lexical, item0)).ToArray()); }
+        if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.Lexical, ReturnType.Value)); }
     }
     public override void RewriteOwnershipInPlace(
         Func<BirOwnershipRole, TypeNode, TypeNode> type,

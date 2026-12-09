@@ -1762,10 +1762,12 @@
         },
         "parameterTypes": {
           "type": "array", "items": { "$ref": "#/$defs/type" },
+          "x-dotkt-frame-role": "ReferencedDeclaration",
           "description": "The OPEN declared parameter vector (positional `tv`, byref/pointer/array-rank and in-position `mod` modifiers all preserved). Every type name in it is the TARGET's verbatim metadata FullName — arity backtick and `+` nesting included, delegates NOT rewritten as function types, `System.Nullable`1` NOT collapsed — because the document's ordinary spelling merges types an identity must keep apart (stripping at the first backtick turns `Outer`1+Inner` into plain `Outer`). Absent for a field."
         },
         "returnType": {
           "$ref": "#/$defs/type",
+          "x-dotkt-frame-role": "ReferencedDeclaration",
           "description": "The OPEN declared return type — the void fqn for a void method AND for a constructor, and the declared FIELD type when kind is `field`. Part of member identity: an inherited slot can be shadowed by a redeclaration that differs only in return type."
         }
       },
