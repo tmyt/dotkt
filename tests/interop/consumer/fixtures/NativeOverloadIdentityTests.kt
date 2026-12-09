@@ -3,6 +3,7 @@ import NativeOverloadIdentity.ISlot
 import NativeOverloadIdentity.IReverseSlot
 import NativeOverloadIdentity.Selection
 import NativeOverloadIdentity.CompletedSlot
+import NativeOverloadIdentity.GenericCompletedSlot
 import NativeOverloadIdentity.ClassSlot
 import NativeOverloadIdentity.IIndexedSlot
 import NativeOverloadIdentity.IReverseIndexedSlot
@@ -134,6 +135,9 @@ class NativeOverloadIdentityTests {
         val value = CompletedSlot()
         check(value.Mirror("direct") == "direct")
         check(value.GenericMirror("generic", "marker") == "generic")
+        val permuted = GenericCompletedSlot<Long, String>()
+        check(permuted.Mirror("permuted") == "permuted")
+        check(permuted.GenericMirror("permuted-generic", "marker") == "permuted-generic")
         val bound: (String) -> String = value::Mirror
         val unbound: (CompletedSlot, String) -> String = CompletedSlot::Mirror
         val generic: (String, String) -> String = value::GenericMirror

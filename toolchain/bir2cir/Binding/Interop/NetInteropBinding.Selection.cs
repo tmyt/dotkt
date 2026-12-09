@@ -23,7 +23,8 @@ static partial class NetInteropBinding
     // stays in the owning adapter; late users share the reflection helpers.
     static CallSelection SelectCall(ReferenceMetadataIndex refs, TypeNode ownerType, string method, bool staticCall,
         bool companionCall, string property, string visibility, int argumentCount, bool generic,
-        IReadOnlyList<TypeNode> declarationArgs, IReadOnlyList<TypeNode> comparableSignature, string declarationIdentity)
+        IReadOnlyList<TypeNode> declarationArgs, IReadOnlyList<TypeNode> comparableSignature, string declarationIdentity,
+        string nativeMethodKey)
     {
         var owner = UnwrapFqn(ownerType);
         if (owner == null) return null;
@@ -57,6 +58,16 @@ static partial class NetInteropBinding
             && DeclaresPublicMethodNamed(comparable, "CompareTo") && IsComparableSelfCall(comparable, owner, comparableSignature))
             native = comparable;
         if (native == null) return null;
+        if (nativeMethodKey != null && property == null)
+        {
+            // These are ordinary methods selected by the frontend, not
+            // property/operator views inferred from a mutable display name.
+            var exactStatic = companionStatic ?? staticCall;
+            var exactKind = visibility is "private" or "protected" or "internal" ? NativeCallKind.Restricted
+                : generic ? NativeCallKind.Generic : NativeCallKind.Method;
+            return new(exactStatic ? CloseStaticOwner(ownerType, native) : ownerType, native,
+                DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind);
+        }
         if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner)) method = "Invoke";
         var comparableCall = !staticCall && method == "compareTo" && IsComparableSelfCall(native, owner, comparableSignature);
         var isStatic = companionStatic ?? (staticCall || native.IsAbstract && native.IsSealed

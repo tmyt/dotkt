@@ -145,7 +145,7 @@ static partial class NetInteropBinding
         var signatures = SelectSignatures(call.ArgumentTypes.OrDefault(), call.Shapes.OrDefault(), call.Signature.OrDefault());
         var plan = SelectCall(refs, call.Owner.OrDefault(), call.Method.OrDefault(), call.Static, call.Companion,
             call.Property.OrDefault(), call.Visibility, args.Length, call.TypeArguments.OrEmpty().Length > 0,
-            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault());
+            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault(), call.NativeMethodKey.OrDefault());
         if (plan == null) return call.Node;
         if (plan.EnumApi is { } enumApi)
             return ClrMemberResolution.ExactStaticCall(null, refs, enumApi, UnwrapFqn(plan.Owner), args);

@@ -990,6 +990,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val overrideFacts = inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
 		val rawCall = if (!isExternalNetType(ownerClass) || memberDeclarationIdentity != null)
 			BirCallInstance(ownerType = callOwner, virtual = virtual, recv = recv, method = fn.name.asString(),
+				nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"),
 				sig = signature, typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, ret = resultType, sty = resultType,
 				args = arguments, overrides = overrideFacts, anySlot = true.takeIf { isAnySlotMethod(fn) },
 				declarationId = memberDeclarationIdentity, clrFlagsOperation = flagsOperation, externalMember = externalMember)
@@ -1052,6 +1053,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val overrideFacts = inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
 			val callE = BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = BirLocal("__self"),
 				method = fn.name.asString(), sig = signature, typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() },
+				nativeMethodKey = nativeDeclarationKey(target, "methodKey"),
 				ret = resultType, sty = resultType, args = arguments, overrides = overrideFacts,
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, declarationId = effectiveIdentity, externalMember = externalMember)
 			val retT = liftedFnType.ret
@@ -1085,6 +1087,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: error("validated .NET method reference lost its type arguments in its lifted method frame")
 			val call = BirCallInstance(ownerType = selectedOwner, method = fn.name.asString(), sig = overloadSignature(target),
 				nativeMethodKey = nativeDeclarationKey(target, "methodKey"),
+				overrides = inMemberDeclarationFrame(target) { overrideDeclarations(target) },
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = regs.map { birType(it.type) },
 				ret = liftedFuncType.ret, recv = BirLocal("__self"), args = arguments,
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember,
