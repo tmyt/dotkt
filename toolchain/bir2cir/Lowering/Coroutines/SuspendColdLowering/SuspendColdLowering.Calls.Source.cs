@@ -131,7 +131,8 @@ static partial class SuspendColdLowering
                                 E = SourceOperandField(receiver), _exactBridgeCast = true };
                     }
                     if (identity != null) instance.DeclarationId = identity;
-                    var instanceSignature = AppendCompletion(SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes));
+                    var instanceSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
+                        arguments.Length - 1, call.NullableWitnessCount.OrDefault());
                     instance.Sig = instanceSignature;
                     if (call.CalleeParams.HasValue) instance.CalleeParams = CopyCallTypes(instanceSignature);
                     result = instance;
@@ -142,7 +143,8 @@ static partial class SuspendColdLowering
                     if (call.CalleeOwner.HasValue) plain.CalleeOwner = call.CalleeOwner;
                     if (identity != null) plain.DeclarationId = identity;
                     _module.ProjectCallSignature(call, plain, ContAny());
-                    var staticSignature = AppendCompletion(SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes));
+                    var staticSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
+                        arguments.Length - 1, call.NullableWitnessCount.OrDefault());
                     plain.Sig = staticSignature;
                     if (call.CalleeParams.HasValue) plain.CalleeParams = CopyCallTypes(staticSignature);
                     result = plain;
@@ -174,8 +176,16 @@ static partial class SuspendColdLowering
         static TypeNode[] CopyCallTypes(IEnumerable<TypeNode> types) => types.Select(BirGraphValue.CopyType).ToArray();
         static TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContAny()).ToArray();
         static TypeNode[] SelectedColdSignature(OptionalField<TypeNode[]> selected, OptionalField<TypeNode[]> signature,
-            OptionalField<TypeNode[]> arguments, OptionalField<TypeNode[]> shape) => selected.OrDefault()
-                ?? signature.OrDefault() ?? arguments.OrDefault() ?? shape.OrEmpty();
+            OptionalField<TypeNode[]> arguments, OptionalField<TypeNode[]> shape, int argumentCount, int witnessCount)
+        {
+            var parameters = selected.OrDefault() ?? signature.OrDefault() ?? arguments.OrDefault() ?? shape.OrEmpty();
+            // The selected descriptor can predate witness materialization. These slots belong
+            // to the original argument list, before the cold entry's completion parameter.
+            if (witnessCount > 0)
+                parameters = ReifiedNullabilityWitnessLowering.FinalizeWitnessVector(parameters, "cold signature",
+                    argumentCount, witnessCount).Value;
+            return AppendCompletion(parameters);
+        }
         static OptionalField<TypeNode[]> SourceCallTypeArguments(BirGraphValue source) => source.ApplicationTypeArguments.HasValue
             ? OptionalField<TypeNode[]>.Of(CopyCallTypes(source.ApplicationTypeArguments.Value)) : default;
 

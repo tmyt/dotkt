@@ -145,6 +145,16 @@ static partial class FBoundStarProjectionErasure
     {
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Owning carrier normalization: " + message); }
+
+        var ownerVariable = new TypeNode.Tv("type", 0);
+        var methodVariable = new TypeNode.Tv("method", 1);
+        var carrier = new TypeNode.Fqn("IteratorCarrier") { Assembly = "Producer" };
+        var parameter = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new[] { methodVariable });
+        var function = new TypeNode.Fn(false, carrier, [parameter], ownerVariable, "System.Func", [ownerVariable]);
+        var closed = SubstituteDeclarationTypeArguments(function, [methodVariable], [new TypeNode.Fqn("System.String"), ownerVariable]);
+        Require(closed.Equals(new TypeNode.Fn(false, carrier, [parameter with { Args = [ownerVariable] }],
+            methodVariable, function.Clr, [methodVariable])), "nested function result lost its exact carrier or re-substituted caller variables");
+
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var logical = new TypeNode.Fqn("Box", new TypeNode[] { new TypeNode.Fqn("kotlin.String") });
         var physical = new TypeNode.Fqn("Box$star");

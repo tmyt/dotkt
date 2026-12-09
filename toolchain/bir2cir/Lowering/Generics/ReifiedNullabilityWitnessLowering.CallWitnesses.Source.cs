@@ -75,7 +75,7 @@ static partial class ReifiedNullabilityWitnessLowering
             : (IBirExpression)((BirGraphValue)witness).DeepClone())).ToArray();
     }
 
-    static OptionalField<TypeNode[]> FinalizeWitnessVector(OptionalField<TypeNode[]> vector, string key,
+    internal static OptionalField<TypeNode[]> FinalizeWitnessVector(OptionalField<TypeNode[]> vector, string key,
         int argumentCount, int witnessCount)
     {
         if (!vector.HasValue) return vector;

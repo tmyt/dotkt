@@ -340,6 +340,8 @@ for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 done
 source "$ROOT/tests/special/dll2klib-e2e/scoped-constructors/run.sh"
 verify_scoped_constructors "$OUT/scoped-constructors" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+source "$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier/run.sh"
+verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
 
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
 	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \
