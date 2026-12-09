@@ -1440,10 +1440,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal string ValueAdapter(string declarationId) => declarationId != null
         && _declarationById.TryGetValue(declarationId, out var declaration) ? declaration.ValueAdapter : null;
 
-    internal LateinitStateTarget LateinitStateForDeclaration(string id) =>
-        _declarationById.TryGetValue(id, out var getter) && getter.LateinitState is { } target
-            ? target
-            : throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
+    internal MemberRefNode LateinitStateForDeclaration(string id, TypeNode[] ownerArguments)
+    {
+        if (!_declarationById.TryGetValue(id, out var getter) || getter.LateinitState is not { } target
+            || getter.DeclaringReference is not { } origin)
+            throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
+        var owner = new TypeNode.Fqn(target.Owner, ownerArguments) { KotlinAssembly = origin.AssemblyName };
+        var method = ReadPublishedMethodDefinition(owner, target.Declaration);
+        return ClrMemberReferences.MemberRefOf(this, null, method, MemberRefNode.Kinds.Method, method.DeclaringType,
+            method.IsStatic ? null : ownerArguments);
+    }
 
     internal IEnumerable<MemberBinding> ValueMembers => _declarationById.Values.Where(member => member.ValueAdapter != null);
 
@@ -6198,7 +6204,7 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public NativeSignatureReader.Signature MetadataValueSignature { get; init; }
     public bool SignatureAllocated { get; init; }
     public bool IsFinal { get; init; }
-    public LateinitStateTarget LateinitState { get; init; }
+    public MemberLateinitState LateinitState { get; init; }
     public TypeNode SignatureReturn { get; init; }
     public string PhysicalVisibility { get; init; }
     public byte[][] ParameterNullableFlags { get; init; }

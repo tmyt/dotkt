@@ -182,7 +182,7 @@ static partial class UnsafeAccessorLowering
         // Two different open CLR signatures can become identical after closing
         // the declaring type. The forwarder calls the open MethodDef, not that
         // coincidentally identical applied signature.
-        var targetId = target?.DeclarationId.OrDefault() ?? edge.Identity;
+        var targetId = target == null ? edge.Identity : target.DeclarationId.OrDefault();
         var targetSignature = nativeTarget != null
             ? $"{nativeTarget.CallingConvention.OrDefault()}|{string.Join(";", nativeTarget.ParameterTypes.OrEmpty().Select(SourceTypeKey))}|{SourceTypeKey(nativeTarget.ReturnType.OrDefault())}"
             : nativeKey ?? targetId ?? (target == null ? string.Join(";", declarationSignature.Select(SourceTypeKey)) : "");

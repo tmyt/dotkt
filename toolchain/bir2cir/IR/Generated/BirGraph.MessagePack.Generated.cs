@@ -358,8 +358,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
         OptionalField<string> field3 = default;
-        OptionalField<bool> field4 = default;
-        OptionalField<string> field5 = default;
+        OptionalField<string> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -376,17 +375,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "stateMethod":
+                case "stateDeclaration":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "stateStatic":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
                 case "extensionCore":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -397,16 +392,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             StorageOwner = field0,
             StorageField = field1,
             StateOwner = field2,
-            StateMethod = field3,
-            StateStatic = field4,
-            ExtensionCore = field5,
+            StateDeclaration = field3,
+            ExtensionCore = field4,
         };
     }
 
     internal static void WriteBirPendingPropertyPlacement(ref MessagePackWriter writer, BirPendingPropertyPlacement value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.StorageOwner.IsPresent ? 1 : 0) + (value.StorageField.IsPresent ? 1 : 0) + (value.StateOwner.IsPresent ? 1 : 0) + (value.StateMethod.IsPresent ? 1 : 0) + (value.StateStatic.IsPresent ? 1 : 0) + (value.ExtensionCore.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.StorageOwner.IsPresent ? 1 : 0) + (value.StorageField.IsPresent ? 1 : 0) + (value.StateOwner.IsPresent ? 1 : 0) + (value.StateDeclaration.IsPresent ? 1 : 0) + (value.ExtensionCore.IsPresent ? 1 : 0));
         if (value.StorageOwner.IsPresent)
         {
             writer.Write("storageOwner");
@@ -434,22 +428,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 IrMessagePack.WriteString(ref writer, value.StateOwner.Value);
             }
         }
-        if (value.StateMethod.IsPresent)
+        if (value.StateDeclaration.IsPresent)
         {
-            writer.Write("stateMethod");
-            if (value.StateMethod.IsNull) writer.WriteNil();
+            writer.Write("stateDeclaration");
+            if (value.StateDeclaration.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.StateMethod.Value);
-            }
-        }
-        if (value.StateStatic.IsPresent)
-        {
-            writer.Write("stateStatic");
-            if (value.StateStatic.IsNull) writer.WriteNil();
-            else
-            {
-                writer.Write(value.StateStatic.Value);
+                IrMessagePack.WriteString(ref writer, value.StateDeclaration.Value);
             }
         }
         if (value.ExtensionCore.IsPresent)

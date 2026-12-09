@@ -706,7 +706,7 @@ static class ReferenceMetadataReader
                             ValueSlot = valueMember?.ConstructorArguments[1].Value as string,
                             MetadataValueSignature = metadataBuild && valueMember != null ? signatures.ExactMethod(method) : null,
                             SignatureAllocated = declarationIdentity?.SignatureAllocated == true,
-                            LateinitState = member?.LateinitState is { } state ? new(state.Owner, state.Method, state.Static) : null,
+                            LateinitState = member?.LateinitState,
                             SignatureParameters = method.GetParameters().Select(signatureSlot).ToArray(),
                             SignatureReturn = signatureSlot(method.ReturnParameter),
                             PhysicalVisibility = method.IsPublic ? "public"
@@ -2362,5 +2362,3 @@ static class ReferenceMetadataReader
         _ => t,
     };
 }
-
-sealed record LateinitStateTarget(string Owner, string Method, bool Static);

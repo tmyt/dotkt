@@ -86,7 +86,7 @@ static partial class UnsafeAccessorLowering
             target = SelectedSourceMethod(node, targetHost, id);
             if (target == null)
             {
-                if (edge.Visibility is "private" or "protected" or "internal") throw new InvalidOperationException(
+                if (edge.Visibility is "private" or "protected") throw new InvalidOperationException(
                     $"UnsafeAccessor target '{owner.Name}.{edge.Method}' has no selected local MethodDef");
                 return node;
             }
@@ -98,7 +98,7 @@ static partial class UnsafeAccessorLowering
         else if (edge.Visibility is not ("private" or "protected" or "internal")) return node;
         var targetName = target == null ? edge.Method : target.Name.OrDefault()
             ?? throw new InvalidOperationException("private Kotlin accessor has no physical method name");
-        id = target?.DeclarationId.OrDefault() ?? id;
+        if (target != null) id = target.DeclarationId.OrDefault();
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, targetName, arity, edge.Static,
             context.References);
         var nativeKey = edge.NativeKey;
@@ -179,14 +179,14 @@ static partial class UnsafeAccessorLowering
         if (host != null)
         {
             target = SelectedSourceMethod(access, host, id);
-            if (target == null && visibility is "private" or "protected" or "internal")
+            if (target == null && visibility is "private" or "protected")
                 throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected local MethodDef");
             if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return access;
             if (target.Static.OrDefault() || target.Params.OrEmpty().Length != signature.Length || target.TypeParams.OrEmpty().Length != arity)
                 throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' disagrees with its selected MethodDef");
         }
         else if (visibility is not ("private" or "protected" or "internal")) return access;
-        id = target?.DeclarationId.OrDefault() ?? id;
+        if (target != null) id = target.DeclarationId.OrDefault();
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, name, arity, false, context.References);
         if (referenced?.IsPublic == true) return access;
         if (target == null && referenced == null && native == null)
@@ -236,7 +236,7 @@ static partial class UnsafeAccessorLowering
         {
             if (host.Type == null || ClrMemberResolution.SelectedLocalConstructorIndex(host.Type, id, access.LocalCtorIndex) is not int ordinal)
             {
-                if (visibility is "private" or "protected" or "internal")
+                if (visibility is "private" or "protected")
                     throw new InvalidOperationException($"UnsafeAccessor constructor on '{owner.Name}' has no selected local MethodDef");
                 return access;
             }

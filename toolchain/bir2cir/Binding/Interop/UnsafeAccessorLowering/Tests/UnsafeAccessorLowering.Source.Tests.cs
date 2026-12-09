@@ -114,13 +114,13 @@ static partial class UnsafeAccessorLowering
         foreach (var reversed in new[] { false, true })
         {
             var selectedMethod = Secret("allocatedRead", "selected-read");
+            selectedMethod.DeclarationId = default;
             var decoyMethod = Secret("read", "decoy-read");
             var selectedField = new BirFieldDeclaration { Name = "allocatedSlot", Type = integer, Vis = "private" };
             var decoyField = new BirFieldDeclaration { Name = "slot", Type = text, Vis = "private" };
             var read = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = owner, Name = "slot", Recv = receiver },
                 selectedField);
-            var selectedCallback = Bind("selected-read");
-            selectedCallback.DeclarationId = default;
+            var selectedCallback = Bind("decoy-read");
             selectedCallback.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedMethod);
             var caller = new BirFunctionDeclaration { Name = "use", Params = new[] { SourceParameter("target", owner) },
                 Body = new IBirStatement[] { SourceTestStatement(selectedCallback), SourceTestStatement(Bind("decoy-read")),
@@ -137,9 +137,13 @@ static partial class UnsafeAccessorLowering
             var first = SourceTestExpression(caller, 0) as BirNewBoundDelegate;
             var second = SourceTestExpression(caller, 1) as BirNewBoundDelegate;
             var load = SourceTestExpression(caller, 2) as BirByRefLoad;
-            var declarationIds = transitions.Methods.Select(method => method.UnsafeTargetDeclarationId.OrDefault()).ToArray();
+            var selectedKey = first?.DeclarationId.OrDefault();
+            var selectedEntry = transitions.Methods.SingleOrDefault(method => method.DeclarationId.OrDefault() == selectedKey);
             var correctCallbacks = first != null && second != null && first.DeclarationId.Value != second.DeclarationId.Value
-                && declarationIds.Contains("selected-read") && declarationIds.Contains("decoy-read");
+                && selectedEntry != null && !selectedEntry.UnsafeTargetDeclarationId.IsPresent
+                && selectedEntry.Attrs.Value.Single().NamedArgs.Value.Single().Value.Value
+                    is BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: "allocatedRead" } }
+                && transitions.Methods.Any(method => method.UnsafeTargetDeclarationId.OrDefault() == "decoy-read");
             var correctField = load?.Elem.OrDefault() == integer;
             RequireSourceAccess(correctCallbacks && correctField,
                 $"selected forwarder used a spelling instead of declaration identity (callbacks={correctCallbacks}, field={correctField})");
@@ -225,7 +229,7 @@ static partial class UnsafeAccessorLowering
         var write = new BirSetField { OwnerType = owner, Name = "slot", Recv = OptionalField<IBirExpression>.Of(writeRecv), Value = OptionalField<IBirExpression>.Of(assigned) };
         var ctorArgument = new BirLocal { Name = "ctorArg" };
         var otherParameter = new TypeNode.Fqn("kotlin.String");
-        var construction = new BirNew { Type = owner, LocalCtorIndex = 1,
+        var construction = new BirNew { Type = owner, LocalCtorIndex = 1, ConstructorDeclarationId = "storage-ctor",
             MemberSignature = new TypeNode[] { otherParameter }, Args = new IBirExpression[] { ctorArgument } };
         var caller = new BirFunctionDeclaration { Name = "run", Body = new IBirStatement[] { SourceTestStatement(read), write, SourceTestStatement(construction) } };
         var field = new BirFieldDeclaration { Name = "slot", Type = integer, Vis = "private", Volatile = true };
@@ -234,7 +238,10 @@ static partial class UnsafeAccessorLowering
             new BirConstructor { DeclarationId = "storage-ctor", Vis = "private", Params = new[] { SourceParameter("value", integer) } } }, Methods = Array.Empty<BirFunctionDeclaration>() };
         var root = new BirFileDeclaration { FileClass = "StorageCaller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { storage } };
         var transitions = new SourceAccessTestTransitions();
-        ApplyAll(new[] { root }, null, transitions);
+        var sameConstructors = (BirClassDefinition)storage.DeepClone();
+        sameConstructors.Fields = default;
+        var duplicate = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sameConstructors } };
+        ApplyAll(new[] { root, duplicate }, null, transitions);
         var load = (BirByRefLoad)SourceTestExpression(caller, 0);
         var store = (BirByRefStore)SourceTestExpression(caller, 1);
         var made = (BirCallStatic)SourceTestExpression(caller, 2);

@@ -90,8 +90,7 @@ internal static class BirGraphDom
                 case "storageOwner": break;
                 case "storageField": break;
                 case "stateOwner": break;
-                case "stateMethod": break;
-                case "stateStatic": break;
+                case "stateDeclaration": break;
                 case "extensionCore": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirPendingPropertyPlacement at {source.GetPath()}");
             }
@@ -100,8 +99,7 @@ internal static class BirGraphDom
             StorageOwner = Field<string>(fields, "storageOwner", value => value!.GetValue<string>()),
             StorageField = Field<string>(fields, "storageField", value => value!.GetValue<string>()),
             StateOwner = Field<string>(fields, "stateOwner", value => value!.GetValue<string>()),
-            StateMethod = Field<string>(fields, "stateMethod", value => value!.GetValue<string>()),
-            StateStatic = Field<bool>(fields, "stateStatic", value => value!.GetValue<bool>()),
+            StateDeclaration = Field<string>(fields, "stateDeclaration", value => value!.GetValue<string>()),
             ExtensionCore = Field<string>(fields, "extensionCore", value => value!.GetValue<string>()),
         };
     }
