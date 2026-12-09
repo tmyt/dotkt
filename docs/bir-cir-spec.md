@@ -268,13 +268,17 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   hidden only in the outgoing snapshot, including defaults nested inside it.
   `bir2cir` encodes carriers at their owning capture/metadata boundary and `ilemit` emits the supplied
   attribute applications. The `bir2cir` cross-module splice and `dll2klib` decoders use the same codec.
-- In opaque inline and default executable payloads only, a type with `producerRelative: true`
+- In opaque inline and default executable payloads, a type with `producerRelative: true`
   names an exact TypeDef in the assembly carrying the attribute. The producer binds that metadata name
   from its own type placements; the reference reader replaces the relative scope with the attribute's
   defining assembly before the body is spliced. Types declared by the copied body itself remain local to
   that body, and lexical type variables are not assembly references. Embedded default expressions use the
   same binding. Inline payloads can carry executable `parameterStorage` and `dispatchType` separately
   from `params`, which retain the source signature used for declaration selection.
+- In published Kotlin signatures and hierarchy metadata, `producerRelative: true` instead
+  scopes a semantic classifier to the assembly carrying the attribute. Its Kotlin arguments and
+  classifier path stay semantic; the metadata reader supplies the producer's authority when exposing
+  the type to lowering or projecting it into a KLIB. A consumer's local namesake cannot claim it.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.

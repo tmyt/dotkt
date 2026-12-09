@@ -4,6 +4,42 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
+    internal static void BindPublishedClassifiers(BirFileDeclaration file, IReadOnlySet<string> sourceClassifiers,
+        IReadOnlySet<string> externalCanonicalTypes)
+    {
+        TypeNode.Fqn Bind(TypeNode.Fqn type)
+        {
+            if (type.DeclarationAssembly != null || type.ProducerRelative != null) return type;
+            var sourceName = type.Classifier is { } path
+                ? string.Join(".", path.OwnerPath.Prepend(path.PackageName).Append(path.Name).Where(segment => segment.Length != 0))
+                : type.Name;
+            // BIR's unscoped authored classifier names are local to the producer.
+            // A consumer's same-named source type must not claim that occurrence.
+            return sourceClassifiers.Contains(sourceName) && !externalCanonicalTypes.Contains(sourceName)
+                ? type with { ProducerRelative = true }
+                : type;
+        }
+        TypeNode BindType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, Bind);
+        void Visit(BirGraphValue node)
+        {
+            if (node is IBirExecutablePayload or IBirExpression or IBirStatement) return;
+            if (node is BirPendingSlotMetadata slot)
+                slot.RewriteTypeFieldsInPlace(BindType);
+            if (node is BirRoundtripDeclarationIdentity { DeclarationSemanticSignature.HasValue: true } identity)
+                identity.DeclarationSemanticSignature = identity.DeclarationSemanticSignature.Value.Rewrite(Bind);
+            if (node is IBirTypeDeclaration declaration && declaration.RoundtripTypeFacts is { Hierarchy: { } hierarchy } facts)
+                declaration.RoundtripTypeFacts = facts with { Hierarchy = hierarchy.RewriteTypes(BindType) };
+            if (node is BirFunctionDeclaration method)
+            {
+                if (method.RoundtripMethodBounds.HasValue)
+                    method.RoundtripMethodBounds = method.RoundtripMethodBounds.Value.RewriteTypes(BindType);
+                if (method.SuspendResult.HasValue) method.SuspendResult = BindType(method.SuspendResult.Value);
+            }
+            node.VisitChildren(Visit);
+        }
+        Visit(file);
+    }
+
     static OptionalField<BirPendingSlotMetadata> PrepareSlot(TypeNode physical, OptionalField<TypeNode> exact,
         OptionalField<TypeNode> suspend, OptionalField<TypeNode> erased, OptionalField<int> contextCount = default,
         DeclarationSlotRole role = DeclarationSlotRole.Ordinary, bool bottom = false)

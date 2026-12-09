@@ -568,17 +568,18 @@ sealed partial class ReferenceMetadataIndex
                 var source = left with { Args = [new TypeNode.Tv("method", 0)] };
                 var carrier = new TypeNode.Fqn("CarrierScope.Box$star") { Assembly = "CarrierLeft" };
                 var foreignCarrier = carrier with { Assembly = "CarrierRight" };
-                foreach (var written in new[] { source, source with { KotlinAssembly = null } })
-                {
-                    refs._declarationById["captured-box"] = new MemberBinding(name, "apply", 1, null, false, true,
-                        MethodArity: 1, KotlinParameterTypes: [written], NullableFrame: new(1, [])) {
-                        DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
-                    };
-                    var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
-                    if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
-                        || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
-                        throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
-                }
+                var captured = new MemberBinding(name, "apply", 1, null, false, true,
+                    MethodArity: 1, KotlinParameterTypes: [source], NullableFrame: new(1, [])) {
+                    DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
+                };
+                refs._declarationById["captured-box"] = captured;
+                var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
+                if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
+                    || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
+                    throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
+                refs._declarationById["captured-box"] = captured with { KotlinParameterTypes = [source with { KotlinAssembly = null }] };
+                if (refs.CapturedParameterWitnesses("captured-box", [carrier]).Single() != (carrier, false))
+                    throw new InvalidOperationException("Captured parameter witness inferred the declaration from an unscoped name");
                 var declaration = refs.Assemblies.Single(reference => reference.Name == "CarrierLeft");
                 const string marker = "CarrierScope.Box";
                 declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);

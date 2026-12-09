@@ -1184,10 +1184,31 @@ static class ReferenceMetadataReader
             if (attributes.ReadBasicEnum(handle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(handle), new BasicEnumMetadata(basicEnum.Underlying,
                     basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
-        return new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
+        TypeNode BindProducer(TypeNode type) => type == null ? null : SourceDeclarationSignature.RewriteType(type, classifier =>
+            classifier.ProducerRelative == true
+                ? classifier with { ProducerRelative = null, KotlinAssembly = attributes.ClassifierAssembly
+                    ?? throw new InvalidDataException("A producer-relative Kotlin classifier requires an owning assembly") }
+                : classifier);
+        var slots = attributes.ReadSlotTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Exact = BindProducer(pair.Value.Exact),
+            SuspendFunction = BindProducer(pair.Value.SuspendFunction),
+            Erased = BindProducer(pair.Value.Erased),
+        });
+        var identities = attributes.ReadIdentityTable().ToDictionary(pair => pair.Key, pair =>
+            pair.Value.Signature is { } signature ? pair.Value with {
+                Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
+            } : pair.Value);
+        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair =>
+            pair.Value.Hierarchy is { } hierarchy ? pair.Value with { Hierarchy = hierarchy.RewriteTypes(BindProducer) } : pair.Value);
+        var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
+            SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
+                ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,
+        });
+        return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            enums, attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+            enums, identities, attributes.ReadExecutableCarrierTable());
     }
 
     // Most modules were seeded by reference admission. A later exact

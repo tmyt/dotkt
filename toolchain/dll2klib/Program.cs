@@ -1806,7 +1806,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                     sourceSupertypes,
                     result,
                     signatures,
-                    names,
                     capturedSourceIndices,
                     projectedBaseIndex: 0);
             }
@@ -1842,7 +1841,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 sourceSupertypes,
                 result,
                 signatures,
-                names,
                 capturedSourceIndices,
                 projectedBaseIndex);
         }
@@ -4363,7 +4361,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         Google.Protobuf.Collections.RepeatedField<Annotation> annotations,
         NameTable names)
     {
-        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", SignatureDecoderSeeds.StdlibClassifierAssembly);
+        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", MetadataAttributes.StdlibClassifierAssembly);
         if (!annotations.Any(a => a.Id == id)) annotations.Add(new Annotation { Id = id });
     }
 
@@ -6469,7 +6467,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     // CLR GenericParam flags provide the variance unless a source delta exists: classes cannot express source
     // variance on CLR, and a physical interface signature may require an invariant parameter as well.
     private void RestoreErasedSupertypes(TypeHierarchyMetadata? hierarchy, Class result, SignatureDecoder signatures,
-        NameTable names, IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
+        IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
     {
         if (hierarchy is null) return;
         var pre = new List<KType>();
@@ -6492,16 +6490,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             var cur = result.Supertype[i];
             if (!cur.HasClassName) continue;
-            var curName = names.ClassName(cur.ClassName);
-            var match = pre.FirstOrDefault(p => p.HasClassName
-                                                && names.ClassName(p.ClassName) == curName);
+            var match = pre.FirstOrDefault(p => p.HasClassName && p.ClassName == cur.ClassName);
             if (match is not null) result.Supertype[i] = match;
         }
         // A physical projection can collapse a generic interface into its non-generic CLR face. That face is
         // deliberately absent from the Kotlin projection, so restore its declaration-owned source edge as well.
         foreach (var source in pre)
             if (source.HasClassName && !result.Supertype.Any(current => current.HasClassName
-                    && names.ClassName(current.ClassName) == names.ClassName(source.ClassName)))
+                    && current.ClassName == source.ClassName))
                 result.Supertype.Add(source);
     }
 
@@ -7233,41 +7229,7 @@ internal sealed record SignatureDecoderSeeds(
     internal static MetadataAttributes Attributes(MetadataReader reader) =>
         ReaderAttributes.GetValue(reader, value => new MetadataAttributes(value));
 
-    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
-
-    internal static string? ClassifierAssembly(MetadataReader reader) => !reader.IsAssembly ? null
-        // Neither CLR stdlib twin has a projected KLIB. Their shared, marked
-        // source authority is the compiler-supplied frontend stdlib KLIB.
-        : Attributes(reader).IsStandardLibrary ? StdlibClassifierAssembly
-        : reader.GetString(reader.GetAssemblyDefinition().Name);
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
-        Dictionary<string, EntityHandle>> PhysicalTypes = new();
-    internal static EntityHandle PhysicalType(MetadataReader reader, string name) =>
-        PhysicalTypes.GetValue(reader, value =>
-        {
-            string DefinitionName(TypeDefinitionHandle handle)
-            {
-                var type = value.GetTypeDefinition(handle);
-                var parent = type.GetDeclaringType();
-                return parent.IsNil
-                    ? string.IsNullOrEmpty(value.GetString(type.Namespace)) ? value.GetString(type.Name)
-                        : value.GetString(type.Namespace) + "." + value.GetString(type.Name)
-                    : DefinitionName(parent) + "+" + value.GetString(type.Name);
-            }
-            var names = value.TypeDefinitions.ToDictionary(DefinitionName, handle => (EntityHandle)handle,
-                StringComparer.Ordinal);
-            string ReferenceName(TypeReferenceHandle handle)
-            {
-                var type = value.GetTypeReference(handle);
-                return type.ResolutionScope.Kind == HandleKind.TypeReference
-                    ? ReferenceName((TypeReferenceHandle)type.ResolutionScope) + "+" + value.GetString(type.Name)
-                    : string.IsNullOrEmpty(value.GetString(type.Namespace)) ? value.GetString(type.Name)
-                        : value.GetString(type.Namespace) + "." + value.GetString(type.Name);
-            }
-            foreach (var handle in value.TypeReferences)
-                names.TryAdd(ReferenceName(handle), handle);
-            return names;
-        }).GetValueOrDefault(name);
+    internal static string? ClassifierAssembly(MetadataReader reader) => Attributes(reader).ClassifierAssembly;
 
     internal static TypeDefinitionHandle StaticTypeSourceOwner(MetadataReader reader, TypeDefinitionHandle physical) =>
         StaticTypeOwners.GetValue(reader, DiscoverStaticTypeOwners).GetValueOrDefault(physical);
@@ -8191,10 +8153,15 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
 
     private KType NamedCarrierClassifier(TypeNode.Fqn type)
     {
-        var assembly = type.DeclarationAssembly;
+        var assembly = type.ProducerRelative == true
+            ? SignatureDecoderSeeds.ClassifierAssembly(_md)
+                ?? throw new InvalidDataException("A producer-relative Kotlin classifier requires an owning assembly")
+            : type.DeclarationAssembly;
         if (type.Classifier is { } source)
             return Named(_names.Class(source.PackageName, source.OwnerPath.Append(source.Name), assembly));
         var name = NormalizeKotlinName(type.Name);
+        if (type.ProducerRelative == true)
+            return ProjectCarrierMetadataPath(name, assembly);
         if (type.KotlinAssembly is not null)
             return Named(_names.Class(name, declaringAssembly: assembly));
         if (assembly is null) return NamedUnscopedCarrierClassifier(name);
@@ -8243,13 +8210,6 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         if (_semanticCompanionClassifiers.TryGetValue(name, out var companionName)) return Named(companionName);
         if (_companionCatalog.TryResolveClassifier(name, out var companion))
             return ExternalCompanion(companion, platform: false);
-        var physical = SignatureDecoderSeeds.PhysicalType(_md, name);
-        if (!physical.IsNil && _publicTypeCatalog.TryResolveDefinition(_md, physical, out var definition)
-            && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
-        {
-            var source = DefinitionKotlinPath(definition.Reader, definition.Handle);
-            return Named(_names.Class(source.Package, source.Names));
-        }
         return ProjectCarrierMetadataPath(name);
     }
 

@@ -2,11 +2,30 @@ package scoped.returncarrier
 
 interface Element
 class Item : Element
-interface Token<T : Element>
-object Expected : Token<Item>
+interface Token<T : Element> {
+    fun label(): String
+}
+object Expected : Token<Item> {
+    override fun label(): String = "producer"
+}
 
 class Provider(private val stored: Token<*>) {
     val projected: Token<*> get() = stored
 }
 
 fun token(): Token<*> = Expected
+
+class Container {
+    class Entry<T>(private val data: T) {
+        fun read(): T = data
+    }
+}
+
+val entries = arrayOf(Container.Entry("producer"))
+
+fun readEntries(values: Array<Container.Entry<String>>): String = values[0].read()
+
+open class Parent<T>(val item: T)
+class Derived : Parent<Container.Entry<String?>>(Container.Entry("inherited"))
+
+fun derived() = Derived()

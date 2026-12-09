@@ -14,15 +14,19 @@ verify_scoped_return_carrier() (
 
     printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$producer" > "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
-    # First select the imported declarations in Kotlin, then add separately
-    # authored BIR that emits the same carrier name in the consumer assembly.
+    # Kotlin sees both classifier declarations before it selects either label.
     DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$classpath$KLIB_CP_SEP$out/klib/ScopedReturnProducer.klib" -d "$out/consumer-bir"
-    DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Producer.kt" -no-stdlib \
-        -classpath "$classpath" -d "$out/local-bir"
+    jq -e 'def retainsOwners($method; $imported):
+        [.. | objects | select(.k? == "callInstance" and .method? == $method)]
+        | length == ($imported + 1) and (map(.declarationId) | unique | length) == 2
+        and (map(.ownerType.kotlinAssembly) | sort) ==
+            ([null] + [range(0; $imported) | "ScopedReturnProducer"]);
+        retainsOwners("label"; 1) and retainsOwners("read"; 2)' \
+        "$out/consumer-bir/Consumer.bir.json" >/dev/null \
+        || die "Kotlin selected the local namesake for the producer classifier"
     refs="$(refset_join "$frameworks" "$producer")"
-    dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" \
-        "$out/consumer-bir/"*.bir.json "$out/local-bir/"*.bir.json
+    dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
     jq -es '
         ([.[] | .types[]? | select(.name == "scoped.returncarrier.Token$star")] | length == 1)
         and ([.[] | .. | objects | select(.memberRef.name? == "get_projected"
@@ -30,7 +34,11 @@ verify_scoped_return_carrier() (
             | length == 1 and .[0].memberRef.assembly == "ScopedReturnProducer"
             and .[0].ret == .[0].memberRef.returnType
             and .[0].ret.name == "scoped.returncarrier.Token$star"
-            and .[0].ret.assembly == "ScopedReturnProducer")' "$out/consumer-cir/"*.cir.json >/dev/null \
+            and .[0].ret.assembly == "ScopedReturnProducer")
+        and ([.[] | .. | objects | select(.memberRef.name? == "read") | .memberRef]
+            | length == 2 and all(.[]; .assembly == "ScopedReturnProducer"
+            and .declaringType.name == "scoped.returncarrier.Container+Entry$star"))' \
+        "$out/consumer-cir/"*.cir.json >/dev/null \
         || die "an imported getter lost its selected return carrier"
 
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnConsumer --compile-refs "$refs" \
