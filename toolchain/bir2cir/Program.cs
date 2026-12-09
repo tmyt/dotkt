@@ -416,7 +416,8 @@ sealed class Pipeline
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs);
         var declarationParameters = new ReflectedDeclarationParameters(captured);
-        captured = ComparableRepresentationLowering.Apply(captured, referenceBuild);
+        refs.CaptureCompilerRuntimeDeclarations(captured);
+        captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.

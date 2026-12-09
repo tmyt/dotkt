@@ -29,6 +29,13 @@ class SequenceConstructorOuter<A>(val marker: Int) {
 
 fun selectedSequenceOuter(): SequenceConstructorOuter<CharSequence?> = SequenceConstructorOuter(42)
 
+class PropertyReferenceValue<T>(val value: T)
+
+inline fun <T> liftedPropertyReference(slot: PropertyReferenceValue<T>, before: () -> Unit): kotlin.reflect.KProperty0<T> {
+    before()
+    return slot::value
+}
+
 class UnchangedText : Slot<String> {
     override fun read(): String = "unchanged"
 }

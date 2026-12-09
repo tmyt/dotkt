@@ -355,7 +355,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal data class LiftedCallable(val name: String, val declarationId: String)
 	// `:` cannot appear in a Kotlin identifier, so the spelling only has to separate CLR helpers.
 	internal fun allocateLiftedCallable(kind: String): LiftedCallable =
-		LiftedCallable("dotkt:$kind:${lambdaCounter++}", liftedDeclarationIdentity(liftSource, liftOrdinal++))
+		LiftedCallable("dotkt:$kind:${lambdaCounter++}", allocateLiftedDeclarationId())
+
+	internal fun allocateLiftedDeclarationId(): String = liftedDeclarationIdentity(liftSource, liftOrdinal++)
 
 	internal fun liftedDeclarationIdentity(source: String, ordinal: Int): String {
 		val key = buildString {

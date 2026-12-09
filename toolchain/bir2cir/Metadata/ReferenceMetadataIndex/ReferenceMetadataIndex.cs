@@ -1811,7 +1811,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ClrDefinitionType(ResolveSelectedType(source)) with { Classifier = source.Classifier };
 
     internal TypeNode.Fqn CompilerRuntimeDeclaration(string name) => new(name) {
-        KotlinAssembly = (_metadataBuild || _runtimeStdlibBuild) && IsLocalEmittedType(name)
+        KotlinAssembly = OwnsStdlibRuntimeDeclaration(name) || _compilerRuntimeSourceTypes?.Contains(name) == true
             ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
     };
 
