@@ -679,7 +679,7 @@ internal fun BirEmitter.clrExternalMember(
 	val owner = argument("memberOwner") ?: return null
 	val member = argument("memberName") ?: return null
 	return if (owner.isEmpty() && member.isEmpty()) null else kotc.bir.BirExternalMemberBinding(
-		owner, member, argument("pairedMember")?.takeIf { it.isNotEmpty() },
+		owner, member, argument("pairedMethodKey")?.takeIf { it.isNotEmpty() },
 		(constant("readonlyOperands") as? Int)?.takeIf { it != 0 },
 		(constant("conversionTarget") as? Boolean)?.takeIf { it },
 		argument("iteratorProtocol")?.takeIf { it.isNotEmpty() })

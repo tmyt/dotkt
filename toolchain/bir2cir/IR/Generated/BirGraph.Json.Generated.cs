@@ -1959,7 +1959,7 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "pairedMember":
+                case "pairedMethodKey":
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
@@ -1983,7 +1983,7 @@ internal static partial class BirGraphJson
         {
             Owner = field0,
             Member = field1,
-            PairedMember = field2,
+            PairedMethodKey = field2,
             ReadonlyOperands = field3,
             ConversionTarget = field4,
             IteratorProtocol = field5,

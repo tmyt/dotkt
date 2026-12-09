@@ -25,7 +25,7 @@ public annotation class ClrExternal(
     val memberOwner: String = "",
     val memberName: String = "",
     // A comparison view represents two selected native declarations with the same operands.
-    val pairedMember: String = "",
+    val pairedMethodKey: String = "",
     // Source-level role for Kotlin operator selection; not a physical method name.
     val operatorRole: String = "",
     // Bit i marks a value operand passed to the paired predicates' readonly reference slot.
