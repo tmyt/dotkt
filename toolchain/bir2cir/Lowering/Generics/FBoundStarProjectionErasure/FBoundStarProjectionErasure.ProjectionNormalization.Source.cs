@@ -31,10 +31,10 @@ static partial class FBoundStarProjectionErasure
         {
             if (node is IBirExecutablePayload) return;
             node.VisitChildren(Rewrite);
-            // Generated own slots exclude encoded source facts, semantic
+            // Generated structured slots exclude encoded source facts, semantic
             // signatures, metadata codecs and companionReceiver string facts.
             // Foreign/override descriptors ARE structured types and participate.
-            node.RewriteOwnTypeFieldsInPlace((_, _, type) => type == null ? null
+            node.RewriteTypeFieldsInPlace(type => type == null ? null
                 : SourceDeclarationSignature.RewriteType(type, Normalize));
         }
         foreach (var root in roots) Rewrite(root);
