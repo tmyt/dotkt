@@ -412,6 +412,7 @@ static partial class KotlinOverrideSlotBridge
                 if (selectedAccessorId != null && selectedSpec.Assembly == null
                     && !refs.TrySelectedNullableDeclaration(selectedSpec, selectedAccessorId, accessorKind,
                         isStatic: false, ps.Length, methodArity, out selectedAccessor)) continue;
+                var aliasedAccessor = accessorKind != null && refs.IsAliasedOwner(selectedSpec);
                 BirTypeParameter[] selectedSlotTypeParams = null;
                 var slotReturnsValue = false;
                 TypeNode slotRet0;
@@ -512,13 +513,15 @@ static partial class KotlinOverrideSlotBridge
                 {
                     // A late MethodImpl names the referenced MethodDef, not its
                     // Kotlin metadata view (e.g. a constructed result stored as a carrier).
+                    // An aliased accessor takes its slot from the explicit CLR mapping below,
+                    // not from a shipped twin of its source declaration.
                     var declaration = selectedClassDeclaration;
                     if (declaration == null && !refs.TrySelectedOverrideDeclarationByShape(selectedSpec, member, accessorKind,
                             methodArity, implementationSignature, selectedArgs,
                             MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: false,
                             out declaration,
                             semanticConstraints: false, selectedDeclarationId: o.PhysicalDeclarationId
-                                ?? o.DeclarationId, physicalValueSignature: true)) continue;
+                                ?? o.DeclarationId, physicalValueSignature: !aliasedAccessor)) continue;
                     if (!declaration.IsOverridable) continue;
                     slotRet0 = declaration.PhysicalReturn;
                     slotParams0 = declaration.PhysicalParameters;
@@ -581,7 +584,7 @@ static partial class KotlinOverrideSlotBridge
                 var descriptorOwner = accessorKind != null ? physicalSelectedSpec : spec;
                 var selectedInterfaceMethod = nativeInterfaceSlot;
                 var descriptorMember = selectedPhysicalMember ?? selectedAccessor?.Name ?? ownName;
-                if (selectedAccessor != null && refs.IsAliasedOwner(selectedSpec))
+                if (aliasedAccessor && selectedAccessor != null)
                 {
                     var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true
                         ? BirTypeLowering.LowerSlot(descriptorOwner, metadataProjection, BirTypeLowering.PhysicalSlotRole.Owner)
