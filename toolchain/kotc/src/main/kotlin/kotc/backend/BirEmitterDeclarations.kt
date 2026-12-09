@@ -1990,6 +1990,16 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	liftedTypeArgParams[klass] = capturedTpParams.toList()
 	liftedTypeArgNames[klass] = capturedTpParams.map { it.name.asString() }
+	// A capture read names the selected field in this class's own completed type
+	// frame. The enclosing frame still supplies the capture values at construction.
+	val savedClassCaptures = if (captureEnclosingGenerics && captures.isNotEmpty()) {
+		val self = ownerSpec(klass, klass.defaultType)
+		captures.associate { (declaration, name) ->
+			val prior = captureSubst.put(declaration, BirFieldGet(self, BirThis(), name,
+				sourceFieldId = captureStorageId(klass, declaration)))
+			declaration to prior
+		}
+	} else emptyMap()
 	// File-level discovery cannot see member declarations of a lifted local/object class. Register this owner's
 	// complete generic frame first, then emit its inner declarations before any body can construct them.
 	if (captureEnclosingGenerics)
@@ -2161,6 +2171,9 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		clrClassAbi = true.takeIf { klass.declaresClrClassAbi() })
 	// Restore the captured-param remap installed at the top.
 	savedCaptureSubst.forEach { (tp, prev) -> if (prev != null) typeArgSubst[tp] = prev else typeArgSubst.remove(tp) }
+	savedClassCaptures.forEach { (declaration, prior) ->
+		if (prior != null) captureSubst[declaration] = prior else captureSubst.remove(declaration)
+	}
 	return result
 }
 
@@ -2223,7 +2236,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	}
 	val capAssigns = captures.map { (decl, fname) ->
 		val outer = true.takeIf { isExactOuterDeclaration(decl) }
-		BirSetField(TypeNode.Fqn(typeName(klass)), BirThis(), fname, BirLocal(fname, outer = outer), outer = outer,
+		BirSetField(ownerSpec(klass, klass.defaultType), BirThis(), fname, BirLocal(fname, outer = outer), outer = outer,
 			sourceFieldId = captureStorageId(klass, decl))
 	}
 	// `ctor` as the owner so its defaulted params carry `@KotlinDefault` (the cross-module splice source), exactly as a

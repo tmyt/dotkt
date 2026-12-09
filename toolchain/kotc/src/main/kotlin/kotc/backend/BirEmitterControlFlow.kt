@@ -356,19 +356,8 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			// site must then INSTANTIATE it with the enclosing args — bracket those `gp:` tokens onto the constructed type
 			// (they resolve at THIS site, i.e. the enclosing method/type scope). Mirrors newClosure/newSam's `typeArgs`.
 			val capPairs = captureFieldPairs(anon, captured)
-			// Save any PRIOR binding for each captured decl: when this object literal is nested inside a capturing
-			// closure/object that captures the SAME outer var (`element`), the enclosing frame already bound it to
-			// its OWN field. Blindly `remove`ing after sourceClassDefinition would clobber that, so the capture VALUE below would
-			// mis-render as a bare `local element` (the enclosing `this.element` is out of scope at the `new` site ->
-			// ilemit "load unknown var"). Restore the prior binding instead — mirrors the closure path (lambda()).
-			val savedSubst = capPairs.associate { (decl, _) -> decl to captureSubst[decl] }
-			capPairs.forEach { (decl, fname) ->
-				captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname,
-					sourceFieldId = captureStorageId(anon, decl))
-			}
 			localClassCaptures[anon] = captured
 			liftedTypes.add(sourceClassDefinition(anon, capPairs, captureEnclosingGenerics = true, generated = true))
-			capPairs.forEach { (decl, _) -> val prev = savedSubst[decl]; if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
 			// Instantiate the flattened generic anon with the captured params rendered in THIS (enclosing) scope
 			// (`liftedCaptureArgs` honors any active inline `typeArgSubst`, else the enclosing `tv`) — shared with the
 			// var-slot birType / member-access ownerSpec so all three name the SAME `dotkt$objN<T>`.

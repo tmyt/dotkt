@@ -191,6 +191,9 @@ static class LocalFieldDefinitions
     internal static void BindMaterializedStorage(BirClassDefinition owner,
         IEnumerable<(BirGraphValue Recipe, BirFieldDeclaration Storage)> captures)
     {
+        var arity = TypeParameterFrame.Count(owner);
+        var self = new TypeNode.Fqn(owner.Name.Value, arity == 0 ? null
+            : Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         var byOccurrence = new Dictionary<FieldDefinitionIdentity, BirFieldDeclaration>();
         var bySourceId = new Dictionary<string, BirFieldDeclaration>(StringComparer.Ordinal);
         foreach (var (recipe, storage) in captures)
@@ -212,10 +215,22 @@ static class LocalFieldDefinitions
                 : id == null ? null : bySourceId.GetValueOrDefault(id);
             if (storage == null) return;
             SelectSource(use, storage);
-            if (use is BirFieldGet read && !read.Sty.HasValue && storage.Type.HasValue)
+            // Capture lowering may add representation parameters. The exact
+            // selected field and the materialized owner travel together when the
+            // receiver is the closure itself; the source frame is no longer its ABI.
+            switch (use)
             {
-                read.Sty = BirGraphValue.CopyType(storage.Type.Value);
-                if (storage.Outer.OrDefault()) read.Outer = true;
+                case BirFieldGet read:
+                    if (read.Recv.OrDefault() is BirThis) read.OwnerType = self;
+                    if (!read.Sty.HasValue && storage.Type.HasValue)
+                    {
+                        read.Sty = BirGraphValue.CopyType(storage.Type.Value);
+                        if (storage.Outer.OrDefault()) read.Outer = true;
+                    }
+                    break;
+                case BirSetField { Recv.Value: BirThis } write: write.OwnerType = self; break;
+                case BirFieldSetExpression { Recv.Value: BirThis } write: write.OwnerType = self; break;
+                case BirLateinitGet { Recv.Value: BirThis } lateinit: lateinit.OwnerType = self; break;
             }
         });
     }
