@@ -939,9 +939,16 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 			// args (the `args`) are baked into the subclass's base() call; the entry field constructs it with
 			// just (__name, __ordinal) so the subclass ctor is uniform regardless of user params.
 			val sub = "<>${name}_${ent.name.asString()}"
-			subDefs.add(sourceEnumEntrySubclass(sub, name, cc, enumSuperCall(cc)))
+			val entryConstructor = cc.declarations.filterIsInstance<IrConstructor>().singleOrNull()
+			if (entryConstructor == null) {
+				invariantBroken(cc, "a rich enum entry body must have exactly one constructor")
+				return@forEachIndexed
+			}
+			val definition = sourceEnumEntrySubclass(sub, name, cc, entryConstructor)
+			subDefs.add(definition)
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
-				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")))),
+				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")),
+					constructorDeclarationId = checkNotNull(definition.ctors.single().declarationId))),
 				attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry"), sourceFieldId = enumEntryStorageId(ent)))
 		} else {
 			val site = (ent.initializerExpression as? IrExpressionBody)?.expression?.enumEntrySite()
@@ -1066,7 +1073,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	return result
 }
 
-internal data class EnumSuperCall(
+private data class EnumSuperCall(
 	val args: List<BirExpression>,
 	val bindings: List<BirCallBinding>?,
 	val parameterTypes: List<TypeNode>,
@@ -1078,12 +1085,7 @@ internal data class EnumSuperCall(
  * the synthesized name/ordinal parameters. These args ride the subclass ctor's `baseArgs`, a DECLARATION slot with
  * no wrapping expression, so the call plan rides `delegationBindings`; bir2cir lowers it to `preStmts` that ilemit
  * emits ahead of the base call. */
-internal fun BirEmitter.enumSuperCall(cc: IrClass): EnumSuperCall {
-	val ctor = cc.declarations.filterIsInstance<IrConstructor>().firstOrNull()
-	if (ctor == null) {
-		invariantBroken(cc, "a rich enum entry body has no constructor")
-		return EnumSuperCall(emptyList(), null, emptyList())
-	}
+private fun BirEmitter.enumSuperCall(ctor: IrConstructor): EnumSuperCall {
 	val site = (ctor.body as? IrBlockBody)?.statements?.firstNotNullOfOrNull { it.enumEntrySite() }
 	if (site == null) {
 		invariantBroken(ctor, "a rich enum entry body has no enum-constructor call")
@@ -1177,11 +1179,12 @@ internal fun BirEmitter.instanceInitializerStatements(klass: IrClass): List<BirS
 
 /** A per-entry enum body `NAME(args) { override fun … }` -> a subclass `<>Enum_NAME : Enum` whose ctor takes only
  *  (__name, __ordinal) and forwards them plus the baked-in `args` to the base ctor; carries overriding members. */
-internal fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String, cc: IrClass,
-		superCall: EnumSuperCall): BirClassDefinition {
+private fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String, cc: IrClass,
+		entryConstructor: IrConstructor): BirClassDefinition {
 	// The frontend's anonymous entry class has no stable source name. Pin every member-body owner reference to the
 	// explicit BIR subclass identity chosen above, just as lifted anonymous classes do before emitting their bodies.
 	anonNames[cc] = subName
+	val superCall = enumSuperCall(entryConstructor)
 	checkUnimplementedClrEvents(cc)
 	val (clrEventBackings, clrEventMethods) = sourceClrEvents(cc)
 	val overrides = cc.declarations.filterIsInstance<IrSimpleFunction>()
@@ -1206,7 +1209,7 @@ internal fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: Strin
 	activeSemanticOwnerDeclaration = cc
 	activeSemanticOwner = subName
 	val ctorBody = ArrayList<BirStatement>()
-	(cc.declarations.filterIsInstance<IrConstructor>().firstOrNull()?.body as? IrBlockBody)
+	(entryConstructor.body as? IrBlockBody)
 		?.statements?.forEach { statement ->
 			if (statement === superCall.statement) return@forEach
 			when (statement) {
@@ -1220,7 +1223,7 @@ internal fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: Strin
 	val delegationSig = (listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")) +
 		superCall.parameterTypes)
 	val subCtor = BirConstructor(listOf(BirParameter("__name", TypeNode.Fqn("kotlin.String")), BirParameter("__ordinal", TypeNode.Fqn("kotlin.Int"))),
-		baseArgs, ctorBody.toList(), thisArgs = BirField.Null, delegationSig = delegationSig,
+		baseArgs, ctorBody.toList(), declarationId = declarationId(entryConstructor), thisArgs = BirField.Null, delegationSig = delegationSig,
 		delegationDeclarationId = superCall.declarationId, delegationBindings = superCall.bindings, vis = "public")
 	// An enum-entry body is an anonymous subclass semantically owned by the enum declaration. Keep that fact explicit;
 	// bir2cir chooses its physical nesting just like it does for an object expression or local class.
@@ -2058,12 +2061,17 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	// `object` singleton: a static `INSTANCE` field initialized to `new Foo()` (run in the .cctor) — same shape
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.
-	val instanceField = if (isObject && !klass.isCompanion)
+	val instanceField = if (isObject && !klass.isCompanion) {
+		val constructor = requireNotNull(klass.primaryConstructor) { "object ${typeName(klass)} has no primary constructor" }
+		val constructorId = requireNotNull(declarationIdForPhysicalAllocation(constructor)) {
+			"object ${typeName(klass)} has no primary constructor identity"
+		}
 		listOf(BirFieldDeclaration("INSTANCE", TypeNode.Fqn(typeName(klass)), isStatic = true,
 			declarationId = storageDeclarationId(klass, "object-instance"),
 			sourceFieldId = objectStorageId(klass), objectSingleton = true,
-			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList()))))
-	else emptyList()
+			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList(),
+				constructorDeclarationId = constructorId))))
+	} else emptyList()
 	val fields = instStorageFields + staticPropFields + capFields + instanceField
 	val ctors = klass.declarations.filterIsInstance<IrConstructor>().map { sourceConstructor(klass, it, captures) }
 	// `companion { fun f() }` is a static member of THIS type; every other member is an instance one. The partition

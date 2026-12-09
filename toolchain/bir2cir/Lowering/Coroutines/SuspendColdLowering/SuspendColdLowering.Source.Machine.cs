@@ -4,6 +4,12 @@ using DotKt.Cir;
 
 static partial class SuspendColdLowering
 {
+    // BuildMachine emits one constructor, also used by lambda create and by
+    // callers allocating the machine. Carry that slot, not an overload query.
+    internal static BirNew AllocateMachine(TypeNode type, TypeNode[] argumentTypes, IBirExpression[] arguments) => new() {
+        Type = type, LocalCtorIndex = 0, ArgTypes = argumentTypes, Args = arguments,
+    };
+
     internal sealed partial class SourceFunGen
     {
         BirClassDefinition SmType(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: false);
@@ -114,7 +120,7 @@ static partial class SuspendColdLowering
             foreach (var (name, type) in _captures)
             { arguments.Add(FieldOf(name, type)); types.Add(BirGraphValue.CopyType(type)); }
             arguments.Add(new BirCast { Type = ContAny(), E = Local(CompletionParameter) }); types.Add(ContAny());
-            return new BirNew { Type = _smTypeInst, ArgTypes = types.ToArray(), Args = arguments.ToArray() };
+            return AllocateMachine(_smTypeInst, types.ToArray(), arguments.ToArray());
         }
 
         BirFunctionDeclaration CreateMethod(BirParameter[] parameters, IBirStatement[] body)

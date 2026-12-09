@@ -98,12 +98,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // ExternalGenericConstraintValidation; Kotlin has no nominal upper bound that can encode it.
     readonly HashSet<OwnerTypeIdentity> _publicParameterlessConstructibleOwners = new();
     readonly HashSet<string> _publicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
-    // Per owner-FQN, the declared parameter types of its (first/sole) constructor — used to adapt a static-String arg
-    // flowing into a CharSequence ctor param of a SPLICED anonymous stdlib object (`dotkt$obj*`, e.g. the anonymous
-    // Grouping from `CharSequence.groupingBy` whose ctor captures the receiver as `kotlin.CharSequence`). The spliced
-    // The referenced declaration remains the authority for whether a slot is CharSequence; `new.argTypes` is the
-    // substituted use-site vector and cannot replace that declaration fact.
-    readonly Dictionary<string, TypeNode[]> _ownerCtorParams = new(StringComparer.Ordinal);
     // Per owner-FQN, the CLR generic-parameter CONSTRAINT class of each flattened type-param position:
     // "struct" (NotNullableValueTypeConstraint), "class" (ReferenceTypeConstraint), or "unconstrained". Drives the
     // struct-ness ORACLE for a type variable (#37/#48 nullability fold): a struct-constrained `T?` is `Nullable<T>`,
@@ -586,11 +580,28 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), identity);
     }
 
-    internal TypeNode[] ReferencedKotlinConstructorSlots(TypeNode.Fqn owner, string identity)
+    internal (TypeNode.Fqn Owner, TypeNode[] Slots)? ReferencedKotlinConstructorSlots(TypeNode.Fqn owner, string identity)
     {
-        if (identity == null || IsLocalEmittedType(owner.Name) || !HasDotKtOwner(owner.Name)) return null;
-        return SelectedReferenceConstructor(owner, identity).GetParameters()
+        if (identity == null) return null;
+        Type definition;
+        if (owner.DeclarationAssembly != null)
+        {
+            definition = FindSelectedType(owner);
+            if (definition == null || !DescribeTypeDef(definition).KotlinAbi) return null;
+        }
+        else
+        {
+            if (IsLocalEmittedType(owner.Name) || !_constructorOwnerById.TryGetValue(identity, out var declaration)) return null;
+            if (_conflictingConstructorOwners.Contains(identity))
+                throw new InvalidOperationException($"Conflicting owners for selected referenced constructor '{identity}'");
+            definition = ResolveRefTypeIn(declaration.MetadataName, declaration.AssemblyName);
+            if (definition == null || definition.Module.ModuleVersionId != declaration.ModuleVersionId)
+                throw new InvalidOperationException($"The selected constructor '{identity}' does not resolve in '{declaration.AssemblyName}'");
+            owner = owner with { Name = declaration.MetadataName, KotlinAssembly = declaration.AssemblyName };
+        }
+        var slots = SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(definition), identity).GetParameters()
             .Select(p => ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
+        return (owner, slots);
     }
 
     internal TypeNode[] ReferencedKotlinConstructorSourceSlots(TypeNode.Fqn owner, string identity)
@@ -1069,7 +1080,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 _publicParameterlessConstructibleOwners.Add(owner);
             foreach (var owner in asm.DotKt.PublicParameterlessConstructiblePhysicalOwners)
                 _publicParameterlessConstructiblePhysicalOwners.Add(owner);
-            foreach (var kv in asm.DotKt.CtorParamTypes) _ownerCtorParams[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.TypeParamConstraints) _ownerTypeParamConstraints[kv.Key] = kv.Value;
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
             foreach (var m in asm.DotKt.MemberBindings)
@@ -2886,16 +2896,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _innerCapturedCount.TryGetValue(StripGenericArity(DottedFqn(ownerFqn)), out count);
     public bool TryInnerSemanticOwner(string ownerFqn, out string semanticOwner) =>
         _innerSemanticOwner.TryGetValue(StripGenericArity(DottedFqn(ownerFqn)), out semanticOwner);
-    // The declared param type names of the owner's (sole/first) constructor, or null. Keyed by the arity-stripped
-    // Kotlin FQN (`dotkt$obj90`, not `dotkt$obj90``1`), matching the CIR `new` node's bare type token.
-    public TypeNode[] OwnerCtorParamTypes(string ownerFqn)
-    {
-        if (string.IsNullOrEmpty(ownerFqn) || IsLocalEmittedType(ownerFqn)) return null;
-        return _ownerCtorParams.GetValueOrDefault(ownerFqn)
-            ?? _ownerCtorParams.GetValueOrDefault(StripGenericArity(ownerFqn))
-            ?? _ownerCtorParams.GetValueOrDefault(StripGenericArity(DottedFqn(ownerFqn)));
-    }
-
     // The struct-ness ORACLE (#37/#48 nullability fold). True iff a CONCRETE Kotlin/CLR type FQN is a VALUE type
     // (a foundational primitive, or a ref.dll struct/enum). A value `T?` is `System.Nullable<T>` (keeps its wrapper);
     // a reference `T?` is a bare type + an NRT byte. Consulted by BirTypeLowering (the Nullable strip) and the decl
@@ -6130,7 +6130,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
     public readonly HashSet<ReferenceMetadataReader.OwnerTypeIdentity> PublicParameterlessConstructibleOwners = new();
     public readonly HashSet<string> PublicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, TypeNode[]> CtorParamTypes = new(StringComparer.Ordinal); // ownerFqn -> sole ctor parameter types
     public readonly Dictionary<string, string[]> TypeParamConstraints = new(StringComparer.Ordinal); // ownerFqn -> per-param "struct"/"class"/"unconstrained"
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape

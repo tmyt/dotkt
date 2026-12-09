@@ -515,22 +515,6 @@ static class ReferenceMetadataReader
                         metadata.AliasKinds[representationSource] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(representationSource)] = TypeKind(type);
                     }
-                    // A compiler-generated implementation classifier carried by an inline body may capture the
-                    // enclosing receiver/free values through its sole constructor. Record that exact declaration
-                    // shape so StringCharSequenceBridge can adapt a static String value to a CharSequence capture
-                    // slot even after #225 nests the classifier. CompilerGenerated + exactly one constructor is the
-                    // structural boundary; choosing the first of multiple overloads would be an ownership guess.
-                    if (dotKtAuthored && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
-                    {
-                        var ctors = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                        if (ctors.Length == 1)
-                        {
-                            var ctorParams = ctors[0].GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray();
-                            metadata.CtorParamTypes[ownerFqn] = ctorParams;
-                            metadata.CtorParamTypes[DottedFqn(ownerFqn)] = ctorParams;
-                            metadata.CtorParamTypes[ExactPhysicalMetadataName(type)] = ctorParams;
-                        }
-                    }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
@@ -1565,6 +1549,9 @@ static class ReferenceMetadataReader
         int[] ReflectedWitnessIndices = null);
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static string ReadPrimaryConstructorId(ConstructorInfo declaration) =>
+        DeclarationIdentityRecord(declaration) is { PhysicalOnly: false, ConstructorPrimary: true } identity ? identity.Id : null;
 
     internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
