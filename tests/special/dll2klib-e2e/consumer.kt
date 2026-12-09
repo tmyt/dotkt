@@ -151,6 +151,8 @@ fun consume(): Int {
     val visibleGeneric: IVisibleGeneric<String> = visibility
     val defaultCarrier1: IPublicDefaultSlot = DefaultCarrierSubclass1()
     val defaultCarrier2: IPublicDefaultSlot = DefaultCarrierSubclass2()
+    check(DefaultCarrier1().WithDefault() == 107)
+    check(defaultCarrier1.WithDefault(3) == 103)
     defaultCarrier1.M()
     defaultCarrier2.M()
     val genericDefaultCarrier: IPublicGenericDefaultSlot<String> = GenericDefaultCarrierSubclass()

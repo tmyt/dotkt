@@ -2097,7 +2097,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// from a same-named local top-level fun. (A suspend top-level fun awaits via the coroutine path, not here.)
 	if (callee.body == null && dispatchReceiver(call) == null) {
 		val extRecv = extensionReceiver(call)
-		val externalFileClass = clrExternalOwner(callee)
+		val externalFileClass = clrExternalOwnerType(callee)
 		externalFileClass?.let { fileClass ->
 			// A dll2klib-projected cross-module `inline fun` taking ANY lambda arg (AXIS ①) MUST be source-inlined: emit a
 			// generic `callInline` node carrying the call bindings; bir2cir OWNS the splice (it re-lowers the carried body
@@ -2108,7 +2108,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// owner-less path below. An EXTENSION receiver (`Cell<T>.update { … }`, #133 case1) rides through
 			// `inlineSpliceCall` in `recvs.extension` — the SAME shape the owner-less path threads, spliced onto payload
 			// param[0] (`__self`) by bir2cir.
-			if (callNeedsSplice(call)) return inlineSpliceCall(call, fileClass)
+			if (callNeedsSplice(call)) return inlineSpliceCall(call, fileClass.name)
 			// PLAIN static call by identity to the referenced .NET file class (bir2cir's NetInteropBinding shapes it
 			// to clrStatic / clrGenericStatic). This is the fall-through for a lambda-less inline call (the callee is a
 			// real generic method) as well as every non-inline top-level fun.
@@ -2230,7 +2230,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
  * clrStatic / clrGenericStatic). This is the fall-through for a lambda-less external inline call (the callee is a
  * real generic method the JIT inlines) as well as every ordinary non-inline top-level fun.
  */
-internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimpleFunction, fileClass: String, name: String, extRecv: IrExpression?): BirExpression {
+internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimpleFunction, fileClass: TypeNode.Fqn, name: String, extRecv: IrExpression?): BirExpression {
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
 	val extParam = extensionReceiverParam(callee)
@@ -2258,7 +2258,7 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 			// A2 (#61): a PLAIN static call by identity carrying the generic facts (typeArgs + shapeTypes);
 			// bir2cir's NetInteropBinding resolves the file-class owner off the refs and shapes it to clrGenericStatic.
 			val suspension = sourceCallSuspension(callee)
-			return BirCallStatic(ownerType = TypeNode.Fqn(fileClass), method = name, typeArgs = typeArgs,
+			return BirCallStatic(ownerType = fileClass, method = name, typeArgs = typeArgs,
 				shapeTypes = shapeTypes, args = a, suspendCall = suspension.suspendCall,
 				clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
 				companionReceiver = companionReceiver)
@@ -2278,7 +2278,7 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 	val argTypeNodes = listOfNotNull(extParamType) + regularParams(callee).map { birType(it.type) }.take(regArgs.size)
 	val signature = overloadSignature(callee)
 	val suspension = sourceCallSuspension(callee)
-	return BirCallStatic(ownerType = TypeNode.Fqn(fileClass), method = name, sig = signature,
+	return BirCallStatic(ownerType = fileClass, method = name, sig = signature,
 		argTypes = argTypeNodes, ret = ret, args = arguments, suspendCall = suspension.suspendCall,
 		clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult, companionReceiver = companionReceiver)
 }

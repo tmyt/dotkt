@@ -101,11 +101,13 @@ public interface IVisibleControl
 public interface IPublicDefaultSlot
 {
     void M();
+    int WithDefault(int value = 7) => -value;
 }
 
 internal interface IHiddenDefaultProvider : IPublicDefaultSlot
 {
     void IPublicDefaultSlot.M() { }
+    int IPublicDefaultSlot.WithDefault(int value) => 100 + value;
 }
 
 public class DefaultCarrier1 : IHiddenDefaultProvider

@@ -93,9 +93,6 @@ static class ReferenceMetadataReader
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
 
-    /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
-    /// is unspeakable in Kotlin, so it can never collide with a real method a `new`'s owner declares.
-
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
 
     // The open identity of a current structured Fqn's name. Generic arguments live in Fqn.Args; the name may carry

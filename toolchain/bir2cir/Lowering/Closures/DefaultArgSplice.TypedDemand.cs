@@ -22,7 +22,8 @@ static partial class DefaultArgSplice
     static Dictionary<int, IBirExpression> DefaultValuesForCall(DefaultCallFacts call, ReferenceMetadataIndex refs, out string[] names)
     {
         names = null;
-        if (call.DefaultIdentity != null) return refs.KotlinDefaultValuesForDeclarationIdentity(call.DefaultIdentity);
+        if (call.DefaultIdentity != null)
+            return refs.DefaultValuesForInheritedKotlinMethod(call.DefaultOwner as TypeNode.Fqn, call.DefaultIdentity);
         // A distinct inherited default is not owned by the selected call target.
         if (call.DefaultOwner != null || call.DefaultNativeKey != null)
             return refs.DefaultValuesForNativeMethod(call.DefaultOwner as TypeNode.Fqn, call.Method, call.Arity, call.Static, call.DefaultNativeKey, out names);

@@ -1280,6 +1280,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return CallableDefaultsOf(declaration, _universe.CoreType);
     }
 
+    internal Dictionary<int, IBirExpression> DefaultValuesForInheritedKotlinMethod(TypeNode.Fqn owner, string identity)
+    {
+        if (owner?.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Inherited Kotlin default has no selected declaring assembly for '{owner?.Name}'");
+        var declaration = SelectMethodDeclaration(ResolveSelectedType(owner), identity);
+        return CallableDefaultsOf(declaration, _universe.CoreType);
+    }
+
     internal Dictionary<int, IBirExpression> DefaultValuesForNativeMethod(
         TypeNode.Fqn owner, string method, int methodArity, bool isStatic, string nativeKey,
         out string[] parameterNames)
@@ -1289,7 +1297,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner?.DeclarationAssembly == null)
             throw new InvalidOperationException($"Omitted native method argument has no selected declaring assembly for '{owner?.Name}.{method}'");
         var declaring = ResolveSelectedType(owner);
-        var declaration = ClrDeclarationMatching.MethodForNativeKey(this, declaring, method, methodArity, !isStatic, nativeKey);
+        var declaration = ClrDeclarationMatching.MethodForNativeKey(this, declaring,
+            RawSignatureTypeProvider<object>.MethodKeyName(nativeKey), methodArity, !isStatic, nativeKey);
         parameterNames = declaration.GetParameters()
             .Select(parameter => string.IsNullOrEmpty(parameter.Name) ? $"arg{parameter.Position}" : parameter.Name)
             .ToArray();
