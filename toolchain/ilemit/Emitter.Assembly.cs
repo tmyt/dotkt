@@ -643,26 +643,13 @@ sealed partial class Emitter
         foreach (var g in parameters) _emittedMethodTps.Add(g);
     }
 
-    static void AddMethodAlias(TypeInfo ti, MethodSigKey key, MethodBuilder method)
-    {
-        if (ti.AmbiguousMethodAliases.Contains(key)) return;
-        if (ti.MethodsBySig.TryGetValue(key, out var previous) && previous != method)
-        {
-            ti.MethodsBySig.Remove(key);
-            ti.AmbiguousMethodAliases.Add(key);
-            return;
-        }
-        ti.MethodsBySig[key] = method;
-    }
-
     void DeclareMethod(TypeInfo ti, CirMethod m, bool isStatic)
     {
-        var logicalName = m.Name;
         var name = PhysicalMethodName(m);
         // bir2cir owns physical method allocation (#395). A duplicate CIR signature is therefore malformed input;
         // ilemit must not invent an order-dependent `$dupN` name that declarations and use sites cannot share.
         var dupKey = DefinitionSigKey(name, m);
-        if (ti.MethodsBySig.ContainsKey(dupKey))
+        if (!ti.MethodSignatures.Add(dupKey))
             throw new InvalidOperationException(
                 $"ilemit: duplicate physical method signature {ti.TB?.FullName}.{name}; bir2cir must allocate a unique MethodDef name");
         var interfaceAbstract = false;
@@ -750,25 +737,11 @@ sealed partial class Emitter
         if (m.Generated.OrDefault())
             StampCompilerGenerated(mb);
         RecordMethodDefinition(ti, m, mb);
-        ti.Methods[name] = mb;
         if (ti.IsFileClass && m.EntryPoint.OrDefault())
         {
             ti.EntryPointTarget = mb;
             ti.EntryPointAttrs = m.EntryPointAttrs;
         }
-        ti.MethodsBySig[dupKey] = mb;
-        ti.MethodDeclarationReturns[mb] = dupKey.Return;
-        // Keep a partial call-side alias only while it is unique. Return-distinct definitions must never
-        // acquire an order-dependent first-wins binding.
-        AddMethodAlias(ti, dupKey with { Return = null }, mb);
-        AddMethodAlias(ti, SigKey(name, m), mb);
-        // Calls whose frontend declaration identity is not yet transported through an erased overload set remain #395.
-        // Preserve the first declaration's logical lookup without changing the emitted MethodDef name; exact bir2cir-
-        // authored calls and local declaration descriptors use the physical key above.
-        ti.Methods.TryAdd(logicalName, mb);
-        ti.MethodsBySig.TryAdd(dupKey with { Name = logicalName }, mb);
-        AddMethodAlias(ti, dupKey with { Name = logicalName, Return = null }, mb);
-        AddMethodAlias(ti, SigKey(logicalName, m), mb);
         ti.MethodNameCounts[name] = ti.MethodNameCounts.TryGetValue(name, out var nameCount) ? nameCount + 1 : 1;
         _mparams[mb] = ps;   // MethodBuilder.GetParameters() throws pre-bake; record param types for call-site boxing
         DefineParamNames(mb, m);

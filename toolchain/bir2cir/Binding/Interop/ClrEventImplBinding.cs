@@ -148,12 +148,8 @@ static partial class ClrEventImplBinding
     sealed record LocalEventBinding(
         TypeNode DelegateType,
         TypeNode.Fqn AccessorOwner,
-        TypeNode[] AddSignature,
-        TypeNode[] RemoveSignature,
-        string AddIdentity,
-        string RemoveIdentity,
-        string AddVisibility,
-        string RemoveVisibility);
+        BirFunctionDeclaration Add,
+        BirFunctionDeclaration Remove);
 
     // Select the kotc-synthesized shell by its semantic marker, never a user overload that merely shares `add_E`.
     static bool IsEventAccessor(string actualName, string expectedName, int statements,

@@ -151,7 +151,6 @@ static partial class FBoundStarProjectionErasure
             var exactDispatch = PrepareConstructedDispatch(node, state);
             node = BindInheritedStarMemberSource(node, state);
             if (exactDispatch != null) node = exactDispatch(node, names);
-            BindLocalEventAccessorSource(node, state);
             if (!projectedRead) node = BindProjectedArrayReadSource(node, state);
             node = BindProjectedArrayGenericCallSource(node, state);
             RewriteSourceVariantArrays(node, writable, writableSemantic, writablePhysical, state);

@@ -4787,7 +4787,6 @@ public static class CirMessagePack
         OptionalField<string> field_member = default!;
         OptionalField<string> field_accessor = default!;
         OptionalField<string> field_dispatch = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode> field_type = default!;
         OptionalField<TypeNode[]> field_sig = default!;
@@ -4840,24 +4839,20 @@ public static class CirMessagePack
                     Seen(ref seen, 1024UL);
                     field_dispatch = OptionalField<string>.Of(Read_value197(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 2048UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "type":
-                    Seen(ref seen, 8192UL);
+                    Seen(ref seen, 4096UL);
                     field_type = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 16384UL);
+                    Seen(ref seen, 8192UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 32768UL);
+                    Seen(ref seen, 16384UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -4865,14 +4860,14 @@ public static class CirMessagePack
         }
         if ((seen & 31UL) != 31UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirFieldStore { OwnerType = field_ownerType, Name = field_name, Recv = field_recv, Value = field_value, LocalFieldDefinitionSlot = field_localFieldDefinitionSlot, MemberRef = field_memberRef, Volatile = field_volatile, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirFieldStore { OwnerType = field_ownerType, Name = field_name, Recv = field_recv, Value = field_value, LocalFieldDefinitionSlot = field_localFieldDefinitionSlot, MemberRef = field_memberRef, Volatile = field_volatile, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirSetFieldNode(ref MessagePackWriter writer, CirFieldStore node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.Member.IsPresent ? 1 : 0) + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.Member.IsPresent ? 1 : 0) + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("setField");
         writer.Write("ownerType");
@@ -4912,11 +4907,6 @@ public static class CirMessagePack
         {
             writer.Write("dispatch");
             Write_value197(ref writer, node.Dispatch.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -7572,7 +7562,6 @@ public static class CirMessagePack
         OptionalField<string> field_member = default!;
         OptionalField<string> field_accessor = default!;
         OptionalField<string> field_dispatch = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode> field_type = default!;
         OptionalField<TypeNode[]> field_sig = default!;
@@ -7625,24 +7614,20 @@ public static class CirMessagePack
                     Seen(ref seen, 1024UL);
                     field_dispatch = OptionalField<string>.Of(Read_value197(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 2048UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "type":
-                    Seen(ref seen, 8192UL);
+                    Seen(ref seen, 4096UL);
                     field_type = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 16384UL);
+                    Seen(ref seen, 8192UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 32768UL);
+                    Seen(ref seen, 16384UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -7650,14 +7635,14 @@ public static class CirMessagePack
         }
         if ((seen & 15UL) != 15UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirFieldRead { OwnerType = field_ownerType, Name = field_name, Recv = field_recv, LocalFieldDefinitionSlot = field_localFieldDefinitionSlot, MemberRef = field_memberRef, Volatile = field_volatile, Ret = field_ret, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirFieldRead { OwnerType = field_ownerType, Name = field_name, Recv = field_recv, LocalFieldDefinitionSlot = field_localFieldDefinitionSlot, MemberRef = field_memberRef, Volatile = field_volatile, Ret = field_ret, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirFieldNode(ref MessagePackWriter writer, CirFieldRead node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(4 + (node.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.Member.IsPresent ? 1 : 0) + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(4 + (node.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.Member.IsPresent ? 1 : 0) + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("field");
         writer.Write("ownerType");
@@ -7701,11 +7686,6 @@ public static class CirMessagePack
             writer.Write("dispatch");
             Write_value197(ref writer, node.Dispatch.Value, depth + 1);
         }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
-        }
         if (node.AccessorOwner.IsPresent)
         {
             writer.Write("accessorOwner");
@@ -7742,7 +7722,6 @@ public static class CirMessagePack
         OptionalField<string> field_member = default!;
         OptionalField<string> field_accessor = default!;
         OptionalField<string> field_dispatch = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode> field_type = default!;
         OptionalField<TypeNode[]> field_sig = default!;
@@ -7795,24 +7774,20 @@ public static class CirMessagePack
                     Seen(ref seen, 1024UL);
                     field_dispatch = OptionalField<string>.Of(Read_value197(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 2048UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "type":
-                    Seen(ref seen, 8192UL);
+                    Seen(ref seen, 4096UL);
                     field_type = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 16384UL);
+                    Seen(ref seen, 8192UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 32768UL);
+                    Seen(ref seen, 16384UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -7820,14 +7795,14 @@ public static class CirMessagePack
         }
         if ((seen & 31UL) != 31UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirFieldStoreExpression { OwnerType = field_ownerType, Name = field_name, Recv = field_recv, Value = field_value, LocalFieldDefinitionSlot = field_localFieldDefinitionSlot, MemberRef = field_memberRef, Volatile = field_volatile, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirFieldStoreExpression { OwnerType = field_ownerType, Name = field_name, Recv = field_recv, Value = field_value, LocalFieldDefinitionSlot = field_localFieldDefinitionSlot, MemberRef = field_memberRef, Volatile = field_volatile, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirSetFieldExpressionNode(ref MessagePackWriter writer, CirFieldStoreExpression node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.Member.IsPresent ? 1 : 0) + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.Member.IsPresent ? 1 : 0) + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("setFieldExpr");
         writer.Write("ownerType");
@@ -7867,11 +7842,6 @@ public static class CirMessagePack
         {
             writer.Write("dispatch");
             Write_value197(ref writer, node.Dispatch.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -8198,7 +8168,6 @@ public static class CirMessagePack
         ICirExpression field_handler = default!;
         bool field_handlerExact = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -8242,20 +8211,16 @@ public static class CirMessagePack
                     Seen(ref seen, 256UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 512UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -8263,14 +8228,14 @@ public static class CirMessagePack
         }
         if ((seen & 207UL) != 207UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirEventAdd { Type = field_type, Static = field_static, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, Handler = field_handler, HandlerExact = field_handlerExact, MemberRef = field_memberRef, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirEventAdd { Type = field_type, Static = field_static, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, Handler = field_handler, HandlerExact = field_handlerExact, MemberRef = field_memberRef, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirEventAddNode(ref MessagePackWriter writer, CirEventAdd node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6 + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(6 + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrEventAdd");
         writer.Write("type");
@@ -8297,11 +8262,6 @@ public static class CirMessagePack
         {
             writer.Write("memberRef");
             Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -8332,7 +8292,6 @@ public static class CirMessagePack
         ICirExpression field_handler = default!;
         bool field_handlerExact = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -8376,20 +8335,16 @@ public static class CirMessagePack
                     Seen(ref seen, 256UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 512UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -8397,14 +8352,14 @@ public static class CirMessagePack
         }
         if ((seen & 207UL) != 207UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirEventRemove { Type = field_type, Static = field_static, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, Handler = field_handler, HandlerExact = field_handlerExact, MemberRef = field_memberRef, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirEventRemove { Type = field_type, Static = field_static, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, Handler = field_handler, HandlerExact = field_handlerExact, MemberRef = field_memberRef, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirEventRemoveNode(ref MessagePackWriter writer, CirEventRemove node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6 + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(6 + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrEventRemove");
         writer.Write("type");
@@ -8431,11 +8386,6 @@ public static class CirMessagePack
         {
             writer.Write("memberRef");
             Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -8466,7 +8416,6 @@ public static class CirMessagePack
         OptionalField<MemberRefNode> field_memberRef = default!;
         OptionalField<TypeNode> field_ret = default!;
         OptionalField<TypeNode[]> field_typeArgs = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -8510,20 +8459,16 @@ public static class CirMessagePack
                     Seen(ref seen, 256UL);
                     field_typeArgs = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 512UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -8531,14 +8476,14 @@ public static class CirMessagePack
         }
         if ((seen & 63UL) != 63UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirNativeInstance { Type = field_type, Method = field_method, Recv = field_recv, Args = field_args, Dispatch = field_dispatch, MemberRef = field_memberRef, Ret = field_ret, TypeArgs = field_typeArgs, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirNativeInstance { Type = field_type, Method = field_method, Recv = field_recv, Args = field_args, Dispatch = field_dispatch, MemberRef = field_memberRef, Ret = field_ret, TypeArgs = field_typeArgs, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirNativeInstanceNode(ref MessagePackWriter writer, CirNativeInstance node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6 + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(6 + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrInstance");
         writer.Write("type");
@@ -8565,11 +8510,6 @@ public static class CirMessagePack
         {
             writer.Write("typeArgs");
             Write_value34(ref writer, node.TypeArgs.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -8598,7 +8538,6 @@ public static class CirMessagePack
         OptionalField<MemberRefNode> field_memberRef = default!;
         OptionalField<TypeNode> field_ret = default!;
         OptionalField<TypeNode[]> field_typeArgs = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -8634,20 +8573,16 @@ public static class CirMessagePack
                     Seen(ref seen, 64UL);
                     field_typeArgs = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 128UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 256UL);
+                    Seen(ref seen, 128UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 512UL);
+                    Seen(ref seen, 256UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -8655,14 +8590,14 @@ public static class CirMessagePack
         }
         if ((seen & 15UL) != 15UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirNativeStatic { Type = field_type, Method = field_method, Args = field_args, MemberRef = field_memberRef, Ret = field_ret, TypeArgs = field_typeArgs, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirNativeStatic { Type = field_type, Method = field_method, Args = field_args, MemberRef = field_memberRef, Ret = field_ret, TypeArgs = field_typeArgs, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirNativeStaticNode(ref MessagePackWriter writer, CirNativeStatic node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(4 + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(4 + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrStatic");
         writer.Write("type");
@@ -8685,11 +8620,6 @@ public static class CirMessagePack
         {
             writer.Write("typeArgs");
             Write_value34(ref writer, node.TypeArgs.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -8720,7 +8650,6 @@ public static class CirMessagePack
         OptionalField<ICirExpression> field_recv = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
         OptionalField<bool> field_volatile = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -8764,20 +8693,16 @@ public static class CirMessagePack
                     Seen(ref seen, 256UL);
                     field_volatile = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 512UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -8785,14 +8710,14 @@ public static class CirMessagePack
         }
         if ((seen & 15UL) != 15UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirPropertyGet { Type = field_type, Static = field_static, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, MemberRef = field_memberRef, Volatile = field_volatile, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirPropertyGet { Type = field_type, Static = field_static, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, MemberRef = field_memberRef, Volatile = field_volatile, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirPropertyGetNode(ref MessagePackWriter writer, CirPropertyGet node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(4 + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(4 + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrPropGet");
         writer.Write("type");
@@ -8826,11 +8751,6 @@ public static class CirMessagePack
             writer.Write("volatile");
             Write_value18(ref writer, node.Volatile.Value, depth + 1);
         }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
-        }
         if (node.AccessorOwner.IsPresent)
         {
             writer.Write("accessorOwner");
@@ -8861,7 +8781,6 @@ public static class CirMessagePack
         ICirExpression field_value = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
         OptionalField<bool> field_volatile = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode[]> field_sig = default!;
         OptionalField<TypeNode[]> field_calleeParams = default!;
@@ -8909,20 +8828,16 @@ public static class CirMessagePack
                     Seen(ref seen, 512UL);
                     field_volatile = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 1024UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 8192UL);
+                    Seen(ref seen, 4096UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -8930,14 +8845,14 @@ public static class CirMessagePack
         }
         if ((seen & 143UL) != 143UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirPropertySet { Type = field_type, Static = field_static, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, Value = field_value, MemberRef = field_memberRef, Volatile = field_volatile, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirPropertySet { Type = field_type, Static = field_static, Member = field_member, Accessor = field_accessor, Dispatch = field_dispatch, Recv = field_recv, Value = field_value, MemberRef = field_memberRef, Volatile = field_volatile, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirPropertySetNode(ref MessagePackWriter writer, CirPropertySet node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.Accessor.IsPresent ? 1 : 0) + (node.Dispatch.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrPropSet");
         writer.Write("type");
@@ -8972,11 +8887,6 @@ public static class CirMessagePack
         {
             writer.Write("volatile");
             Write_value18(ref writer, node.Volatile.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -9361,7 +9271,6 @@ public static class CirMessagePack
         OptionalField<TypeNode[]> field_typeArgs = default!;
         MemberRefNode field_delegateCtorRef = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode> field_type = default!;
         OptionalField<TypeNode[]> field_sig = default!;
@@ -9406,24 +9315,20 @@ public static class CirMessagePack
                     Seen(ref seen, 256UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 512UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "type":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_type = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 2048UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 8192UL);
+                    Seen(ref seen, 4096UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -9431,14 +9336,14 @@ public static class CirMessagePack
         }
         if ((seen & 159UL) != 159UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirBoundClrDelegate { FuncType = field_funcType, ClrType = field_clrType, Method = field_method, Recv = field_recv, Virtual = field_virtual, TypeArgs = field_typeArgs, DelegateCtorRef = field_delegateCtorRef, MemberRef = field_memberRef, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirBoundClrDelegate { FuncType = field_funcType, ClrType = field_clrType, Method = field_method, Recv = field_recv, Virtual = field_virtual, TypeArgs = field_typeArgs, DelegateCtorRef = field_delegateCtorRef, MemberRef = field_memberRef, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirBoundClrDelegateNode(ref MessagePackWriter writer, CirBoundClrDelegate node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6 + (node.Virtual.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(6 + (node.Virtual.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("newBoundClrDelegate");
         writer.Write("funcType");
@@ -9465,11 +9370,6 @@ public static class CirMessagePack
         {
             writer.Write("memberRef");
             Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {
@@ -9647,7 +9547,6 @@ public static class CirMessagePack
         OptionalField<TypeNode[]> field_typeArgs = default!;
         MemberRefNode field_delegateCtorRef = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
-        OptionalField<bool> field_localAccessor = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
         OptionalField<TypeNode> field_type = default!;
         OptionalField<TypeNode[]> field_sig = default!;
@@ -9684,24 +9583,20 @@ public static class CirMessagePack
                     Seen(ref seen, 64UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
-                case "localAccessor":
-                    Seen(ref seen, 128UL);
-                    field_localAccessor = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "accessorOwner":
-                    Seen(ref seen, 256UL);
+                    Seen(ref seen, 128UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "type":
-                    Seen(ref seen, 512UL);
+                    Seen(ref seen, 256UL);
                     field_type = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 512UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 1024UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
@@ -9709,14 +9604,14 @@ public static class CirMessagePack
         }
         if ((seen & 47UL) != 47UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirClrStaticDelegate { FuncType = field_funcType, ClrType = field_clrType, Method = field_method, TypeArgs = field_typeArgs, DelegateCtorRef = field_delegateCtorRef, MemberRef = field_memberRef, LocalAccessor = field_localAccessor, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirClrStaticDelegate { FuncType = field_funcType, ClrType = field_clrType, Method = field_method, TypeArgs = field_typeArgs, DelegateCtorRef = field_delegateCtorRef, MemberRef = field_memberRef, AccessorOwner = field_accessorOwner, Type = field_type, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirClrStaticDelegateNode(ref MessagePackWriter writer, CirClrStaticDelegate node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalAccessor.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.TypeArgs.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Type.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("newClrStaticDelegate");
         writer.Write("funcType");
@@ -9736,11 +9631,6 @@ public static class CirMessagePack
         {
             writer.Write("memberRef");
             Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
-        }
-        if (node.LocalAccessor.IsPresent)
-        {
-            writer.Write("localAccessor");
-            Write_value18(ref writer, node.LocalAccessor.Value, depth + 1);
         }
         if (node.AccessorOwner.IsPresent)
         {

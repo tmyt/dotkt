@@ -1793,8 +1793,6 @@ public sealed partial record CirFieldRead : CirNode, ICirExpression
     public OptionalField<string> Accessor { get; init; }
     [JsonPropertyName("dispatch"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<string> Dispatch { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -1840,8 +1838,6 @@ public sealed partial record CirFieldStore : CirNode, ICirStatement
     public OptionalField<string> Accessor { get; init; }
     [JsonPropertyName("dispatch"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<string> Dispatch { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -1889,8 +1885,6 @@ public sealed partial record CirFieldStoreExpression : CirNode, ICirExpression
     public OptionalField<string> Accessor { get; init; }
     [JsonPropertyName("dispatch"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<string> Dispatch { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2089,8 +2083,6 @@ public sealed partial record CirEventAdd : CirNode, ICirExpression
     public required bool HandlerExact { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("sig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2135,8 +2127,6 @@ public sealed partial record CirEventRemove : CirNode, ICirExpression
     public required bool HandlerExact { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("sig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2181,8 +2171,6 @@ public sealed partial record CirNativeInstance : CirNode, ICirExpression
     public OptionalField<TypeNode> Ret { get; init; }
     [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("sig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2223,8 +2211,6 @@ public sealed partial record CirNativeStatic : CirNode, ICirExpression
     public OptionalField<TypeNode> Ret { get; init; }
     [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("sig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2267,8 +2253,6 @@ public sealed partial record CirPropertyGet : CirNode, ICirExpression
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> Volatile { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("sig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2313,8 +2297,6 @@ public sealed partial record CirPropertySet : CirNode, ICirExpression
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> Volatile { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("sig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2520,8 +2502,6 @@ public sealed partial record CirBoundClrDelegate : CirNode, ICirExpression
     public required MemberRefNode DelegateCtorRef { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2602,8 +2582,6 @@ public sealed partial record CirClrStaticDelegate : CirNode, ICirExpression
     public required MemberRefNode DelegateCtorRef { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
-    [JsonPropertyName("localAccessor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> LocalAccessor { get; init; }
     [JsonPropertyName("accessorOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> AccessorOwner { get; init; }
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
