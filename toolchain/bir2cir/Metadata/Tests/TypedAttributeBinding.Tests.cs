@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -83,6 +86,40 @@ static partial class TypedAttributeBinding
         var crossingAttribute = Bound();
         crossingAttribute.MemberRef.Value.ParameterTypes = new TypeNode[] { new TypeNode.Array(nullable) };
         RequireRejection(crossingAttribute, "parameter 0");
+        CheckDeclaredNamedArgument();
         Console.WriteLine("[typed applied attributes] self-test OK (all carriers, exact identity/presence, opaque payloads, shared crossing policy)");
     }
+
+    static void CheckDeclaredNamedArgument()
+    {
+        var declaring = typeof(NamedAttribute);
+        var constructor = declaring.GetConstructor(Type.EmptyTypes);
+        using var image = new PEReader(File.OpenRead(declaring.Assembly.Location));
+        var key = DotKt.Toolchain.RawSignatureTypeProvider<object>.ConstructorKey(image.GetMetadataReader(),
+            MetadataTokens.MethodDefinitionHandle(constructor.MetadataToken & 0xffffff));
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, declaring.Assembly.Location]);
+        BirAttribute Bind(string name)
+        {
+            var attribute = new BirAttribute {
+                Attr = new TypeNode.Fqn(declaring.FullName) { Assembly = declaring.Assembly.GetName().Name },
+                AttrClr = true, ConstructorNativeKey = key, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
+                NamedArgs = new[] { new BirAttributeNamedArgument { Kind = "property", Name = name,
+                    Type = new TypeNode.Fqn("System.Int32"), Value = new BirAttributeLiteral {
+                        Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(42),
+                    } } },
+            };
+            Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { attribute } }, refs, "named-attribute");
+            return attribute;
+        }
+        var selected = Bind(nameof(NamedAttribute.Own));
+        if (!selected.MemberRef.HasValue || selected.NamedArgs.Value[0].Name.Value != nameof(NamedAttribute.Own))
+            throw new InvalidOperationException("Named attribute did not preserve its selected declaration");
+        try { Bind(nameof(BaseNamedAttribute.Inherited)); }
+        catch (InvalidOperationException exception) when (exception.Message.Contains("has no selected property on its declaring type"))
+        { return; }
+        throw new InvalidOperationException("Named attribute reselected an unprojected inherited property");
+    }
+
+    class BaseNamedAttribute : Attribute { public int Inherited { get; set; } }
+    sealed class NamedAttribute : BaseNamedAttribute { public int Own { get; set; } }
 }
