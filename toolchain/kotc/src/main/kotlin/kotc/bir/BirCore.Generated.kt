@@ -702,7 +702,8 @@ data class BirOverride(
     val arity: Int,
     val declarationId: String? = null,
     val nativeMethodKey: String? = null,
-    val selectedPublicDeclaration: Boolean? = null
+    val selectedPublicDeclaration: Boolean? = null,
+    val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -726,6 +727,10 @@ data class BirOverride(
         selectedPublicDeclaration?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"selectedPublicDeclaration\":")
             output.append(value)
+        }
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
         }
         output.append('}')
     }

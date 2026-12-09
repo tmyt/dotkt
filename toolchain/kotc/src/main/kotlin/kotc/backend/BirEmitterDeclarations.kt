@@ -1458,12 +1458,24 @@ internal fun BirEmitter.checkUnimplementedClrEvents(klass: IrClass) {
 	}
 }
 
-/** Synthesize the field-like .NET event impl for every `override val E by clrEvent()` (implement an interface slot) or
- *  `val E: ClrEvent<D> by clrEvent()` (declare a NEW event) on [klass] (§4.2). Returns (clrEvents backing-directive JSONs,
- *  synthesized add_/remove_/raise_ method JSONs). kotc emits PURE-KOTLIN identities only: the backing directive carries
- *  the handler Kotlin FUNCTION type; the accessors carry tagged bodies (`clrEventAccessor`) + an `overrides` closure
- *  naming the interface event slot by Kotlin identity (owner FQN + event name). bir2cir's ClrEventImplBinding resolves the
- *  concrete delegate `D` + the interface accessor slots off the ref.dll and rewrites the tagged bodies. */
+private fun BirEmitter.clrEventOverrideProperties(property: IrProperty): List<IrProperty> =
+	property.overriddenSymbols.map { it.owner }.filter(::isClrEventProperty).flatMap { inherited ->
+		if (selectedClrEvent(inherited) != null) listOf(inherited)
+		else inherited.getter?.collectRealOverrides().orEmpty().mapNotNull { it.correspondingPropertySymbol?.owner }
+			.filter(::isClrEventProperty)
+	}.distinctBy { it.symbol }
+
+private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty, kind: String): BirOverride {
+	val selected = selectedClrEvent(target)
+	val declaration = selected?.first ?: target
+	val owner = declaration.parent as IrClass
+	return BirOverride(overrideOwnerType(property.getter!!, owner), declaration.name.asString(), kind, 1,
+		nativeEvent = selected?.second)
+}
+
+/** Synthesize event backing directives and accessor shells for `val E by clrEvent()` on [klass].
+ *  The shells preserve the Kotlin override edges and any imported add/remove selections.
+ *  bir2cir chooses the concrete delegates and emits the CLR implementation slots. */
 internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBacking>, List<BirFunctionDeclaration>> {
 	val backings = ArrayList<BirClrEventBacking>()
 	val methods = ArrayList<BirFunctionDeclaration>()
@@ -1490,20 +1502,13 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 			continue
 		}
 		val handler = birType(handlerArg.type)
-		// The `overrides` closure: the interface event slot(s) this member implements, by Kotlin identity (owner FQN +
-		// event name). bir2cir derives the concrete add_/remove_ slot + delegate `D` off the ref.dll from it. Empty for a
-		// NEW event (no override), where bir2cir instead maps the handler function type to a delegate.
-		val overridden = p.overriddenSymbols.filter { isClrEventProperty(it.owner) }
-			.flatMap { it.owner.getter?.collectRealOverrides().orEmpty() }
-			.filter { it.correspondingPropertySymbol?.owner?.let(::isClrEventProperty) == true }
-			.distinctBy { it.symbol }
-		val classOwner = overridden.mapNotNull { it.parent as? IrClass }
+		// The Kotlin override edge selects the event. Its projected metadata
+		// keeps the actual MethodSemantics, including inherited CLR applications.
+		val overridden = clrEventOverrideProperties(p)
+		val classOwner = overridden.mapNotNull { (selectedClrEvent(it)?.first ?: it).parent as? IrClass }
 			.firstOrNull { it.kind == ClassKind.CLASS || it.kind == ClassKind.ENUM_CLASS }
 		val classOverride = classOwner?.let { overrideOwnerType(p.getter!!, it) }
-		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { target ->
-				val owner = target.parent as IrClass
-				BirOverride(overrideOwnerType(p.getter!!, owner), target.correspondingPropertySymbol!!.owner.name.asString(), kind, 1)
-			}
+		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		val visibility = visOf(p)
 		val publishedApi = sourceAttributes(p.annotations.filter { it.type.classFqName?.asString() == "kotlin.PublishedApi" })
 		fun accessor(mname: String, kind: String, ov: List<BirOverride>?) =
@@ -1543,11 +1548,8 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
 		val handlerType = handlerArg?.type ?: continue
 		val name = p.name.asString()
 		val handler = birType(handlerType)
-		val overriddenOwners = p.overriddenSymbols.mapNotNull {
-			(it.owner.parent as? IrClass)?.fqNameWhenAvailable?.asString()
-		}
-		fun overridesFor(kind: String) = overriddenOwners.takeIf { it.isNotEmpty() }
-			?.map { owner -> BirOverride(TypeNode.Fqn(owner), name, kind, 1) }
+		val overridden = clrEventOverrideProperties(p)
+		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		fun accessor(kind: String) =
 			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, name)),
 				name = "${kind}_$name", isStatic = false, isOverride = false, isVirtual = true, isAbstract = false,

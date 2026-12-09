@@ -1359,8 +1359,9 @@ class V:
                 p = path + "/" + key
                 if key == "nativeEvent":
                     forwarder = set(_definitions["birClrEventForwarder"]["required"]) <= set(o) and "/clrEventForwarders[" in path
-                    if not f.endswith(".bir.json") or not (o.get("k") == "clrEventGet" or forwarder):
-                        self.err(f, p, "nativeEvent belongs to a BIR event read or forwarder and must be consumed before CIR")
+                    override = o.get("kind") in ("event-add", "event-remove") and "/overrides[" in path
+                    if not f.endswith(".bir.json") or not (o.get("k") == "clrEventGet" or forwarder or override):
+                        self.err(f, p, "nativeEvent belongs to a BIR event read, forwarder, or override and must be consumed before CIR")
                     self.native_event_binding(f, p, val)
                     continue
                 if key == "externalMember":

@@ -2141,7 +2141,8 @@ internal static partial class BirGraphJson
         OptionalField<string> field4 = default;
         OptionalField<string> field5 = default;
         OptionalField<bool> field6 = default;
-        OptionalField<string> field7 = default;
+        OptionalField<BirNativeEventBinding> field7 = default;
+        OptionalField<string> field8 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -2177,9 +2178,13 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "physicalDeclarationId":
+                case "nativeEvent":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirNativeEventBinding>.Null : OptionalField<BirNativeEventBinding>.Of(ReadBirNativeEventBinding(ref reader));
+                    break;
+                case "physicalDeclarationId":
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -2194,7 +2199,8 @@ internal static partial class BirGraphJson
             DeclarationId = field4,
             NativeMethodKey = field5,
             SelectedPublicDeclaration = field6,
-            PhysicalDeclarationId = field7,
+            NativeEvent = field7,
+            PhysicalDeclarationId = field8,
         };
     }
 

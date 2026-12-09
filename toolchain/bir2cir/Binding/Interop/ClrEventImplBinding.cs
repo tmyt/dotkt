@@ -12,19 +12,19 @@ using DotKt.Cir;
 // PropertyChanged by clrEvent() }`) or DECLARES a new one (`val clicked: ClrEvent<D> by clrEvent()`). Sibling of the
 // CONSUME pass ClrEventSubscriptionBinding.
 //
-// kotc emitted PURE-KOTLIN identities: a per-event `clrEventBacking{name, handlerType}` directive (the handler as a
+// kotc emits a per-event `clrEventBacking{name, handlerType}` directive (the handler as a
 // Kotlin function or nominal handler type) in the type's `clrEvents` array, plus three synthesized accessor methods add_/remove_/raise_<E>
-// whose bodies are tagged `clrEventAccessor{kind,event}` and whose add_/remove_ carry an `overrides` closure naming the
-// interface event slot by Kotlin identity (owner FQN + event name). This pass — the ONLY layer that reads the ref.dll —
-// resolves the concrete delegate `D` (the interface event's EventHandlerType, or the physical delegate selected from the
+// whose bodies are tagged `clrEventAccessor{kind,event}`. Imported override edges carry the event's selected
+// add/remove MethodDefs and its declaring application. This pass reads their exact EventDef and
+// resolves the concrete delegate `D` (the selected event's EventHandlerType, or the physical delegate selected from the
 // handler fn for a new event) and:
 //   * inserts a real backing field `<E>$delegate : D`, or retains the explicit Kotlin policy field;
 //   * rewrites each accessor's param signature to `D` (add/remove) / D.Invoke's params (raise) and its tagged body to a
 //     `clrEventAccessorImpl` CIR directive carries the selected local FieldDef (ilemit emits the CAS loop / raise);
 //   * routes custom-policy accessors through ordinary calls to that policy instead of the field-like directives;
 //   * replaces `clrEventBacking` with a type-level `clrEventDecl{name, delegateType:D}` (ilemit emits the `.event` row).
-// The interface MethodImpl wiring is FREE: ilemit's referenced-interface binding pass matches the public-virtual
-// add_/remove_<E> to the interface's add_/remove_ event-accessor slots by name+signature (DefineMethodOverride).
+// Imported add/remove override edges become exact CLR MethodImpls here;
+// ilemit emits those operands and does not select a slot by name.
 // A RAISE (`clrEventRaise`) is bound below to the selected static/instance accessor on its physical declaring type,
 // with the §6 guard: raise is legal ONLY for a Kotlin-DECLARED event (one that has a synthesized `raise_<E>`).
 static partial class ClrEventImplBinding
@@ -165,13 +165,31 @@ static partial class ClrEventImplBinding
             ?? throw new InvalidOperationException("bir2cir: projected CLR event has no nominal declaring application");
     }
 
-    // The concrete delegate type node for an event + the type nodes of its Invoke's params (raise's signature). For an
-    // OVERRIDE (the add_ accessor's `overrides` closure names the interface event slot) the delegate is the interface
-    // event's `EventHandlerType`, read off the ref.dll — bir2cir OWNS this resolution (§9). For a NEW event (no override)
-    // the Kotlin function handler uses the same delegate family as an ordinary function value.
+    sealed record SelectedEvent(TypeNode.Fqn View, TypeNode.Fqn Declaring, EventInfo Event, MethodInfo Add, MethodInfo Remove);
+
+    static SelectedEvent[] SelectEventOverrides(BirFunctionDeclaration method, ReferenceMetadataIndex refs)
+        => method.Overrides.OrEmpty().Select(edge => {
+            var owner = edge.Owner.OrDefault() as TypeNode.Fqn;
+            if (edge.NativeEvent.OrDefault() is not { } binding)
+            {
+                if (owner?.DeclarationAssembly != null)
+                    throw new InvalidOperationException($"bir2cir: imported event override '{owner.Name}' has no selected accessors");
+                return null;
+            }
+            var declaring = ApplySelectedEventOwner(owner, binding);
+            var (definition, add) = ClrMemberResolution.SelectedEventAccessor(refs, declaring, false, binding.AddKey.Value);
+            var (_, remove) = ClrMemberResolution.SelectedEventAccessor(refs, declaring, false, binding.RemoveKey.Value);
+            // Read the EventDef owning the chosen MethodDefs, never its spelling.
+            var row = definition.GetEvents(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Single(value => value.GetAddMethod(true)?.MetadataToken == add.MetadataToken
+                    && value.GetRemoveMethod(true)?.MetadataToken == remove.MetadataToken);
+            return new SelectedEvent(owner, declaring, row, add, remove);
+        }).OfType<SelectedEvent>().ToArray();
+
+    // The selected imported EventDef owns the delegate and raise signature.
+    // For a new event, resolve the Kotlin handler shape instead.
     static (TypeNode Delegate, TypeNode[] Parameters) ResolveDelegate(
-        string name, IEnumerable<BirOverride> overrides, TypeNode handlerType, ReferenceMetadataIndex refs,
-        TypeNode constructedOwner = null, bool policyArguments = false)
+        string name, SelectedEvent selected, TypeNode handlerType, ReferenceMetadataIndex refs, bool policyArguments = false)
     {
         // Preserve the native declaration's unboxability fact before a reflection Type is projected to a
         // named Kotlin handler signature. Raw pointers are not object-array values, regardless of spelling.
@@ -184,36 +202,9 @@ static partial class ClrEventImplBinding
                     throw new InvalidOperationException($"bir2cir: custom CLR event '{name}' parameter {i} "
                         + "cannot be represented in the ClrEventPolicy.invoke Any? argument array: native pointer");
         }
-        foreach (var o in overrides)
+        if (selected?.Event.EventHandlerType is { } d)
         {
-            var owner = (o.Owner.OrDefault() as TypeNode.Fqn)?.Name;
-            var member = o.Member.OrDefault();
-            if (owner == null || member == null) continue;
-            var ownerSpec = constructedOwner as TypeNode.Fqn;
-            Type iface;
-            TypeNode[] ownerArgs;
-            if (ownerSpec != null
-                && TryResolveConstructedInterface(ownerSpec, owner, refs, out var constructedIface, out var constructedArgs))
-            {
-                iface = constructedIface;
-                ownerArgs = constructedArgs;
-            }
-            else
-            {
-                var overrideSpec = o.Owner.OrDefault() as TypeNode.Fqn;
-                iface = ClrMemberResolution.ResolveOwnerType(
-                    overrideSpec ?? new TypeNode.Fqn(owner), refs);
-                ownerArgs = overrideSpec?.Args;
-            }
-            // Kotlin's override closure can name the immediate delegated interface even when the event is inherited
-            // from one of its CLR base interfaces. Locate the declaration while composing the generic arguments at
-            // each interface edge; Type.GetEvent does not itself include inherited interface events.
-            if (iface == null
-                || !TryResolveDeclaredEvent(iface, ownerArgs ?? Array.Empty<TypeNode>(), member,
-                    out var ev, out var declaringArgs)) continue;
-            ownerArgs = declaringArgs;
-            var d = ev.EventHandlerType;
-            if (d == null) continue;
+            var ownerArgs = selected.Declaring.Args ?? [];
             var invoke = d.GetMethod("Invoke");
             CheckPointerArguments(invoke);
             var invokeParams = invoke?.GetParameters()
@@ -253,91 +244,6 @@ static partial class ClrEventImplBinding
         throw new InvalidOperationException(
             $"bir2cir: cannot resolve the delegate type for event '{name}' — it neither overrides a resolvable .NET interface "
             + "event nor carries an inferable handler function type");
-    }
-
-    // Follow a constructed delegated interface (for example IChild<T>) to the interface that actually declares the
-    // override slot (IBase<T>), composing the generic arguments at every edge. Reflection exposes inherited interface
-    // types in the current definition's generic-parameter frame; substituting each edge before descending keeps the
-    // result in the Kotlin wrapper's type-parameter frame (IChild<T> -> IBase<T>, not IBase<!0-of-IBase>).
-    static bool TryResolveConstructedInterface(
-        TypeNode.Fqn rootSpec, string targetOwner, ReferenceMetadataIndex refs,
-        out Type targetInterface, out TypeNode[] targetArgs)
-    {
-        targetInterface = null;
-        targetArgs = null;
-        var root = refs.ResolveNetType(
-            ReferenceMetadataIndex.ReflectedOwnerFqn(rootSpec.Name), rootSpec.Args?.Length ?? 0);
-        if (root == null) return false;
-        return Walk(root, rootSpec.Args ?? Array.Empty<TypeNode>(), 0, out targetInterface, out targetArgs);
-
-        bool Walk(Type current, TypeNode[] currentArgs, int depth, out Type found, out TypeNode[] foundArgs)
-        {
-            found = null;
-            foundArgs = null;
-            if (depth > 64) return false; // defensive only; valid CLR interface inheritance is acyclic.
-            var definition = current.IsGenericType && !current.IsGenericTypeDefinition
-                ? current.GetGenericTypeDefinition()
-                : current;
-            var currentName = StripArity(Dotted(definition.FullName ?? definition.Name));
-            if (ReferenceMetadataIndex.BareOwnerFqn(currentName)
-                == ReferenceMetadataIndex.BareOwnerFqn(targetOwner))
-            {
-                found = definition;
-                foundArgs = currentArgs;
-                return true;
-            }
-            foreach (var inherited in definition.GetInterfaces())
-            {
-                var inheritedDefinition = inherited.IsGenericType
-                    ? inherited.GetGenericTypeDefinition()
-                    : inherited;
-                var inheritedArgs = inherited.IsGenericType
-                    ? inherited.GetGenericArguments()
-                        .Select(a => SubstituteOwnerTypeVariables(NetTypeToNode(a), currentArgs)).ToArray()
-                    : Array.Empty<TypeNode>();
-                if (Walk(inheritedDefinition, inheritedArgs, depth + 1, out found, out foundArgs)) return true;
-            }
-            return false;
-        }
-    }
-
-    static bool TryResolveDeclaredEvent(
-        Type current, TypeNode[] currentArgs, string member,
-        out EventInfo foundEvent, out TypeNode[] foundArgs)
-    {
-        foundEvent = null;
-        foundArgs = null;
-        return Walk(current, currentArgs, 0, out foundEvent, out foundArgs);
-
-        bool Walk(Type candidate, TypeNode[] candidateArgs, int depth, out EventInfo found, out TypeNode[] args)
-        {
-            found = null;
-            args = null;
-            if (depth > 64) return false;
-            var definition = candidate.IsGenericType && !candidate.IsGenericTypeDefinition
-                ? candidate.GetGenericTypeDefinition()
-                : candidate;
-            var declared = definition.GetEvent(
-                member, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-            if (declared != null)
-            {
-                found = declared;
-                args = candidateArgs;
-                return true;
-            }
-            foreach (var inherited in definition.GetInterfaces())
-            {
-                var inheritedDefinition = inherited.IsGenericType
-                    ? inherited.GetGenericTypeDefinition()
-                    : inherited;
-                var inheritedArgs = inherited.IsGenericType
-                    ? inherited.GetGenericArguments()
-                        .Select(a => SubstituteOwnerTypeVariables(NetTypeToNode(a), candidateArgs)).ToArray()
-                    : Array.Empty<TypeNode>();
-                if (Walk(inheritedDefinition, inheritedArgs, depth + 1, out found, out args)) return true;
-            }
-            return false;
-        }
     }
 
     static TypeNode SubstituteOwnerTypeVariables(TypeNode type, TypeNode[] ownerArgs) =>
