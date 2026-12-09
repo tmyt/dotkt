@@ -329,7 +329,7 @@ static partial class ForeignStarProjectionBinding
             if (input.Kind == "clrPropSet")
                 return valueReceiver ? SourceValueReceiverFieldSet(receiver, fieldDefinition, hint, input.SetValue)
                     : SourceFieldSet(receiver, fieldDefinition, hint, input.SetValue);
-            var call = SourceCall("starProjectionGetField", new[] { Any, FieldInfo, TypeN }, AnyN,
+            var call = SourceCall("starProjectionGetField", new[] { Any, BirNodeType.Of(fieldDefinition), TypeN }, AnyN,
                 receiver, fieldDefinition, hint);
             var fieldResult = PlanForeignResult(field.DeclarationReturn, input.Result, owner, refs, selectedOwnerArguments, field: true);
             if (fieldResult.Adapt) return SourceDelegateResult(call, fieldResult.AdapterType, fieldResult.Target, synthesized);
@@ -347,7 +347,7 @@ static partial class ForeignStarProjectionBinding
             : RuntimeMethodDefinitions.SelectExternal(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
             SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
-                new TypeNode.Fqn("System.Reflection.MethodInfo") }, result,
+                BirNodeType.Of((BirGraphNode)definition) }, result,
                 runtimeReceiver, (IBirExpression)((BirGraphValue)hint).DeepClone(),
                 SourceArray(Type, applied ? [] : methodArguments.Select(SourceClassRef)),
                 runtimeArguments, definition);
@@ -507,11 +507,9 @@ static partial class ForeignStarProjectionBinding
         return closure;
     }
 
-    static readonly TypeNode FieldInfo = new TypeNode.Fqn("System.Reflection.FieldInfo");
-
     static IBirExpression SourceFieldSet(IBirExpression receiver, BirFieldInfo definition,
         IBirExpression hint, IBirExpression value) =>
-        SourceCall("starProjectionSetField", new[] { Any, FieldInfo, TypeN, AnyN },
+        SourceCall("starProjectionSetField", new[] { Any, BirNodeType.Of(definition), TypeN, AnyN },
             new TypeNode.Fqn("kotlin.Unit"), receiver, definition, hint, value);
 
     static IBirExpression SourceValueReceiverFieldSet(IBirExpression receiver, BirFieldInfo definition,

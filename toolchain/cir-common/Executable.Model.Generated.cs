@@ -1289,6 +1289,8 @@ public sealed partial record CirMethodDefinition : CirNode, ICirExpression
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]
     public required MemberRefNode FromHandleRef { get; init; }
+    [JsonPropertyName("ret"), JsonRequired]
+    public required TypeNode Ret { get; init; }
     [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<int> LocalMethodDefinitionSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
@@ -1312,6 +1314,8 @@ public sealed partial record CirConstructedMethodInfo : CirNode, ICirExpression
     public required TypeNode[] TypeArgs { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]
     public required MemberRefNode FromHandleRef { get; init; }
+    [JsonPropertyName("ret"), JsonRequired]
+    public required TypeNode Ret { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -2827,6 +2831,8 @@ public sealed partial record CirConstructorDefinition : CirNode, ICirExpression
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]
     public required MemberRefNode FromHandleRef { get; init; }
+    [JsonPropertyName("ret"), JsonRequired]
+    public required TypeNode Ret { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
