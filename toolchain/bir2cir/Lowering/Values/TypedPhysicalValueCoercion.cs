@@ -500,7 +500,7 @@ static partial class TypedPhysicalValueCoercion
         if (to is TypeNode.Fn { Suspend: false, Clr: not null } destination && from is TypeNode.Fqn physical
             && value is IBirExpression operand && SelectedFunctionResult(value) is { } selected
             && selected.DelegateParams.Length == destination.DelegateParams.Length
-            && BirTypeLowering.DelegateFqnOf(destination) is { } delegateSlot
+            && BirTypeLowering.SelectedDelegateCarrier(destination, index.References) is { } delegateSlot
             && !ClrMemberResolution.SameDelegate(physical, delegateSlot, index.References)
             && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native)
             return Graph(index.DelegateAdapters.AdaptFunctionView(index.Document, operand, selected, delegateSlot, native, nativeSource: true));
@@ -933,7 +933,7 @@ static partial class TypedPhysicalValueCoercion
             var target = invoke.InvokeRef.Value;
             if (!invoke.SourceClrBoundary && index.References != null && invoke.FuncType.OrDefault() is {} view &&
                 MayHoldArray(Close(target.ReturnType.Value, OwnerArgs(target), []), index) &&
-                target.DeclaringType.OrDefault() is TypeNode.Fqn slot)
+                SelectedDeclaringApplication(target) is TypeNode.Fqn slot)
                 invoke.Recv = Field(Cast(ArrayRuntimeCall("kotlinCallbackEntry", Object, [Object, new TypeNode.Fqn("System.Type")],
                     invoke.Recv.Value, new BirClassReference { Type = slot }), view));
             var signature = target.ParameterTypes.Value.Select(t => Close(t, OwnerArgs(target), [])).ToArray();
@@ -1310,7 +1310,7 @@ static partial class TypedPhysicalValueCoercion
                 is { } original ? Field(Expression(original)) : value;
         OptionalField<IBirExpression> ReturnValue(OptionalField<IBirExpression> value) =>
             scope.NativeCallbackReturn is { } fn && value.HasValue
-                ? Field(CoerceExpression(value.Value, BirTypeLowering.DelegateFqnOf(fn), scope, index, fn, nativeExport: true))
+                ? Field(CoerceExpression(value.Value, BirTypeLowering.SelectedDelegateCarrier(fn, index.References), scope, index, fn, nativeExport: true))
                 : Cross(value, scope.Return, scope.NativeArrayReturn);
         switch (node)
         {
@@ -1404,20 +1404,22 @@ static partial class TypedPhysicalValueCoercion
                 BirNativeInstance value => value.Type.OrDefault(),
                 BirPropertyGet value => value.Type.OrDefault(),
                 BirPropertySet value => value.Type.OrDefault(),
-                _ => member.DeclaringType.OrDefault() is TypeNode.Fqn declaring
-                    && member.Assembly.OrDefault() is { Length: > 0 } assembly
-                    ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault(),
+                _ => SelectedDeclaringApplication(member),
             };
             if (target != null) SetReceiver(node, CoerceExpression(receiver, target, scope, index));
         }
     }
+
+    static TypeNode SelectedDeclaringApplication(BirMemberReference member) =>
+        member.DeclaringType.OrDefault() is TypeNode.Fqn declaring && member.Assembly.OrDefault() is { Length: > 0 } assembly
+            ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault();
 
     static void CoerceDelegateArguments(BirDelegateInvoke node, Scope scope, Index index)
     {
         if (!node.InvokeRef.HasValue || !node.Args.HasValue)
             throw new InvalidOperationException("bir2cir: delegate invocation has no resolved argument contract");
         var invoke = node.InvokeRef.Value;
-        if (node.Recv.HasValue) node.Recv = Field(CoerceExpression(node.Recv.Value, invoke.DeclaringType.OrDefault(), scope, index, node.FuncType.OrDefault()));
+        if (node.Recv.HasValue) node.Recv = Field(CoerceExpression(node.Recv.Value, SelectedDeclaringApplication(invoke), scope, index, node.FuncType.OrDefault()));
         var targets = invoke.ParameterTypes.OrDefault()
             ?? throw new InvalidOperationException("bir2cir: delegate invocation has no parameter types");
         var args = node.Args.Value;
@@ -1551,7 +1553,7 @@ static partial class TypedPhysicalValueCoercion
             // until its consuming slot chooses the conversion.
             var slot = FunctionSlot(physical, DeclaredResult(node), index);
             if (Underlying(slot) is TypeNode.Fn { Clr: not null } fn && Underlying(physical) is TypeNode.Fqn named
-                && !ClrMemberResolution.SameDelegate(named, BirTypeLowering.DelegateFqnOf(fn), index.References)) slot = physical;
+                && !ClrMemberResolution.SameDelegate(named, BirTypeLowering.SelectedDelegateCarrier(fn, index.References), index.References)) slot = physical;
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),

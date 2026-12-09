@@ -12,24 +12,30 @@ static class CanonicalDelegateSynthesis
     // preserving that metadata order avoids turning an ownership move into unrelated stdlib token churn.
     public const string OutputName = "zzz-dotkt-wide-delegates.cir.json";
 
-    public static CirFileDeclaration SynthDefsFile(bool release = false)
+    internal sealed record Definitions(CirFileDeclaration File, IReadOnlyDictionary<string, CirTypeDeclaration> Types)
+    {
+        internal int NextMethodSlot => Types.Count;
+    }
+
+    internal static Definitions Synthesize(bool release)
     {
         var types = new List<CirTypeDeclaration>();
         for (var arity = BirTypeLowering.CanonicalDelegateMinArity;
              arity <= BirTypeLowering.CanonicalDelegateMaxArity;
              arity++)
         {
-            types.Add(Delegate("KAction", arity, returnsValue: false, release));
-            types.Add(Delegate("KFunc", arity, returnsValue: true, release));
+            types.Add(Delegate("KAction", arity, returnsValue: false, release, types.Count));
+            types.Add(Delegate("KFunc", arity, returnsValue: true, release, types.Count));
         }
 
-        return new CirFileDeclaration
+        var file = new CirFileDeclaration
         {
             FileClass = "", Methods = [], Fields = [], Types = types.ToArray(),
         };
+        return new(file, types.ToDictionary(type => type.Name, StringComparer.Ordinal));
     }
 
-    static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue, bool release)
+    static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue, bool release, int methodSlot)
     {
         var genericArity = kotlinArity + (returnsValue ? 1 : 0);
         var typeParams = new List<CirTypeParameter>();
@@ -46,6 +52,6 @@ static class CanonicalDelegateSynthesis
 
         return PhysicalDelegateDeclarations.Define(Ns + family + "`" + genericArity, "public", typeParams.ToArray(),
             parameters.ToArray(), returnsValue ? new TypeNode.Tv("type", genericArity - 1) : new TypeNode.Fqn("System.Void"),
-            shared: true, release: release);
+            shared: true, release: release, methodSlot: methodSlot);
     }
 }

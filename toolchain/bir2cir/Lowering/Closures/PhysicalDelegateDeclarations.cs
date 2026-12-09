@@ -35,9 +35,9 @@ sealed partial class PhysicalDelegateDeclarations
         var receiver = LocalFieldDefinitions.Select(new BirFieldGet {
             OwnerType = self, Recv = new BirThis(), Name = storage.Name,
         }, storage);
-        var invokeRef = BirMemberReference.FromPhysical(plan.NominalSource is {} named
+        var invokeRef = plan.NominalSource is {} named
             ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, named, constructor: false)
-            : ClrMemberResolution.DelegateInvokeReference(localTypes, references, captured));
+            : ClrMemberResolution.DelegateInvokeReference(localTypes, references, captured);
         IBirExpression call = plan.NominalSource != null ? new BirNativeInstance {
             Type = plan.NominalSource, Method = "Invoke", MemberRef = invokeRef, Recv = receiver,
             Dispatch = "callvirt", ArgTypes = plan.Frame.DelegateParams, Ret = plan.Frame.Ret, Args = arguments,

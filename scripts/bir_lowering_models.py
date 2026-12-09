@@ -121,6 +121,8 @@ def compose_shapes(definitions):
         if info.get("domain") != "cirExecutable":
             continue
         physical = normalize(shape)
+        physical["properties"] = {name: value for name, value in physical["properties"].items()
+                                  if not value.get("x-dotkt-cir-only")}
         physical["properties"].update(normalize(info.get("sourceProperties", {})))
         physical["properties"].update(normalize(info.get("loweringProperties", {})))
         tag = physical["properties"]["k"]["const"]
@@ -478,7 +480,8 @@ def outputs(root, definitions):
         for field, value in fields:
             model += [f"    public OptionalField<{cs(value)}> {member(field)} {{ get; set; }}"]
         if key == "memberRef":
-            model += ["    internal static BirMemberReference FromPhysical(MemberRefNode source) => new()", "    {"]
+            model += ["    internal int? LocalDelegateSlot { get; init; }",
+                      "    internal static BirMemberReference FromPhysical(MemberRefNode source) => new()", "    {"]
             for index, (field, value) in enumerate(fields):
                 prop = member(field)
                 expression = f"source.{prop}"

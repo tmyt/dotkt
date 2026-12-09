@@ -79,7 +79,6 @@ sealed partial class Emitter
         TypeNode.Ptr pointer => InteriorSlot(pointer.Of),
         TypeNode.Oblivious oblivious => NeedsExactSlot(oblivious.Of, outermost),
         TypeNode.Nullable nullable => InteriorSlot(nullable.Of),
-        TypeNode.Fn function => InteriorSlot(function.Ret) || function.DelegateParams.Any(InteriorSlot),
         TypeNode.FnPtr pointer => InteriorSlot(pointer.Ret) || pointer.Params.Any(InteriorSlot),
         _ => false,
     };
@@ -95,7 +94,12 @@ sealed partial class Emitter
 
     void RecordMethodSignature(MethodBuilder declaration, CirMethod method, DeclaredSignatureSlot result, DeclaredSignatureSlot[] parameters)
     {
-        if (RememberOrderedDeclaration(declaration, method.Ret, method.Params) || result.HasModifiers || parameters.Any(slot => slot.HasModifiers))
+        // An open MethodBuilder keeps its declaration types even when the
+        // operand has an applied TypeSpec. AnchorMethod needs the declared
+        // slots to supply the substituted stack view without changing the
+        // open signature encoded in the MemberRef.
+        if (RememberOrderedDeclaration(declaration, method.Ret, method.Params) || declaration.DeclaringType.IsGenericType
+            || result.HasModifiers || parameters.Any(slot => slot.HasModifiers))
             _declaredMethodSignatures[declaration] = new(result, parameters);
     }
 
@@ -241,12 +245,6 @@ sealed partial class Emitter
                     else Encode(nullable.Of);
                     break;
                 case TypeNode.Fqn name: EncodeNamed(resolve(name), name.Args); break;
-                case TypeNode.Fn function:
-                    var family = function.Clr ?? throw new InvalidOperationException("ilemit: missing CLR delegate family");
-                    var arguments = function.DelegateParams;
-                    if (family is "System.Func" or "DotKt.Runtime.CompilerServices.KFunc") arguments = arguments.Append(function.Ret).ToArray();
-                    EncodeNamed(DelegateDefinition(family, arguments.Length), arguments);
-                    break;
                 case TypeNode.FnPtr function:
                     blob.WriteByte((byte)SignatureTypeCode.FunctionPointer);
                     blob.WriteByte((byte)function.CallingConvention);

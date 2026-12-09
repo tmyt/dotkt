@@ -75,7 +75,6 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Ptr p => MapType(p.Of).MakePointerType(),
         DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerType(pointer),
         DotKt.Bir.TypeNode.Nullable n => MapNullable(n),
-        DotKt.Bir.TypeNode.Fn fn => FuncType(fn),
         DotKt.Bir.TypeNode.Tv tv => ResolveTv(tv),
         DotKt.Bir.TypeNode.Fqn f when f.KotlinAssembly != null || f.ProducerRelative != null =>
             throw new InvalidOperationException($"Kotlin declaration '{f.Name}' reached CIR without a physical owner"),
@@ -169,45 +168,6 @@ sealed partial class Emitter
             + "bir2cir must provide the exact CLR generic-parameter frame");
     }
 
-    // Structured CIR function type -> the exact CLR delegate family selected by bir2cir.
-    Type FuncType(DotKt.Bir.TypeNode.Fn fn)
-    {
-        // DelegateParams prepends an extension receiver (`P.() -> R` = `Func<P,R>`/`KAction`1[P]`) so a restored
-        // receiver-lambda param type builds the SAME CLR delegate as the flat lambda-value closure bound to it.
-        var args = fn.DelegateParams.Select(MapType).ToArray();
-        var ret = MapType(fn.Ret);
-        return BuildFuncType(args, ret, fn.Clr
-            ?? throw new NotSupportedException("CIR function type is missing bir2cir-resolved `clr` delegate family"));
-    }
-
-    // Realize bir2cir's nominal ABI decision 1:1. TypeBuilder-involving delegate instantiations are handled by
-    // DelegateCtor/InvokeOf and never alter signature identity. Family validity and arity range were decided before CIR.
-    Type BuildFuncType(Type[] args, Type ret, string clr)
-    {
-        return clr switch
-        {
-            "System.Action" when ret == Bcl("System.Void") && args.Length == 0 => DelegateDefinition(clr, 0),
-            "System.Action" when ret == Bcl("System.Void") =>
-                ConstructedType(DelegateDefinition(clr, args.Length), args),
-            "System.Func" when ret != Bcl("System.Void") =>
-                ConstructedType(DelegateDefinition(clr, args.Length + 1), args.Append(ret).ToArray()),
-            "DotKt.Runtime.CompilerServices.KAction" when ret == Bcl("System.Void") =>
-                CanonicalActionType(args),
-            "DotKt.Runtime.CompilerServices.KFunc" when ret != Bcl("System.Void") =>
-                CanonicalFuncType(args, ret),
-            _ => throw new NotSupportedException(
-                $"invalid CIR delegate family `{clr}` for arity {args.Length}, return {ret}")
-        };
-    }
-
-    Type DelegateDefinition(string family, int arity) => family switch
-    {
-        "System.Action" when arity == 0 => Bcl(family),
-        "System.Action" or "System.Func" => ResolveType(family + "`" + arity),
-        "DotKt.Runtime.CompilerServices.KAction" => CanonicalDelegateDef("KAction", arity),
-        "DotKt.Runtime.CompilerServices.KFunc" => CanonicalDelegateDef("KFunc", arity),
-        _ => throw new NotSupportedException($"invalid CIR delegate family `{family}`"),
-    };
 
     // A type NAME slot that is NOT a structured node — a bare FQN / CLR-shorthand IDENTITY (an owner-FQN island, a
     // primitive shorthand). Every value type travels as a structured `{t:…}` node (MapType(TypeNode)); this string

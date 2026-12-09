@@ -123,8 +123,24 @@ static partial class ClrMemberResolution
                     throw new InvalidOperationException($"Equivalent CLR argument spellings split one construction: {left} and {right}");
             }
             SameArgument(new TypeNode.Nullable(valueArg), new TypeNode.Fqn("System.Nullable`1", [valueArg]));
-            SameArgument(new TypeNode.Fn(false, valueArg, [valueArg], Clr: "System.Func`2"),
-                new TypeNode.Fqn("System.Func`2", [valueArg, valueArg]));
+            var function = new TypeNode.Fn(false, valueArg, [valueArg], Clr: "System.Func");
+            var selectedDelegate = new TypeNode.Fqn("System.Func`2", [valueArg, valueArg]) {
+                Assembly = typeof(object).Assembly.GetName().Name,
+            };
+            var fake = selectedDelegate with { Assembly = "ScopedValueA" };
+            SameArgument(function, selectedDelegate);
+            if (!SameDelegate(function, selectedDelegate, refs) || SameDelegate(function, fake, refs))
+                throw new InvalidOperationException("Function slot comparison lost the canonical delegate's scope");
+            var i4 = refs.ResolveRefType("System.Int32");
+            var canonicalCallback = refs.CanonicalDelegateDefinition("System.Func`2", wide: false).MakeGenericType(i4, i4);
+            var shadowCallback = refs.ResolveRefTypeIn("System.Func`2", "ScopedValueA").MakeGenericType(i4, i4);
+            if (!ClrDeclarationMatching.DeclaredSlotMatches(refs, function, canonicalCallback)
+                || ClrDeclarationMatching.DeclaredSlotMatches(refs, function, shadowCallback))
+                throw new InvalidOperationException("Exact slot matching selected a shape-identical delegate from the wrong assembly");
+            if (PhysicalFunctionShape(refs, selectedDelegate) is not { Clr: "System.Func" }
+                || PhysicalFunctionShape(refs, fake) != null
+                || PhysicalFunctionShape(refs, fake, includeNominal: true) is not { Clr: null })
+                throw new InvalidOperationException("Function shape classification discarded a nominal delegate's owner");
             SameArgument(new TypeNode.Fqn("System.Environment.SpecialFolder"), new TypeNode.Fqn("System.Environment+SpecialFolder"));
             var partial = refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn("IPermuted`2", "ScopedJoin"), [valueArg])
                 .Single(row => row.Definition.Name == "ISlot`1");
@@ -260,8 +276,20 @@ static partial class ClrMemberResolution
         metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("N"), metadata.GetOrAddString("Value"), parent,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         if (name == "ScopedValueA")
+        {
             metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static, metadata.GetOrAddString("Slot"),
                 metadata.GetOrAddBlob(new byte[] { 0x06, 0x08 })); // FIELD, I4
+            var multicast = metadata.AddTypeReference(core, metadata.GetOrAddString("System"), metadata.GetOrAddString("MulticastDelegate"));
+            var shadow = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, metadata.GetOrAddString("System"),
+                metadata.GetOrAddString("Func`2"), multicast,
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(1));
+            metadata.AddGenericParameter(shadow, GenericParameterAttributes.None, metadata.GetOrAddString("T"), 0);
+            metadata.AddGenericParameter(shadow, GenericParameterAttributes.None, metadata.GetOrAddString("R"), 1);
+            // Default instance Invoke(!0) : !1, with the same signature as the framework delegate.
+            metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                MethodImplAttributes.Runtime | MethodImplAttributes.Managed, metadata.GetOrAddString("Invoke"),
+                metadata.GetOrAddBlob(new byte[] { 0x20, 1, 0x13, 1, 0x13, 0 }), -1, MetadataTokens.ParameterHandle(1));
+        }
         return ScopedImage(metadata);
     }
 

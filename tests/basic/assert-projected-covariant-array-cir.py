@@ -57,6 +57,13 @@ def fqn(name, *args):
     return result
 
 
+def selects_runtime_delegate(node, nominal):
+    ctor = node.get("delegateCtorRef", {})
+    return (node.get("funcType") == {**nominal, "assembly": "System.Runtime"}
+            and ctor.get("kind") == "ctor" and ctor.get("name") == ".ctor"
+            and ctor.get("assembly") == "System.Runtime" and ctor.get("declaringType") == nominal)
+
+
 producer_carrier = fqn("Producer$star")
 for method_name in (
     "exactCovariantProducerArray",
@@ -139,7 +146,8 @@ if unsafe.get("ret") != array(unsafe_carrier):
 
 initialized = method("initializedProjectedProducerArray")
 closures = list(closure_bindings(initialized.get("body", [])))
-if len(closures) != 1 or closures[0].get("funcType", {}).get("ret") != producer_carrier:
+initializer = fqn("System.Func`2", fqn("object"), producer_carrier)
+if len(closures) != 1 or not selects_runtime_delegate(closures[0], initializer):
     raise SystemExit(f"capturing Array(size) initializer did not adopt Producer$star: {closures!r}")
 
 covariant_class = method("covariantClassArray")
@@ -287,7 +295,7 @@ if len(factory_calls) != 1:
 generated_collision = method("userNamedGeneratedLexicalVariance")
 # Inspect the source lambda, not its outer Unit-to-object delegate adapter.
 closures = [node for node in closure_bindings(generated_collision.get("body", []))
-            if node.get("funcType", {}).get("clr") == "System.Action"]
+            if selects_runtime_delegate(node, fqn("System.Action"))]
 if len(closures) != 1:
     raise SystemExit(f"generated lexical-name collision fixture produced {len(closures)} closures")
 collision_closure = type_def(closures[0]["calleeOwner"]["name"])

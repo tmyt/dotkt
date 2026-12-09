@@ -150,4 +150,5 @@ fun main() {
     check((fromLibrary as Any) is Authored<*>)
     verifySuspendReceiverScope()
     checkNativeTag()
+    checkDelegateScope()
 }

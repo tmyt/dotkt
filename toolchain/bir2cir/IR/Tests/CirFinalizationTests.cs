@@ -1,4 +1,5 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 static class CirFinalizationTests
@@ -7,7 +8,9 @@ static class CirFinalizationTests
     {
         MetadataConstructorLiterals();
         AttributeDefinitionLiveness();
-        var delegates = CanonicalDelegateSynthesis.SynthDefsFile();
+        var synthesis = CanonicalDelegateSynthesis.Synthesize(release: false);
+        var delegates = synthesis.File;
+        LocalDelegateSelection(synthesis);
         var expectedTypes = 2 * (BirTypeLowering.CanonicalDelegateMaxArity - BirTypeLowering.CanonicalDelegateMinArity + 1);
         if (delegates.Types.Length != expectedTypes || delegates.Methods.Length != 0 || delegates.Fields.Length != 0)
             throw new InvalidOperationException("Typed canonical delegate synthesis changed the physical family");
@@ -108,6 +111,31 @@ static class CirFinalizationTests
             || lowered.Methods[0].TypeParams.Value[0].Constraints.Value[0] != facade)
             throw new InvalidOperationException("CIR executable rewriting missed a body edge or changed signatures/opaque metadata");
         Console.WriteLine("[typed CIR finalization] self-test OK (canonical delegates, bodies, frozen metadata, attribute definition liveness, frames)");
+    }
+
+    static void LocalDelegateSelection(CanonicalDelegateSynthesis.Definitions synthesis)
+    {
+        using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location], metadataBuild: true);
+        references.LocalCanonicalDelegates = synthesis;
+        var type = new TypeNode.Fqn("System.Object");
+        var arity = BirTypeLowering.CanonicalDelegateMinArity;
+        var shape = BirTypeLowering.PhysicalDelegate(type, Enumerable.Repeat<TypeNode>(type, arity).ToArray());
+        var owner = BirTypeLowering.SelectedDelegateCarrier(shape, references);
+        var selected = synthesis.Types[owner.Name];
+        var invoke = ClrMemberResolution.DelegateInvokeReference(null, references, shape);
+        var construct = ClrMemberResolution.DelegateConstructorReference(null, references, shape, metadataBuild: true);
+        var projection = new TypedCirProjection(null, new BirTypeLowering.PhysicalTypeContext(references));
+        var use = projection.ProjectCirDelegateInvoke(new BirDelegateInvoke {
+            FuncType = owner, InvokeRef = invoke, Recv = new BirLocal { Name = "receiver" },
+            Args = Enumerable.Range(0, arity).Select(i => (IBirExpression)new BirLocal { Name = "arg" + i }).ToArray(),
+        });
+        var creation = projection.ProjectCirDelegate(new BirNewDelegate {
+            FuncType = owner, DelegateCtorRef = construct, CalleeOwner = new TypeNode.Fqn("Caller"), Method = "target",
+        });
+        if (use.InvokeRef.IsPresent || creation.DelegateCtorRef.IsPresent
+            || use.LocalDelegateInvokeSlot != selected.Methods.Value.Single().LocalMethodDefinitionSlot
+            || creation.LocalDelegateCtorIndex.OrDefault() != 0 || !creation.LocalDelegateCtorIndex.HasValue)
+            throw new InvalidOperationException("An owned delegate member lost its selected local definition");
     }
 
     static void AttributeDefinitionLiveness()
