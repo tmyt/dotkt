@@ -533,8 +533,6 @@ static class ReferenceMetadataReader
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
-                    if (isFileClass)
-                        metadata.FileClassOwners.Add(StripGenericArity(DottedFqn(ownerFqn)));
                     if (dotKtAuthored)
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
                     IndexCSharp14StaticExtensionMembers(type, ownerFqn, metadata, dotKtAuthored);

@@ -8,13 +8,6 @@ using DotKt.Cir;
 
 static partial class MemberCallSubstitution
 {
-    // Top-level fun names DEFINED in the current compilation (this assembly's file-class statics). A `callStatic
-    // owner=null` to one of these stays owner-less (ilemit's FindStatic finds the local sibling) — only a name NOT
-    // defined here is a candidate for referenced-stdlib owner attribution. Single-threaded per run, so static is fine.
-    static IReadOnlySet<string> _localTopLevelFns = new HashSet<string>(StringComparer.Ordinal);
-    // Whether to attribute referenced top-level stdlib funs to their file-class owner (APP build only; OFF for the
-    // stdlib self-build, where every such fun is local — see the StdlibMode == App gate at the call site in the Driver).
-    static bool _attributeTopLevelOwner;
     // Real Kotlin iterator declarations, including abstract and inherited slots, take precedence over the
     // IEnumerable adapter. The adapter cannot preserve an authored MutableIterator return contract.
     static HashSet<string> _typesWithDeclaredIterator = new(StringComparer.Ordinal);

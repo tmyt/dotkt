@@ -7,7 +7,6 @@ static partial class MemberCallSubstitution
     internal static void SourceCallsSelfTest()
     {
         var refs = ReferenceMetadataIndex.SourceCallsTestIndex();
-        var oldAttribute = _attributeTopLevelOwner;
         var oldValue = _isValue;
         var oldProperties = _localPropertyAccessors;
         var oldOwners = _localPropertyOwners;
@@ -15,7 +14,6 @@ static partial class MemberCallSubstitution
         var oldIds = _localDeclarationIds;
         try
         {
-            _attributeTopLevelOwner = true;
             _isValue = _ => false;
             _localFactories = new Dictionary<string, LocalFactory>();
             _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
@@ -187,7 +185,7 @@ static partial class MemberCallSubstitution
         finally
         {
             refs.Dispose();
-            _attributeTopLevelOwner = oldAttribute; _isValue = oldValue; _localPropertyAccessors = oldProperties;
+            _isValue = oldValue; _localPropertyAccessors = oldProperties;
             _localPropertyOwners = oldOwners; _localFactories = oldFactories;
             _localDeclarationIds = oldIds;
         }

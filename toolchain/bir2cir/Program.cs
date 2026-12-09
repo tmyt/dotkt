@@ -761,10 +761,9 @@ sealed class Pipeline
             CharSeqStringLowering.CharSeqRetLambdas charSeqReturns = null;
             if (charSeqResults != null)
                 CharSeqStringLowering.Apply(source, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
-            // The selected declaration owns the CLR binding. Local sibling
-            // top-level calls stay owner-less; only app references are attributed.
+            // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
-                MemberCallSubstitution.Apply(source, refs, inventory.LocalTopLevelFunctions, appBuild, isValueFqn,
+                MemberCallSubstitution.Apply(source, refs, isValueFqn,
                     localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds);
             charSeqReturnViews[index] = charSeqReturns;
         }
@@ -1274,9 +1273,6 @@ sealed class Pipeline
         // State that ABI before frame materialization and declaration/use snapshots; typed overrides
         // retain their concrete signature and their ordinary query guard.
         var representationMethodFrames = module.RepresentationMethodFrames;
-        // App-only physical interop stages remain separate from runtime/metadata
-        // self-builds; source call attribution already ran in the owning prefix.
-        var attributeTopLevelOwner = _options.StdlibMode == BuildStdlibMode.App;
 
         // Rich-enum declarations require their API metadata even in a runtime
         // stdlib build; the typed prefix has already resolved their uses.

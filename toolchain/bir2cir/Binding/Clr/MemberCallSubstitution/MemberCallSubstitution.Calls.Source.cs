@@ -111,24 +111,7 @@ static partial class MemberCallSubstitution
                 return call;
             }
             if (propertyKind is "get" or "set")
-            {
                 node.PreserveIdentity(member, propertyKind);
-                if (call.CalleeOwner.OrDefault() is TypeNode.Fqn) return null;
-                var projectedOwner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
-                if (projectedOwner != null && !refs.IsFileClassOwner(projectedOwner)) projectedOwner = null;
-                var propertySignature = signature.Count == args.Length ? signature.ToArray() : null;
-                if (_attributeTopLevelOwner && refs.TryResolveTopLevelProperty(member, propertyKind, projectedOwner,
-                    args.Length, call.TypeArgs.OrEmpty().Length, propertySignature, out var propertyOwner, out var accessor))
-                {
-                    node.Prop = default;
-                    node.Method = member = accessor;
-                    node.Owner = new TypeNode.Fqn(propertyOwner);
-                    PromoteGenericShapeToSig(call);
-                }
-                else if (!_attributeTopLevelOwner) return null;
-                else throw new InvalidOperationException($"bir2cir: unresolved top-level property accessor '{member}' ({propertyKind}) — "
-                    + "the frontend-resolved property has no exact reference MethodSemantics association");
-            }
             return null;
         }
 

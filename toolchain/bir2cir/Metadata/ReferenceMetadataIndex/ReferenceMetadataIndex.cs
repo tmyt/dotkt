@@ -74,7 +74,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<string, List<(string Scope, string Owner, int[] Slots, string Declaration, string Invoke)>> _managedReferenceContracts = new(StringComparer.Ordinal);
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _existentialSemanticByPhysicalOwner = new();
-    readonly HashSet<string> _fileClassOwners = new(StringComparer.Ordinal);          // trusted Kotlin top-level declaration hosts
     readonly ScopedOwnerFacts<bool> _companionStaticByPhysicalOwner = new();
     readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
@@ -1015,8 +1014,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     _managedReferenceContracts.Add(semantic, current = new());
                 current.AddRange(contracts.Select(contract => (asm.Name, contract.Owner, contract.Slots, contract.Declaration, contract.Invoke)));
             }
-            foreach (var owner in asm.DotKt.FileClassOwners)
-                _fileClassOwners.Add(StripGenericArity(DottedFqn(owner)));
             foreach (var kv in asm.DotKt.CompanionStaticByPhysicalOwner)
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
@@ -3089,9 +3086,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool HasDotKtOwner(string ownerFqn) =>
         ownerFqn != null && _dotKtOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
 
-    public bool IsFileClassOwner(string ownerFqn) =>
-        ownerFqn != null && _fileClassOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
-
     // A late compiler synthesis can name a Kotlin companion member by its SEMANTIC owner after NetInteropBinding has
     // already run (SuspendColdLowering's Result factories are the current producer). Recover the exact singleton
     // carrier only from the validated trusted association; no suffix/name reconstruction is permitted.
@@ -4466,38 +4460,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (declaration is TypeNode.Fn dfn && call is TypeNode.Fn cfn)
             return FunctionDeclarationDescribesCall(dfn, cfn, SemanticDeclarationDescribesCall);
         return false;
-    }
-
-    public bool TryResolveTopLevelProperty(string propertyName, string accessorKind, string preferredOwner,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        out string owner, out string physicalMethodName)
-    {
-        owner = null;
-        physicalMethodName = null;
-        if (propertyName == null || accessorKind is not ("get" or "set")) return false;
-        // A projected KLIB property carries its producer file class explicitly. That dispatch identity is stronger
-        // than a compilation-wide same-name search and must not be discarded merely because the call remains on the
-        // owner-null top-level substitution axis. When no owner was available, the exact source property/role and
-        // complete frontend-resolved signature still select from authoritative MethodSemantics associations.
-        var owners = preferredOwner == null
-            ? _membersByOwner.Where(pair => IsFileClassOwner(pair.Key))
-            : _membersByOwner.Where(pair =>
-                DottedFqn(BareOwnerFqn(pair.Key)) == DottedFqn(BareOwnerFqn(preferredOwner))
-                && IsFileClassOwner(pair.Key));
-        var candidates = owners
-            .SelectMany(pair => pair.Value.Where(member => member.IsStatic
-                && !member.IsPropertyBridge && member.SourcePropertyName == propertyName
-                && member.AccessorKind == accessorKind
-                && member.ParamCount == paramCount && member.MethodArity == methodArity
-                && AccessorSignatureMatches(member, accessorSignature, Array.Empty<TypeNode>()))
-                .Select(member => (Owner: pair.Key, Member: member)))
-            .ToList();
-        var identities = candidates.Select(candidate => (candidate.Owner, candidate.Member.Name))
-            .Distinct().ToList();
-        if (identities.Count != 1) return false;
-        owner = identities[0].Owner;
-        physicalMethodName = identities[0].Name;
-        return true;
     }
 
     // Resolve the exact cross-module ABI boundary produced by
@@ -6304,7 +6266,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string> ExistentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> ExistentialPhysicalByDefinition = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> ManagedReferenceContracts = new(StringComparer.Ordinal);
-    public readonly HashSet<string> FileClassOwners = new(StringComparer.Ordinal);         // trusted file-facade roles
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);

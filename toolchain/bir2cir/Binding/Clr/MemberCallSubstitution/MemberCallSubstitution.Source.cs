@@ -7,13 +7,11 @@ static partial class MemberCallSubstitution
     // the owning occurrences. This stage alone chooses their CLR call shape;
     // no projected DOM graph is re-read to recover the source decision.
     internal static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTopLevelFns, bool attributeTopLevelOwner, ValueTypeOracle isValue,
+        ValueTypeOracle isValue,
         IReadOnlyDictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> localPropertyAccessors,
         GenericRepresentationPolicy representations, IReadOnlyDictionary<string, LocalFactory> localFactories,
         IReadOnlySet<string> localDeclarationIds = null)
     {
-        _localTopLevelFns = localTopLevelFns;
-        _attributeTopLevelOwner = attributeTopLevelOwner;
         _isValue = isValue ?? (_ => false);
         _representations = representations;
         _localFactories = localFactories;
