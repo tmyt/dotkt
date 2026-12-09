@@ -32,14 +32,6 @@ static partial class FBoundStarProjectionErasure
         public bool Needed;
     }
 
-    sealed class NormalizedReturnBindings
-    {
-        public readonly Dictionary<string, TypeNode> ByDeclaration = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, TypeNode> ByPhysicalMethod = new(StringComparer.Ordinal);
-    }
-
-    static string PhysicalMethodKey(string owner, string method) => owner + "\0" + method;
-
     static bool IsTypeDefinition(string kind) => kind is "class" or "interface" or "enum" or "struct" or "delegate";
 
 

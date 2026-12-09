@@ -24,6 +24,10 @@ private class StarOwnerImpl : StarOwner {
 fun starOwner(): StarOwner = StarOwnerImpl()
 fun isConcreteStarKey(key: StarKey<*>): Boolean = key === ConcreteStarKey
 
+class StoredStarOwner(private val stored: StarKey<*>) {
+    val key: StarKey<*> get() = stored
+}
+
 // The producer deliberately never star-projects this declaration. A downstream module is nevertheless free to
 // consume the exported generic classifier as FirstUseBox<*>, so its existential CLR ABI cannot depend on whether this
 // source module happened to use that projection itself.
