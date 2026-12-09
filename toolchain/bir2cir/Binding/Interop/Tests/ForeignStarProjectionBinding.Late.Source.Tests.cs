@@ -51,7 +51,7 @@ static partial class ForeignStarProjectionBinding
             var openType = refs.ResolveForeignProjectionType(interfaceOwner);
             var declaration = openType.GetMethod(enumerator.Name)!;
             var exactReference = ClrMemberReferences.MemberRefOf(refs, null, declaration, MemberRefNode.Kinds.Method,
-                openType, interfaceOwner.Args, exactSignature: true);
+                openType, interfaceOwner.Args);
             var expected = RuntimeMethodDefinitions.SelectExternal(exactReference, refs).MemberRef.Value;
             var call = new BirNativeInstance { Type = listProjection, Method = enumerator.Name,
                 Recv = new BirLocal { Name = "projected", Sty = listProjection }, Args = Array.Empty<IBirExpression>(),
@@ -262,7 +262,7 @@ static partial class ForeignStarProjectionBinding
             foreach (var argument in new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32") })
             {
                 var applied = ClrMemberReferences.MemberRefOf(refs, null, viewMethod, MemberRefNode.Kinds.Method,
-                    viewDefinition, [argument], exactSignature: true);
+                    viewDefinition, [argument]);
                 var projected = (BirGraphValue)RewriteSourceCall(new BirNativeInstance {
                     Type = dualOwner, Method = viewMethod.Name, Recv = new BirLocal { Name = "dual", Sty = dualOwner },
                     Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
@@ -275,7 +275,7 @@ static partial class ForeignStarProjectionBinding
             }
             var callerVariable = new TypeNode.Tv("type", 0);
             var selectedSlot = ClrMemberReferences.MemberRefOf(refs, null, viewDefinition.GetMethod("ReadSlot"),
-                MemberRefNode.Kinds.Method, viewDefinition, [callerVariable], exactSignature: true);
+                MemberRefNode.Kinds.Method, viewDefinition, [callerVariable]);
             var projectedSlot = RewriteSourceCall(new BirNativeInstance {
                 Type = dualOwner, Method = "ReadSlot", Recv = new BirLocal { Name = "dual", Sty = dualOwner },
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),

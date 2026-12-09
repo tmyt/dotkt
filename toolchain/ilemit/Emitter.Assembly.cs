@@ -318,13 +318,13 @@ sealed partial class Emitter
                         if (impl.LocalMethodDefinitionSlot.IsPresent)
                             throw new InvalidOperationException("ilemit: base MethodImpl selects two declarations");
                         var externalSlot = RequiredRef<MethodInfo>(impl.MemberRef.Value, MemberRefNode.Kinds.Method);
-                        WireMethodOverride(ti.TB, bridge, externalSlot);
+                        WireMethodOverride(ti.TB, bridge, externalSlot, (TypeNode.Fqn)impl.MemberRef.Value.DeclaringType);
                         continue;
                     }
                     var slot = SelectedLocalMethodImpl(impl, ownerFqn, isInterface: false);
                     var (_, constructed) = ParseOwnerT(ownerFqn);
                     WireMethodOverride(ti.TB, bridge,
-                        constructed != null ? AnchorMethod(constructed, slot) : (MethodInfo)slot);
+                        constructed != null ? AnchorMethod(constructed, slot) : (MethodInfo)slot, ownerFqn);
                 }
                 _curMethodParams = null;
             }
@@ -444,6 +444,7 @@ sealed partial class Emitter
             }
 
         // Pass 6: bake types (base before derived). Enums were already baked up front.
+        PrepareMethodImpls();
         foreach (var ti in Ordered()) { if (!ti.IsEnum) { T($"pass6 createType: {ti.TB?.Name}"); ti.TB.CreateType(); } }
         // BCL Func/Action Invoke trampolines used when a TypeSpec contains a composite open type (Func<E[]>).
         if (_delegateInvokeAdapterTB != null && !_delegateInvokeAdapterTB.IsCreated()) _delegateInvokeAdapterTB.CreateType();
@@ -737,8 +738,7 @@ sealed partial class Emitter
         mb.SetSignature(returnSlot.Type, returnSlot.Required, returnSlot.Optional, ps,
             parameterSlots.Select(slot => slot.Required).ToArray(),
             parameterSlots.Select(slot => slot.Optional).ToArray());
-        if (returnSlot.HasModifiers || parameterSlots.Any(slot => slot.HasModifiers))
-            _declaredMethodSignatures[mb] = new(returnSlot, parameterSlots);
+        RecordMethodSignature(mb, m, returnSlot, parameterSlots);
         if (genTps.Length > 0) _curMethodParams = null;
         // A kotc-authored lifted method (`newDelegate` target) carries the same structural generated fact as
         // synthesized types. Stamp the standard marker here; dll2klib uses it to keep implementation-only helpers
@@ -785,7 +785,8 @@ sealed partial class Emitter
             // Link the override to the EXACT .NET base virtual so virtual dispatch through the base type reaches
             // it (`callvirt System.Exception::get_Message` -> our override). The slot is the one scalar reference
             // bir2cir resolved; the independent boolean above is only the emission instruction, not another identity.
-            WireMethodOverride(ti.TB, mb, RequiredRef<MethodInfo>(m.ClrOverrideRef.OrDefault(), $"the override {name}"));
+            WireMethodOverride(ti.TB, mb, RequiredRef<MethodInfo>(m.ClrOverrideRef.OrDefault(), $"the override {name}"),
+                m.ClrOverrideRef.OrDefault()?.DeclaringType as TypeNode.Fqn);
         }
         // Kotlin's `@kotlin.internal.InlineOnly` says "this fn is meant to be inlined, not called as a method". The direct
         // CLR translation is a [MethodImpl(AggressiveInlining)] hint on the emitted method. kotc reads the annotation and
@@ -822,7 +823,7 @@ sealed partial class Emitter
             var ps = slots.Select(slot => slot.Type).ToArray();
             var cb = ti.TB.DefineConstructor(AccessOf(c.Vis), CallingConventions.Standard, ps,
                 slots.Select(slot => slot.Required).ToArray(), slots.Select(slot => slot.Optional).ToArray());
-            if (slots.Any(slot => slot.HasModifiers)) _declaredConstructorSignatures[cb] = slots;
+            RecordConstructorSignature(cb, c, slots);
             ti.Ctors.Add(cb);
             ti.CtorDefs.Add(c);
         }
@@ -907,9 +908,11 @@ sealed partial class Emitter
         // How much of what these documents carry this build put through the parity check. A measurement, not
         // the gate — the enforcement is at the call sites, which compare before every legacy resolution.
         MetadataBuilder metadata = ab.GenerateMetadata(out BlobBuilder ilStream, out BlobBuilder fieldData);
+        WriteExactMethodImpls(metadata);
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
                 MetadataTokens.EntityHandle(attribute.Constructor.MetadataToken), metadata.GetOrAddBlob(attribute.Blob));
+        var applyOrderedSignatures = PrepareOrderedSignatures(metadata);
         var peHeader = new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll);
         var entryPoint = entry != null && _referenceAssemblyPath == null
             ? MetadataTokens.MethodDefinitionHandle(entry.MetadataToken) : default;
@@ -925,17 +928,18 @@ sealed partial class Emitter
             nativeResources: _nativeResources,
             debugDirectoryBuilder: debugDirectory,
             entryPoint: entryPoint,
-            deterministicIdProvider: _deterministic ? DeterministicPeId : null);
+            deterministicIdProvider: _deterministic ? blobs => DeterministicPeId(blobs, applyOrderedSignatures) : null);
         var blob = new BlobBuilder();
         var imageId = peBuilder.Serialize(blob);
         Action<FileStream> writeImage;
-        if (!_deterministic && _portablePdbPath == null)
+        if (!_deterministic && _portablePdbPath == null && applyOrderedSignatures == null)
         {
             writeImage = blob.WriteContentTo;
         }
         else
         {
             var imageBytes = blob.ToArray();
+            applyOrderedSignatures?.Invoke(imageBytes);
             if (_deterministic)
             {
                 imageId.Guid.TryWriteBytes(imageBytes.AsSpan(ModuleVersionIdOffset(imageBytes), 16));

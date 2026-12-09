@@ -28,7 +28,7 @@ static class RuntimeMethodDefinitions
             "type", parameter.GenericParameterPosition)).ToArray();
         return new BirMethodDefinition {
             MemberRef = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
-                declaring, frame, exactSignature: true),
+                declaring, frame),
             FromHandleRef = FromHandle(refs),
         };
     }

@@ -145,6 +145,7 @@ signature_project="$ROOT/tests/signature-emission/SignatureProbe.csproj"
 dotnet run --project "$signature_project" -c Release -- generate \
     "${cir_sources[0]}" "$OUT/signatures.cir.json"
 dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+    --reference-assembly "$OUT/signatures/ref/SignatureEmission.dll" \
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
@@ -166,6 +167,35 @@ for fault in missing wrong-owner; do
     fi
     grep -Fq "$expected" "$OUT/static-$fault.log" || { tail -8 "$OUT/static-$fault.log"; exit 1; }
 done
+dotnet run --project "$signature_project" -c Release --no-build -- consumer \
+    "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json"
+dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureConsumer \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/ref/SignatureEmission.dll")" \
+    --runtime-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/SignatureEmission.dll")" \
+    "$OUT/signatures-consumer.cir.json"
+dotnet run --project "$signature_project" -c Release --no-build -- verify-consumer \
+    "$OUT/signatures/SignatureConsumer.dll" "$OUT/signatures/SignatureEmission.dll"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureConsumer.dll"
+
+# Exercise native reference production, not only hand-authored CIR references.
+need_kotc
+need_tool dll2klib
+printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$OUT/signatures/ref/SignatureEmission.dll" > "$OUT/signatures/imports.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/signatures/klib" --jobs 0 @"$OUT/signatures/imports.rsp" > "$OUT/signatures/projection.log"
+case "${OS:-}" in Windows_NT) signature_cp_sep=';' ;; *) signature_cp_sep=':' ;; esac
+"$KOTC" "$ROOT/tests/signature-emission/OrderedImports.kt" -no-stdlib \
+    -classpath "$FE_KLIB$signature_cp_sep$OUT/signatures/klib/SignatureEmission.klib" -d "$OUT/signatures/import-bir"
+dotnet "$BIR2CIR_DLL" "$OUT/signatures/import-cir" \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/signatures/ref/SignatureEmission.dll")" \
+    "$OUT/signatures/import-bir/"*.bir.json
+dotnet "$ILEMIT_DLL" "$OUT/signatures" OrderedImportsConsumer \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/signatures/ref/SignatureEmission.dll")" \
+    --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$OUT/signatures/SignatureEmission.dll")" \
+    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/signatures/import-cir/"*.cir.json
+cp "$STDLIB_RT_DLL" "$OUT/signatures/"
+write_runtimeconfig "$OUT/signatures" OrderedImportsConsumer
+dotnet "$OUT/signatures/OrderedImportsConsumer.dll"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/OrderedImportsConsumer.dll"
 # A dangling or cross-owner MethodDef link must not pick a same-shaped accessor.
 for fault in missing wrong-owner; do
     if [[ $fault == missing ]]; then

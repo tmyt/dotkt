@@ -259,7 +259,7 @@ static partial class FBoundStarProjectionErasure
         var frame = declarer.GetGenericArguments().Select(parameter => (TypeNode)new TypeNode.Tv(
             "type", parameter.GenericParameterPosition)).ToArray();
         result.MemberRef = ClrMemberReferences.MemberRefOf(refs, locals, selected, MemberRefNode.Kinds.Ctor,
-            declarer, frame, exactSignature: true);
+            declarer, frame);
         return result;
     }
 
