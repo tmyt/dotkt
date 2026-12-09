@@ -6145,7 +6145,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         var binding = ClrExternalAnnotation(names, owner);
         if (_md.IsAssembly) AddStringAnnotationArgument(binding, names, "declaringAssembly", AssemblySimpleName(_md));
         RecordProjectedMethod(binding, names, reader, method, selectedOwner);
-        var flags = Flags.Accessor(reader.GetMethodDefinition(method).Attributes);
+        // The selected CLR slot can be abstract even when its Kotlin view has an
+        // implementation. Adding the annotation must not change accessor semantics.
+        var flags = property.Flags & 0x3e;
         if (setter)
         {
             property.PropertySetterAnnotation.Add(binding);

@@ -985,6 +985,9 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  NATIVE OVERLOAD IDENTITY FAIL — see build/nunit-$name.native-overload-identity.log"
 			tail -25 "$ROOT/build/nunit-$name.native-overload-identity.log"; rc=1
 		fi
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --klib-completed-native-accessors "$interop_klib"; then
+			echo "  COMPLETED NATIVE ACCESSOR KLIB FAIL"; rc=1
+		fi
 		if dotnet "$METADATA_INSPECTOR_DLL" --klib-explicit-field-slots "$interop_klib" \
 			>"$ROOT/build/nunit-$name.explicit-field-slots.log" 2>&1; then
 			echo "  visible fields retain their types and visibility beside hidden interface slots"
