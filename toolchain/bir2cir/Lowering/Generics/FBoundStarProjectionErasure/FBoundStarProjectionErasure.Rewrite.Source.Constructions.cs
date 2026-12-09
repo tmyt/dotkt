@@ -218,10 +218,9 @@ static partial class FBoundStarProjectionErasure
         if (definition.MemberRef.OrDefault()?.ParameterTypes.Any(ContainsManagedReference) == true)
             throw UnsupportedArgument();
         var systemType = new TypeNode.Fqn("System.Type");
-        var constructorType = new TypeNode.Fqn("System.Reflection.ConstructorInfo");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var invocation = ForeignStarProjectionBinding.SourceCall("starProjectionConstruct",
-            [constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any)], any,
+            [definition.Ret.Value, new TypeNode.Array(systemType), new TypeNode.Array(any)], any,
                 definition,
                 new BirNewArray { Elem = systemType, Elems = owner.Args.Select((argument, index) => (IBirExpression)new BirClassReference {
                     Type = ProjectedConstructionFallback(SharedProjectedClassWitness(owner, index, state)
@@ -238,7 +237,10 @@ static partial class FBoundStarProjectionErasure
         SourceRewriteState state, IReadOnlySet<string> locals)
     {
         var refs = state.References;
-        var result = new BirConstructorDefinition { FromHandleRef = ClrMemberReferences.FromMethodHandle(refs) };
+        var result = new BirConstructorDefinition {
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.ConstructorHandleResult(refs),
+        };
         var identity = construction.ConstructorDeclarationId.OrDefault();
         var nativeKey = construction.ConstructorNativeKey.OrDefault();
         if (nativeKey == null)

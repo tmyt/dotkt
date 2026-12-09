@@ -29,18 +29,24 @@ static class RuntimeMethodDefinitions
         return new BirMethodDefinition {
             MemberRef = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
                 declaring, frame),
-            FromHandleRef = FromHandle(refs),
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
         };
     }
 
     internal static BirMethodDefinition SelectExternal(MemberRefNode reference, ReferenceMetadataIndex refs)
-        => new() { MemberRef = OpenDefinition(reference), FromHandleRef = FromHandle(refs) };
+        => new() {
+            MemberRef = OpenDefinition(reference),
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
+        };
 
     internal static BirConstructedMethodInfo SelectConstructedExternal(MemberRefNode reference,
         TypeNode[] typeArguments, MethodInfo declaration, ReferenceMetadataIndex refs) => new() {
             MemberRef = reference,
             TypeArgs = typeArguments,
-            FromHandleRef = FromHandle(refs),
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
             _resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(declaration, typeArguments.Length),
         };
 
@@ -49,7 +55,7 @@ static class RuntimeMethodDefinitions
             MemberRef = applied ? reference : OpenDefinition(reference),
             FieldType = applied ? SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
                 ((TypeNode.Fqn)reference.DeclaringType).Args ?? []) : default(OptionalField<TypeNode>),
-            FromHandleRef = HandleConversion(refs, "System.Reflection.FieldInfo", "GetFieldFromHandle", "System.RuntimeFieldHandle"),
+            FromHandleRef = ClrMemberReferences.FromFieldHandle(refs),
         };
 
     static MemberRefNode OpenDefinition(MemberRefNode reference)
@@ -135,7 +141,8 @@ static class RuntimeMethodDefinitions
     internal static BirMethodDefinition SelectLocal(BirFunctionDeclaration method, ReferenceMetadataIndex refs)
         => new() {
             LocalMethodDefinition = IdentityOf(method),
-            FromHandleRef = FromHandle(refs),
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
         };
 
     // A probe of an explicit slot is another use of the same interface
@@ -147,18 +154,6 @@ static class RuntimeMethodDefinitions
                 ? BirMemberReference.FromPhysical(ClrMemberResolution.NativeInterfaceDeclarationReference(
                     refs, localTypes, selected, (TypeNode.Fqn)slot.Owner.Value, metadataBuild: false))
                 : default(OptionalField<BirMemberReference>);
-
-    static MemberRefNode FromHandle(ReferenceMetadataIndex refs)
-        => HandleConversion(refs, "System.Reflection.MethodBase", "GetMethodFromHandle", "System.RuntimeMethodHandle");
-
-    static MemberRefNode HandleConversion(ReferenceMetadataIndex refs, string declaring, string method, string handle)
-    {
-        TypeNode[] parameters = [new TypeNode.Fqn(handle), new TypeNode.Fqn("System.RuntimeTypeHandle")];
-        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(declaring), method,
-                0, true, parameters, out var fromHandle, out var owner))
-            throw new InvalidOperationException($"bir2cir: missing {declaring}.{method}({handle}, System.RuntimeTypeHandle)");
-        return ClrMemberReferences.MemberRefOf(refs, null, fromHandle, MemberRefNode.Kinds.Method, owner, null);
-    }
 
     internal static void BindLocalSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null, int firstSlot = 0)
     {

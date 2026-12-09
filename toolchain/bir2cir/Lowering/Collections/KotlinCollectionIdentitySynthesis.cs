@@ -83,7 +83,7 @@ static partial class KotlinCollectionIdentitySynthesis
     static void AddForeignClassifiers(TypeNode.Fqn owner, HashSet<string> names, ReferenceMetadataIndex refs)
     {
         if (refs.ForeignCollectionFaces(owner) is not { } faces) return;
-        bool Has(string name) => refs.CoreCollectionType(name) is { } face && faces.All.Contains(face);
+        bool Has(string name) => refs.CoreType(name) is { } face && faces.All.Contains(face);
         // A foreign subclass of a Kotlin implementation inherits that implementation's nominal facts too.
         // Its manufactured BCL storage faces must not acquire a second, more permissive interpretation.
         if (refs.ResolveRefTypeIn(IterableIdentity, "DotKt.Stdlib") is { } nominal && faces.All.Contains(nominal)) return;
@@ -100,7 +100,7 @@ static partial class KotlinCollectionIdentitySynthesis
             if (Has("System.Collections.ICollection")) names.Add(MutableCollection);
         }
         // Independent list/set contracts survive a dictionary face on the same foreign type.
-        bool Independent(string name) => refs.CoreCollectionType(name) is { } face && faces.Independent.Contains(face);
+        bool Independent(string name) => refs.CoreType(name) is { } face && faces.Independent.Contains(face);
         if (Independent("System.Collections.IList") || Independent("System.Collections.Generic.IList`1"))
             names.Add(MutableList);
         else if (Independent("System.Collections.Generic.IReadOnlyList`1")) names.Add(List);

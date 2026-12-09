@@ -3,7 +3,10 @@ namespace expressionquote;
 public class Owner<T>(T age)
 {
     public T Age { get; } = age;
+    public T Value = age;
     public static int Calls { get; set; }
+
+    public T ReadValue() => Value;
 
     public bool Accept<U>(T age, U note)
     {

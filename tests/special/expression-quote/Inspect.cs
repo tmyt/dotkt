@@ -12,6 +12,9 @@ Require(comparison.NodeType == ExpressionType.GreaterThanOrEqual
     && comparison.Right is ConstantExpression { Value: 18, Type: var thresholdType }
     && thresholdType == typeof(int), "native predicate tree and inherited property");
 var users = new[] { new User(17), new User(18), new User(20) };
+Require(ProduceKt.projectedHandles(users[2]) && ProduceKt.projectedConstructor(),
+    "projected field, method, and constructor handles use the target's core declarations");
+Require(ProduceKt.preservesSelectedNamesake(), "an explicitly selected native MethodBase stays in the native assembly");
 var actual = users.AsQueryable().Where(predicate).Select(selector).ToArray();
 Require(actual.SequenceEqual(new[] { 36, 40 }), "LINQ consumes native trees");
 Require(ProduceKt.countAdults(users) == 2, "Kotlin can pass the expression directly to Queryable");

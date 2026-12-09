@@ -4,5 +4,8 @@
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <ItemGroup><Compile Include="Native.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="Native.cs" />
+    <Compile Include="HandleNamesakes.cs" />
+  </ItemGroup>
 </Project>

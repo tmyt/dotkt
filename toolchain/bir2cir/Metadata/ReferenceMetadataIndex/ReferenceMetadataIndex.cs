@@ -1538,7 +1538,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The static counterpart of kotlinCollectionStorageMatches. Reflection supplies the exact
     // constructed interface identities, including substitutions through foreign base classes.
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
-    internal Type CoreCollectionType(string metadataName) => _universe.CoreType(metadataName);
+    internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
     internal Type CanonicalDelegateDefinition(string metadataName, bool wide) =>
         wide ? ResolveRefTypeIn(metadataName, CompileStdlibName) : _universe.CoreType(metadataName);
