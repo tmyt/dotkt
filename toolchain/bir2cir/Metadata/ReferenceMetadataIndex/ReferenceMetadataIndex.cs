@@ -264,19 +264,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
         => ReadMetadataOwner(root, args, openShape, argument => LinkedSlotType(CallerDefinition(argument)));
 
-    static MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
+    MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
         Func<TypeNode.Fqn, Type> definition)
     {
         var arguments = args.Select((argument, index) => {
-            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, type => type switch {
-                TypeNode.Nullable n => new TypeNode.Fqn("System.Nullable`1", [n.Of]),
-                TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
-                _ => null,
-            });
+            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, NominalNativeSlot);
             return openShape ? scoped.WithShape(new TypeNode.Tv("type", index)) : scoped;
         }).ToArray();
         return new(root, NativeSignatureReader.ScopedType.Owner(root, arguments));
     }
+
+    TypeNode.Fqn NominalNativeSlot(TypeNode type) => type switch {
+        TypeNode.Nullable nullable => new TypeNode.Fqn("System.Nullable`1", [nullable.Of]),
+        TypeNode.Fn { Clr: not null } function => BirTypeLowering.SelectedDelegateCarrier(function, this),
+        _ => null,
+    };
 
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(MetadataInterfaceOwner root) => WalkInterfaceOwners([root]);
 
@@ -920,6 +922,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
         (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
     internal bool EmitsReferenceStdlib => _metadataBuild;
+    internal CanonicalDelegateSynthesis.Definitions LocalCanonicalDelegates { get; set; }
+
+    internal CirTypeDeclaration LocalCanonicalDelegate(TypeNode.Fqn owner) =>
+        owner.DeclarationAssembly == null ? LocalCanonicalDelegates?.Types.GetValueOrDefault(owner.Name) : null;
 
     // Foundational REFERENCE-type aliases known to bir2cir directly (the same principle as the foundational
     // kotlin.* -> CLR type map already hardcoded in this file). Listed here so member-call / construction
@@ -1550,6 +1556,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
+    internal Type CanonicalDelegateDefinition(string metadataName, bool wide) =>
+        wide ? ResolveRefTypeIn(metadataName, CompileStdlibName) : _universe.CoreType(metadataName);
+
     internal (HashSet<Type> All, HashSet<Type> Independent)? ForeignCollectionFaces(TypeNode.Fqn owner)
     {
         if (ResolveNetType(owner) is not { } type || ReferenceMetadataReader.IsDotKtEmittedAssembly(type.Assembly))
@@ -1981,7 +1990,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (openDeclaration == null) return false;
         selectedDeclaration = openDeclaration;
-        declarationReturn = DeclarationTypeNode(selected.ReturnType, nominalDelegates: true);
+        declarationReturn = ClrDeclarationMatching.RefTypeOf(this, null, selected.ReturnType, scoped: true);
         // `selected` belongs to MetadataLoadContext. Its System.Void Type is not reference/equality-compatible
         // with the runtime's typeof(void), even though both have the same CLR identity; compare metadata names.
         returnsVoid = selected.ReturnType.FullName == "System.Void";
@@ -2136,7 +2145,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var openDeclaring = ClrMemberReferences.OpenFieldDeclarationOf(selected).DeclaringType;
         reference = ClrMemberReferences.FieldRefOf(this, null, selected, openDeclaring,
             openDeclaring.GetGenericArguments().Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-        declarationType = DeclarationTypeNode(selected.FieldType, nominalDelegates: true);
+        declarationType = ClrDeclarationMatching.RefTypeOf(this, null, selected.FieldType, scoped: true);
         return declarationType != null;
     }
 

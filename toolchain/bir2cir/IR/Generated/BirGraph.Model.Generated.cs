@@ -38177,6 +38177,7 @@ internal sealed record BirMemberReference : BirGraphValue
     public OptionalField<string> CallingConvention { get; set; }
     public OptionalField<TypeNode[]> ParameterTypes { get; set; }
     public OptionalField<TypeNode> ReturnType { get; set; }
+    internal int? LocalDelegateSlot { get; init; }
     internal static BirMemberReference FromPhysical(MemberRefNode source) => new()
     {
         Kind = source.Kind,

@@ -107,7 +107,8 @@ static partial class FBoundStarProjectionErasure
             var input = new BirClassDefinition { Name = "ConstructionInput", Kind = "class", Vis = "public",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>() };
             var holder = new BirClassDefinition { Name = "ConstructionHolder", Kind = "class", Vis = "public",
-                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>(),
+                TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "F" } },
+                Methods = Array.Empty<BirFunctionDeclaration>(),
                 Ctors = new[] { new BirConstructor { DeclarationId = "holder-other", Params = Array.Empty<BirParameter>(),
                     Body = Array.Empty<IBirStatement>() }, new BirConstructor { DeclarationId = "holder-constructor", Params = new[] {
                     new BirParameter { Name = "value", Type = new TypeNode.Fqn(input.Name.Value, new TypeNode[] { t }) },
@@ -117,7 +118,8 @@ static partial class FBoundStarProjectionErasure
             var operand = Operand(nested);
             operand.Type = projectedInput;
             operand.Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "input", Sty = projectedInput });
-            var construction = new BirNew { Type = new TypeNode.Fqn(holder.Name.Value, new TypeNode[] { new TypeNode.Star() }),
+            var callback = new TypeNode.Fn(false, text, new TypeNode[] { text });
+            var construction = new BirNew { Type = new TypeNode.Fqn(holder.Name.Value, new TypeNode[] { new TypeNode.Star(), callback }),
                 ConstructorDeclarationId = "holder-constructor",
                 MemberSignature = new TypeNode[] { new TypeNode.Fqn(input.Name.Value, new TypeNode[] { t }) },
                 Args = new IBirExpression[] { operand } };
@@ -148,7 +150,9 @@ static partial class FBoundStarProjectionErasure
             Require(invocation.Owner.Value == new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt")
                 && invocation.Method.Value == "starProjectionConstruct" && invocation.Args.Value.Length == 3
                 && invocation.Args.Value[0] is BirConstructorDefinition { ConstructorDeclarationId.Value: "holder-constructor" }
-                && invocation.Args.Value[1] is BirNewArray { Elems.Value: [BirClassReference] }
+                && invocation.Args.Value[1] is BirNewArray {
+                    Elems.Value: [BirClassReference, BirClassReference { Type.Value: TypeNode.Fn { Clr: "System.Func" } }],
+                }
                 && invocation.Args.Value[2] is BirNewArray runtime && ReferenceEquals(runtime.Elems.Value.Single(), operand)
                 && ReferenceEquals(((BirLocalFunction)operand.Stmts.Value[0]).Decl.Value, nested)
                 && ForeignStarProjectionBinding.UsedRuntimeFallback,

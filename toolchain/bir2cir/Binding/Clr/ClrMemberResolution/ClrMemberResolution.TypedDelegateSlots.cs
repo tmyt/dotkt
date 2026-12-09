@@ -55,7 +55,7 @@ static partial class ClrMemberResolution
         var target = construction.Slot.OrDefault() as TypeNode.Fqn;
         construction.Clear();
         if (target == null || construction.Natural is not TypeNode.Fn natural) return value;
-        var naturalDelegate = BirTypeLowering.DelegateFqnOf(natural);
+        var naturalDelegate = BirTypeLowering.SelectedDelegateCarrier(natural, refs);
         if (naturalDelegate == null) return value;
         // Metadata keeps declaration arrays; native-result publication belongs
         // to the runtime representation, just like the later value-flow pass.
@@ -71,7 +71,7 @@ static partial class ClrMemberResolution
             if (metadataBuild)
             {
                 construction.SetType(target);
-                construction.SetConstructor(BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild: true)));
+                construction.SetConstructor(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild: true));
             }
             return value;
         }
@@ -85,7 +85,7 @@ static partial class ClrMemberResolution
         // Only the constructor binding follows this retarget operation. Target
         // method/Invoke facts already selected for the natural callable stay intact.
         construction.SetType(target);
-        construction.SetConstructor(BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild)));
+        construction.SetConstructor(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild));
         return value;
 
         BirNewClosure Adapt(IBirExpression captured, TypeNode.Fqn slot, DelegateAdapterPlan plan, bool alwaysArguments)
@@ -95,7 +95,7 @@ static partial class ClrMemberResolution
                 ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
                 LocalMethodDefinition = adapter.ClosureInvokeDefinition,
                 Captures = new[] { captured }, FuncType = slot,
-                DelegateCtorRef = BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, slot, metadataBuild)),
+                DelegateCtorRef = DelegateConstructorReference(bindingLocalTypes, refs, slot, metadataBuild),
             };
             if (alwaysArguments || plan.Parameters != null || plan.Arguments.Length != 0)
                 closure.TypeArgs = plan.Arguments.ToArray();
