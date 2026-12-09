@@ -1,9 +1,12 @@
+import kotlin.clr.clrEvent
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import scoped.contract.ImportedTag
 import scoped.constructor.Base
 import scoped.constructor.CovariantSuspendContract
+import scoped.constructor.EventBase
+import scoped.constructor.EventMiddle
 import scoped.constructor.Holder
 import scoped.constructor.Marked
 import scoped.constructor.SuspendBase
@@ -42,12 +45,25 @@ private class CovariantSuspendImplementation : CovariantSuspendContract {
         RefinedSuspendResult("sequence:" + extra.first())
 }
 
+private class EventImplementation : EventMiddle<String>() {
+    override val Changed by clrEvent()
+}
+
 fun main() {
     val exact: Any = Holder<Marked<*>, Marked<*>>(42)
     val default: Any = Holder<Marked<*>, Marked<*>>()
     val forwarded = Relay<Marked<*>, Marked<*>>().create(17)
     check(exact.toString() == "42" && default.toString() == "default")
     check(forwarded.toString() == "17")
+
+    val publisher: EventBase<Int, String> = EventImplementation()
+    var received = ""
+    val subscription = publisher.Changed.subscribe { received += it }
+    publisher.fireFromBase("selected")
+    check(received == "selected")
+    subscription.close()
+    publisher.fireFromBase("unexpected")
+    check(received == "selected")
 
     val implementation = SuspendImplementation()
     val fromInterface: SuspendParent<String> = implementation

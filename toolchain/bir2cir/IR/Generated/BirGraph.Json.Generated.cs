@@ -13528,7 +13528,6 @@ internal static partial class BirGraphJson
         OptionalField<int> field7 = default;
         OptionalField<SourceBoundsSnapshot> field8 = default;
         OptionalField<bool> field9 = default;
-        OptionalField<string> field10 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -13576,10 +13575,6 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 9);
                     field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "referenceMember":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
-                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -13596,7 +13591,6 @@ internal static partial class BirGraphJson
             LocalMethodDefinitionSlot = field7,
             MethodTypeParameterBoundsPre = field8,
             DotktValueReturn = field9,
-            ReferenceMember = field10,
         };
     }
 
