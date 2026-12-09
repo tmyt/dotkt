@@ -19,6 +19,7 @@
               "k": "callStatic",
               "owner": { "t": "fqn", "name": "PhysicalOperandDeclarationKt" },
               "method": "sideEffect",
+              "declarationId": "fixture:physical-operand-declaration-result:sideEffect",
               "sig": [],
               "args": []
             },
@@ -44,6 +45,7 @@
     },
     {
       "name": "sideEffect",
+      "declarationId": "fixture:physical-operand-declaration-result:sideEffect",
       "static": true,
       "params": [],
       "ret": { "t": "fqn", "name": "kotlin.Int" },

@@ -89,11 +89,6 @@ static partial class DeclarationIdentityBinding
         var constrained = new BirConstrainedCall { DeclarationId = id, Sig = Signature(), Prop = "get" };
         var unbound = new BirNewDelegate { DeclarationId = id, Sig = Signature() };
         var bound = new BirNewBoundDelegate { DeclarationId = id, Sig = Signature() };
-        var handler = new TypeNode.Fn(false, Named("void"), Array.Empty<TypeNode>(), Clr: "System.Action");
-        var eventMethod = new BirFunctionDeclaration { DeclarationId = "event", Name = "eventSource", Ret = Named("void"),
-            Params = new[] { new BirParameter { Type = handler } } };
-        var add = new BirEventAdd { DeclarationId = "event" };
-        var remove = new BirEventRemove { DeclarationId = "event" };
         var attributeValue = new BirAttributeLiteral { Type = Named("System.String"), Value = new BirLiteral.TextLiteral("source") };
         var accessor = new BirFunctionDeclaration { Name = "unsafe", UnsafeTargetDeclarationId = id,
             Attrs = new[] { new BirAttribute { Attr = Named("System.Runtime.CompilerServices.UnsafeAccessorAttribute"),
@@ -114,11 +109,11 @@ static partial class DeclarationIdentityBinding
         var semanticFacts = new SourceDeclarationSignatures();
         semanticFacts.Capture(new[] { new BirFileDeclaration { Methods = new[] { semantic } } });
         var owner = new BirClassDefinition { Name = "Owner", Methods = new[] { consumed, slot, cold, alias, absent, semantic } };
-        var expressions = new IBirExpression[] { stat, instance, constrained, unbound, bound, add, remove };
+        var expressions = new IBirExpression[] { stat, instance, constrained, unbound, bound };
         var caller = new BirFunctionDeclaration { Name = "caller", Body = expressions.Select(expression =>
             (IBirStatement)new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }).ToArray() };
-        var root = new BirFileDeclaration { Methods = new[] { selected, eventMethod, accessor, caller }, Types = new IBirTypeDeclaration[] { owner } };
-        var names = new Dictionary<string, string> { [id] = "physicalSelected", ["event"] = "physicalEvent" };
+        var root = new BirFileDeclaration { Methods = new[] { selected, accessor, caller }, Types = new IBirTypeDeclaration[] { owner } };
+        var names = new Dictionary<string, string> { [id] = "physicalSelected" };
         foreach (var method in owner.Methods.Value) names.Add(method.DeclarationId.Value, method.Name.Value);
         var notices = new List<BirFunctionDeclaration>();
         ApplyLocal(new[] { root }, names, new HashSet<string> { "semantic" }, semanticFacts,
@@ -166,9 +161,6 @@ static partial class DeclarationIdentityBinding
                 && signature.Value[0] == Named("System.Object") && signature.Value[1] == Named("System.String")
                 && signature.Value[2] == Named("System.Int32") && parameters.Value[2] is TypeNode.Mod,
                 "selected declaration return/discriminator or partial physical signature rewrite changed");
-        Require(add.Accessor.Value == "physicalEvent" && remove.Accessor.Value == "physicalEvent"
-            && add.Sig.Value[0] == handler && remove.Sig.Value[0] == handler,
-            "event accessor lost its exact selected declaration signature");
 
         var unresolved = new BirCallStatic { DeclarationId = "missing" };
         try

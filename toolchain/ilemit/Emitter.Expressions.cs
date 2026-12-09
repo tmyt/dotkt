@@ -48,7 +48,7 @@ sealed partial class Emitter
                     RejectFieldSlotOnAccessor(e.LocalFieldDefinitionSlot);
                     var ftype = ClrRef(e.OwnerType);
                     var getter = LinkClrMethod(ftype, e.Accessor.Value,
-                        new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: true);
+                        e.MemberRef.OrDefault(), instance: true);
                     if (IsValueType(ftype)) EmitAddr(e.Recv); else EmitExpr(e.Recv);
                     EmitClrDispatch(getter, RequireDispatch(e.Dispatch, ftype, "field"), ftype);
                     var getterReturn = ReturnTypeOf(getter);
@@ -72,7 +72,7 @@ sealed partial class Emitter
                     RejectFieldSlotOnAccessor(e.LocalFieldDefinitionSlot);
                     var stype = ClrRef(e.OwnerType);
                     var setter = LinkClrMethod(stype, e.Accessor.Value,
-                        new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: true);
+                        e.MemberRef.OrDefault(), instance: true);
                     if (IsValueType(stype)) EmitAddr(e.Recv); else EmitExpr(e.Recv);
                     EmitStoreCoerced(e.Value, SetterValueType(setter));
                     EmitClrDispatch(setter, RequireDispatch(e.Dispatch, stype, "setFieldExpr"), stype);
@@ -626,7 +626,7 @@ sealed partial class Emitter
                 // the UNIQUE instance target (0 = hard ABI error, >1 = malformed), never a name-only first-pick.
                 var ft = MapType(e.FuncType);
                 var type = ClrRef(e.ClrType);
-                var mi = LinkClrMethod(type, e.Method, new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: true);
+                var mi = LinkClrMethod(type, e.Method, e.MemberRef.OrDefault(), instance: true);
                 if (e.TypeArgs.IsPresent &&
                     e.TypeArgs.Value.Length > 0 && mi.IsGenericMethodDefinition)
                     mi = ConstructedMethod(mi,
@@ -644,7 +644,7 @@ sealed partial class Emitter
             {
                 var ft = MapType(e.FuncType);
                 var type = ClrRef(e.ClrType);
-                var mi = LinkClrMethod(type, e.Method, new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: false);
+                var mi = LinkClrMethod(type, e.Method, e.MemberRef.OrDefault(), instance: false);
                 if (e.TypeArgs.IsPresent &&
                     e.TypeArgs.Value.Length > 0 && mi.IsGenericMethodDefinition)
                     mi = ConstructedMethod(mi,
@@ -691,8 +691,8 @@ sealed partial class Emitter
             case CirNativeInstance e: return EmitClrCall(e);
             case CirPropertyGet e: return EmitClrPropGet(e);
             case CirPropertySet e: return EmitClrPropSet(e);
-            case CirEventAdd e: return EmitClrEvent(e.Type, e.Static, e.Accessor, new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), e.Dispatch, e.Recv, e.HandlerExact, e.Handler, add: true);
-            case CirEventRemove e: return EmitClrEvent(e.Type, e.Static, e.Accessor, new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), e.Dispatch, e.Recv, e.HandlerExact, e.Handler, add: false);
+            case CirEventAdd e: return EmitClrEvent(e.Type, e.Static, e.Accessor, e.MemberRef.OrDefault(), e.Dispatch, e.Recv, e.HandlerExact, e.Handler, add: true);
+            case CirEventRemove e: return EmitClrEvent(e.Type, e.Static, e.Accessor, e.MemberRef.OrDefault(), e.Dispatch, e.Recv, e.HandlerExact, e.Handler, add: false);
             case CirByRefOf e:
             {
                 // The live managed pointer behind `byref(...)` in a `var x by` delegate: keep a ref return's pointer

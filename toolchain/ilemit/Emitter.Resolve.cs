@@ -37,128 +37,6 @@ sealed partial class Emitter
         return AnchorField(ConstructedType(selected.Owner.TB, mapped), field);
     }
 
-    // Link an emitted method with its stated owner application. The return
-    // type is substituted into that application for operand emission.
-    // member-lookup-residual: explicit CLR local accessor linkage only, pending exact operand slots.
-    MethodInfo LinkLocalMethod(DotKt.Bir.TypeNode owner, string name, out Type retType,
-        DotKt.Bir.TypeNode[] sig = null, int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
-    {
-        if (owner is not DotKt.Bir.TypeNode.Fqn local || EmittedMemberOwner(local) == null)
-            throw new InvalidOperationException(
-                $"ilemit: referenced call {DotKt.Bir.TypeNode.ToJson(owner)}.{name} requires its own resolved memberRef");
-        var (open, constructed) = ParseOwnerT(local);
-        // A method DECLARED on a locally-emitted constructed generic owner is keyed in MethodsBySig with the OPEN
-        // owner's type variables (`set(!T)`), while the already-resolved call descriptor is expressed in the
-        // constructed frame (`Owner<string>.set(string)`). Link that exact descriptor after substituting the owner's
-        // arguments. This is token construction, not overload resolution: owner, name, arity, and parameter vector
-        // are all CIR facts, and a non-unique match is refused.
-        // member-lookup-residual: constructed CLR local accessor linkage.
-        var mb = constructed != null
-            ? FindDeclaredMethodOnConstructedOwner(open, constructed, name, sig, methodArity, declarationReturn)
-            : null;
-        // member-lookup-residual: open CLR local accessor linkage.
-        mb ??= FindMethod(open, name, sig, methodArity, declarationReturn);
-        if (constructed == null)
-        {
-            retType = mb.ReturnType;
-            // A NON-generic subclass (`class Sub : Base<Int>`, `class C : Seg<C>`) calling a method INHERITED from a
-            // GENERIC base: FindMethod walked the base chain and returned the OPEN `Base`1::m` MethodBuilder, whose bare
-            // operand is "not fully instantiated" at the call site (the #84 I generic-base fault). Anchor it onto the
-            // owner's CONSTRUCTED base instantiation (`Base<Int>` / `Seg<C>`, set as the owner TypeBuilder's parent),
-            // walking the base chain via AnchorInheritedOnBase — the same re-anchoring the constructed-owner path does.
-            if (mb.DeclaringType is { IsGenericTypeDefinition: true }
-                && _types.TryGetValue(open, out var oti) && oti.TB is { } ownerTb
-                && !ReferenceEquals(mb.DeclaringType, ownerTb)
-                && AnchorInheritedOnBase(ownerTb, mb, out var brt) is { } anchored)
-            { retType = brt; return anchored; }
-            return mb;
-        }
-        // The owner constructed with its OWN class type parameters (`RingBuffer<T>` referenced from inside
-        // RingBuffer<T>) is the self instantiation. A call must reference the method on that self-instantiation
-        // (`C<!0>::m`), NOT the open type def (`C`1::m`) — including a GENERIC method. ApplyTypeArgs now applies the
-        // method MethodSpec to this anchored handle, preserving both instantiations exactly as CIR specifies.
-        if (IsSelfInstantiation(constructed))
-        {
-            retType = mb.ReturnType;
-            // TypeBuilder.GetMethod requires `mb` declared on `constructed`'s OWN generic def. An INHERITED self-call
-            // (mb on a generic base, `class D<T> : Base<T>` — `this.show()`) throws; anchor it onto the CONSTRUCTED
-            // base instantiation (`Base<!T>`), not the open def (`Base``1::m` is "not fully instantiated").
-            try { return AnchorMethod(constructed, mb); }
-            catch (ArgumentException) { return AnchorInheritedOnBase(constructed, mb, out retType) ?? mb; }
-        }
-        retType = Subst(mb.ReturnType, constructed.GetGenericArguments());
-        // An INHERITED method on a NON-self constructed generic (mb declared on a base/interface, not on `constructed`'s
-        // own generic def — `D<int> : Base<int>`.get_x, or AbstractMutableCollection<E>'s inherited iterator()) throws the
-        // same "method must be declared on the generic type definition" as the self case -> anchor onto the constructed
-        // base instantiation (`Base<int>`); only fall back to the open MethodBuilder when no such base exists (interface).
-        try { return AnchorMethod(constructed, mb); }
-        catch (ArgumentException) { return AnchorInheritedOnBase(constructed, mb, out retType) ?? mb; }
-    }
-
-    // member-lookup-residual: CLR local accessor link on a constructed owner only.
-    MethodInfo FindDeclaredMethodOnConstructedOwner(string open, Type constructed, string name,
-        DotKt.Bir.TypeNode[] sig, int methodArity, DotKt.Bir.TypeNode declarationReturn)
-    {
-        if (sig == null || !_types.TryGetValue(open, out var ti)) return null;
-        // `sig` is first and foremost the selected MethodDef's declaration signature. Link that exact key before
-        // interpreting anything in the caller's generic frame: `C<T>.m(!0)` and `<U> caller(C<U>)` legitimately put
-        // callee `!0` beside caller `!!0`, and mapping the former through ResolveTv is cross-frame guessing.
-        if (ti.MethodsBySig.TryGetValue(DefinitionSigKey(name, methodArity, sig, declarationReturn), out var exact)) return exact;
-        // Some hierarchy/representation lowerings carry the already-substituted descriptor instead. Only that form is
-        // expressed in the caller frame and needs mapping before comparing it with the declaration on this owner.
-        var wanted = sig.Select(MapType).ToArray();
-        var ownerArgs = constructed.GetGenericArguments();
-        // member-lookup-residual: local axis — lookup in the MethodBuilder table of the assembly being emitted.
-        var candidates = ti.MethodsBySig
-            .Where(entry => entry.Key.Name == name && entry.Key.GenericArity == methodArity)
-            .Select(entry => entry.Value)
-            .Distinct()
-            .Where(method => MatchesDeclarationReturn(ti, method, declarationReturn)
-                && _mparams.TryGetValue(method, out var declared)
-                && declared.Length == wanted.Length
-                // Compare the declaration after applying this owner's type arguments through the whole
-                // parameter shape. `Subst` only handles a bare top-level parameter and therefore misses an
-                // exact descriptor such as Slot<List<T>> when Slot's declaration is Slot<U>. The owner-slot
-                // substitution returns a replacement argument as-is (it does not recursively substitute the
-                // caller's own T inside List<T>), which is precisely the single substitution frame required here.
-                && declared.Select(parameter => SubstituteIfaceArgs(parameter, ownerArgs))
-                    .Zip(wanted, SlotParamMatches).All(match => match))
-            .ToArray();
-        return candidates.Length == 1 ? candidates[0] : null;
-    }
-
-    // `mb` is INHERITED — declared on a generic BASE class, not on `constructed`'s own generic def. A call must
-    // reference it on the constructed base instantiation (`class D<T> : Base<T>()` -> `Base<!T>::m`, or `D<int>` ->
-    // `Base<int>::m`), NOT the open `Base<>` (a bare `Base``1::m` operand is "not fully instantiated" -> the JIT
-    // raises InvalidProgram / "not fully instantiated"). Walk the constructed receiver's base-CLASS chain for the
-    // instantiation whose generic def is mb's declaring type, then anchor via TypeBuilder.GetMethod. Returns null
-    // when the declaring type is an INTERFACE (not on the class chain) — the caller keeps the open MethodBuilder.
-    MethodInfo AnchorInheritedOnBase(Type constructed, MethodInfo mb, out Type retType)
-    {
-        retType = mb.ReturnType;
-        var targetDef = mb.DeclaringType;
-        for (var bt = constructed.BaseType; bt != null; bt = bt.BaseType)
-            if (bt.IsGenericType && !bt.IsGenericTypeDefinition && ReferenceEquals(bt.GetGenericTypeDefinition(), targetDef))
-            {
-                try { var anchored = AnchorMethod(bt, mb); retType = Subst(mb.ReturnType, bt.GetGenericArguments()); return anchored; }
-                catch (ArgumentException) { return null; }
-            }
-        return null;
-    }
-
-    // True when `constructed` is a generic type instantiated with exactly its own open definition's type parameters
-    // (in order) — i.e. `C<T0,T1,…>` referenced from within C, which is the same as the open type in emitted IL.
-    static bool IsSelfInstantiation(Type constructed)
-    {
-        if (!constructed.IsGenericType || constructed.IsGenericTypeDefinition) return false;
-        if (constructed.GetGenericTypeDefinition() is not TypeBuilder def) return false;
-        var args = constructed.GetGenericArguments();
-        var pars = def.GetGenericArguments();
-        if (args.Length != pars.Length) return false;
-        for (int i = 0; i < args.Length; i++) if (!ReferenceEquals(args[i], pars[i])) return false;
-        return true;
-    }
-
     // A BCL constructed generic (List<T>, HashSet<T>, Dictionary<K,V>) whose type argument is an EMITTED type
     // (a TypeBuilderInstantiation) refuses reflection — `GetConstructor`/`GetMethod` throw "does not support
     // resolving members" (feedback item 12). Re-anchor the OPEN definition's member onto the constructed type via
@@ -455,17 +333,7 @@ sealed partial class Emitter
         return m;
     }
 
-    // Partial call-side alias: NAME + METHOD generic arity + parameter vector. Return-distinct declarations cannot
-    // share this alias; AddMethodAlias removes ambiguous entries. `m` is a method DEF, whose arity comes from typeParams;
-    // a call's arity comes from its resolved typeArgs. Param types are STRUCTURED Type nodes rendered to the canonical
-    // internal hash spelling below. No type travels as a string on the wire (#48).
-    MethodSigKey SigKey(string name, CirMethod methodDef) =>
-        SigKey(name, DeclaredMethodArity(methodDef),
-            methodDef.Params.Select(p => p.Type));
-
-    // A MethodDef's own identity retains the exact generic-parameter scope and position. The more permissive SigKey
-    // above remains a call/constructed-owner alias until #395 transports frontend-selected call identities; it must
-    // not be used to store or retrieve a particular declaration body.
+    // A MethodDef's signature retains exact generic-parameter scope and position.
     MethodSigKey DefinitionSigKey(string name, CirMethod methodDef) =>
         DefinitionSigKey(name, DeclaredMethodArity(methodDef),
             methodDef.Params.Select(p => p.Type), methodDef.Ret);
@@ -475,44 +343,12 @@ sealed partial class Emitter
         new(name, methodArity, string.Join("|", sig.Select(DefinitionSigCanon)),
             returnType == null ? null : DefinitionSigCanon(returnType));
 
-    MethodSigKey SigKey(string name, int methodArity, IEnumerable<DotKt.Bir.TypeNode> sig) =>
-        new(name, methodArity, string.Join("|", sig.Select(SigCanon)));
-
     static int DeclaredMethodArity(CirMethod methodDef) => methodDef.TypeParams.OrEmpty().Length;
 
     static string PhysicalMethodName(CirMethod methodDef) => methodDef.Name;
 
     static DotKt.Bir.TypeNode[] MethodTypeArguments(DotKt.Cir.OptionalField<DotKt.Bir.TypeNode[]> arguments)
         => arguments.IsPresent ? arguments.Value : [];
-
-    // The call node's `sig` — a STRUCTURED TypeNode array (#37 m3b) — read into TypeNode[] for the structural overload
-    // match (`Matches`) and the canonical `SigKey`. Null when the node carries no `sig` array; empty array for a nullary
-    // sig (`sig.Length == 0` -> argc 0 convention).
-    static DotKt.Bir.TypeNode[] CallSignature(DotKt.Cir.OptionalField<DotKt.Bir.TypeNode[]> declaration,
-        DotKt.Cir.OptionalField<DotKt.Bir.TypeNode[]> useSite)
-        => declaration.IsPresent ? declaration.OrDefault() : useSite.OrDefault();
-
-    // The CANONICAL call/substitution-key encoding of a Type node. A type variable is a wildcard here so a call in a
-    // constructed owner frame can reach an open declaration alias. DefinitionSigCanon is the distinct MethodDef key.
-    string SigCanon(DotKt.Bir.TypeNode t) => t switch
-    {
-        DotKt.Bir.TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + SigCanon(m.M) + ":" + SigCanon(m.Of),
-        DotKt.Bir.TypeNode.Fqn f => f.Args == null ? SigFqn(f.Name) : SigFqn(f.Name) + "[" + string.Join(",", f.Args.Select(SigCanon)) + "]",
-        DotKt.Bir.TypeNode.Tv => "gp:T",
-        DotKt.Bir.TypeNode.Fn fn => (fn.Suspend ? "sfunc:" : "func:") + SigCanon(fn.Ret) + ":" + string.Join(",", fn.DelegateParams.Select(SigCanon)),
-        DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, SigCanon),
-        DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + SigCanon(pointer.Of),
-        // Reference nullability is metadata-only and not part of ECMA-335 member identity. Value nullability is the
-        // physical `System.Nullable<T>` type and therefore must remain in the key: `Compare(Int?, Int?)` and the
-        // synthesized `Compare(Int, Int)` interface bridge are real overloads, not duplicate declarations.
-        DotKt.Bir.TypeNode.Nullable n => IsSignatureValueType(n.Of)
-            ? "nullable[" + SigCanon(n.Of) + "]"
-            : SigCanon(n.Of),
-        DotKt.Bir.TypeNode.Oblivious o => SigCanon(o.Of),
-        DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + SigCanon(a.Elem),
-        DotKt.Bir.TypeNode.ByRef b => "byref:" + SigCanon(b.Of),
-        _ => "object",
-    };
 
     string DefinitionSigCanon(DotKt.Bir.TypeNode t) => DefinitionSigCanon(t, SignatureTypeDefinition);
 
@@ -571,13 +407,6 @@ sealed partial class Emitter
         ? IsValueType(SignatureTypeDefinition(f))
         : IsValueType(MapType(type));
 
-    static string SigFqn(string name) => name switch
-    {
-        "object" or "kotlin.Any" => "System.Object",
-        "string" or "kotlin.String" => "System.String",
-        _ => name,
-    };
-
     // Substitute a type-scope type variable `Tv{type,i}` -> `args[i]` (the interface's instantiation), recursively.
     // Used to re-anchor an interface method's declared type (which names the INTERFACE's own params) to the
     // implementer's concrete args. A method-scope tv / an out-of-range index is left as-is.
@@ -601,47 +430,6 @@ sealed partial class Emitter
         },
         _ => t,
     };
-
-    // member-lookup-residual: CLR local accessor link on an open owner only.
-    MethodInfo FindMethod(string typeName, string name, DotKt.Bir.TypeNode[] sig = null, int methodArity = 0,
-        DotKt.Bir.TypeNode declarationReturn = null)
-    {
-        if (sig == null)
-            throw new InvalidOperationException($"ilemit: method call {typeName}.{name} is missing its resolved `sig` descriptor");
-        var seenIfaces = new HashSet<TypeInfo>();
-        MethodInfo FindInInterfaces(TypeInfo ti)
-        {
-            if (ti?.TypeDeclaration is not { } declaration) return null;
-            foreach (var i in declaration.Interfaces.OrEmpty())
-            {
-                if (i is not DotKt.Bir.TypeNode.Fqn iF || EmittedMemberOwner(iF) is not { } iti
-                    || !seenIfaces.Add(iti)) continue;
-                if (sig != null && iti.MethodsBySig.TryGetValue(
-                        DefinitionSigKey(name, methodArity, sig, declarationReturn), out var exact)) return exact;
-                if (sig != null && iti.MethodsBySig.TryGetValue(SigKey(name, methodArity, sig), out var ms)
-                    && MatchesDeclarationReturn(iti, ms, declarationReturn)) return ms;
-                var inherited = FindInInterfaces(iti);
-                if (inherited != null) return inherited;
-            }
-            return null;
-        }
-        // Local tokens may walk only emitted declarations. Inherited external
-        // slots need the same per-use MemberRef as directly referenced slots.
-        for (var ti = _types[typeName]; ti != null; ti =
-                 EmittedMemberOwner(ti.BaseFqn))
-        {
-            if (sig != null && ti.MethodsBySig.TryGetValue(
-                    DefinitionSigKey(name, methodArity, sig, declarationReturn), out var exact)) return exact;
-            if (sig != null && ti.MethodsBySig.TryGetValue(SigKey(name, methodArity, sig), out var ms)
-                && MatchesDeclarationReturn(ti, ms, declarationReturn)) return ms;
-            var im = FindInInterfaces(ti);
-            if (im != null) return im;
-        }
-        throw new NotSupportedException($"ilemit: no local declaration for {typeName}.{name}; an external target requires its own resolved memberRef");
-    }
-
-    bool MatchesDeclarationReturn(TypeInfo owner, MethodBuilder method, DotKt.Bir.TypeNode declarationReturn) =>
-        declarationReturn == null || owner.MethodDeclarationReturns[method] == DefinitionSigCanon(declarationReturn);
 
     // The `(object, IntPtr)` delegate constructor. For a delegate type instantiated with a user TypeBuilder
     // (e.g. `Func<int, Point>` where Point is still being emitted), plain reflection `GetConstructor` throws

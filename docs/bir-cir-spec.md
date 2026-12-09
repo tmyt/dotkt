@@ -985,16 +985,14 @@ value. Only an explicit location, such as a supported live-ref delegate read, re
 For a declaration-identity-bound local call or delegate target, bir2cir carries `calleeRet`, the selected
 MethodDef's lowered return type in its declaration generic frame. It is not the expression's substituted result
 type. `calleeParams`, when present, likewise states the exact MethodDef parameter vector, including custom
-modifiers, in the declaration generic frame. `sig` continues to describe the call's value slots; it is the linkage
-vector only when no separate `calleeParams` is necessary. ilemit uses the stated linkage vector together with
-owner, name, generic arity, and `calleeRet` to link the exact local declaration.
-Parameter-only lookup aliases must not select a declaration when multiple return-distinct methods share them.
-For `clrEventAdd`/`clrEventRemove`, `localAccessor:true` is the same-unit discriminator and is mutually exclusive
-with `memberRef`; it carries the emitted `accessorOwner`, exact accessor `sig`, `delegateType`, accessor name, and
-dispatch decision. This is scalar MethodDef linkage, not permission for ilemit to search an inherited event by name.
-Every emitted event accessor call also carries `handlerExact:true`: bir2cir has already materialized the handler as
-the accessor's nominal delegate and reuses that same object for add/remove. ilemit must not infer or rebuild a
-conversion from the handler's shape.
+modifiers, in the declaration generic frame. The signature describes the selected
+method; the local operand links by `localMethodDefinitionSlot`, not by a
+name or signature lookup.
+Local event subscriptions call the EventDef's selected add/remove MethodDef
+through the ordinary call path. `clrEventAdd`/`clrEventRemove` are foreign
+event operations and carry an exact `memberRef` and selected dispatch.
+They carry `handlerExact:true`: bir2cir has materialized the handler as the
+accessor's nominal delegate and reuses that same object for add/remove.
 
 A BIR event-member read retains `memberVisibility:"private"|"protected"|"internal"` when its source declaration
 is restricted, including when an inline/default carrier moves the read to another assembly. Callback

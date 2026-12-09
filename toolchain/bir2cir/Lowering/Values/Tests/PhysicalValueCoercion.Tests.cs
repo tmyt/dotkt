@@ -9,6 +9,14 @@ static partial class PhysicalValueCoercion
     {
         NumericOperandsSelfTest();
         NativeLocalAllocationSelfTest();
+        static void BindResults(BirFileDeclaration file, int caller, params int[] selected)
+        {
+            var calls = new List<BirCallStatic>();
+            file.Methods.Value[caller].Visit(node => { if (node is BirCallStatic call) calls.Add(call); });
+            if (calls.Count != selected.Length) throw new InvalidOperationException("Test lost a selected call");
+            for (var i = 0; i < selected.Length; i++)
+                calls[i].LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(file.Methods.Value[selected[i]]);
+        }
         var root = JsonNode.Parse("""
         {"fileClass":"ValueEdges","methods":[
           {"name":"nativeSlot","typeParams":[{"name":"T"}],"params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
@@ -115,7 +123,10 @@ static partial class PhysicalValueCoercion
                   "declaringType":{"t":"fqn","name":"NativeOwner"},"name":"get_Value",
                   "returnType":{"t":"fqn","name":"NativeView"},"parameterTypes":[]}}}]}]}
           """).AsObject();
-        ApplyFixtureForSelfTest(new JsonNode[] { opaqueResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false);
+        opaqueResults["methods"].AsArray().Add(opaqueResults["methods"][0].DeepClone());
+        opaqueResults["methods"][3]["ret"] = TypeJson.Fqn("System.String");
+        ApplyFixtureForSelfTest(new JsonNode[] { opaqueResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false,
+            bind: file => BindResults(file, 2, 0, 1));
         var opaqueEdges = opaqueResults["methods"][2]["body"].AsArray();
         foreach (var (edge, expected) in opaqueEdges.Select((edge, index) => (edge,
                      index == 1 ? "System.Object" : "NativeView")))
@@ -130,7 +141,8 @@ static partial class PhysicalValueCoercion
                 {"k":"callStatic","owner":{"t":"fqn","name":"GenericResults"},"method":"read",
                  "typeArgs":[{"t":"tv","scope":"method","i":0}],"sig":[],"args":[],"ret":{"t":"fqn","name":"object"}}}]}]}
           """).AsObject();
-        ApplyFixtureForSelfTest(new JsonNode[] { genericResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false);
+        ApplyFixtureForSelfTest(new JsonNode[] { genericResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false,
+            bind: file => BindResults(file, 1, 0));
         var genericBox = genericResults["methods"][1]["body"][0]["init"];
         if (Str(genericBox["k"]) != "cast"
             || TypeJson.Read(genericBox["type"]) != new TypeNode.Fqn("object")
@@ -153,7 +165,7 @@ static partial class PhysicalValueCoercion
                 ["type"] = TypeJson.Write(type), ["init"] = ReadAs(type) });
         valueBody.Add(new JsonObject { ["k"] = "exprStmt", ["expr"] = ReadAs(integer) });
         ApplyFixtureForSelfTest(new JsonNode[] { valueResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"),
-            type => type.Name == "System.Int32");
+            type => type.Name == "System.Int32", bind: file => BindResults(file, 1, 0, 0, 0, 0));
         valueBody = valueResults["methods"][1]["body"].AsArray();
         foreach (var position in new[] { 0, 1 })
             if (Str(valueBody[position]["init"]["k"]) != "cast"
@@ -167,7 +179,8 @@ static partial class PhysicalValueCoercion
             isExistentialOwner: owner => owner.Name is "Carrier" or "DerivedCarrier",
             isNativeReference: owner => owner.Name == "System.Collections.Generic.IReadOnlyList",
             referencedCarrier: (target, source) => target.Name == "ReferencedOwner" && source.Name == "Carrier",
-            localCarriers: new Dictionary<string, string> { ["GenericOwner"] = "Carrier" });
+            localCarriers: new Dictionary<string, string> { ["GenericOwner"] = "Carrier" },
+            bind: file => BindResults(file, 1, 0));
         JsonObject Method(string name) => root["methods"].AsArray().OfType<JsonObject>().Single(method => Str(method["name"]) == name);
         carrierView = Method("carrierView");
         exactLocalView = Method("exactLocalView");
@@ -230,9 +243,10 @@ static partial class PhysicalValueCoercion
         ValueTypeOracle isValue, bool referenceBuild = false, Func<TypeNode.Fqn, bool> isReferenceOwner = null,
         Func<TypeNode.Fqn, bool> isExistentialOwner = null, Func<TypeNode.Fqn, bool> isNativeReference = null,
         Func<TypeNode.Fqn, TypeNode.Fqn, bool> referencedCarrier = null, ReferenceMetadataIndex references = null,
-        IReadOnlyDictionary<string, string> localCarriers = null)
+        IReadOnlyDictionary<string, string> localCarriers = null, Action<BirFileDeclaration> bind = null)
     {
         var owning = roots.Select(BirGraphDom.ReadBirFileDeclaration).ToArray();
+        if (bind != null) foreach (var file in owning) bind(file);
         TypedPhysicalValueCoercion.ApplyAll(null, new PhysicalDelegateDeclarations(), localCarriers, owning, () => BirGraphDom.ReadBirExpression(unitValue()),
             isValue, referenceBuild, isReferenceOwner, isExistentialOwner, isNativeReference, referencedCarrier, references);
         for (var index = 0; index < roots.Count; index++)

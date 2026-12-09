@@ -1373,7 +1373,6 @@ internal static class BirGraphDom
                 case "member": break;
                 case "accessor": break;
                 case "dispatch": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -1407,7 +1406,6 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -1487,7 +1485,6 @@ internal static class BirGraphDom
                 case "member": break;
                 case "accessor": break;
                 case "dispatch": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "type": break;
                 case "sig": break;
@@ -1515,7 +1512,6 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -4309,7 +4305,6 @@ internal static class BirGraphDom
                 case "member": break;
                 case "accessor": break;
                 case "dispatch": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "type": break;
                 case "sig": break;
@@ -4336,7 +4331,6 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5208,7 +5202,6 @@ internal static class BirGraphDom
                 case "handler": break;
                 case "handlerExact": break;
                 case "memberRef": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -5231,7 +5224,6 @@ internal static class BirGraphDom
             Handler = Field<IBirExpression>(fields, "handler", value => ReadBirExpression(value!)),
             HandlerExact = Field<bool>(fields, "handlerExact", value => value!.GetValue<bool>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5260,7 +5252,6 @@ internal static class BirGraphDom
                 case "handler": break;
                 case "handlerExact": break;
                 case "memberRef": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -5283,7 +5274,6 @@ internal static class BirGraphDom
             Handler = Field<IBirExpression>(fields, "handler", value => ReadBirExpression(value!)),
             HandlerExact = Field<bool>(fields, "handlerExact", value => value!.GetValue<bool>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5312,7 +5302,6 @@ internal static class BirGraphDom
                 case "memberRef": break;
                 case "ret": break;
                 case "typeArgs": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -5342,7 +5331,6 @@ internal static class BirGraphDom
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5376,7 +5364,6 @@ internal static class BirGraphDom
                 case "memberRef": break;
                 case "ret": break;
                 case "typeArgs": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -5402,7 +5389,6 @@ internal static class BirGraphDom
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5436,7 +5422,6 @@ internal static class BirGraphDom
                 case "recv": break;
                 case "memberRef": break;
                 case "volatile": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -5466,7 +5451,6 @@ internal static class BirGraphDom
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5503,7 +5487,6 @@ internal static class BirGraphDom
                 case "value": break;
                 case "memberRef": break;
                 case "volatile": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
@@ -5533,7 +5516,6 @@ internal static class BirGraphDom
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5612,7 +5594,6 @@ internal static class BirGraphDom
                 case "typeArgs": break;
                 case "delegateCtorRef": break;
                 case "memberRef": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "type": break;
                 case "sig": break;
@@ -5634,7 +5615,6 @@ internal static class BirGraphDom
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5660,7 +5640,6 @@ internal static class BirGraphDom
                 case "typeArgs": break;
                 case "delegateCtorRef": break;
                 case "memberRef": break;
-                case "localAccessor": break;
                 case "accessorOwner": break;
                 case "type": break;
                 case "sig": break;
@@ -5680,7 +5659,6 @@ internal static class BirGraphDom
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
-            LocalAccessor = Field<bool>(fields, "localAccessor", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),

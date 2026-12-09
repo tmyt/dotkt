@@ -135,14 +135,13 @@ static partial class ClrMemberResolution
                 && add.Handler.Value is BirCast addCast && ReferenceEquals(addCast.E.Value, handler)
                 && remove.Handler.Value is BirCast removeCast && ReferenceEquals(removeCast.E.Value, handler)
                 && ReferenceEquals(add.Recv.Value, receiver), "event accessor, foreign void or actual handler MOVE changed");
-            var localEvent = new BirEventAdd { LocalAccessor = true, Type = new TypeNode.Tv("method", 0),
-                DelegateType = handler.Sty, Accessor = "localAdd", AccessorOwner = Type("LocalOwner"), Dispatch = "constrained", Handler = handler };
-            Resolve(localEvent);
-            Need(ReferenceEquals(localEvent.Handler.Value, handler) && !localEvent.MemberRef.IsPresent,
-                "already-bound local constrained event was re-resolved");
-            Reject(() => Resolve(new BirEventAdd { LocalAccessor = true }));
             localTypes.Add("System.AppDomain");
             Reject(() => Resolve(new BirEventAdd { Type = appDomain, Event = "AssemblyLoad" }));
+            var sameName = new BirEventAdd { Type = appDomain with { Assembly = add.MemberRef.Value.Assembly.Value },
+                Event = "AssemblyLoad", Handler = handler, Recv = receiver };
+            Resolve(sameName);
+            Need(sameName.MemberRef.Value.StructurallyEquals(add.MemberRef.Value),
+                "a local namesake must not shadow an already scoped event accessor");
             localTypes.Clear();
 
             var implementation = new BirFunctionDeclaration { Name = "implementationName", PendingOverrideOwner = Type("System.Exception"),

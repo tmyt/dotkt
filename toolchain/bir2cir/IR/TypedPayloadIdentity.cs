@@ -102,12 +102,6 @@ static partial class LexicalDeclarationIds
                         value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: false); break;
                     case BirOverride value when value.DeclarationId.HasValue && Local(value.Owner.OrDefault()):
                         value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: false); break;
-                    case BirEventAdd value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
-                        && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()):
-                        value.DeclarationId = Rename(value.DeclarationId.Value, value.Static.OrDefault()); break;
-                    case BirEventRemove value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
-                        && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()):
-                        value.DeclarationId = Rename(value.DeclarationId.Value, value.Static.OrDefault()); break;
                     case BirPropertyGet value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
                         && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()):
                         value.DeclarationId = Rename(value.DeclarationId.Value, value.Static.OrDefault()); break;

@@ -155,7 +155,6 @@ static partial class CirDeclarationProjection
             typeof(object).Assembly.Location, typeof(System.Numerics.Vector3).Assembly.Location,
         }.Distinct().ToArray());
         foreach (var add in new[] { false, true })
-        foreach (var local in new[] { false, true })
         {
             var accessor = add ? "add_ProcessExit" : "remove_ProcessExit";
             var receiver = new BirLocal { Name = "receiver" };
@@ -163,25 +162,9 @@ static partial class CirDeclarationProjection
             BirGraphValue typedOperation = add ? new BirEventAdd {
                 Type = new TypeNode.Fqn("System.AppDomain"), Event = "ProcessExit", Static = false,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Handler = OptionalField<IBirExpression>.Of(handler), HandlerExact = true,
-                LocalAccessor = local ? OptionalField<bool>.Of(true) : default,
-                Accessor = local ? OptionalField<string>.Of(accessor) : default,
-                AccessorOwner = local ? OptionalField<TypeNode>.Of(new TypeNode.Fqn("LocalOwner")) : default,
-                DelegateType = local ? OptionalField<TypeNode>.Of(new TypeNode.Fqn("System.EventHandler")) : default,
-                Sig = local ? OptionalField<TypeNode[]>.Of(new TypeNode[] { new TypeNode.Fqn("System.EventHandler") }) : default,
-                Dispatch = local ? OptionalField<string>.Of("callvirt") : default,
-                DeclarationId = local ? OptionalField<string>.Of("selected-event-accessor") : default,
-                MemberVisibility = local ? OptionalField<string>.Of("public") : default,
             } : new BirEventRemove {
                 Type = new TypeNode.Fqn("System.AppDomain"), Event = "ProcessExit", Static = false,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Handler = OptionalField<IBirExpression>.Of(handler), HandlerExact = true,
-                LocalAccessor = local ? OptionalField<bool>.Of(true) : default,
-                Accessor = local ? OptionalField<string>.Of(accessor) : default,
-                AccessorOwner = local ? OptionalField<TypeNode>.Of(new TypeNode.Fqn("LocalOwner")) : default,
-                DelegateType = local ? OptionalField<TypeNode>.Of(new TypeNode.Fqn("System.EventHandler")) : default,
-                Sig = local ? OptionalField<TypeNode[]>.Of(new TypeNode[] { new TypeNode.Fqn("System.EventHandler") }) : default,
-                Dispatch = local ? OptionalField<string>.Of("callvirt") : default,
-                DeclarationId = local ? OptionalField<string>.Of("selected-event-accessor") : default,
-                MemberVisibility = local ? OptionalField<string>.Of("public") : default,
             };
             ClrMemberResolution.Apply(typedOperation, interopReferences, new HashSet<string>());
             ForeignNullableGenericCrossing.Check(typedOperation, "event-boundary");
@@ -189,10 +172,9 @@ static partial class CirDeclarationProjection
             using var physicalEvent = JsonDocument.Parse(JsonSerializer.Serialize(projectedEvent, AttributeJson.Options));
             var value = physicalEvent.RootElement;
             if (value.GetProperty("accessor").GetString() != accessor
-                || value.GetProperty("dispatch").GetString() != (local ? "callvirt" : "call")
+                || value.GetProperty("dispatch").GetString() != "call"
                 || value.GetProperty("handlerExact").GetBoolean() != true
-                || (local ? value.GetProperty("sig").GetArrayLength() != 1
-                    : value.GetProperty("memberRef").GetProperty("name").GetString() != accessor))
+                || value.GetProperty("memberRef").GetProperty("name").GetString() != accessor)
                 throw new InvalidOperationException("Event projection lost its exact physical accessor or handler");
             foreach (var fact in new[] { "event", "delegateType", DeclarationIdentityBinding.Key, "memberVisibility" })
                 if (value.TryGetProperty(fact, out _))

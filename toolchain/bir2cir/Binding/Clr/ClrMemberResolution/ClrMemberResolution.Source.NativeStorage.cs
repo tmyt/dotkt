@@ -123,16 +123,6 @@ static partial class ClrMemberResolution
         if (value is BirGraphValue expression) MarkDelegateSlot(expression, slot, bindingReferences, bindingLocalTypes);
     }
 
-    static bool NativeLocalEvent(bool local, TypeNode delegateType, string accessor, TypeNode owner, string dispatch)
-    {
-        if (!local) return false;
-        if (delegateType == null)
-            throw new InvalidOperationException("bir2cir: local clrEvent is missing its bound delegate declaration");
-        if (accessor == null || owner == null || dispatch == null)
-            throw new InvalidOperationException("bir2cir: local clrEvent is missing its bound accessor identity");
-        return true;
-    }
-
     static BirCast NativeEventHandler(OptionalField<IBirExpression> handler, TypeNode target)
         // The selected accessor owns the stack view, not the delegate value's
         // identity. MOVE the actual operand under the new checked view.
@@ -140,8 +130,6 @@ static partial class ClrMemberResolution
 
     static void ResolveNativeEventSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventAdd node)
     {
-        if (NativeLocalEvent(node.LocalAccessor.OrDefault(), node.DelegateType.OrDefault(), node.Accessor.OrDefault(),
-            node.AccessorOwner.OrDefault(), node.Dispatch.OrDefault())) return;
         var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(), node.Static.OrDefault(), true);
         node.Type = selected.Owner; node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
@@ -152,8 +140,6 @@ static partial class ClrMemberResolution
 
     static void ResolveNativeEventSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventRemove node)
     {
-        if (NativeLocalEvent(node.LocalAccessor.OrDefault(), node.DelegateType.OrDefault(), node.Accessor.OrDefault(),
-            node.AccessorOwner.OrDefault(), node.Dispatch.OrDefault())) return;
         var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(), node.Static.OrDefault(), false);
         node.Type = selected.Owner; node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);

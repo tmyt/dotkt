@@ -195,7 +195,6 @@ sealed partial class Emitter
         _declaredDelegateCtors[ti.TB] = ctor;
         _declaredDelegateInvokes[ti.TB] = invoke;
         RecordMethodDefinition(ti, method, invoke);
-        ti.MethodsBySig.Add(DefinitionSigKey(method.Name, method), invoke);
     }
 
 }

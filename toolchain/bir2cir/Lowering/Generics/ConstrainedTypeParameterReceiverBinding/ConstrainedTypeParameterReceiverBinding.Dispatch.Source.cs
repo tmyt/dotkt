@@ -91,20 +91,6 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 && isValue != null && !isValue(fieldType) && Receiver(fieldReceiver) != null)
                 SetSourceReceiver(node, SourceDispatchCast(fieldReceiver, fieldType));
 
-            var (eventOwner, eventReceiver, eventDispatch) = node switch {
-                BirEventAdd value => (value.AccessorOwner.OrDefault(), value.Recv.OrDefault(), value.Dispatch.OrDefault()),
-                BirEventRemove value => (value.AccessorOwner.OrDefault(), value.Recv.OrDefault(), value.Dispatch.OrDefault()),
-                _ => ((TypeNode)null, (IBirExpression)null, (string)null),
-            };
-            if (eventDispatch == "constrained" && eventOwner is TypeNode.Fqn eventType && eventReceiver != null
-                && isValue != null && !isValue(eventType) && Receiver(eventReceiver) is { } eventVariable
-                && ConstraintDeclarations(eventVariable, owner, method).Any(bound => bound.Erased))
-            {
-                var cast = SourceDispatchCast(eventReceiver, eventType);
-                if (node is BirEventAdd add) { add.Recv = cast; add.Type = eventType; add.Dispatch = "callvirt"; }
-                else { var remove = (BirEventRemove)node; remove.Recv = cast; remove.Type = eventType; remove.Dispatch = "callvirt"; }
-            }
-
             if (node is BirConstrainedCall constrained && refs != null
                 && constrained.Iface.OrDefault() is TypeNode.Fqn constrainedOwner
                 && constrained.Recv.HasValue && constrained.RecvType.OrDefault() is TypeNode.Tv constrainedVariable
