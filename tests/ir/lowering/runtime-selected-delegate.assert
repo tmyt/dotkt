@@ -1,4 +1,4 @@
-# In runtime-stdlib builds an external delegate target may be bound only at the late linkage step.
-# The scoped target uses an Action over the selected void MethodDef, even beside a local namesake.
+# Runtime-stdlib delegate reconciliation uses the already selected external MethodDef's void return
+# without rebinding it to the same-named local Int method. The local delegate keeps its own MethodDef.
 ?any(.[] | .. | objects; ir_matches({"k":"newDelegate","method":"WriteLine","funcType":{"t":"fqn","name":"System.Action","assembly":"System.Runtime"},"memberRef":{"kind":"method","assembly":"System.Console","name":"WriteLine","parameterTypes":[],"returnType":{"name":"void"}}}))
 ?([.[] | .types[] | select(.name == "System.Console") | .methods[] | select(.name == "WriteLine") | .localMethodDefinitionSlot] | first) as $slot | ($slot != null) and any(.[] | .. | objects; ir_matches({"k":"newDelegate","method":"WriteLine","calleeOwner":{"name":"System.Console"},"funcType":{"t":"fqn","name":"System.Func`1","args":[{"name":"System.Int32"}],"assembly":"System.Runtime"}}) and (.memberRef? == null) and .localMethodDefinitionSlot == $slot)
