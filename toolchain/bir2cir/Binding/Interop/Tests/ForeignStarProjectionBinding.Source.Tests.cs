@@ -87,11 +87,14 @@ static partial class ForeignStarProjectionBinding
 
         // Verify the pointer/clone/write-back order directly using the actual
         // public field of a shipped CLR generic value type.
-        var tuple = new TypeNode.Fqn("System.ValueTuple", new TypeNode[] { new TypeNode.Star() });
+        var tupleDefinition = refs.CoreType("System.ValueTuple`1");
+        var tuple = ReferenceMetadataIndex.ClrDefinitionType(tupleDefinition) with { Args = [new TypeNode.Star()] };
         var fieldReceiver = new BirLocal { Name = "tuple", Sty = tuple };
         var fieldValue = new BirConstant { Type = String, Value = new BirLiteral.TextLiteral("updated") };
-        var field = new BirPropertySet { Type = tuple, Name = "Item1", Recv = Expr(fieldReceiver), Value = Expr(fieldValue),
-            _foreignDeclarationSignature = SourceTypeVector.Create(new TypeNode[] { new TypeNode.Tv("type", 0) }) };
+        var reference = ClrMemberReferences.FieldRefOf(refs, null, tupleDefinition.GetField("Item1"),
+            tupleDefinition, tuple.Args);
+        var field = new BirFieldSetExpression { OwnerType = tuple, Name = "not-the-selected-field",
+            Recv = Expr(fieldReceiver), Value = Expr(fieldValue), MemberRef = BirMemberReference.FromPhysical(reference) };
         var loweredField = (BirValueBlock)RewriteSourceCall(field, refs, new(ReferenceEqualityComparer.Instance));
         Require(loweredField.Stmts.Value is [BirVariable pointer, BirVariable box, BirExpressionStatement write, BirExpressionStatement store]
             && pointer.Init.Value is BirByRefOf address && ReferenceEquals(address.Inner.Value, fieldReceiver)

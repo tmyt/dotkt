@@ -8944,6 +8944,7 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
     public OptionalField<TypeNode> MemberType { get; set; }
+    public OptionalField<string> NativeFieldKey { get; set; }
     public OptionalField<TypeNode> _erasedValueVariable { get; set; }
     public OptionalField<TypeNode> RetSuspendFnTypePre { get; set; }
     public OptionalField<bool> _nativeLocation { get; set; }
@@ -9049,6 +9050,7 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         if (Sty.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Sty.Value, visit); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberType.Value, visit); }
+        if (NativeFieldKey.HasValue) { visit((string)NativeFieldKey.Value); }
         if (_erasedValueVariable.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)_erasedValueVariable.Value, visit); }
         if (Type.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Type.Value, visit); }
         if (Member.HasValue) { visit((string)Member.Value); }
@@ -9288,6 +9290,7 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberType, value.MemberType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(NativeFieldKey, value.NativeFieldKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(_erasedValueVariable, value._erasedValueVariable, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RetSuspendFnTypePre, value.RetSuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(_nativeLocation, value._nativeLocation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -9321,6 +9324,7 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberType", MemberType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "nativeFieldKey", NativeFieldKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "_erasedValueVariable", _erasedValueVariable, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "retSuspendFnTypePre", RetSuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "_nativeLocation", _nativeLocation, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -9356,6 +9360,7 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberType.IsPresent) result["memberType"] = MemberType.IsNull ? null : TypeNode.Write(MemberType.Value);
+        if (NativeFieldKey.IsPresent) result["nativeFieldKey"] = NativeFieldKey.IsNull ? null : JsonValue.Create(NativeFieldKey.Value);
         if (_erasedValueVariable.IsPresent) result["_erasedValueVariable"] = _erasedValueVariable.IsNull ? null : TypeNode.Write(_erasedValueVariable.Value);
         if (RetSuspendFnTypePre.IsPresent) result["retSuspendFnTypePre"] = RetSuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(RetSuspendFnTypePre.Value));
         if (_nativeLocation.IsPresent) result["_nativeLocation"] = _nativeLocation.IsNull ? null : JsonValue.Create(_nativeLocation.Value);
@@ -9390,6 +9395,7 @@ internal sealed record BirStaticFieldGet : BirGraphNode, IBirExpression, IBirAtt
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
     public OptionalField<TypeNode> MemberType { get; set; }
+    public OptionalField<string> NativeFieldKey { get; set; }
     public OptionalField<TypeNode> RetSuspendFnTypePre { get; set; }
     public OptionalField<bool> _nativeLocation { get; set; }
     public OptionalField<bool> _nativeFieldAddress { get; set; }
@@ -9455,6 +9461,7 @@ internal sealed record BirStaticFieldGet : BirGraphNode, IBirExpression, IBirAtt
         if (SourceFieldId.HasValue) { visit((string)SourceFieldId.Value); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberType.Value, visit); }
+        if (NativeFieldKey.HasValue) { visit((string)NativeFieldKey.Value); }
         if (PendingStdlibSingleton.HasValue) { visit((string)PendingStdlibSingleton.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
@@ -9607,6 +9614,7 @@ internal sealed record BirStaticFieldGet : BirGraphNode, IBirExpression, IBirAtt
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberType, value.MemberType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(NativeFieldKey, value.NativeFieldKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(RetSuspendFnTypePre, value.RetSuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(_nativeLocation, value._nativeLocation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(_nativeFieldAddress, value._nativeFieldAddress, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -9628,6 +9636,7 @@ internal sealed record BirStaticFieldGet : BirGraphNode, IBirExpression, IBirAtt
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberType", MemberType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "nativeFieldKey", NativeFieldKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "retSuspendFnTypePre", RetSuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "_nativeLocation", _nativeLocation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "_nativeFieldAddress", _nativeFieldAddress, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -9651,6 +9660,7 @@ internal sealed record BirStaticFieldGet : BirGraphNode, IBirExpression, IBirAtt
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberType.IsPresent) result["memberType"] = MemberType.IsNull ? null : TypeNode.Write(MemberType.Value);
+        if (NativeFieldKey.IsPresent) result["nativeFieldKey"] = NativeFieldKey.IsNull ? null : JsonValue.Create(NativeFieldKey.Value);
         if (RetSuspendFnTypePre.IsPresent) result["retSuspendFnTypePre"] = RetSuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(RetSuspendFnTypePre.Value));
         if (_nativeLocation.IsPresent) result["_nativeLocation"] = _nativeLocation.IsNull ? null : JsonValue.Create(_nativeLocation.Value);
         if (_nativeFieldAddress.IsPresent) result["_nativeFieldAddress"] = _nativeFieldAddress.IsNull ? null : JsonValue.Create(_nativeFieldAddress.Value);
@@ -9676,6 +9686,7 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
     public OptionalField<TypeNode> MemberType { get; set; }
+    public OptionalField<string> NativeFieldKey { get; set; }
     public OptionalField<int> LocalFieldDefinitionSlot { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<bool> Volatile { get; set; }
@@ -9762,6 +9773,7 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
         if (SourceFieldId.HasValue) { visit((string)SourceFieldId.Value); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberType.Value, visit); }
+        if (NativeFieldKey.HasValue) { visit((string)NativeFieldKey.Value); }
         if (Member.HasValue) { visit((string)Member.Value); }
         if (Accessor.HasValue) { visit((string)Accessor.Value); }
         if (Dispatch.HasValue) { visit((string)Dispatch.Value); }
@@ -9983,6 +9995,7 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberType, value.MemberType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(NativeFieldKey, value.NativeFieldKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(LocalFieldDefinitionSlot, value.LocalFieldDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -10010,6 +10023,7 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberType", MemberType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "nativeFieldKey", NativeFieldKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "localFieldDefinitionSlot", LocalFieldDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -10039,6 +10053,7 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberType.IsPresent) result["memberType"] = MemberType.IsNull ? null : TypeNode.Write(MemberType.Value);
+        if (NativeFieldKey.IsPresent) result["nativeFieldKey"] = NativeFieldKey.IsNull ? null : JsonValue.Create(NativeFieldKey.Value);
         if (LocalFieldDefinitionSlot.IsPresent) result["localFieldDefinitionSlot"] = LocalFieldDefinitionSlot.IsNull ? null : JsonValue.Create(LocalFieldDefinitionSlot.Value);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);
@@ -10069,6 +10084,7 @@ internal sealed record BirStaticFieldSet : BirGraphNode, IBirExpression, IBirAtt
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
     public OptionalField<TypeNode> MemberType { get; set; }
+    public OptionalField<string> NativeFieldKey { get; set; }
     public OptionalField<BirMemberReference> FieldRef { get; set; }
     public OptionalField<bool> Volatile { get; set; }
     public OptionalField<int> LocalFieldDefinitionSlot { get; set; }
@@ -10111,6 +10127,7 @@ internal sealed record BirStaticFieldSet : BirGraphNode, IBirExpression, IBirAtt
         if (SourceFieldId.HasValue) { visit((string)SourceFieldId.Value); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberType.Value, visit); }
+        if (NativeFieldKey.HasValue) { visit((string)NativeFieldKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -10246,6 +10263,7 @@ internal sealed record BirStaticFieldSet : BirGraphNode, IBirExpression, IBirAtt
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberType, value.MemberType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(NativeFieldKey, value.NativeFieldKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(FieldRef, value.FieldRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(LocalFieldDefinitionSlot, value.LocalFieldDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right));
@@ -10262,6 +10280,7 @@ internal sealed record BirStaticFieldSet : BirGraphNode, IBirExpression, IBirAtt
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberType", MemberType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "nativeFieldKey", NativeFieldKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "fieldRef", FieldRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "localFieldDefinitionSlot", LocalFieldDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
@@ -10280,6 +10299,7 @@ internal sealed record BirStaticFieldSet : BirGraphNode, IBirExpression, IBirAtt
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberType.IsPresent) result["memberType"] = MemberType.IsNull ? null : TypeNode.Write(MemberType.Value);
+        if (NativeFieldKey.IsPresent) result["nativeFieldKey"] = NativeFieldKey.IsNull ? null : JsonValue.Create(NativeFieldKey.Value);
         if (FieldRef.IsPresent) result["fieldRef"] = FieldRef.IsNull ? null : ((BirGraphValue)FieldRef.Value).ToDom(projected);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);
         if (LocalFieldDefinitionSlot.IsPresent) result["localFieldDefinitionSlot"] = LocalFieldDefinitionSlot.IsNull ? null : JsonValue.Create(LocalFieldDefinitionSlot.Value);
@@ -28043,6 +28063,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
     public OptionalField<TypeNode> MemberType { get; set; }
+    public OptionalField<string> NativeFieldKey { get; set; }
     public OptionalField<int> LocalFieldDefinitionSlot { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<bool> Volatile { get; set; }
@@ -28124,6 +28145,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         if (SourceFieldId.HasValue) { visit((string)SourceFieldId.Value); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberType.Value, visit); }
+        if (NativeFieldKey.HasValue) { visit((string)NativeFieldKey.Value); }
         if (Member.HasValue) { visit((string)Member.Value); }
         if (Accessor.HasValue) { visit((string)Accessor.Value); }
         if (Dispatch.HasValue) { visit((string)Dispatch.Value); }
@@ -28333,6 +28355,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberType, value.MemberType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(NativeFieldKey, value.NativeFieldKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(LocalFieldDefinitionSlot, value.LocalFieldDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -28359,6 +28382,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberType", MemberType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "nativeFieldKey", NativeFieldKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "localFieldDefinitionSlot", LocalFieldDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -28387,6 +28411,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberType.IsPresent) result["memberType"] = MemberType.IsNull ? null : TypeNode.Write(MemberType.Value);
+        if (NativeFieldKey.IsPresent) result["nativeFieldKey"] = NativeFieldKey.IsNull ? null : JsonValue.Create(NativeFieldKey.Value);
         if (LocalFieldDefinitionSlot.IsPresent) result["localFieldDefinitionSlot"] = LocalFieldDefinitionSlot.IsNull ? null : JsonValue.Create(LocalFieldDefinitionSlot.Value);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);

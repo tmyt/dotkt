@@ -1366,6 +1366,7 @@ internal static class BirGraphDom
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "nativeFieldKey": break;
                 case "_erasedValueVariable": break;
                 case "retSuspendFnTypePre": break;
                 case "_nativeLocation": break;
@@ -1399,6 +1400,7 @@ internal static class BirGraphDom
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
@@ -1435,6 +1437,7 @@ internal static class BirGraphDom
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "nativeFieldKey": break;
                 case "retSuspendFnTypePre": break;
                 case "_nativeLocation": break;
                 case "_nativeFieldAddress": break;
@@ -1456,6 +1459,7 @@ internal static class BirGraphDom
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             _nativeFieldAddress = Field<bool>(fields, "_nativeFieldAddress", value => value!.GetValue<bool>()),
@@ -1483,6 +1487,7 @@ internal static class BirGraphDom
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "nativeFieldKey": break;
                 case "localFieldDefinitionSlot": break;
                 case "memberRef": break;
                 case "volatile": break;
@@ -1510,6 +1515,7 @@ internal static class BirGraphDom
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
@@ -1542,6 +1548,7 @@ internal static class BirGraphDom
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "nativeFieldKey": break;
                 case "fieldRef": break;
                 case "volatile": break;
                 case "localFieldDefinitionSlot": break;
@@ -1558,6 +1565,7 @@ internal static class BirGraphDom
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
@@ -4356,6 +4364,7 @@ internal static class BirGraphDom
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "nativeFieldKey": break;
                 case "localFieldDefinitionSlot": break;
                 case "memberRef": break;
                 case "volatile": break;
@@ -4382,6 +4391,7 @@ internal static class BirGraphDom
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
