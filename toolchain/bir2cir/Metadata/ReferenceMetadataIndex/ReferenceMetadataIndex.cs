@@ -572,28 +572,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Class-virtual Kotlin declarations intentionally have no scalar declaration identity: their physical name is
-    // shared by an override family rather than allocated per declaration. In that current-format case, select from
-    // the producing assembly's semantic declaration carriers using the complete frontend-selected signature. This is
-    // the same exact semantic selection used for referenced override slots, and refuses an ambiguous overload set.
-
-    MemberBinding SelectUnsafeAccessorVirtualMethod(TypeNode.Fqn owner, string sourceMember, int methodArity,
-        bool isStatic, IReadOnlyList<TypeNode> signature, TypeNode resolvedReturn, TypeNode[] ownerTypeArguments,
-        string selectedParameterShape)
-    {
-        if (!TryMembersByBirOwner(owner, out var members)) return null;
-        var matches = members.Where(member => member.SourcePropertyName == null
-                && member.IsStatic == isStatic
-                && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember
-                && member.MethodArity == methodArity
-                && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(member.MethodTypeParams, ownerTypeArguments)
-                    == selectedParameterShape
-                && MethodSignatureMatches(member, signature, resolvedReturn, ownerTypeArguments)
-                && member.SignatureParameters != null && member.SignatureReturn != null)
-            .ToList();
-        return matches.Count == 1 ? matches[0] : null;
-    }
-
     internal ConstructorInfo SelectedReferenceConstructor(TypeNode.Fqn owner, string identity)
     {
         var definition = ClrMemberResolution.ResolveOwnerType(owner, this)

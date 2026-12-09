@@ -119,8 +119,11 @@ static partial class UnsafeAccessorLowering
             var decoyField = new BirFieldDeclaration { Name = "slot", Type = text, Vis = "private" };
             var read = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = owner, Name = "slot", Recv = receiver },
                 selectedField);
+            var selectedCallback = Bind("selected-read");
+            selectedCallback.DeclarationId = default;
+            selectedCallback.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedMethod);
             var caller = new BirFunctionDeclaration { Name = "use", Params = new[] { SourceParameter("target", owner) },
-                Body = new IBirStatement[] { SourceTestStatement(Bind("selected-read")), SourceTestStatement(Bind("decoy-read")),
+                Body = new IBirStatement[] { SourceTestStatement(selectedCallback), SourceTestStatement(Bind("decoy-read")),
                     SourceTestStatement(read) } };
             var target = new BirClassDefinition {
                 Name = owner.Name,
@@ -186,7 +189,7 @@ static partial class UnsafeAccessorLowering
         var derivedOwner = new TypeNode.Fqn("ConstructorDerived", new TypeNode[] { tv });
         var baseOwner = new TypeNode.Fqn("ConstructorBase", new TypeNode[] { tv });
         BirCallInstance Read() => new() { OwnerType = baseOwner, Recv = OptionalField<IBirExpression>.Of(SourceLocal("alias")),
-            Method = "read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
+            Method = "read", DeclarationId = "constructor-base-read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
         var baseRead = Read(); var thisRead = Read();
         BirConstructor Constructor(BirCallInstance call, bool delegatesBase)
         {
@@ -200,7 +203,8 @@ static partial class UnsafeAccessorLowering
         var first = Constructor(baseRead, true); var second = Constructor(thisRead, false);
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "ConstructorBase", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-                Methods = new[] { new BirFunctionDeclaration { Name = "read", Vis = "protected", Params = Array.Empty<BirParameter>(), Ret = tv } } },
+                Methods = new[] { new BirFunctionDeclaration { Name = "read", DeclarationId = "constructor-base-read",
+                    Vis = "protected", Params = Array.Empty<BirParameter>(), Ret = tv } } },
             new BirClassDefinition { Name = "ConstructorDerived", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Base = baseOwner, Ctors = new[] { first, second } },
         } };

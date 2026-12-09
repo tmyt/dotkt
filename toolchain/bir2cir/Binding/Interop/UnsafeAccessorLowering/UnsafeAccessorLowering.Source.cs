@@ -40,7 +40,7 @@ static partial class UnsafeAccessorLowering
         internal readonly Dictionary<string, SourceHost> Hosts;
         internal readonly ReferenceMetadataIndex References;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
-        internal readonly Dictionary<string, SourceAccessor> Accessors = new(StringComparer.Ordinal);
+        internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
         readonly Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> _physicalType;
 
@@ -214,6 +214,12 @@ static partial class UnsafeAccessorLowering
     static BirTypeParameter[] SourceMethodParameters(BirFunctionDeclaration target, BirTypeParameter[] semantic)
         => target?.TypeParams.OrDefault() ?? semantic;
 
+    static BirFunctionDeclaration SelectedSourceMethod(BirGraphValue use, SourceHost host, string identity)
+        => use.LocalMethodDefinition is { } definition
+            ? host.LookupMethods.SingleOrDefault(method => ReferenceEquals(method.LocalMethodDefinition, definition))
+            : identity == null ? null : host.LookupMethods.SingleOrDefault(method =>
+                !KotlinPropertyAccessors.IsPhysicalSlotBridge(method) && method.DeclarationId.OrDefault() == identity);
+
     static T SelectSourceMethod<T>(T[] candidates, TypeNode[] signature, TypeNode[] ownerArgs,
         Func<T, BirParameter[]> parameters) where T : class
     {
@@ -230,15 +236,9 @@ static partial class UnsafeAccessorLowering
         return exact.Length == 1 ? exact[0] : candidates.Length == 1 ? candidates[0] : null;
     }
     static ReferenceMetadataIndex.SourceUnsafeAccessorMethod SourceReferencedMethod(BirFunctionDeclaration local,
-        string id, TypeNode.Fqn owner, string method, int arity, bool isStatic, TypeNode[] signature,
-        TypeNode result, BirTypeParameter[] methodParameters, bool propertyAccessor, ReferenceMetadataIndex refs)
+        string id, TypeNode.Fqn owner, string method, int arity, bool isStatic, ReferenceMetadataIndex refs)
     {
-        if (local != null) return null;
-        if (id == null)
-            return !propertyAccessor && refs != null && signature.All(t => t != null)
-                && (owner.DeclarationAssembly == null ? refs.HasDotKtOwner(owner.Name) : refs.DescribeSelectedType(owner).KotlinAbi)
-                && refs.TryUnsafeAccessorVirtualSourceMethod(owner, method, arity, isStatic, signature, result,
-                    owner.Args ?? Array.Empty<TypeNode>(), methodParameters, out var virtualTarget) ? virtualTarget : null;
+        if (local != null || id == null) return null;
         if (refs?.TryUnsafeAccessorSourceMethod(id, owner, arity, isStatic, out var target) == true) return target;
         throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{method}' has no exact referenced MethodDef for declaration identity '{id}'");
     }

@@ -51,6 +51,10 @@ static partial class UnsafeAccessorLowering
             Fields = new[] { new BirFieldDeclaration { Name = "outer", Type = Owner("Derived", "type") } }, Methods = new[] { invoke } };
         LocalFieldDefinitions.Select(field, baseType.Fields.Value[0]);
         LocalFieldDefinitions.Select(capturedReceiver, carrier.Fields.Value[0]);
+        foreach (var useSite in new BirGraphValue[] { own, other, alias, bound, invalid, captured })
+            useSite.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(baseType.Methods.Value[0]);
+        privateCrossing.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(baseType.Methods.Value[1]);
+        functionCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(baseType.Methods.Value[2]);
         var root = new BirFileDeclaration { FileClass = "FamilyProbe", Methods = Array.Empty<BirFunctionDeclaration>(), Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Container", Vis = "public" }, baseType, derived, carrier,
             new BirInterfaceDefinition { Name = "Face", TypeParams = Parameters() },

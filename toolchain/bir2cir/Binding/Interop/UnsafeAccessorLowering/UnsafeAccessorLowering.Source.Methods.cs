@@ -75,8 +75,6 @@ static partial class UnsafeAccessorLowering
             return RewriteSourceSuper(node, edge, caller, context);
         }
         if (edge.Owner is not TypeNode.Fqn owner || edge.Method == null) return node;
-        KotlinPropertyAccessors.TryCallIdentity(edge.PropertyName, edge.PropertyKind, edge.Method, edge.Prop,
-            out var propertyName, out var propertyKind);
         var targetHost = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (targetHost != null && SourcePrivateAccess(caller.Name, targetHost.Name, context.Hosts)) return node;
         var signature = edge.Signature;
@@ -85,28 +83,24 @@ static partial class UnsafeAccessorLowering
         BirFunctionDeclaration target = null;
         if (targetHost != null)
         {
-            var candidates = targetHost.LookupMethods.Where(method => !KotlinPropertyAccessors.IsPhysicalSlotBridge(method)
-                && (id != null ? method.DeclarationId.OrDefault() == id
-                    : (propertyKind != null ? KotlinPropertyAccessors.TryIdentity(method, out var candidateName, out var candidateKind)
-                            && candidateName == propertyName && candidateKind == propertyKind
-                        : method.Name.OrDefault() == edge.Method && !KotlinPropertyAccessors.TryIdentity(method, out _, out _))
-                        && method.Static.OrDefault() == edge.Static && method.Params.OrEmpty().Length == signature.Length
-                        && method.TypeParams.OrEmpty().Length == arity)).ToArray();
-            if (id != null && candidates.Length == 0 && edge.Visibility is not ("private" or "protected" or "internal")) return node;
-            if (id != null && candidates.Length != 1) throw new InvalidOperationException(
-                $"UnsafeAccessor target '{owner.Name}.{edge.Method}' has no unique local MethodDef for declaration identity '{id}'");
-            target = id != null ? candidates[0] : SelectSourceMethod(candidates, signature, owner.Args, m => m.Params.OrEmpty());
-            if (id != null && (target.Static.OrDefault() != edge.Static || target.Params.OrEmpty().Length != signature.Length
-                || target.TypeParams.OrEmpty().Length != arity))
+            target = SelectedSourceMethod(node, targetHost, id);
+            if (target == null)
+            {
+                if (edge.Visibility is "private" or "protected" or "internal") throw new InvalidOperationException(
+                    $"UnsafeAccessor target '{owner.Name}.{edge.Method}' has no selected local MethodDef");
+                return node;
+            }
+            if (target.Static.OrDefault() != edge.Static || target.Params.OrEmpty().Length != signature.Length
+                || target.TypeParams.OrEmpty().Length != arity)
                 throw new InvalidOperationException($"UnsafeAccessor target declaration identity '{id}' disagrees with its call shape");
-            if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return node;
+            if (target.Vis.OrDefault() is not ("private" or "protected")) return node;
         }
         else if (edge.Visibility is not ("private" or "protected" or "internal")) return node;
         var targetName = target == null ? edge.Method : target.Name.OrDefault()
             ?? throw new InvalidOperationException("private Kotlin accessor has no physical method name");
         id = target?.DeclarationId.OrDefault() ?? id;
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, targetName, arity, edge.Static,
-            signature, edge.MemberReturn, edge.MethodParameters, propertyKind != null, context.References);
+            context.References);
         var nativeKey = edge.NativeKey;
         BirMemberReference keyedReference = null;
         if (nativeKey != null && native == null && targetHost == null)
@@ -121,6 +115,8 @@ static partial class UnsafeAccessorLowering
                 ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity).OrDefault(), null, method.IsPublic);
         }
         if (referenced?.IsPublic == true) return node;
+        if (target == null && referenced == null && native == null)
+            throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{edge.Method}' has no selected referenced MethodDef");
         if (native != null) targetName = native.Name.Value;
         else if (referenced != null) targetName = referenced.PhysicalMember;
         var declaredReturn = native?.ReturnType.OrDefault() ?? referenced?.Return ?? target?.Ret.OrDefault() ?? edge.MemberReturn
@@ -141,7 +137,8 @@ static partial class UnsafeAccessorLowering
             referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters), declaredReturn, signature, true,
             target != null || referenced != null ? id : null,
             referenced?.NullableGenericReturn ?? target?.NullableGenericRet.OrDefault(), target != null || referenced != null,
-            shareGenericEntry: targetHost == null && id == null, localTarget: target != null);
+            shareGenericEntry: targetHost == null && id == null, localTarget: target != null,
+            targetDefinition: id == null ? target?.LocalMethodDefinition : null);
         var arguments = new IBirExpression[edge.Arguments.Length + 1];
         arguments[0] = edge.Static ? new BirDefaultValue { Type = CopySourceType(owner) } : edge.Receiver;
         Array.Copy(edge.Arguments, 0, arguments, 1, edge.Arguments.Length);
@@ -150,15 +147,8 @@ static partial class UnsafeAccessorLowering
             ClrMemberResolution.MarkFunctionParameters(replacement, new TypeNode[] { owner }.Concat(edge.Signature).ToArray());
         // The accessor changes how we reach the method, not which MethodDef
         // supplies its generic constraints at a projected call site.
-        if (arity != 0 && targetHost == null && id == null)
-        {
-            if (native == null && context.References != null && edge.MemberSignature is { } selectedSignature &&
-                context.References.TryResolveStaticMemberSignature(owner, targetName, arity, edge.Static, selectedSignature,
-                    out var selected, out var declaring))
-                native = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(context.References, null,
-                    selected, MemberRefNode.Kinds.Method, declaring, owner.Args, useSelectedDeclaringView: true));
-            if (native != null) replacement.NativeAccessorTarget = (native, edge.Static);
-        }
+        if (arity != 0 && targetHost == null && id == null && native != null)
+            replacement.NativeAccessorTarget = (native, edge.Static);
         if (edge.TypeArgs.HasValue) {
             replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
             replacement.MethodWitnessFacts = node.MethodWitnessFacts;
@@ -188,19 +178,19 @@ static partial class UnsafeAccessorLowering
         BirFunctionDeclaration target = null;
         if (host != null)
         {
-            var candidates = host.LookupMethods.Where(m => !m.Static.OrDefault()
-                && m.Params.OrEmpty().Length == signature.Length && m.TypeParams.OrEmpty().Length == arity
-                && (id != null ? m.DeclarationId.OrDefault() == id : m.Name.OrDefault() == name)).ToArray();
-            target = id != null ? candidates.SingleOrDefault() : SelectSourceMethod(candidates, signature, owner.Args, m => m.Params.OrEmpty());
-            if (id != null && target == null && visibility is "private" or "protected" or "internal")
-                throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected local MethodDef for '{id}'");
+            target = SelectedSourceMethod(access, host, id);
+            if (target == null && visibility is "private" or "protected" or "internal")
+                throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected local MethodDef");
             if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return access;
+            if (target.Static.OrDefault() || target.Params.OrEmpty().Length != signature.Length || target.TypeParams.OrEmpty().Length != arity)
+                throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' disagrees with its selected MethodDef");
         }
         else if (visibility is not ("private" or "protected" or "internal")) return access;
         id = target?.DeclarationId.OrDefault() ?? id;
-        var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, name, arity, false, signature, memberReturn,
-            methodParameters, false, context.References);
+        var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, name, arity, false, context.References);
         if (referenced?.IsPublic == true) return access;
+        if (target == null && referenced == null && native == null)
+            throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected referenced MethodDef");
         if (referenced != null) { name = referenced.PhysicalMember; signature = referenced.Parameters; }
         if (target != null)
         {
@@ -216,7 +206,8 @@ static partial class UnsafeAccessorLowering
         var definition = EnsureSourceAccessor(caller, context, key, name, 1, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References),
             referenced?.TypeParams ?? SourceMethodParameters(target, methodParameters), result, signature, true,
-            target != null || referenced != null ? id : null, localTarget: target != null);
+            target != null || referenced != null ? id : null, localTarget: target != null,
+            targetDefinition: id == null ? target?.LocalMethodDefinition : null);
         var callOwner = SourceCallOwner(caller, definition, owner);
         var replacement = new BirNewBoundDelegate { OwnerType = CopySourceType(callOwner), CalleeOwner = CopySourceType(callOwner),
             Method = definition.EntryName, DeclarationId = definition.Identity, Sig = CopySourceTypes(definition.Signature),
