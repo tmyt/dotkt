@@ -23,6 +23,7 @@ namespace EventDelegation {
 
     public static class DefaultEventProbe {
         public static int Added, Removed, GenericAdded, GenericRemoved;
+        public static ScopedDelegationNamesake MakeDelegationNamesake() => new();
         public static bool DeclaresOwnEvent(object value) {
             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static |
@@ -60,4 +61,10 @@ namespace EventDelegation {
         }
         public void Fire(T value) => _changed?.Invoke(value);
     }
+}
+
+// The Kotlin consumer also declares this CLR name, but only its declaration implements IEventSource<T>.
+public sealed class ScopedDelegationNamesake {
+    public event Action<string> Changed;
+    public void Fire(string value) => Changed?.Invoke(value);
 }
