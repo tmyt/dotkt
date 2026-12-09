@@ -2216,6 +2216,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                AttachFieldKey(projected, names, handle, _md, fieldHandle);
                 ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names);
                 projected.Flags |= 1;
             }
@@ -3218,6 +3219,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder signatures,
         GenericContext context)
     {
+        var surfaceOwner = context.Type;
         var reader = _md;
         var decoder = signatures;
         var projectionOwner = context.Type;
@@ -3315,6 +3317,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         : null,
                 };
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                AttachFieldKey(projected, names, surfaceOwner, reader, fieldHandle);
                 return projected;
             }
         }
@@ -5291,6 +5294,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                AttachFieldKey(projected, names, handle, _md, fieldHandle);
                 ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names, facade: true);
             }
             projected.Flags |= 1;
@@ -6376,6 +6380,23 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private static Annotation ClrFieldAnnotation(NameTable names) =>
         new() { Id = names.Class("kotlin.clr.ClrField") };
+
+    private void AttachFieldKey(Property property, NameTable names, TypeDefinitionHandle surfaceOwner,
+        MetadataReader reader, FieldDefinitionHandle field)
+    {
+        // A Kotlin-authored field keeps its Kotlin ABI in its own projection.
+        // A CLR projection that re-exposes it owns a selected CLR field view.
+        if (_attrs.OwnsKotlinAbi(surfaceOwner)
+            && SignatureDecoderSeeds.Attributes(reader).OwnsKotlinAbi(reader.GetFieldDefinition(field).GetDeclaringType()))
+            return;
+        var binding = property.PropertyAnnotation.SingleOrDefault(annotation => annotation.Id == names.Class("kotlin.clr.ClrExternal"));
+        if (binding == null)
+        {
+            binding = ClrExternalAnnotation(names, surfaceOwner);
+            property.PropertyAnnotation.Add(binding);
+        }
+        AddStringAnnotationArgument(binding, names, "fieldKey", RawSignatureTypeProvider.FieldKey(reader, field));
+    }
 
     private string? DefaultIndexedMember(ResolvedTypeDefinition current)
     {

@@ -48,7 +48,7 @@ declare -A ALLOWED_UNMANAGED_POINTER=()
 declare -A ILVERIFY_SPAN_RETURN=(
 	['NominalFunctionDelegateTests::heapView(int32[])']='forwarded heap-array Span'
 	['NominalFunctionDelegateTests::dotkt:lambda:62([S.P.CoreLib]System.Span`1<int32>)']='input Span identity callback'
-	['NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure165::invoke()']='heap-array Span callback'
+	['NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure167::invoke()']='heap-array Span callback'
 )
 
 ILV="$(find "$HOME/.dotnet" -name 'ILVerify.dll' 2>/dev/null | head -1)"

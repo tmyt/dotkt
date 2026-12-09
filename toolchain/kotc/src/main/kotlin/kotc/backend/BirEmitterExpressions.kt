@@ -138,7 +138,7 @@ private fun BirEmitter.memberVisibilityStamped(
 /** The callable-reference path is not an [IrFunctionAccessExpression], but carries the same resolved declaration. */
 internal fun BirEmitter.memberVisibilityStamped(
 	target: org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility,
-	s: BirExpression,
+	expression: BirExpression,
 	preserveDeclaration: Boolean = false,
 ): BirExpression {
 	// External-member and field emission select the inherited declaration. Ordinary
@@ -150,14 +150,14 @@ internal fun BirEmitter.memberVisibilityStamped(
 		val field = declaration.correspondingPropertySymbol?.owner?.let(::isClrField) == true
 		if (field || owner?.let(::isExternalNetType) == true) declaration else it
 	} ?: target
+	val property = (member as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
+	val s = expression.withNativeFieldKey(property?.let { nativeDeclarationKey(it, "fieldKey") })
 	val visibility = visOf(member)
 	val restricted = visibility == "private" || visibility == "protected" || visibility == "internal"
 	if (!restricted && !preserveDeclaration) return s
 	// Projected CLR fields are Kotlin property accesses, not IrGetField/IrSetField.
 	// Their emitted storage edge needs the same declaration facts as a native field,
 	// including when a default or inline body moves the access into another caller.
-	val accessor = member as? IrSimpleFunction
-	val property = accessor?.correspondingPropertySymbol?.owner
 	val fieldAccess = s is BirFieldGet || s is BirStaticFieldGet || s is BirLateinitGet ||
 		s is BirFieldSetExpression || s is BirStaticFieldSet
 	if (restricted && fieldAccess && property != null && isClrField(property)) {
@@ -246,8 +246,9 @@ private fun BirEmitter.memberOwnerTypeParameters(
 /** Preserve the declaration type as well as visibility: a write value can be a subtype and is not a field signature. */
 internal fun BirEmitter.memberFieldStamped(
 	field: org.jetbrains.kotlin.ir.declarations.IrField,
-	s: BirExpression,
+	expression: BirExpression,
 ): BirExpression {
+	val s = expression.withNativeFieldKey(field.correspondingPropertySymbol?.owner?.let { nativeDeclarationKey(it, "fieldKey") })
 	if (s !is BirFieldGet && s !is BirStaticFieldGet && s !is BirLateinitGet &&
 		s !is BirFieldSetExpression && s !is BirStaticFieldSet) return s
 	val id = sourceFieldId(field)
@@ -257,6 +258,14 @@ internal fun BirEmitter.memberFieldStamped(
 		inMemberDeclarationFrame(field) { memberOwnerTypeParameters(field) to birType(field.type) }
 	}
 	return s.withFieldDeclaration(id, visibility, shape?.first, shape?.second)
+}
+
+internal fun BirExpression.withNativeFieldKey(key: String?): BirExpression = if (key == null) this else when (this) {
+	is BirFieldGet -> copy(nativeFieldKey = key)
+	is BirStaticFieldGet -> copy(nativeFieldKey = key)
+	is BirFieldSetExpression -> copy(nativeFieldKey = key)
+	is BirStaticFieldSet -> copy(nativeFieldKey = key)
+	else -> this
 }
 
 private fun BirExpression.withFieldDeclaration(
@@ -271,14 +280,15 @@ private fun BirExpression.withFieldDeclaration(
 }
 
 internal fun BirEmitter.memberFieldStamped(field: org.jetbrains.kotlin.ir.declarations.IrField, node: BirSetField): BirSetField {
+	val key = field.correspondingPropertySymbol?.owner?.let { nativeDeclarationKey(it, "fieldKey") }
 	val id = sourceFieldId(field)
 	val visibility = visOf(field)
 	if (visibility != "private" && visibility != "protected" && visibility != "internal")
-		return if (id == null) node else node.copy(sourceFieldId = id)
+		return if (id == null && key == null) node else node.copy(sourceFieldId = id, nativeFieldKey = key)
 	val (parameters, type) = inMemberDeclarationFrame(field) {
 		memberOwnerTypeParameters(field) to birType(field.type)
 	}
-	return node.copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	return node.copy(sourceFieldId = id, nativeFieldKey = key, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
 }
 
 /** #122's `sty` stamp on the value-node kinds bir2cir's StaticType reads a type from (see the note above). */

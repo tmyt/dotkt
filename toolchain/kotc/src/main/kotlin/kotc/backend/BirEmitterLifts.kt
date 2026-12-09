@@ -1616,6 +1616,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val recordedOwner = if (unbound && declClass != null) kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
 		sourcePathOf(node), node.endOffset, name,
 	) else null
+	val nativeFieldKey = nativeDeclarationKey(prop, "fieldKey")
 	fun recvExprIn(): BirExpression = when {
 		receiverStorage != null -> BirFieldGet(captureOwner, BirThis(), receiverStorage.name,
 			sourceFieldId = receiverStorage.sourceFieldId)
@@ -1708,18 +1709,18 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// (bound = the captured `__recv` field, unbound = the `receiver` param).
 	fun fieldAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression = when {
 		isSetter -> BirFieldSetExpression(ownerType = memberOwner, recv = recvExprIn(), name = name,
-			value = checkNotNull(valueArg), sourceFieldId = propertyStorageId)
+			value = checkNotNull(valueArg), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		// A field read carries the constructed-generic ret hint (a `tv`-typed field on `B<T>`) — parity with the
 		// ordinary member field-read path (BirEmitterCalls).
 		else -> BirFieldGet(ownerType = memberOwner, recv = recvExprIn(), name = name,
 			ret = if ((memberOwner as? TypeNode.Fqn)?.args != null) birType(getterFn.returnType) else null,
-			sourceFieldId = propertyStorageId)
+			sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 	}
 	fun staticPropertyAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
 		val owner = memberOwner
 		if (fieldBacked) return if (isSetter)
-			BirStaticFieldSet(ownerType = owner, name = name, value = checkNotNull(valueArg), sourceFieldId = propertyStorageId)
-		else BirStaticFieldGet(ownerType = owner, name = name, ret = vType, sourceFieldId = propertyStorageId)
+			BirStaticFieldSet(ownerType = owner, name = name, value = checkNotNull(valueArg), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+		else BirStaticFieldGet(ownerType = owner, name = name, ret = vType, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		val kind = if (isSetter) "set" else "get"
 		val fn = if (isSetter) setterFn!! else getterFn
 		val args = listOfNotNull(valueArg)
@@ -1738,11 +1739,11 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			else if (isSetter) writesAsStaticField(prop) else readsAsStaticField(prop)
 		if (storage) {
 			return if (isSetter)
-				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver, sourceFieldId = propertyStorageId)
+				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 			else if (isLateinitProperty(prop))
 				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver,
 					sourceFieldId = propertyStorageId)
-			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver, sourceFieldId = propertyStorageId)
+			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
@@ -1764,7 +1765,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			// projected declaration; prefer it, exactly as the extension-property path above does.
 			val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 			if (readsAsStaticField(prop))
-				BirStaticFieldGet(owner, name, sourceFieldId = propertyStorageId)
+				BirStaticFieldGet(owner, name, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 			else BirCallStatic(owner = BirField.Value(owner), method = name, prop = "get",
 				sig = overloadSignature(getterFn), args = emptyList(), declarationId = declarationIdForPhysicalAllocation(getterFn))
 		}
@@ -1788,7 +1789,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			declClass == null -> {
 				val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 				if (writesAsStaticField(prop))
-					BirExpressionStatement(BirStaticFieldSet(owner, name, BirLocal("value"), sourceFieldId = propertyStorageId))
+					BirExpressionStatement(BirStaticFieldSet(owner, name, BirLocal("value"), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey))
 				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(owner), method = name, prop = "set",
 					sig = overloadSignature(setterFn!!), args = listOf(BirLocal("value")), declarationId = declarationIdForPhysicalAllocation(setterFn!!)))
 			}

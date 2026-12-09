@@ -86,7 +86,7 @@ static partial class ForeignStarProjectionBinding
                     ?? RewriteSourceCall(node, refs, synthesized);
                 if (replacement == null) return;
                 UsedRuntimeFallback = true;
-                slot.Replace((BirGraphValue)replacement);
+                slot.Replace(node is BirSetField ? SourceStatement(replacement) : (BirGraphValue)replacement);
             }
 
         }
@@ -134,17 +134,16 @@ static partial class ForeignStarProjectionBinding
         : ForeignMember(DeclaringView, DeclarationReturn);
 
     static ForeignMember SelectForeignMember(TypeNode.Fqn owner, string sourceName, string propertyAccess,
-        string kind, int methodArity, TypeNode[] signature, ReferenceMetadataIndex refs,
+        int methodArity, TypeNode[] signature, ReferenceMetadataIndex refs,
         BirMemberReference selectedReference = null, string declarationId = null, string nativeKey = null)
     {
-        var fieldSelected = selectedReference?.Kind.OrDefault() == MemberRefNode.Kinds.Field;
-        if (!fieldSelected && refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
+        if (selectedReference?.Kind.OrDefault() == MemberRefNode.Kinds.Field)
+            return new ForeignField(ClrMemberResolution.ExactDeclaringOwner(selectedReference),
+                SignatureValueTypes.Of(selectedReference.ReturnType.Value),
+                TypedCirProjection.ProjectMemberReference(selectedReference));
+        if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
             out var view, out var ret, out var isVoid, out var method, selectedReference, declarationId, nativeKey))
             return new ForeignMethod(view, ret, isVoid, method, selectedReference);
-        if (kind is ("clrPropGet" or "clrPropSet")
-            && (fieldSelected || selectedReference == null && declarationId == null && nativeKey == null)
-            && refs.TryForeignStarField(owner, sourceName, out var field, out view, out ret, selectedReference))
-            return new ForeignField(view, ret, field);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"
             + $"{signature.Length}<{methodArity}>");
     }
@@ -256,46 +255,58 @@ static partial class ForeignStarProjectionBinding
         });
     }
 
-    sealed record SourceCallInput(string Kind, string Name, string Property, bool Static, TypeNode Owner,
+    sealed record SourceCallInput(string Name, string Property, bool Static, TypeNode Owner,
         IBirExpression Receiver, Action<IBirExpression> SetReceiver, TypeNode[] Signature,
         TypeNode[] MethodArguments, IBirExpression[] Arguments, IBirExpression SetValue, TypeNode Result,
         BirMemberReference Reference = null, string DeclarationId = null, string NativeKey = null);
 
     static SourceCallInput ReadSourceCall(BirGraphValue node) => node switch {
-        BirCallInstance value => new(value.Tag, value.Method.OrDefault(), value.Prop.OrDefault(), value.Static.OrDefault(),
+        BirCallInstance value => new(value.Method.OrDefault(), value.Prop.OrDefault(), value.Static.OrDefault(),
             value.OwnerType.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value.Sig.OrDefault() ?? value.ArgTypes.OrDefault() ?? value.ResolvedMemberParams.OrDefault(),
             value.TypeArgs.OrEmpty(), value.Args.OrEmpty(), null, value.Ret.OrDefault() ?? BirNodeType.Of(value),
             value.MemberRef.OrDefault(), value.DeclarationId.OrDefault(), value.NativeMethodKey.OrDefault()),
-        BirNativeInstance value => new(value.Tag, value.Method.OrDefault(), value.Prop.OrDefault(), false,
+        BirNativeInstance value => new(value.Method.OrDefault(), value.Prop.OrDefault(), false,
             value.Type.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.Sig.OrDefault()
                 ?? value.ArgTypes.OrDefault() ?? value.ResolvedMemberParams.OrDefault(),
             value.TypeArgs.OrEmpty(), value.Args.OrEmpty(), null, value.Ret.OrDefault() ?? BirNodeType.Of(value),
             value.MemberRef.OrDefault(), NativeKey: value.NativeMethodKey.OrDefault()),
-        BirGenericInstance value => new(value.Tag, value.Method.OrDefault(), null, false,
+        BirGenericInstance value => new(value.Method.OrDefault(), null, false,
             value.Type.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.ResolvedMemberParams.OrDefault(),
             value.TypeArgs.OrEmpty(), value.Args.OrEmpty(), null, value.Ret.OrDefault() ?? BirNodeType.Of(value),
             value.MemberRef.OrDefault(), NativeKey: value.NativeMethodKey.OrDefault()),
-        BirConstrainedCall value => new(value.Tag, value.Method.OrDefault(), value.Prop.OrDefault(), false,
+        BirConstrainedCall value => new(value.Method.OrDefault(), value.Prop.OrDefault(), false,
             value.Iface.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.Sig.OrDefault()
                 ?? value.ArgTypes.OrDefault() ?? value.ResolvedMemberParams.OrDefault(),
             value.TypeArgs.OrEmpty(), value.Args.OrEmpty(), null, value.Ret.OrDefault() ?? BirNodeType.Of(value),
             value.MemberRef.OrDefault(), value.DeclarationId.OrDefault(), value.NativeMethodKey.OrDefault()),
-        BirPropertyGet value => new(value.Tag, value.Name.OrDefault(), "get", value.Static.OrDefault(),
+        BirPropertyGet value => new(value.Name.OrDefault(), "get", value.Static.OrDefault(),
             value.Type.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.Sig.OrDefault()
                 ?? value.ResolvedMemberParams.OrDefault(),
             Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), null, value.Ret.OrDefault() ?? BirNodeType.Of(value),
             value.MemberRef.OrDefault(), value.DeclarationId.OrDefault()),
-        BirPropertySet value => new(value.Tag, value.Name.OrDefault(), "set", value.Static.OrDefault(),
+        BirPropertySet value => new(value.Name.OrDefault(), "set", value.Static.OrDefault(),
             value.Type.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.Sig.OrDefault()
                 ?? value.ResolvedMemberParams.OrDefault(),
             Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), value.Value.OrDefault(), BirNodeType.Of(value),
             value.MemberRef.OrDefault(), value.DeclarationId.OrDefault()),
+        BirFieldGet field when field.MemberRef.OrDefault()?.Kind.OrDefault() == MemberRefNode.Kinds.Field =>
+            new(field.Name.OrDefault(), "get", false, field.OwnerType.OrDefault(), field.Recv.OrDefault(),
+                receiver => field.Recv = Expr(receiver), null, [], [], null,
+                field.Ret.OrDefault() ?? BirNodeType.Of(field), field.MemberRef.Value),
+        BirFieldSetExpression field when field.MemberRef.OrDefault()?.Kind.OrDefault() == MemberRefNode.Kinds.Field =>
+            new(field.Name.OrDefault(), "set", false, field.OwnerType.OrDefault(), field.Recv.OrDefault(),
+                receiver => field.Recv = Expr(receiver), null, [], [], field.Value.OrDefault(),
+                BirNodeType.Of(field), field.MemberRef.Value),
+        BirSetField field when field.MemberRef.OrDefault()?.Kind.OrDefault() == MemberRefNode.Kinds.Field =>
+            new(field.Name.OrDefault(), "set", false, field.OwnerType.OrDefault(), field.Recv.OrDefault(),
+                receiver => field.Recv = Expr(receiver), null, [], [], field.Value.OrDefault(),
+                null, field.MemberRef.Value),
         _ => null,
     };
 
@@ -313,11 +324,11 @@ static partial class ForeignStarProjectionBinding
         if (refs.IsByRefLikeFqn(owner))
             throw new NotSupportedException($"bir2cir: foreign byref-like generic star projection `{owner.Name}<*>` has no boxable CLR existential representation");
         var valueReceiver = refs.IsValueType(owner);
-        var signature = input.Signature ?? (input.Kind == "clrPropSet" && input.SetValue != null
+        var signature = input.Signature ?? (input.SetValue != null
             ? new[] { BirNodeType.Of(input.SetValue as BirGraphNode) } : Array.Empty<TypeNode>());
         if (signature.Any(t => t == null))
             throw new NotSupportedException($"bir2cir: foreign star call `{owner.Name}.{input.Name}` has an incomplete signature");
-        var member = SelectForeignMember(owner, input.Name, input.Property, input.Kind,
+        var member = SelectForeignMember(owner, input.Name, input.Property,
             input.MethodArguments.Length, signature, refs, input.Reference, input.DeclarationId, input.NativeKey);
         var selectedOwnerArguments = input.Reference != null ? ((TypeNode.Fqn)member.DeclaringView).Args ?? [] : null;
         var applied = input.Reference != null && !ContainsExistential(member.DeclaringView);
@@ -326,7 +337,7 @@ static partial class ForeignStarProjectionBinding
         if (member is ForeignField field)
         {
             var fieldDefinition = RuntimeMethodDefinitions.SelectExternalField(field.Reference, applied, refs);
-            if (input.Kind == "clrPropSet")
+            if (input.SetValue != null)
                 return valueReceiver ? SourceValueReceiverFieldSet(receiver, fieldDefinition, hint, input.SetValue)
                     : SourceFieldSet(receiver, fieldDefinition, hint, input.SetValue);
             var call = SourceCall("starProjectionGetField", new[] { Any, BirNodeType.Of(fieldDefinition), TypeN }, AnyN,

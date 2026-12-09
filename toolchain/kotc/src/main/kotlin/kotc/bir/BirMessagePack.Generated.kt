@@ -1090,7 +1090,7 @@ internal object BirMessagePack {
 
     private fun writeBirFieldGet(value: BirFieldGet, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.dataClassCopyDefault == null) 0 else 1) + (if (value.generatedEqualsFieldRead == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.dataClassCopyDefault == null) 0 else 1) + (if (value.generatedEqualsFieldRead == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("field")
         value.companionCall?.let { child ->
@@ -1143,11 +1143,15 @@ internal object BirMessagePack {
             packer.packString("memberType")
             writeType(child, packer, depth + 1)
         }
+        value.nativeFieldKey?.let { child ->
+            packer.packString("nativeFieldKey")
+            MessagePackText.write(packer, child)
+        }
     }
 
     private fun writeBirStaticFieldGet(value: BirStaticFieldGet, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.companionCall == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.companionCall == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("staticField")
         value.companionCall?.let { child ->
@@ -1190,11 +1194,15 @@ internal object BirMessagePack {
             packer.packString("memberType")
             writeType(child, packer, depth + 1)
         }
+        value.nativeFieldKey?.let { child ->
+            packer.packString("nativeFieldKey")
+            MessagePackText.write(packer, child)
+        }
     }
 
     private fun writeBirFieldSetExpression(value: BirFieldSetExpression, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(5 + (if (value.companionCall == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1))
+        packer.packMapHeader(5 + (if (value.companionCall == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("setFieldExpr")
         value.companionCall?.let { child ->
@@ -1233,11 +1241,15 @@ internal object BirMessagePack {
             packer.packString("memberType")
             writeType(child, packer, depth + 1)
         }
+        value.nativeFieldKey?.let { child ->
+            packer.packString("nativeFieldKey")
+            MessagePackText.write(packer, child)
+        }
     }
 
     private fun writeBirStaticFieldSet(value: BirStaticFieldSet, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("staticFieldSet")
         value.companionCall?.let { child ->
@@ -1273,6 +1285,10 @@ internal object BirMessagePack {
         value.memberType?.let { child ->
             packer.packString("memberType")
             writeType(child, packer, depth + 1)
+        }
+        value.nativeFieldKey?.let { child ->
+            packer.packString("nativeFieldKey")
+            MessagePackText.write(packer, child)
         }
     }
 
@@ -3621,7 +3637,7 @@ internal object BirMessagePack {
 
     private fun writeBirSetField(value: BirSetField, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(5 + (if (value.outer == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1))
+        packer.packMapHeader(5 + (if (value.outer == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("setField")
         packer.packString("ownerType")
@@ -3655,6 +3671,10 @@ internal object BirMessagePack {
         value.memberType?.let { child ->
             packer.packString("memberType")
             writeType(child, packer, depth + 1)
+        }
+        value.nativeFieldKey?.let { child ->
+            packer.packString("nativeFieldKey")
+            MessagePackText.write(packer, child)
         }
     }
 
