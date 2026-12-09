@@ -67,7 +67,7 @@ static partial class OpaqueCarrierTypeBinding
                 node.RewriteOwnTypeFieldsInPlace((field, _, type) => type is TypeNode.Fqn local
                     && (field == "calleeOwner" || node is BirCallStatic && field is ("owner" or "ownerType"))
                     ? local with { Args = local.Args?.Select(Rewrite).ToArray() } : Rewrite(type));
-            else node.RewriteTypeFieldsInPlace(Rewrite);
+            else RewriteExecutableTypes(node, Rewrite);
             publishField?.Invoke(node);
             node.VisitChildren(child => {
                 // The root parameter Type is a source overload key. Neither the
@@ -96,12 +96,25 @@ static partial class OpaqueCarrierTypeBinding
                 DefaultBirCarrier.Rewrite(attribute, expression => { Walk((BirGraphValue)expression); return expression; });
                 return;
             }
-            node.RewriteTypeFieldsInPlace(type => SourceDeclarationSignature.RewriteType(type, classifier => classifier switch {
+            RewriteExecutableTypes(node, type => SourceDeclarationSignature.RewriteType(type, classifier => classifier switch {
                 { ProducerRelative: null } => classifier,
                 { ProducerRelative: true, DeclarationAssembly: null } => classifier with { ProducerRelative = null, KotlinAssembly = producerAssembly },
                 _ => throw new InvalidDataException("Invalid producer-relative type scope in executable carrier"),
             }));
             node.VisitChildren(Walk);
         }
+    }
+
+    static void RewriteExecutableTypes(BirGraphValue node, Func<TypeNode, TypeNode> rewrite)
+    {
+        if (node is BirMemberReference reference)
+        {
+            // Only the application belongs to the carrier's Kotlin type frame.
+            // The CLR declaration and its open signature are already selected.
+            if (reference.DeclaringType.OrDefault() is TypeNode.Fqn { Args: { } arguments } owner)
+                reference.DeclaringType = owner with { Args = arguments.Select(rewrite).ToArray() };
+            return;
+        }
+        node.RewriteTypeFieldsInPlace(rewrite);
     }
 }
