@@ -51,10 +51,17 @@ static partial class VolatileFieldLowering
         var file = new BirFileDeclaration { FileClass = "VolatileFile", Types = new IBirTypeDeclaration[] { type },
             Fields = new[] { new BirFieldDeclaration { Name = "global", Type = integer, Static = true, Volatile = true } } };
         var opaque = method.InlineBir.Value;
+        LocalFieldDefinitions.Select(field, fields[0]);
+        LocalFieldDefinitions.Select(set, fields[0]);
+        LocalFieldDefinitions.Select(setExpression, fields[0]);
+        LocalFieldDefinitions.Select(plainField, fields[1]);
+        LocalFieldDefinitions.Select(late, fields[2]);
+        LocalFieldDefinitions.Select(staticRead, file.Fields.Value[0]);
+        LocalFieldDefinitions.Select(staticWrite, file.Fields.Value[0]);
         ApplyAll(new[] { file }, refs);
         Require(field.Volatile.Value && set.Volatile.Value && setExpression.Volatile.Value && staticRead.Volatile.Value
-            && staticWrite.Volatile.Value && late.Volatile.Value && propertyRead.Volatile.Value && propertyWrite.Volatile.Value,
-            "one supported field/property access lost the constructed-owner or facade volatile fact");
+            && staticWrite.Volatile.Value && late.Volatile.Value && !propertyRead.Volatile.IsPresent && !propertyWrite.Volatile.IsPresent,
+            "selected storage lost its volatile fact or an unrelated property borrowed it by name");
         Require(load.Volatile.Value && store.Volatile.Value && plainField.Volatile.IsNull && !plainLoad.Volatile.Value,
             "postorder address stamping did not precede per-body pointer propagation, or marked a plain pointer");
         Require(ReferenceEquals(type.Fields.Value, fields) && ReferenceEquals(type.Methods.Value, methods)
@@ -68,18 +75,21 @@ static partial class VolatileFieldLowering
             | BindingFlags.Instance | BindingFlags.Static).First(value => value.GetRequiredCustomModifiers()
                 .Any(modifier => modifier.FullName == "System.Runtime.CompilerServices.IsVolatile"));
         var nativeOwner = new TypeNode.Fqn(reflected.DeclaringType.FullName);
-        var native = new BirFieldGet { OwnerType = nativeOwner, Name = reflected.Name };
+        var native = new BirFieldGet { OwnerType = nativeOwner with { Assembly = reflected.Module.Assembly.GetName().Name },
+            Name = reflected.Name };
         BirFileDeclaration Root(BirFieldGet read) => new() { FileClass = "NativeVolatile", Methods = new[] {
             new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = read } } } } };
-        ApplyAll(new[] { Root(native) }, refs);
-        Require(native.Volatile.Value, "referenced CLR IsVolatile field was not stamped");
         var shadowed = new BirFieldGet { OwnerType = nativeOwner, Name = reflected.Name };
         var shadow = Root(shadowed);
-        shadow.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = nativeOwner.Name,
-            Fields = new[] { new BirFieldDeclaration { Name = reflected.Name, Type = integer } } } };
-        ApplyAll(new[] { shadow }, refs);
-        Require(!shadowed.Volatile.IsPresent, "a current local nonvolatile declaration borrowed a referenced volatile field");
+        var local = new BirFieldDeclaration { Name = reflected.Name, Type = integer };
+        LocalFieldDefinitions.Select(shadowed, local);
+        shadow.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = nativeOwner.Name, Fields = new[] { local } } };
+        var selected = new BirFieldGet { OwnerType = nativeOwner, Name = reflected.Name,
+            MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MetadataDeclaration(refs, reflected, nativeOwner)) };
+        ApplyAll(new[] { shadow, Root(native), Root(selected) }, refs);
+        Require(!shadowed.Volatile.IsPresent && native.Volatile.Value && selected.Volatile.Value,
+            "a scoped CLR field and its local namesake did not retain their own volatility");
         Console.WriteLine("[owning volatile fields] self-test OK (current fields, exact ref fallback, pointers, presence and operand identity)");
     }
 }

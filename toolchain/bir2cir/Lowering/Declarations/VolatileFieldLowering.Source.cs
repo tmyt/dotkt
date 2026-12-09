@@ -8,8 +8,8 @@ static partial class VolatileFieldLowering
 {
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
-        var fields = new HashSet<(string Owner, string Name)>();
-        var volatileFields = new HashSet<(string Owner, string Name)>();
+        var localOwners = new HashSet<string>(StringComparer.Ordinal);
+        var volatileFields = new HashSet<FieldDefinitionIdentity>();
         foreach (var root in roots)
         {
             Collect(root.Fields.OrEmpty(), root.FileClass.OrDefault());
@@ -20,33 +20,54 @@ static partial class VolatileFieldLowering
 
         void Collect(IEnumerable<BirFieldDeclaration> declarations, string owner)
         {
-            if (owner == null) return;
+            if (owner != null) localOwners.Add(owner);
             foreach (var field in declarations)
-                if (field.Name.OrDefault() is string name)
-                {
-                    fields.Add((owner, name));
-                    if (field.Volatile.OrDefault()) volatileFields.Add((owner, name));
-                }
+                if (field.Volatile.OrDefault() && field.LocalFieldDefinition is { } selected)
+                    volatileFields.Add(selected);
         }
-        void Set(TypeNode type, string name, Action stamp)
+        void Set(BirGraphValue operation, BirMemberReference reference, TypeNode type, string name, Action stamp)
         {
-            if (type is TypeNode.Fqn owner && name != null && (volatileFields.Contains((owner.Name, name))
-                || !fields.Contains((owner.Name, name)) && refs.TryResolveVolatileField(owner, name))) stamp();
+            if (operation.LocalFieldDefinition is { } selected)
+            {
+                if (volatileFields.Contains(selected)) stamp();
+                return;
+            }
+            if (reference != null)
+            {
+                if (reference.Kind.OrDefault() == "field" && IsVolatileSignature(reference.ReturnType.OrDefault())) stamp();
+                return;
+            }
+            // Unbound native storage can still require selection here. A local
+            // owner without a field edge is not a query into the reference set.
+            if (type is TypeNode.Fqn owner && name != null
+                && (owner.DeclarationAssembly != null || !localOwners.Contains(owner.Name))
+                && refs.TryResolveVolatileField(owner, name)) stamp();
         }
         void Stamp(BirGraphValue node)
         {
             switch (node)
             {
-                case BirFieldGet value: Set(value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirSetField value: Set(value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirFieldSetExpression value: Set(value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirStaticFieldGet value: Set(value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirStaticFieldSet value: Set(value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirLateinitGet value: Set(value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirPropertyGet value: Set(value.Type.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
-                case BirPropertySet value: Set(value.Type.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirFieldGet value: Set(value, value.MemberRef.OrDefault(), value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirSetField value: Set(value, value.MemberRef.OrDefault(), value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirFieldSetExpression value: Set(value, value.MemberRef.OrDefault(), value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirStaticFieldGet value: Set(value, value.FieldRef.OrDefault(), value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirStaticFieldSet value: Set(value, value.FieldRef.OrDefault(), value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirLateinitGet value: Set(value, value.FieldRef.OrDefault(), value.OwnerType.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirPropertyGet value: Set(value, value.MemberRef.OrDefault(), value.Type.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
+                case BirPropertySet value: Set(value, value.MemberRef.OrDefault(), value.Type.OrDefault(), value.Name.OrDefault(), () => value.Volatile = true); break;
             }
         }
+    }
+
+    static bool IsVolatileSignature(TypeNode type)
+    {
+        while (type is TypeNode.Mod modifier)
+        {
+            if (modifier is { Req: true, M: TypeNode.Fqn { Name: "System.Runtime.CompilerServices.IsVolatile" } })
+                return true;
+            type = modifier.Of;
+        }
+        return false;
     }
 
     static void Visit(BirGraphValue node, Action<BirGraphValue> visit, bool postorder = false)

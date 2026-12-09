@@ -2257,18 +2257,38 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy);
         }
         catch { return CacheLiteralMiss(cacheKey, out type, out value); }
-        if (field == null || !field.IsLiteral) return CacheLiteralMiss(cacheKey, out type, out value);
-        object raw;
-        try { raw = field.GetRawConstantValue(); }
-        catch { return CacheLiteralMiss(cacheKey, out type, out value); }
-        if (raw == null) return CacheLiteralMiss(cacheKey, out type, out value);
-        type = SlotFacts(field)?.Exact
-            ?? TypeNodeOf(field.FieldType);
-        if (type == null) return CacheLiteralMiss(cacheKey, out type, out value);
-        value = LiteralValue(raw);
-        if (value == null) return CacheLiteralMiss(cacheKey, out type, out value);
+        if (!ReadLiteralFieldValue(field, out type, out value)) return CacheLiteralMiss(cacheKey, out type, out value);
         _literalFieldCache[cacheKey] = (true, type, value);
         return true;
+    }
+
+    internal bool TryResolveLiteralFieldValue(BirMemberReference selected, out TypeNode type, out BirLiteral value)
+    {
+        FieldInfo field = null;
+        if (selected.Kind.OrDefault() == MemberRefNode.Kinds.Field
+            && selected.DeclaringType.OrDefault() is TypeNode.Fqn owner
+            && ResolvePhysicalMemberOwner(owner, selected.Assembly.OrDefault()) is { } definition)
+        {
+            const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            field = definition.GetFields(declared).SingleOrDefault(candidate => candidate.Name == selected.Name.Value
+                && TypeNodeDataEquality.Equal(LinkFieldSignature(candidate, required: true), selected.ReturnType.Value));
+        }
+        return ReadLiteralFieldValue(field, out type, out value);
+    }
+
+    bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
+    {
+        type = null;
+        value = null;
+        if (field == null || !field.IsLiteral) return false;
+        object raw;
+        try { raw = field.GetRawConstantValue(); }
+        catch { return false; }
+        if (raw == null) return false;
+        type = SlotFacts(field)?.Exact
+            ?? TypeNodeOf(field.FieldType);
+        value = LiteralValue(raw);
+        return type != null && value != null;
     }
 
     bool CacheLiteralMiss(FieldLookup cacheKey, out TypeNode type, out BirLiteral value)

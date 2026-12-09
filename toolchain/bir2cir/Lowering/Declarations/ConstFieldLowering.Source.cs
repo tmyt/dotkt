@@ -13,15 +13,15 @@ static partial class ConstFieldLowering
         var names = roots.SelectMany(root => root.Types.OrEmpty().Select(type => type.Name.OrDefault())
             .Prepend(root.FileClass.OrDefault())).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var literalContext = new BirTypeLowering.PhysicalTypeContext(refs, localTypes: names);
-        var local = new Dictionary<(string Owner, string Name), Literal>();
+        var local = new Dictionary<FieldDefinitionIdentity, Literal>();
         foreach (var root in roots)
         {
-            LowerDeclarations(root.Fields.OrEmpty(), root.FileClass.OrDefault());
-            foreach (var type in root.Types.OrEmpty()) LowerDeclarations(type.Fields.OrEmpty(), type.Name.OrDefault());
+            LowerDeclarations(root.Fields.OrEmpty());
+            foreach (var type in root.Types.OrEmpty()) LowerDeclarations(type.Fields.OrEmpty());
         }
         foreach (var root in roots) Rewrite(root);
 
-        void LowerDeclarations(IEnumerable<BirFieldDeclaration> declarations, string owner)
+        void LowerDeclarations(IEnumerable<BirFieldDeclaration> declarations)
         {
             foreach (var field in declarations)
             {
@@ -41,20 +41,31 @@ static partial class ConstFieldLowering
                 field.Constant = init.Value;
                 field.Init = default;
                 field.Const = default;
-                if (owner != null && field.Name.OrDefault() is string fieldName)
-                    local.Add((owner, fieldName), new(declarationType ?? throw new InvalidOperationException(
-                        $"const field '{owner}.{fieldName}' has no declaration type"), field.Constant));
+                if (field.LocalFieldDefinition is { } selected)
+                    local.Add(selected, new(declarationType ?? throw new InvalidOperationException(
+                        $"const field '{name}' has no declaration type"), field.Constant));
             }
         }
         BirGraphValue Rewrite(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Rewrite(slot.Value)));
-            if (node is not BirStaticFieldGet field || field.OwnerType.OrDefault() is not TypeNode.Fqn owner
-                || field.Name.OrDefault() is not string name) return node;
-            if (!local.TryGetValue((owner.Name, name), out var literal))
+            if (node is not BirStaticFieldGet field) return node;
+            Literal literal;
+            if (field.LocalFieldDefinition is { } selected)
             {
-                if (!refs.TryResolveLiteralFieldValue(owner, name, out var type, out var value)) return node;
+                if (!local.TryGetValue(selected, out literal)) return node;
+            }
+            else
+            {
+                TypeNode type = null;
+                BirLiteral value = null;
+                var found = field.FieldRef.OrDefault() is { } reference
+                    ? refs.TryResolveLiteralFieldValue(reference, out type, out value)
+                    : field.OwnerType.OrDefault() is TypeNode.Fqn owner
+                        && (owner.DeclarationAssembly != null || !names.Contains(owner.Name))
+                        && refs.TryResolveLiteralFieldValue(owner, field.Name.OrDefault(), out type, out value);
+                if (!found) return node;
                 literal = new(type, value);
             }
             return new BirConstant { Type = BirGraphValue.CopyType(literal.Type), Value = literal.Value };

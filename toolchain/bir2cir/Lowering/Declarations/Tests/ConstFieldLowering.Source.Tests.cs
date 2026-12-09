@@ -16,15 +16,24 @@ static partial class ConstFieldLowering
             var field = new BirFieldDeclaration { Name = "value", Type = semantic, Const = true, Static = true, Init = initial };
             var plainInit = new BirConstant { Type = semantic, Value = new BirLiteral.IntegerLiteral(19) };
             var plain = new BirFieldDeclaration { Name = "plain", Type = semantic, Const = false, Init = plainInit };
-            var read = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("ConstFile"), Name = "value" };
-            var untouched = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("ConstFile"), Name = "plain" };
-            var imported = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("System.Int32"), Name = "MaxValue" };
+            var read = LocalFieldDefinitions.Select(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("ConstFile"), Name = "value" }, field);
+            var untouched = LocalFieldDefinitions.Select(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("ConstFile"), Name = "plain" }, plain);
+            var native = typeof(int).GetField(nameof(int.MaxValue));
+            var nativeOwner = new TypeNode.Fqn(native.DeclaringType.FullName);
+            var imported = new BirStaticFieldGet { OwnerType = nativeOwner with { Assembly = native.Module.Assembly.GetName().Name },
+                Name = native.Name };
+            var selected = new BirStaticFieldGet { OwnerType = nativeOwner, Name = native.Name,
+                FieldRef = BirMemberReference.FromPhysical(ClrMemberReferences.MetadataDeclaration(refs, native, nativeOwner)) };
             var body = new IBirStatement[] { new BirExpressionStatement { Expr = read },
-                new BirExpressionStatement { Expr = untouched }, new BirExpressionStatement { Expr = imported } };
+                new BirExpressionStatement { Expr = untouched }, new BirExpressionStatement { Expr = imported },
+                new BirExpressionStatement { Expr = selected } };
             var method = new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Body = body };
             var fields = new[] { field, plain };
             var methods = new[] { method };
-            var root = new BirFileDeclaration { FileClass = "ConstFile", Fields = fields, Methods = methods };
+            var decoy = new BirFieldDeclaration { Name = native.Name, Type = semantic, Const = true, Static = true,
+                Init = new BirConstant { Type = semantic, Value = new BirLiteral.IntegerLiteral(23) } };
+            var root = new BirFileDeclaration { FileClass = "ConstFile", Fields = fields, Methods = methods,
+                Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = nativeOwner.Name, Fields = new[] { decoy } } } };
             ApplyAll(new[] { root }, refs, referenceBuild);
             Require(!field.Init.IsPresent && !field.Const.IsPresent && field.Constant.Value == initial.Value.Value
                 && field.Type.Value == new TypeNode.Fqn(referenceBuild ? "int" : "kotlin.Int")
@@ -33,7 +42,9 @@ static partial class ConstFieldLowering
             Require(((BirExpressionStatement)body[0]).Expr.Value is BirConstant folded
                 && folded.Type.Value == semantic && folded.Value.Value == new BirLiteral.IntegerLiteral(17)
                 && ((BirExpressionStatement)body[2]).Expr.Value is BirConstant external
-                && external.Value.Value == new BirLiteral.IntegerLiteral(int.MaxValue),
+                && external.Value.Value == new BirLiteral.IntegerLiteral(int.MaxValue)
+                && ((BirExpressionStatement)body[3]).Expr.Value is BirConstant exact
+                && exact.Value.Value == external.Value.Value,
                 "local source type or referenced Constant-table value was not retained in folded reads");
             Require(ReferenceEquals(root.Fields.Value, fields) && ReferenceEquals(root.Methods.Value, methods)
                 && ReferenceEquals(method.Body.Value, body) && ReferenceEquals(plain.Init.Value, plainInit)
