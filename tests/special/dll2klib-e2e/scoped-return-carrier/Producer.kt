@@ -36,4 +36,8 @@ fun derived() = Derived()
 
 fun companionSlot() = Parent(Container.Companion)
 
+fun companionValues(): List<Container.Companion> = listOf(Container.Companion)
+
+fun readCompanionSlot(slot: Parent<Container.Companion>): String = slot.item.companionLabel()
+
 interface NullableList : List<Int?>

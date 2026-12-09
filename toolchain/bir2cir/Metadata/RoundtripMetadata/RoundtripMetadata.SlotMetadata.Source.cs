@@ -5,14 +5,23 @@ using DotKt.Cir;
 static partial class RoundtripMetadata
 {
     internal static void BindPublishedClassifiers(BirFileDeclaration file, IReadOnlySet<string> sourceClassifiers,
-        IReadOnlySet<string> externalCanonicalTypes)
+        IReadOnlySet<string> externalCanonicalTypes, IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions,
+        bool ownsBuiltinVocabulary)
     {
         TypeNode.Fqn Bind(TypeNode.Fqn type)
         {
-            if (type.DeclarationAssembly != null || type.ProducerRelative != null) return type;
+            if (type.DeclarationAssembly != null) return type;
+            // A physical companion in a semantic slot still names the very
+            // declaration that allocated this carrier in the current module.
+            if (localCompanions.TryGetValue(type.Name, out var companion))
+                return type with { Name = companion.Owner + ".<companion:" + companion.Name + ">", ProducerRelative = true };
+            if (type.ProducerRelative != null) return type;
             var sourceName = type.Classifier is { } path
                 ? string.Join(".", path.OwnerPath.Prepend(path.PackageName).Append(path.Name).Where(segment => segment.Length != 0))
                 : type.Name;
+            // The canonical stdlib and Kotlin IR already agree on these unscoped
+            // vocabulary tokens. They are not module-relative authored names.
+            if (ownsBuiltinVocabulary && BirTypeLowering.IsKotlinBuiltinValueVocabulary(sourceName)) return type;
             // BIR's unscoped authored classifier names are local to the producer.
             // A consumer's same-named source type must not claim that occurrence.
             return sourceClassifiers.Contains(sourceName) && !externalCanonicalTypes.Contains(sourceName)

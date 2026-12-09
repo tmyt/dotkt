@@ -595,6 +595,9 @@ static partial class BirTypeLowering
     internal static TypeNode LowerPhysicalType(TypeNode type, PhysicalTypeContext context, bool typeArg)
         => LowerType(type, context, force: false, typeArg);
 
+    internal static bool IsKotlinBuiltinValueVocabulary(string name) =>
+        KotlinAllToClr.ContainsKey(name) || name == "kotlin.Array" || PrimArrayElem.ContainsKey(name);
+
     // CIR admits both the primitive shorthand used by metadata readers (`int`, `bool`, ...) and the corresponding
     // BCL FQN produced by @ClrTypeAlias lowering. ilemit maps each pair to the same System.Type, so an earlier
     // representation pass comparing physical slots must canonicalize the pair as well. Keep this recursive because

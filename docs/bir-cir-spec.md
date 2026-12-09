@@ -279,6 +279,7 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   scopes a semantic classifier to the assembly carrying the attribute. Its Kotlin arguments and
   classifier path stay semantic; the metadata reader supplies the producer's authority when exposing
   the type to lowering or projecting it into a KLIB. A consumer's local namesake cannot claim it.
+  The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.

@@ -33,5 +33,7 @@ suspend fun main() {
     check(derived().item.read() == "inherited")
     check(Container.companionLabel() == "local companion")
     check(companionSlot().item.companionLabel() == "producer companion")
+    check(companionValues()[0] === companionSlot().item)
+    check(readCompanionSlot(companionSlot()) == "producer companion")
     check(producerText().number == 37)
 }

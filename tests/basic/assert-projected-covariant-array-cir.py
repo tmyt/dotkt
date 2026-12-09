@@ -313,7 +313,8 @@ if not any(node.get("k") == "cast" and node.get("type") == fqn("System.String")
     raise SystemExit("the invariant element's declared String result was not checked at use")
 logical_parameters = list(slot_payloads([(parameters[0], "attrs", "Parameter", invariant)], sys.argv[2]).values())
 if logical_parameters != [array({"t": "projection", "variance": "out",
-                                 "of": fqn("InvariantValue", fqn("kotlin.String"))})]:
+                                 "of": {**fqn("InvariantValue", fqn("kotlin.String")),
+                                        "producerRelative": True}})]:
     raise SystemExit(f"projected invariant element lost its complete Kotlin type: {logical_parameters!r}")
 
 print("projected arrays preserve storage witnesses and use typed ordinary element carriers")
