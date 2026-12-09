@@ -227,8 +227,6 @@ static class Bir2Cir
                 CollectionHelperBinding.SelfTest();
                 SourceCollectionInputs.SelfTest();
                 IntrinsicExtensionRepresentation.SelfTest();
-                ReferenceExistentialAbiBinding.SelfTest();
-                ReferenceExistentialAbiBinding.SourceSelfTest();
                 ForeignStarProjectionBinding.SelfTestLateSource();
                 KotlinCollectionSlotSynthesis.SelfTest();
                 CollectionBclSlotSynthesis.SelfTest();
@@ -1017,7 +1015,6 @@ sealed class Pipeline
                     FBoundStarProjectionErasure.ProjectMaterializedTypesSource(
                         appended, carrierRealization, finalCarrierTypes, lateProjection);
                 }, genericRepresentations.HasLocalNativeSlots ? genericRepresentations.UsesLocalNativeSlots : null);
-            foreach (var source in captured) ReferenceExistentialAbiBinding.Apply(source, refs);
         }
 
         // Allocate the complete property surface before storage naming and
@@ -1309,8 +1306,8 @@ sealed class Pipeline
         // literal fields were resolved before source custody completed.
 
         // Inherited owners, their erased call boundaries, constrained dispatch,
-        // late foreign adapters and referenced existential ABI were resolved on
-        // owning BIR. The remaining structural owners consume those exact facts.
+        // and late foreign adapters were resolved on owning BIR. The remaining
+        // structural owners consume those exact facts.
 
         // Source custody and the native transport consumers have finished.
         // Consume their facts without recapturing source eligibility.
