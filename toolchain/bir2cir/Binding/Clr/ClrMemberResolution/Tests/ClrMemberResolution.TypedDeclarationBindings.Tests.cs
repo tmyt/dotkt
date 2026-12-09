@@ -50,8 +50,10 @@ static partial class ClrMemberResolution
 
             var comparer = new TypeNode.Fqn("System.Collections.Generic.Comparer", new TypeNode[] { integer });
             var compare = Slot(comparer, "Compare", integer, integer, integer);
-            compare.ReferenceMember = "Compare";
+            var objectDefinition = refs.ResolveRefType("System.Object");
+            compare.SelectedReferenceMethod = refs.ResolveRefType("System.Collections.Generic.Comparer`1").GetMethod("Compare");
             var inherited = Slot(comparer, "Equals", boolean, obj);
+            inherited.SelectedReferenceMethod = objectDefinition.GetMethod("Equals", [objectDefinition]);
             var compareMethod = Method("Compare", integer, integer, integer);
             compareMethod.ClrBaseImpls = new[] { compare };
             var equalsMethod = Method("Equals", boolean, obj);
@@ -59,7 +61,7 @@ static partial class ClrMemberResolution
             var generic = Owner("Fixture.Generic", comparer, compareMethod, equalsMethod);
 
             var stringSlot = Slot(obj, "ToString", text);
-            stringSlot.ReferenceMember = OptionalField<string>.Null;
+            stringSlot.SelectedReferenceMethod = objectDefinition.GetMethod("ToString", Type.EmptyTypes);
             stringSlot.MemberRef = OptionalField<BirMemberReference>.Null;
             var toString = Method("ToString", text);
             toString.ClrBaseImpls = new[] { stringSlot };
@@ -93,7 +95,7 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("Typed declaration binding changed ownership/signatures or weakened exact external-override matching");
 
             var reference = compare.MemberRef.Value;
-            if (compare.ReferenceMember.IsPresent || !ReferenceEquals(compare.Owner.Value, comparer)
+            if (!ReferenceEquals(compare.Owner.Value, comparer)
                 || reference.DeclaringType.Value is not TypeNode.Fqn { Name: "System.Collections.Generic.Comparer`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
                 || reference.ParameterTypes.Value is not [TypeNode.Tv { Scope: "type", I: 0 }, TypeNode.Tv { Scope: "type", I: 0 }]
                 || reference.ReturnType.Value is not TypeNode.Fqn { Name: "System.Int32" }
@@ -104,7 +106,7 @@ static partial class ClrMemberResolution
             if (inherited.MemberRef.Value.DeclaringType.Value is not TypeNode.Fqn { Name: "System.Object" }
                 || inherited.MemberRef.Value.ParameterTypes.Value is not [TypeNode.Fqn { Name: "System.Object" }]
                 || inherited.MemberRef.Value.ReturnType.Value is not TypeNode.Fqn { Name: "System.Boolean" }
-                || stringSlot.ReferenceMember.IsPresent || !stringSlot.MemberRef.HasValue
+                || !stringSlot.MemberRef.HasValue
                 || stringSlot.MemberRef.Value.ParameterTypes.Value.Length != 0
                 || stringSlot.MemberRef.Value.Name.Value != "ToString" || localSlot.MemberRef.IsPresent)
                 throw new InvalidOperationException("Typed MethodImpl changed inherited declaring identity, empty/null presence or local-slot exclusion");

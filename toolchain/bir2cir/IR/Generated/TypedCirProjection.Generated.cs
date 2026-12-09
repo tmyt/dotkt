@@ -453,7 +453,7 @@ sealed partial class TypedCirProjection
 
     internal CirMethodImpl ProjectCirMethodImpl(BirMethodImpl value)
     {
-        if (value.DotktValueReturn.IsPresent || value.MethodTypeParameterBoundsPre.IsPresent || value.ReferenceMember.IsPresent)
+        if (value.DotktValueReturn.IsPresent || value.MethodTypeParameterBoundsPre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirMethodImpl");
         return new CirMethodImpl
         {

@@ -123,17 +123,17 @@ sealed partial class ReferenceMetadataIndex
         var selectedShape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selected, implementationArgs);
         if (!index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
                 Array.Empty<TypeNode>(), result, declaringArgs, selectedShape,
-                out var returned, out _, out _, out var physical, out var parameters, out _, out _,
+                out var returned, out _, out _, out var physical, out var parameters, out _, out _, out _,
                 semanticConstraints: true, selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected")
             || physical != "get_physical" || returned != result || parameters.Length != 1
             || parameters[0].Constraints.Value[0] != ownerVariable
             || !index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
                 Array.Empty<TypeNode>(), result, declaringArgs, null,
-                out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
+                out _, out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected")
             || index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
                 Array.Empty<TypeNode>(), result, declaringArgs, "0",
-                out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
+                out _, out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed nullable slot selection bypassed selected constraints or changed the referenced declaration frame");
         var carrier = new TypeNode.Nullable(ownerVariable);

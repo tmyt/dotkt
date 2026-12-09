@@ -283,7 +283,7 @@ static class ClrMemberReferences
     // The constructed ancestor of <paramref name="openOwner"/> whose definition is the declarer, with its
     // arguments still expressed over the owner definition's own parameters.
     // Compare the TypeDefs in the selected receiver's metadata graph.
-    static Type DeclarationEdge(Type openOwner, Type declaringDef)
+    internal static Type DeclarationEdge(Type openOwner, Type declaringDef)
     {
         if (openOwner == null) return null;
         for (var b = openOwner; b != null; b = SafeBase(b))

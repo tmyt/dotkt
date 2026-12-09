@@ -734,26 +734,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
         // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
         // validator for this physical call shape.
-        var semanticMatches = binding.DeclarationSemanticParams?.Length == callSignature.Count
-            && binding.DeclarationSemanticParams.Select((type, index) =>
-                SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall);
-        // The source descriptor and this call's selected-declaration signature can
-        // sit on opposite sides of frame materialization. Project the preserved
-        // descriptor through its producer-owned frame, including function value
-        // slots; never make different variable indices into matching wildcards.
-        if (!semanticMatches && binding.DeclarationSemanticParams?.Length == callSignature.Count)
-            semanticMatches = MaterializedDeclarationDescribesCall(binding, callSignature);
         // Generated cold entries retain each parameter's trusted type carrier, including suspend
         // function shapes whose CLR value slot is object. Validate those authored facts too;
         // do not treat object as a wildcard for a function or search a sibling overload.
         // A call can already project its scalar slots while retaining function carriers.
         // Validate each position against that exact MethodDef's physical or semantic slot.
-        var parameterCarriersMatch = binding.KotlinParameterTypes?.Length == callSignature.Count
+        bool ParameterCarriersMatch() => binding.KotlinParameterTypes?.Length == callSignature.Count
             && binding.KotlinParameterTypes.Select((type, index) =>
                 SemanticDeclarationDescribesCall(type, callSignature[index])
                 || selectedSignature[index] != null && SelectedSlotMatches(index))
                 .All(matchesCall => matchesCall);
-        var signatureMatches = !requiresParameterValidation || semanticMatches || physicalMatches || parameterCarriersMatch;
+        // The source descriptor and this call's selected-declaration signature can
+        // sit on opposite sides of frame materialization. Project the preserved
+        // descriptor only when no exact physical or retained carrier proof applies.
+        bool SemanticMatches() => binding.DeclarationSemanticParams?.Length == callSignature.Count
+            && (binding.DeclarationSemanticParams.Select((type, index) =>
+                    SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall)
+                || MaterializedDeclarationDescribesCall(binding, callSignature));
+        var signatureMatches = !requiresParameterValidation || physicalMatches || ParameterCarriersMatch() || SemanticMatches();
         if (selectedSignature.Any(type => type == null) || !signatureMatches)
         {
             var semanticText = binding.DeclarationSemanticParams == null ? "absent"
@@ -3527,48 +3525,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Recover the physical CLR signature hidden behind the restored existential surface. dll2klib correctly
-    // presents `G<*>` to the frontend, but calls in CIR must use the referenced DLL's actual existential slots.
-    // Require a unique declaration by staticness/name/generic-arity/parameter-count and require that at least one
-    // signature position names a provenance-verified existential owner.
-    public bool TryExistentialAbiMember(string ownerToken, string memberName, bool isStatic, int methodArity,
-        int paramCount, out TypeNode[] parameters, out TypeNode result)
-    {
-        parameters = null;
-        result = null;
-        if (ownerToken == null || memberName == null
-            || !TryMembersByBirOwner(ownerToken, out var members)) return false;
-        var candidates = members.Where(m => m.IsStatic == isStatic && m.Name == memberName
-            && m.MethodArity == methodArity && m.ParamCount == paramCount
-            && m.ParamTypeNodes != null && m.ReturnTypeNode != null).ToList();
-        if (candidates.Count != 1) return false;
-        var match = candidates[0];
-        if (!ContainsExistential(match.ReturnTypeNode)
-            && !match.ParamTypeNodes.Any(ContainsExistential)) return false;
-        parameters = match.ParamTypeNodes;
-        // This is a declaration ABI, so retain its owner/method generic frame. ReturnType is the best-effort static
-        // projection and deliberately drops generic arguments; using it here turns e.g. List<T> into a raw List.
-        result = match.ReturnTypeNode;
-        return true;
-    }
-
-    bool ContainsExistential(TypeNode type) => type switch
-    {
-        TypeNode.Star or TypeNode.Projection => true,
-        TypeNode.Fqn f => IsExistentialPhysicalOwner(f.Name)
-            || (f.Args?.Any(ContainsExistential) ?? false),
-        TypeNode.Nullable n => ContainsExistential(n.Of),
-        TypeNode.Oblivious o => ContainsExistential(o.Of),
-        TypeNode.Array a => ContainsExistential(a.Elem),
-        TypeNode.ByRef b => ContainsExistential(b.Of),
-        TypeNode.Ptr p => ContainsExistential(p.Of),
-        TypeNode.Mod m => ContainsExistential(m.M) || ContainsExistential(m.Of),
-        TypeNode.Fn fn => ContainsExistential(fn.Ret) || fn.Params.Any(ContainsExistential)
-            || (fn.Recv != null && ContainsExistential(fn.Recv))
-            || (fn.Ctx?.Any(ContainsExistential) ?? false),
-        _ => false,
-    };
-
     // The @ClrProperty accessor binding for owner.member: its READ/WRITE access flags + the .NET property name. Routes the
     // call EXPLICITLY to clrPropGet/clrPropSet (no get_/set_ string-prefix sniff). Overload-disambiguated by arg count.
     public bool TryMemberProperty(string ownerFqn, string memberName, int argCount, out int access, out string name)
@@ -4885,7 +4841,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         TypeNode[] ownerTypeArguments, string selectedShape,
         out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
         out string physicalMember, out BirTypeParameter[] declarationTypeParams, out bool returnsValue,
-        out TypeNode[] signatureParameters,
+        out TypeNode[] signatureParameters, out MemberBinding selectedMethod,
         bool semanticConstraints = false, string selectedPhysicalMember = null, string selectedDeclarationId = null)
     {
         declaredRet = null;
@@ -4895,6 +4851,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declarationTypeParams = null;
         returnsValue = false;
         signatureParameters = null;
+        selectedMethod = null;
         if (owner == null) return false;
         SlotFact ret;
         SlotFact[] parameters;
@@ -4933,6 +4890,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         returnsValue = declaration.ReturnsValue;
         declarationTypeParams = CloneReferencedTypeParameters(declaration.TypeParams);
         signatureParameters = declaration.SignatureParameters;
+        selectedMethod = declaration.Declaration;
         return declaredRet != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
 
@@ -5067,10 +5025,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (found != SlotLookup.Declared) continue;
             var mret = MapThroughSupertype(sret, super.Args);
             var mps = sps.Select(p => MapThroughSupertype(p, super.Args)).ToArray();
-            var mmethod = smethod == null ? null : new MethodSlotIdentity(smethod.PhysicalMember,
-                KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(smethod.TypeParams, super.Args),
-                smethod.ReturnsValue,
-                smethod.SignatureParameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, super.Args)).ToArray());
+            var mmethod = smethod == null ? null : smethod with {
+                TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(smethod.TypeParams, super.Args),
+                SignatureParameters = smethod.SignatureParameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, super.Args)).ToArray(),
+            };
             if (answers++ == 0)
             {
                 foundRet = mret;
@@ -5080,6 +5038,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             }
             if (!SameSlots(foundRet, foundParams, mret, mps)
                 || !SameMethodIdentity(foundMethod, mmethod)) return SlotLookup.Refused;
+            // Equal slot shapes can describe several distinct inherited rows.
+            // They agree on representation, not on the declaration to link.
+            if (foundMethod?.Declaration is { } first
+                && (mmethod?.Declaration is not { } other || !SameDeclarationBinding(first, other)))
+                foundMethod = foundMethod with { Declaration = null };
         }
         if (answers == 0) return SlotLookup.NotDeclared;
         declaredRet = foundRet;
@@ -5102,7 +5065,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams),
             member.ReturnTypeNode != null
                 && member.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
-            member.SignatureParameters);
+            member.SignatureParameters, member);
 
     static IEnumerable<TypeNode.Fqn> Supertypes(ReferenceTypeShape shape)
     {
@@ -6567,7 +6530,7 @@ readonly record struct SlotFact(TypeNode Node, bool Refused);
 // Exact MethodDef selected together with a nullable-generic slot. TypeParams are kept in the current referenced
 // owner's declaration frame and are mapped through each supertype edge in lockstep with the slot types.
 sealed record MethodSlotIdentity(string PhysicalMember, BirTypeParameter[] TypeParams, bool ReturnsValue,
-    TypeNode[] SignatureParameters);
+    TypeNode[] SignatureParameters, MemberBinding Declaration);
 
 sealed record DeclaringReference(string AssemblyName, string MetadataName, Guid ModuleVersionId)
 {

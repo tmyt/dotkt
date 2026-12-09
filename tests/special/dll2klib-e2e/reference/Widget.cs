@@ -719,3 +719,16 @@ public sealed class BothIndependentFaces : Contracts.IIndependentFace, IIndepend
     int Contracts.IIndependentFace.ReadLegacy() => 20;
     int IIndependentFace<int>.ReadValue() => 22;
 }
+
+public class ConstrainedEventBase<T> where T : System.IO.Stream
+{
+    public virtual event System.Action? Changed;
+    public void Fire() => Changed?.Invoke();
+}
+
+public class CovariantReturnBase
+{
+    public virtual object Make() => "base";
+}
+
+public class InheritingReturnBase : CovariantReturnBase { }
