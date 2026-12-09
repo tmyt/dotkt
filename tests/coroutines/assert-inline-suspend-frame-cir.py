@@ -94,7 +94,9 @@ if collector_slot.get("t") != "fqn" or collector_slot.get("args"):
 collector_carriers = [item for item in root.get("types", []) if item.get("name") == collector_slot.get("name")]
 if len(collector_carriers) != 1 or collector_carriers[0].get("kind") != "interface" or collector_carriers[0].get("typeParams"):
     raise SystemExit("CIR: collector slot has no unique non-generic interface declaration")
-if kotlin_type(collector_carriers[0]) != {"t": "fqn", "name": "CrossinlineGenericCollector", "args": [{"t": "star"}]}:
+carrier_representation = {"t": "fqn", "name": "CrossinlineGenericCollector",
+                          "args": [{"t": "star"}], "producerRelative": True}
+if kotlin_type(collector_carriers[0]) != carrier_representation:
     raise SystemExit("CIR: collector carrier lost its semantic classifier association")
 collector_declarations = [item for item in root.get("types", []) if item.get("name") == "CrossinlineGenericCollector"]
 if len(collector_declarations) != 1 or collector_slot not in collector_declarations[0].get("interfaces", []):
