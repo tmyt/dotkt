@@ -1267,9 +1267,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return RawSignatureTypeProvider<object>.SameDeclaration(actual, key, _universe.SameDefinition);
     }
 
-    internal Dictionary<int, IBirExpression> DefaultValuesForNativeConstructor(TypeNode.Fqn owner, string key) =>
-        key == null || owner == null ? null : CallableDefaultsOf(
-            SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, this), key), _universe.CoreType);
+    internal Dictionary<int, IBirExpression> DefaultValuesForSelectedConstructor(TypeNode.Fqn owner, string identity, string nativeKey)
+    {
+        if (owner?.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Omitted constructor argument has no selected declaring assembly for '{owner?.Name}'");
+        if ((identity == null) == (nativeKey == null))
+            throw new InvalidOperationException($"Selected constructor on '{owner.Name}' must have exactly one identity to supply defaults");
+        var type = ResolveSelectedType(owner);
+        var declaration = identity != null
+            ? SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(type).Where(value => !value.IsStatic), identity)
+            : SelectedNativeConstructor(type, nativeKey);
+        return CallableDefaultsOf(declaration, _universe.CoreType);
+    }
 
     internal Dictionary<int, IBirExpression> DefaultValuesForNativeMethod(
         TypeNode.Fqn owner, string method, int methodArity, bool isStatic, string nativeKey,

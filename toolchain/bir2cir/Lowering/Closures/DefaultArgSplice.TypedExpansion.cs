@@ -39,7 +39,7 @@ static partial class DefaultArgSplice
             if (attribute.Args.OrDefault() is not { } arguments || !arguments.Any(arg => arg is BirDefaultArgument)) return;
             var attributeOwner = (TypeNode.Fqn)attribute.Attr.Value;
             var name = attributeOwner.Name;
-            var defaults = ConstructorDefaults(attributeOwner,
+            var defaults = refs.DefaultValuesForSelectedConstructor(attributeOwner,
                 attribute.ConstructorDeclarationId.OrDefault(), attribute.ConstructorNativeKey.OrDefault());
             for (var i = 0; i < arguments.Length; i++)
                 if (arguments[i] is BirDefaultArgument)
@@ -90,7 +90,7 @@ static partial class DefaultArgSplice
             var label = constructor == null ? facts.Method : ((TypeNode.Fqn)calledOwner).Name + " constructor";
             // The same selected constructor owns both its allocation and its omitted arguments.
             var defaults = constructor == null ? DefaultValuesForCall(facts, refs, out _)
-                : ConstructorDefaults((TypeNode.Fqn)calledOwner,
+                : refs.DefaultValuesForSelectedConstructor((TypeNode.Fqn)calledOwner,
                     constructor.ConstructorDeclarationId.OrDefault(), constructor.ConstructorNativeKey.OrDefault());
             if (defaults == null) return;
             var methodArguments = call switch {
@@ -114,16 +114,12 @@ static partial class DefaultArgSplice
             var bindings = constructor.DelegationBindings.OrDefault();
             if (arguments == null || calledOwner == null || bindings == null || !arguments.OfType<BirBindingReference>().Any(read =>
                 bindings.FirstOrDefault(binding => binding.Id.OrDefault() == read.Id.OrDefault())?.Expr.OrDefault() is BirDefaultArgument)) return;
-            var defaults = ConstructorDefaults(baseOwner,
+            var defaults = refs.DefaultValuesForSelectedConstructor(baseOwner,
                 constructor.DelegationDeclarationId.OrDefault(), constructor.DelegationNativeKey.OrDefault());
             if (defaults == null) return;
             Fill(arguments.ToList(), bindings, arguments.Length, defaults, null, null, arguments.FirstOrDefault(), semantic, null, application,
                 calledOwner + " constructor");
         }
-        Dictionary<int, IBirExpression> ConstructorDefaults(TypeNode.Fqn owner, string selected, string nativeKey) =>
-            selected != null ? refs.KotlinDefaultValuesForDeclarationIdentity(selected)
-                : refs.DefaultValuesForNativeConstructor(owner, nativeKey);
-
         void ExpandTrailing(BirGraphValue node)
         {
             var facts = CallFacts(node);

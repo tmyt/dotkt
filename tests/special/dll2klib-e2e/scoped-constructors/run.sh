@@ -35,9 +35,6 @@ verify_scoped_constructors() (
     local both
     both="$(refset_join "$frameworks" "$namesake" "$contract" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
-    jq -e '[.. | objects | select(.k? == "new" and .memberRef.declaringType.name? == "scoped.constructor.DefaultChoice")]
-        | length == 1 and .[0].memberRef.assembly == "ScopedConstructorProducer" and .[0].args[0].value.value == 17' \
-        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "constructor and its default value came from different declarations"
     jq -e '[.. | objects | select(.k? == "callStatic" and .memberRef.declaringType.name? == "scoped.constructor.Holder$star")]
         | length == 3 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
         and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1,1]' \

@@ -38,6 +38,8 @@ private class SuspendDefaultImplementation : SuspendDefault
 
 private class RefinedSuspendResult(value: String) : SuspendResult(value)
 
+private class DerivedChoice : DefaultChoice<Int>(3)
+
 private class CovariantSuspendImplementation : CovariantSuspendContract {
     override suspend fun compute(extra: Iterable<Int>): RefinedSuspendResult =
         RefinedSuspendResult("iterable:" + extra.first())
@@ -56,8 +58,9 @@ fun main() {
     val forwarded = Relay<Marked<*>, Marked<*>>().create(17)
     check(exact.toString() == "42" && default.toString() == "default")
     check(forwarded.toString() == "17")
-    val defaultChoice = DefaultChoice(label = "selected")
-    check(defaultChoice.number == 17 && defaultChoice.label == "selected")
+    check(DefaultChoice(1).label == "selected:1")
+    check(DefaultChoice(2, "explicit").label == "explicit")
+    check(DerivedChoice().label == "selected:3")
 
     val publisher: EventBase<Int, String> = EventImplementation()
     var received = ""

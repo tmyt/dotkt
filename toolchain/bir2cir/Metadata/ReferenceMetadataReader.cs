@@ -810,7 +810,6 @@ static class ReferenceMetadataReader
                             lst.Add((ownerFqn, rk, pk));
                         }
                     }
-                    // Constructors publish defaults under the same declaration identity as their call sites.
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
                         var constructorIdentity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
@@ -825,9 +824,6 @@ static class ReferenceMetadataReader
                             metadata.KotlinConstructorOwnerFrames[DottedFqn(ownerFqn)] = constructorFrame;
                             metadata.KotlinConstructorOwnerFrames[exactPhysicalOwner] = constructorFrame;
                         }
-                        if (constructorIdentity != null
-                            && CallableDefaultsOf(ctor, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is { } cdefaults)
-                            AddKotlinDefaults(metadata, constructorIdentity, cdefaults);
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
                         // holds the pre-erasure `T?`.
