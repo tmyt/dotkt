@@ -502,13 +502,13 @@ default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
 	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
-# Swap only the CLR Event row labels. The Kotlin properties and MethodSemantics slots
-# are unchanged; using the event name would silently select the other subscription.
+# Rename only the CLR Event rows. The overlapping label selects the wrong add slot
+# under name lookup; the CLR-only label must not project a third Kotlin property.
 explicit_slot_cir="$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"
 jq -e '
     def source: .name == "explicitslotprobe.EventPropertySlotSource";
     if ([.types[] | select(source) | .clrEvents[].name] | sort) == ["First", "Second"] then
-        (.types[] | select(source) | .clrEvents[].name) |= (if . == "First" then "Second" else "First" end)
+        (.types[] | select(source) | .clrEvents[].name) |= (if . == "First" then "Second" else "ClrOnlySecond" end)
     else error("event property fixture must have two concrete Event rows") end' \
 	"$explicit_slot_cir" > "$OUT/swapped-event-rows.cir.json"
 mv -- "$OUT/swapped-event-rows.cir.json" "$explicit_slot_cir"
@@ -524,6 +524,8 @@ for view in explicit-slot-il explicit-slot-ref; do
 	dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/$view.rsp"
 	dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" --modified-annotation-constructor \
 		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
+	dotnet "$metadata_inspector" --klib-event-properties "$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib" \
+		explicitslotprobe.EventPropertySlotSource First,Second
 done
 write_runtimeconfig "$OUT/explicit-slot-il" ExplicitSlotProbe
 jq -e 'any(.types[]; . as $owner | (.name | endswith(".DerivedProperty")) and any(.properties[]?;
