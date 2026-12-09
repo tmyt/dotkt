@@ -54,24 +54,25 @@ static class LateinitInitializationLowering
                 var id = query.LateinitDeclarationId.OrDefault();
                 identities.TryGetValue(id, out var local);
                 var ownerArguments = (query.OwnerType.OrDefault() as TypeNode.Fqn)?.Args;
-                var reference = local == null ? refs.LateinitStateForDeclaration(id, ownerArguments) : null;
-                var isStatic = local?.Static ?? reference.CallingConvention == MemberRefNode.Static;
-                var owner = local == null ? ClrMemberResolution.ExactDeclaringOwner(reference)
-                    : new TypeNode.Fqn(local.Owner, isStatic ? null : ownerArguments);
-                var targetName = local?.QueryMethod.Name.Value ?? reference.Name;
+                // This selects the source of the query, not its dispatch slot.
+                // The carrier binder may still project its selected declaration.
+                var target = local != null
+                    ? (Owner: new TypeNode.Fqn(local.Owner, local.Static ? null : ownerArguments),
+                        Declaration: (string)null, Name: local.QueryMethod.Name.Value, Static: local.Static)
+                    : refs.LateinitStateForDeclaration(id, ownerArguments);
                 var boolean = new TypeNode.Fqn("kotlin.Boolean");
                 var definition = local == null ? null : RuntimeMethodDefinitions.IdentityOf(local.QueryMethod);
-                var member = reference == null ? default : OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(reference));
-                return isStatic ? new BirCallStatic {
-                    OwnerType = owner, Method = targetName, Args = Array.Empty<IBirExpression>(),
+                var selectedId = target.Declaration == null ? default : OptionalField<string>.Of(target.Declaration);
+                return target.Static ? new BirCallStatic {
+                    OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean,
-                    LocalMethodDefinition = definition, MemberRef = member,
+                    LocalMethodDefinition = definition, DeclarationId = selectedId,
                 } : new BirCallInstance {
-                    OwnerType = owner, Method = targetName, Args = Array.Empty<IBirExpression>(),
+                    OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean, Recv = query.Recv, Virtual = false,
-                    LocalMethodDefinition = definition, MemberRef = member,
+                    LocalMethodDefinition = definition, DeclarationId = selectedId,
                 };
             }
             if (node.LocalFieldDefinition is not { } selected || !fields.TryGetValue(selected, out var storage)) return node;

@@ -141,9 +141,8 @@ static class UnsafeCarrierInspector
         var query = SelectStateQuery(producer, producerAttributes, edge!);
         var definition = producer.GetMethodDefinition(query);
         Require((definition.Attributes & MethodAttributes.Static) == 0, "lateinit state query is not an instance method");
-        var stateName = producer.GetString(definition.Name);
         VerifyPath(lateinit, query, handle =>
-            producerAttributes.KotlinSourceMethodName(handle) == stateName, state: true);
+            producerAttributes.Member(handle)?.Origin?.SourceDeclaration == edge!.Declaration, state: true);
     }
 
     static void Signature(MetadataReader md, BlobHandle handle, bool generic, bool state)

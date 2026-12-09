@@ -557,7 +557,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out ReferencedUnsafeAccessorMethod declaration)
     {
         declaration = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return false;
+        if (id == null) return false;
+        MemberBinding binding;
+        if (_publishedMethodById.ContainsKey(id))
+        {
+            if (owner.DeclarationAssembly == null || !TryPublishedMethodDefinition(CallerDefinition(owner), id, out binding)) return false;
+        }
+        else if (!_declarationById.TryGetValue(id, out binding)) return false;
         if (!MemberIsOn(binding, owner)
             || binding.MethodArity != methodArity || binding.IsStatic != isStatic
             || binding.SignatureParameters == null || binding.SignatureReturn == null)
@@ -1440,15 +1446,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal string ValueAdapter(string declarationId) => declarationId != null
         && _declarationById.TryGetValue(declarationId, out var declaration) ? declaration.ValueAdapter : null;
 
-    internal MemberRefNode LateinitStateForDeclaration(string id, TypeNode[] ownerArguments)
+    internal (TypeNode.Fqn Owner, string Declaration, string Name, bool Static) LateinitStateForDeclaration(string id, TypeNode[] ownerArguments)
     {
         if (!_declarationById.TryGetValue(id, out var getter) || getter.LateinitState is not { } target
             || getter.DeclaringReference is not { } origin)
             throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
         var owner = new TypeNode.Fqn(target.Owner, ownerArguments) { KotlinAssembly = origin.AssemblyName };
         var method = ReadPublishedMethodDefinition(owner, target.Declaration);
-        return ClrMemberReferences.MemberRefOf(this, null, method, MemberRefNode.Kinds.Method, method.DeclaringType,
-            method.IsStatic ? null : ownerArguments);
+        return (method.IsStatic ? owner with { Args = null } : owner, target.Declaration, method.Name, method.IsStatic);
     }
 
     internal IEnumerable<MemberBinding> ValueMembers => _declarationById.Values.Where(member => member.ValueAdapter != null);
@@ -3177,7 +3182,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
         var declarations = semanticMembers.Where(m => !m.IsStatic
             && (declarationId != null
-                ? m.DeclarationId == declarationId
+                ? (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId
                 : accessorKind is "get" or "set"
                     ? !m.IsPropertyBridge && m.SourcePropertyName == sourceMember && m.AccessorKind == accessorKind
                     : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
