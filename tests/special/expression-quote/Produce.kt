@@ -18,6 +18,7 @@ fun constrainedCall() = expr { owner: NeedsDefault<LocalPayload> -> QuotedCalls.
 fun nullGenericArgument() = expr<Int, String?> { QuotedCalls.Echo<String>(null) }
 fun quotedNativeAccessor() = expr { value: QuotedProperty<Int, String> -> value.Value }
 fun quotedKotlinAccessor() = expr { value: KotlinBase -> value.Score }
+fun quotedInheritedKotlinAccessor() = expr { value: NativeChild -> value.Score }
 
 fun mixedPropertySlots(): Boolean {
     val value = NativeChild()

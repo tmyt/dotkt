@@ -1230,9 +1230,9 @@ static void VerifyCompletedNativeAccessors(string path)
             QualifiedName(fragment, type.FqName) == "NativeOverloadIdentity.CompletedProperty");
         if (owner is null) continue;
         var property = owner.Property.Single(item => String(fragment, item.Name) == "ItemValue");
-        var expectedFlags = (property.Flags & 0x3e) | 1;
+        var expectedFlags = (property.Flags & 0x3e) | (1 << 6) | 1;
         Require((property.Flags & 0x30) != 0x20 && property.GetterFlags == expectedFlags && property.SetterFlags == expectedFlags,
-            "interface MethodDef modality must not turn concrete Kotlin accessors into abstract accessors");
+            "selected explicit accessor records must preserve the concrete Kotlin visibility and modality");
         Require(HasSelectedMethod(property.PropertyGetterAnnotation) && HasSelectedMethod(property.PropertySetterAnnotation),
             "the concrete Kotlin view must retain its selected getter and setter MethodDefs");
         return;

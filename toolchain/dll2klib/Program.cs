@@ -6146,8 +6146,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (_md.IsAssembly) AddStringAnnotationArgument(binding, names, "declaringAssembly", AssemblySimpleName(_md));
         RecordProjectedMethod(binding, names, reader, method, selectedOwner);
         // The selected CLR slot can be abstract even when its Kotlin view has an
-        // implementation. Adding the annotation must not change accessor semantics.
-        var flags = property.Flags & 0x3e;
+        // implementation. Use the Kotlin modality and visibility, but mark the
+        // explicit accessor record that now carries the CLR binding.
+        var flags = (property.Flags & 0x3e) | Flags.NotDefaultAccessor;
         if (setter)
         {
             property.PropertySetterAnnotation.Add(binding);
@@ -7141,6 +7142,7 @@ internal static class Flags
 {
     public const int DeclarationMember = 0;
     public const int FakeOverride = 1;
+    public const int NotDefaultAccessor = 1 << 6;
 
     // metadata.proto: hasAnnotations(1), visibility(3), modality(2), then class kind/member kind.
     public static int Declaration(int modality, int kind, bool isValue = false, bool isFun = false,
@@ -7187,7 +7189,7 @@ internal static class Flags
         Visibility(attrs)
         | (((attrs & MethodAttributes.Abstract) != 0 ? 2
             : (attrs & MethodAttributes.Virtual) != 0 && (attrs & MethodAttributes.Final) == 0 ? 1 : 0) << 4)
-        | 1 << 6;
+        | NotDefaultAccessor;
 }
 
 internal sealed class NameTable

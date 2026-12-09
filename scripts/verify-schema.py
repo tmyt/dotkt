@@ -1387,7 +1387,7 @@ class V:
                     continue
                 child_role = "signature" if role == "signature" and "t" in o else None
                 if (o.get("k") == "expressionQuote" and key == "tree") or (
-                        role == "quote" and key in ("call", "binary", "left", "right", "receiver", "arguments")):
+                        role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):
                     child_role = "quote"
                 elif key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"
