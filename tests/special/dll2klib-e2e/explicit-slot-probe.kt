@@ -47,6 +47,10 @@ infix fun Long.until(end: Long): LongRange = (this + 100)..(end + 99)
 @PropertySlots.ModifiedConstructorAttribute(42)
 class ModifiedAnnotationSite
 
+class DefaultOverride : Probe.OptionalDefaultBase() {
+    override fun InheritedDefault(value: Int): Int = value + 100
+}
+
 class KotlinReimplementation : ExplicitReimplementationBase(), IReimplementedSlot {
     override fun M(): Int = 7
 }

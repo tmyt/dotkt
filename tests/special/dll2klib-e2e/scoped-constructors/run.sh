@@ -23,8 +23,9 @@ verify_scoped_constructors() (
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     local selected_classpath="$classpath$KLIB_CP_SEP$out/klib/ScopedConstructorContract.klib"
     emit_module ScopedConstructorProducer "$selected_classpath" "$(refset_join "$frameworks" "$contract")" \
-        "$(refset_join "$STDLIB_RT_DLL" "$contract")" "$fixture/Producer.kt"
-    emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" "$fixture/Producer.kt" "$fixture/Contract.kt"
+        "$(refset_join "$STDLIB_RT_DLL" "$contract")" "$fixture/Producer.kt" "$fixture/SelectedDefault.kt"
+    emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" \
+        "$fixture/Producer.kt" "$fixture/Contract.kt" "$fixture/NamesakeDefault.kt"
 
     printf '%s\n' "$producer" >> "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
@@ -35,7 +36,8 @@ verify_scoped_constructors() (
     producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
     jq -e --arg id "$producer_ctor" '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
-        | length == 1 and .[0].constructorDeclarationId == $id' \
+        | length == 2 and all(.[]; .constructorDeclarationId == $id)
+          and ([.[] | select(.args[0].k? == "defaultArg")] | length) == 1' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
     local both
     both="$(refset_join "$frameworks" "$namesake" "$contract" "$producer")"
@@ -54,13 +56,14 @@ verify_scoped_constructors() (
         | ([.[].clrInterfaceImpls[]?] | selectedSlots | checkSlots)
           and ([.[].clrBaseImpls[]?] | selectedSlots | checkSlots)' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "suspend overrides lost their selected CLR slots or signature markers"
-    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel") | .memberRef]
-        | length == 1 and .[0].kind == "ctor" and .[0].assembly == "ScopedConstructorProducer"' \
-        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor lost its selected assembly"
+    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
+        | length == 2 and all(.[]; .memberRef.kind == "ctor" and .memberRef.assembly == "ScopedConstructorProducer")
+          and ([.[] | .args[0].value] | sort) == ["explicit", "selected"]' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor or default lost its selected declaration"
     local namesake_ctor
     namesake_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorNamesake-bir/Producer.bir.json")"
-    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel"
+    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel" and .args[0].k? != "defaultArg"
         then .constructorDeclarationId = $id else . end)' "$out/consumer-bir/Consumer.bir.json" > "$out/mismatched-attribute.bir.json"
     if dotnet "$BIR2CIR_DLL" "$out/mismatched-cir" --compile-refs "$both" "$out/mismatched-attribute.bir.json" \
         > "$out/mismatched-attribute.log" 2>&1; then
