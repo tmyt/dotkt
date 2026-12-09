@@ -19,7 +19,7 @@ static partial class UnsafeAccessorLowering
         BirStaticFieldSet n => new(n.OwnerType.OrDefault(), n.Name.OrDefault(), n.MemberVisibility.OrDefault(), n.MemberType.OrDefault(),
             n.MemberOwnerTypeParams.OrDefault(), null, n.Value.OrDefault(), null, null, true, n.Volatile.OrDefault()),
         BirLateinitGet n => new(n.OwnerType.OrDefault(), n.Name.OrDefault(), n.MemberVisibility.OrDefault(), n.MemberType.OrDefault(),
-            n.MemberOwnerTypeParams.OrDefault(), n.Recv.OrDefault(), n.Value.OrDefault(), n.Ret.OrDefault(), n.Sty.OrDefault(), false, n.Volatile.OrDefault()),
+            n.MemberOwnerTypeParams.OrDefault(), n.Recv.OrDefault(), n.Value.OrDefault(), n.Ret.OrDefault(), n.Sty.OrDefault(), n.Static.OrDefault(), n.Volatile.OrDefault()),
         _ => throw new InvalidOperationException("not an UnsafeAccessor field edge"),
     };
     static BirGraphValue RewriteSourceField(BirGraphValue node, SourceHost caller, SourceAccessContext context,
@@ -36,6 +36,7 @@ static partial class UnsafeAccessorLowering
                 ?? (owner.Name == constructed.Name && owner.DeclarationAssembly == constructed.DeclarationAssembly)))
             owner = owner with { Args = constructed.Args };
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
+        var publishedId = LocalFieldDefinitions.PublishedFieldId(node, owner);
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return node;
         BirFieldDeclaration target = null;
         if (host != null)
@@ -43,7 +44,7 @@ static partial class UnsafeAccessorLowering
             target = host.LookupFields.SingleOrDefault(f => f.Name.OrDefault() == edge.Name);
             if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return node;
         }
-        else if (edge.Visibility is not ("private" or "protected" or "internal")) return node;
+        else if (publishedId == null && edge.Visibility is not ("private" or "protected" or "internal")) return node;
         var isStatic = edge.Static || target?.Static.OrDefault() == true;
         var frontendType = edge.MemberType;
         var ownerParameters = edge.OwnerParameters;
@@ -52,9 +53,14 @@ static partial class UnsafeAccessorLowering
         if (target == null && context.References != null)
         {
             selected = ClrMemberResolution.ResolveFieldForUnsafeAccessor(null, context.References, owner, edge.Name, isStatic,
-                out BirTypeParameter[] referencedParameters, out isPublic);
+                out BirTypeParameter[] referencedParameters, out isPublic, publishedId);
             if (selected != null)
             {
+                if (publishedId != null)
+                {
+                    LocalFieldDefinitions.ConsumePublishedFieldId(node);
+                    edge = edge with { Name = selected.Name };
+                }
                 owner = ClrMemberResolution.ExactDeclaringOwner(selected);
                 frontendType = selected.ReturnType;
                 // The selected field remains authoritative; custom modifiers
@@ -81,7 +87,8 @@ static partial class UnsafeAccessorLowering
             new TypeNode.ByRef(fieldType), Array.Empty<TypeNode>(), true, nullableReturn: nullableReturn, ownershipKnown: target != null);
         var pointer = SourceAccessorCall(caller, definition, owner,
             new IBirExpression[] { isStatic ? new BirDefaultValue { Type = CopySourceType(owner) } : edge.Receiver }, new TypeNode.ByRef(actualType));
-        var volatileAccess = edge.Volatile || target?.Volatile.OrDefault() == true;
+        var volatileAccess = edge.Volatile || target?.Volatile.OrDefault() == true
+            || VolatileFieldLowering.IsVolatileSignature(selected?.ReturnType);
         if (node is BirFieldGet or BirStaticFieldGet or BirLateinitGet)
         {
             var read = new BirByRefLoad { Ptr = OptionalField<IBirExpression>.Of(pointer), Elem = CopySourceType(actualType) };

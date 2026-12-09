@@ -165,9 +165,11 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 			val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
 			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 			val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+			val fieldDeclaration = if (!routed && v != "private") storageDeclarationId(p, "property") else null
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				sourceFieldId = sourceFieldId(bf),
-				declarationId = if (!routed && v != "private") storageDeclarationId(p, "property") else null,
+				declarationId = fieldDeclaration,
+				executableFieldId = if (fieldDeclaration == null) executableStorageId(bf) else null,
 				kotlinStatic = true.takeIf { isKotlinStaticProperty(p) }, init = init?.let { BirField.Value(it) } ?: BirField.Null,
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
@@ -1111,9 +1113,11 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations
 			else bf.annotations + propertyBindingAnnotations(p))
 		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			sourceFieldId = sourceFieldId(bf),
-			declarationId = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null,
+			declarationId = fieldDeclaration,
+			executableFieldId = if (fieldDeclaration == null) executableStorageId(bf) else null,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
@@ -1135,7 +1139,7 @@ private fun BirEmitter.syntheticInstanceStorageFields(klass: IrClass): List<BirF
 		.map { f ->
 			val visibility = visOf(f)
 			BirFieldDeclaration(f.name.asString(), birType(f.type), vis = visibility.takeUnless { it == "public" },
-				readOnly = true.takeIf { f.isFinal }, sourceFieldId = sourceFieldId(f))
+				readOnly = true.takeIf { f.isFinal }, sourceFieldId = sourceFieldId(f), executableFieldId = executableStorageId(f))
 		}
 
 /** Expand one frontend [IrInstanceInitializerCall] in declaration order. The caller owns constructor delegation and
@@ -2002,9 +2006,10 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	val instStorageFields = sourceInstanceStorageFields(klass)
 	val staticPropFields = sourceStaticPropertyFields(klass)
 	// A capturing object literal carries its captured outer values as extra instance fields.
-	val capFields = captures.map { (decl, fname) ->
+	val capFields = captures.mapIndexed { slot, (decl, fname) ->
 		BirFieldDeclaration(fname, captureFieldType(decl), vis = "private", outer = true.takeIf { isExactOuterDeclaration(decl) },
-			sourceFieldId = captureStorageId(klass, decl))
+			sourceFieldId = captureStorageId(klass, decl),
+			executableFieldId = storageDeclarationId(klass, "capture:${typeName(klass)}:$slot"))
 	}
 	// `object` singleton: a static `INSTANCE` field initialized to `new Foo()` (run in the .cctor) — same shape
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.

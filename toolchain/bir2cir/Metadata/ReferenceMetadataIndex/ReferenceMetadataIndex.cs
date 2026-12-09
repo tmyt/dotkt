@@ -874,7 +874,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     readonly Dictionary<FieldLookup, (bool Found, TypeNode Type, BirLiteral Value)> _literalFieldCache = new();
-    readonly Dictionary<FieldLookup, bool> _volatileFieldCache = new();
 
     // The bare FQNs of every type DECLARED in THIS compilation (this run's BIR `types`). A local declaration is the
     // AUTHORITY for its identity — it wins over a referenced .NET/Kotlin dll that exports the SAME FQN (the #15
@@ -2294,7 +2293,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return ReadLiteralFieldValue(field, out type, out value);
     }
 
-    bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
+    internal bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
     {
         type = null;
         value = null;
@@ -2339,30 +2338,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         long value => new BirLiteral.IntegerLiteral(value),
         _ => null,
     };
-
-    // Volatility of a referenced field is a concrete CLR representation fact. Resolve it while reading the reference
-    // universe and carry it into CIR; ilemit must not reopen a FieldInfo and infer the missing prefix at emission time.
-    public bool TryResolveVolatileField(TypeNode.Fqn owner, string name)
-    {
-        if (owner == null || string.IsNullOrEmpty(name)) return false;
-        var cacheKey = new FieldLookup(owner, name);
-        if (_volatileFieldCache.TryGetValue(cacheKey, out var cached)) return cached;
-        var reflectedOwner = ResolveRefType(owner);
-        FieldInfo field;
-        try
-        {
-            field = reflectedOwner?.GetField(name, BindingFlags.Public | BindingFlags.NonPublic |
-                BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
-        }
-        catch { return _volatileFieldCache[cacheKey] = false; }
-        if (field == null) return _volatileFieldCache[cacheKey] = false;
-        try
-        {
-            return _volatileFieldCache[cacheKey] = field.GetRequiredCustomModifiers().Any(type =>
-                type.FullName == "System.Runtime.CompilerServices.IsVolatile");
-        }
-        catch (NotSupportedException) { return _volatileFieldCache[cacheKey] = false; }
-    }
 
     // Resolve the physical ECMA-335 constant of a named entry on an external CLR enum. The BIR entry name is Kotlin
     // declaration identity; the underlying value is a CLR representation fact and therefore enters CIR only here.
@@ -2598,9 +2573,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return physical;
     }
 
-    T ReadPhysicalMember<T>(Module module, T member, string identity, bool requireCounterpart = true) where T : MemberInfo
+    T ReadPhysicalMember<T>(Module module, T member, string identity, bool requireCounterpart = true) where T : MemberInfo =>
+        (T)ReadIdentifiedMember(module, member.MemberType, identity, requireCounterpart);
+
+    MemberInfo ReadIdentifiedMember(Module module, MemberTypes memberType, string identity, bool requireCounterpart)
     {
-        var kind = member is FieldInfo ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
+        var kind = memberType == MemberTypes.Field ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
         var matches = PhysicalDefinitionTokens(module, kind, identity);
         if (matches.Length == 0 && !requireCounterpart) return null;
         if (matches.Length != 1)
@@ -2615,12 +2593,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? reader.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()
             : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
         var owner = PhysicalTypeDefinition(module, reader, ownerHandle);
-        IEnumerable<MemberInfo> declarations = member switch {
-            FieldInfo => owner.GetFields(MemberProbeFlags),
-            ConstructorInfo => owner.GetConstructors(MemberProbeFlags),
+        IEnumerable<MemberInfo> declarations = memberType switch {
+            MemberTypes.Field => owner.GetFields(MemberProbeFlags),
+            MemberTypes.Constructor => owner.GetConstructors(MemberProbeFlags),
             _ => owner.GetMethods(MemberProbeFlags),
         };
-        return (T)declarations.Single(candidate => candidate.MetadataToken == token);
+        return declarations.Single(candidate => candidate.MetadataToken == token);
     }
 
     const BindingFlags MemberProbeFlags =
@@ -2632,6 +2610,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (type.Module != module || type.MetadataToken != MetadataTokens.GetToken(definition))
             throw new InvalidOperationException("The physical reference did not resolve to its selected TypeDef");
         return type;
+    }
+
+    internal FieldInfo ReadPublishedField(Type openOwner, string id, bool isStatic)
+    {
+        var field = (FieldInfo)ReadIdentifiedMember(openOwner.Module, MemberTypes.Field, id, requireCounterpart: true);
+        if (field.IsStatic != isStatic)
+            throw new InvalidOperationException($"Published field identity '{id}' has the wrong storage kind");
+        return field;
     }
 
     /// <summary>
@@ -2690,7 +2676,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         _shippedCache.Clear();
         _physicalDefinitions.Clear();
-        _literalFieldCache.Clear(); _volatileFieldCache.Clear(); _awaitPlanCache.Clear();
+        _literalFieldCache.Clear(); _awaitPlanCache.Clear();
         _nativeSignatures = null;
         _universe.Dispose();
     }

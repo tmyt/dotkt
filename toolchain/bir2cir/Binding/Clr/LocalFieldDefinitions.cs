@@ -2,7 +2,10 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-internal sealed class FieldDefinitionIdentity;
+internal sealed class FieldDefinitionIdentity
+{
+    internal string PublishedExecutableId { get; set; }
+}
 
 static class LocalFieldDefinitions
 {
@@ -34,7 +37,8 @@ static class LocalFieldDefinitions
 
     // Read source identity only at the owning module's input boundary, before
     // executable payloads from another assembly can enter the graph.
-    internal static Action<BirGraphValue> BindSource(IReadOnlyList<BirFileDeclaration> roots)
+    internal static Action<BirGraphValue> BindSource(IReadOnlyList<BirFileDeclaration> roots,
+        out Action<BirGraphValue> publishField)
     {
         var fields = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
         var references = new List<(BirGraphValue Use, string Id)>();
@@ -62,6 +66,33 @@ static class LocalFieldDefinitions
                 throw new InvalidOperationException("bir2cir: shared inline storage was not declared by a cell");
             SelectSource(use, field);
         }
+        // Retain the original source mapping, before representation projections
+        // can copy a storage declaration into a different physical view.
+        var published = new Dictionary<string, (FieldDefinitionIdentity Identity, string Id)>(StringComparer.Ordinal);
+        foreach (var (key, value) in fields)
+        {
+            var id = value switch {
+                BirFieldDeclaration field => field.DeclarationId.OrDefault() ?? field.ExecutableFieldId.OrDefault(),
+                // An executable can refer to a producer cell instead of carrying a cell recipe.
+                // Synthesis gives its backing FieldDef this same declaration identity object.
+                BirRefTypeDeclaration { Name.HasValue: true } cell =>
+                    DeclarationIdentityBinding.PhysicalOnlyId(cell.Name.Value, "cell-storage"),
+                _ => null,
+            };
+            if (id != null) published.Add(key, (SourceIdentityOf(value), id));
+            if (value is BirFieldDeclaration storage)
+                storage.ExecutableFieldId = default;
+        }
+        publishField = node =>
+        {
+            if (FieldOwner(node) is not TypeNode.Fqn { ProducerRelative: true } owner
+                || SourceId(node).OrDefault() is not { } key) return;
+            if (!published.TryGetValue(key, out var field))
+                throw new InvalidOperationException(
+                    $"bir2cir: executable payload field '{key}' on '{owner.Name}' ({node.GetType().Name}) has no exportable producer identity");
+            field.Identity.PublishedExecutableId = field.Id;
+            WriteSourceId(node, field.Id);
+        };
         // A same-module frozen default cannot serialize the graph identity.
         // Its owner authorizes rebinding exactly its carried source occurrence
         // when the body is brought back to life, before inserting caller operands.
@@ -83,6 +114,36 @@ static class LocalFieldDefinitions
         BirInlineCapture capture => capture.SharedCellStorageId,
         _ => default,
     };
+
+    internal static string PublishedFieldId(BirGraphValue node, TypeNode.Fqn owner) =>
+        node.LocalFieldDefinition == null && owner.KotlinAssembly != null ? SourceId(node).OrDefault() : null;
+
+    internal static void ConsumePublishedFieldId(BirGraphValue node) => WriteSourceId(node, default);
+
+    static TypeNode FieldOwner(BirGraphValue node) => node switch
+    {
+        BirFieldGet read => read.OwnerType.OrDefault(),
+        BirSetField write => write.OwnerType.OrDefault(),
+        BirFieldSetExpression write => write.OwnerType.OrDefault(),
+        BirStaticFieldGet read => read.OwnerType.OrDefault(),
+        BirStaticFieldSet write => write.OwnerType.OrDefault(),
+        BirLateinitGet read => read.OwnerType.OrDefault(),
+        _ => null,
+    };
+
+    static void WriteSourceId(BirGraphValue node, OptionalField<string> id)
+    {
+        switch (node)
+        {
+            case BirFieldGet read: read.SourceFieldId = id; break;
+            case BirSetField write: write.SourceFieldId = id; break;
+            case BirFieldSetExpression write: write.SourceFieldId = id; break;
+            case BirStaticFieldGet read: read.SourceFieldId = id; break;
+            case BirStaticFieldSet write: write.SourceFieldId = id; break;
+            case BirLateinitGet read: read.SourceFieldId = id; break;
+            default: throw new InvalidOperationException("bir2cir: invalid executable field operand");
+        }
+    }
 
     internal static void CaptureInlineCells(BirInlinePayload payload,
         IReadOnlyDictionary<FieldDefinitionIdentity, BirRefTypeDeclaration> cells)
@@ -209,6 +270,7 @@ static class LocalFieldDefinitions
                 {
                     field.ObjectSingleton = default;
                     field.SourceFieldId = default;
+                    field.ExecutableFieldId = default;
                     if (field.LocalFieldDefinition is { } selected && !definitions.TryAdd(selected, (owner, field)))
                     {
                         var previous = definitions[selected];

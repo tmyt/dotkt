@@ -62,6 +62,9 @@ static partial class ConstFieldLowering
                 BirLiteral value = null;
                 var found = field.FieldRef.OrDefault() is { } reference
                     ? refs.TryResolveLiteralFieldValue(reference, out type, out value)
+                    : field.OwnerType.OrDefault() is TypeNode.Fqn scope
+                        && LocalFieldDefinitions.PublishedFieldId(field, scope) is { } id
+                    ? refs.ReadLiteralFieldValue(refs.ReadPublishedField(refs.ResolveSelectedType(scope), id, isStatic: true), out type, out value)
                     : field.OwnerType.OrDefault() is TypeNode.Fqn owner
                         && (owner.DeclarationAssembly != null || !names.Contains(owner.Name))
                         && refs.TryResolveLiteralFieldValue(owner, field.Name.OrDefault(), out type, out value);
