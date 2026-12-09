@@ -36,7 +36,7 @@ static partial class KotlinMapStorageSynthesis
         var carrier = CarrierSource(refs, projectReferencedValueType, mapSlots, iterator.Carrier);
         declarationsByIdentity.LinkAuthoredStdlibCalls(carrier, refs.OwnsStdlibRuntimeDeclaration);
         IBirTypeDeclaration[] appended = { carrier,
-            ReverseEnumeratorBridgeSynthesis.AdapterSource(EnumeratorName, iterator,
+            ReverseEnumeratorBridgeSynthesis.AdapterSource(refs, EnumeratorName, iterator,
                 externalFunctionRuntime: !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime)) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();
         publishTypes(host, appended);

@@ -1202,7 +1202,7 @@ sealed class Pipeline
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
             if (nativeCursorHost != null)
             {
-                var adapter = ReverseEnumeratorBridgeSynthesis.NativeCursorType();
+                var adapter = ReverseEnumeratorBridgeSynthesis.NativeCursorType(refs);
                 nativeCursorHost.Types = nativeCursorHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
                 suspendTransitions.PublishTypes(nativeCursorHost, new IBirTypeDeclaration[] { adapter });
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);

@@ -91,7 +91,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             }
         if (adapterHost == null) return Array.Empty<BirClassDefinition>();
         var externalFunctionRuntime = !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime);
-        var adapter = AdapterSource(AdapterName, iteratorProtocol.Value, externalFunctionRuntime);
+        var adapter = AdapterSource(refs, AdapterName, iteratorProtocol.Value, externalFunctionRuntime);
         adapterHost.Types = adapterHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
         publishTypes(adapterHost, new IBirTypeDeclaration[] { adapter });
         return new[] { adapter };
@@ -99,7 +99,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     // Fresh authored output only: no source declaration is represented by this
     // template. Callers attach the actual returned record before publication.
-    internal static BirClassDefinition AdapterSource(string name, KotlinIteratorPhysicalProtocol protocol, bool externalFunctionRuntime)
+    internal static BirClassDefinition AdapterSource(ReferenceMetadataIndex refs, string name,
+        KotlinIteratorPhysicalProtocol protocol, bool externalFunctionRuntime)
     {
         var targetElement = Tv0;
         var wrapped = protocol.Carrier;
@@ -147,24 +148,23 @@ static partial class ReverseEnumeratorBridgeSynthesis
         reset.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "Reset", new TypeNode.Fqn("void")) };
         // A Kotlin iterator need not own a resource. If it does, CLR foreach must be able
         // to release it through the adapter even when it stops before the last element.
-        var disposable = new TypeNode.Fqn(IDisposable);
+        var disposeCall = ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn(IDisposable),
+            "Dispose", Read(iteratorField), [], []);
+        var disposable = disposeCall.OwnerType.Value;
+        disposeCall.Recv = E(new BirCast { Type = disposable, E = disposeCall.Recv });
         var dispose = SourceMethod("Dispose", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
             new BirIf { Branches = new[] { new BirBranch {
                 Cond = E(new BirIsInstance { Type = disposable, E = E(Read(iteratorField)) }),
-                Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(new BirCallInstance {
-                    OwnerType = disposable, Virtual = true, Method = "Dispose", Ret = new TypeNode.Fqn("void"),
-                    Recv = E(new BirCast { Type = disposable, E = E(Read(iteratorField)) }),
-                    Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-                }) } },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(disposeCall) } },
             } } },
         }, terminates: false);
-        dispose.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IDisposable), "Dispose", new TypeNode.Fqn("void")) };
+        dispose.ClrInterfaceImpls = new[] { SourceDescriptor(disposable, "Dispose", new TypeNode.Fqn("void")) };
         return new BirClassDefinition {
             Name = name, Kind = "class", Generated = true, Abstract = false, Final = true,
             BeforeFieldInit = true, Vis = "internal", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = OptionalField<TypeNode>.Null,
             Interfaces = new TypeNode[] { Constructed(IEnumeratorT, targetElement), new TypeNode.Fqn(IEnumerator),
-                new TypeNode.Fqn(IDisposable), new TypeNode.Fqn(ErasedEnumerator) },
+                disposable, new TypeNode.Fqn(ErasedEnumerator) },
             Fields = new[] { iteratorField, currentField },
             Ctors = new[] { new BirConstructor {
                 Params = new[] { new BirParameter { Name = "source", Type = BirGraphValue.CopyType(wrapped) } },
@@ -176,7 +176,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     }
 
     static BirFunctionDeclaration RawForwarder(TypeNode owner, string member, TypeNode result,
-        MethodDefinitionIdentity local = null) =>
+        MethodDefinitionIdentity local) =>
         RawBridge(new BirCallInstance {
             OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Recv = E(new BirThis()),
             Method = member, Sig = Array.Empty<TypeNode>(), Ret = BirGraphValue.CopyType(result), Args = Array.Empty<IBirExpression>(),
@@ -214,7 +214,11 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && (m.Virtual.OrDefault() || m.Override.OrDefault())
             && m.Vis.OrDefault() == "public" && m.Params.OrEmpty().Length == 0 && m.TypeParams.OrEmpty().Length == 0
             && m.Ret.OrDefault() is TypeNode.Fqn ret && PhysicalName(ret) == IEnumerator)) return null;
-        return RawForwarder(generic[0].Owner.Value, GetEnumeratorName, generic[0].Ret.Value);
+        var interfaceSlot = (TypeNode.Fqn)generic[0].Owner.Value;
+        var definitionType = ClrMemberResolution.ResolveOwnerType(interfaceSlot, refs);
+        if (definitionType == null || definitionType != refs.CoreType(IEnumerableT + "`1")) return null;
+        return RawBridge(ClrMemberResolution.CompilerCoreInstanceCall(refs,
+            new TypeNode.Fqn(definitionType.FullName, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []));
     }
 
     static OptionalField<IBirExpression> E(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);
