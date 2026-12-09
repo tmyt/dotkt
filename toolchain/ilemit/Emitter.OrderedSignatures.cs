@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
@@ -69,14 +70,14 @@ sealed partial class Emitter
         }
     }
 
-    // MethodBuilder can state one modifier on the outermost slot. An
-    // ordered chain or an interior modifier requires the exact encoder.
+    // Persisted reflection can state one modifier on the outermost slot.
+    // Modifier order, interior modifiers and ArrayShape need exact encoding.
     static bool OrderedSlot(TypeNode type) => NeedsExactSlot(type, outermost: true);
     static bool InteriorSlot(TypeNode type) => NeedsExactSlot(type, outermost: false);
     static bool NeedsExactSlot(TypeNode type, bool outermost) => type switch {
         TypeNode.Mod modifier => !outermost || InteriorSlot(modifier.Of) || InteriorSlot(modifier.M),
         TypeNode.Fqn named => named.Args?.Any(InteriorSlot) == true,
-        TypeNode.Array array => InteriorSlot(array.Elem),
+        TypeNode.Array array => array.Sizes is not null || InteriorSlot(array.Elem),
         TypeNode.ByRef reference => InteriorSlot(reference.Of),
         TypeNode.Ptr pointer => InteriorSlot(pointer.Of),
         TypeNode.Oblivious oblivious => NeedsExactSlot(oblivious.Of, outermost),
@@ -261,7 +262,8 @@ sealed partial class Emitter
                 case TypeNode.Ptr pointer: writer.Pointer(); Encode(pointer.Of); break;
                 case TypeNode.Array { SzArray: true } array: writer.SZArray(); Encode(array.Elem); break;
                 case TypeNode.Array array:
-                    writer.Array(_ => Encode(array.Elem), shape => shape.Shape(array.Rank, [], []));
+                    writer.Array(_ => Encode(array.Elem), shape => shape.Shape(array.Rank,
+                        array.Sizes?.ToImmutableArray() ?? [], array.LowerBounds?.ToImmutableArray() ?? []));
                     break;
                 case TypeNode.Oblivious oblivious: Encode(oblivious.Of); break;
                 case TypeNode.Nullable nullable:

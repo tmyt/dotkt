@@ -170,13 +170,20 @@ done
 ordered_fields="$OUT/signatures/OrderedFieldRows.dll"
 dotnet run --project "$signature_project" -c Release --no-build -- consumer \
     "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json" "$ordered_fields"
-dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureConsumer \
+signature_consumer=(dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureConsumer
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/ref/SignatureEmission.dll" "$ordered_fields")" \
-    --runtime-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/SignatureEmission.dll" "$ordered_fields")" \
-    "$OUT/signatures-consumer.cir.json"
+    --runtime-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$OUT/signatures/SignatureEmission.dll" "$ordered_fields")")
+"${signature_consumer[@]}" "$OUT/signatures-consumer.cir.json"
 dotnet run --project "$signature_project" -c Release --no-build -- verify-consumer \
     "$OUT/signatures/SignatureConsumer.dll" "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureConsumer.dll"
+jq '(.methods[] | select(.name == "ReadField2") | .body[0].value.fieldRef.returnType.of.of.lowerBounds) = [-1, 0]' \
+    "$OUT/signatures-consumer.cir.json" > "$OUT/signatures-missing-field.cir.json"
+if result="$("${signature_consumer[@]}" "$OUT/signatures-missing-field.cir.json" 2>&1)"; then
+    die "ilemit accepted an ArrayShape that identifies neither same-named field"
+fi
+grep -qF 'no member of the target reference set matches OrderedFieldRows!' <<<"$result" \
+    || die "unexpected exact physical field signature failure: $result"
 
 # Exercise native reference production, not only hand-authored CIR references.
 need_kotc

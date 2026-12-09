@@ -329,8 +329,7 @@ sealed partial class Emitter
         bool CompareSignature(FieldInfo field)
         {
             if (ordered)
-                return NativeSignatures.TryExactField(field) is { } exact
-                    && DefinitionSigCanon(exact, ExternalSignatureTypeDefinition) == signature;
+                return DefinitionSigCanon(NativeSignatures.ExactField(field), ExternalSignatureTypeDefinition) == signature;
             return NativeSignatures.Field(field) is { } native ? native == reference.ReturnType
                 : TypeRefEquals(reference.ReturnType, field.FieldType, field.GetModifiedFieldType());
         }

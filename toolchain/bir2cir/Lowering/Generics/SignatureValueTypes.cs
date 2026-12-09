@@ -1,7 +1,7 @@
 using System.Linq;
 using DotKt.Bir;
 
-// Signature modifiers distinguish metadata declarations, never CLR stack values.
+// Signature modifiers and explicit array bounds distinguish metadata declarations, never CLR stack values.
 // Preserve the original signature for linkage; use this projection only in value-flow analysis.
 static class SignatureValueTypes
 {

@@ -9,7 +9,6 @@ internal static class OrderedFieldSignatures
 {
     const string AssemblyName = "OrderedFieldRows";
     const string Owner = "OrderedFieldStorage";
-    const string Field = "Selected";
 
     static JsonObject Method(string name, JsonNode returns, JsonArray parameters, JsonObject statement) =>
         new() { ["name"] = name, ["static"] = true, ["vis"] = "public", ["override"] = false, ["virtual"] = false,
@@ -31,33 +30,46 @@ internal static class OrderedFieldSignatures
         var second = metadata.AddTypeDefinition(TypeAttributes.Public, default, name("Second"), obj, firstField, noMethods);
         metadata.AddTypeDefinition(TypeAttributes.Public, default, name(Owner), obj, firstField, noMethods);
 
-        for (var i = 0; i != 2; i++)
+        for (var i = 0; i != 5; i++)
         {
+            var matrix = i >= 2;
+            var field = matrix ? "Matrix" : "Selected";
+            var reverse = i == 1;
+            int[] sizes = i == 4 ? [2] : [];
+            int[] bounds = i is 2 or 4 ? [0, 0] : [];
             var blob = new BlobBuilder();
             var type = new BlobEncoder(blob).FieldSignature();
             var modifiers = type.CustomModifiers();
-            if (i == 0) modifiers.AddModifier(first, isOptional: false).AddModifier(second, isOptional: true);
+            if (!reverse) modifiers.AddModifier(first, isOptional: false).AddModifier(second, isOptional: true);
             else modifiers.AddModifier(second, isOptional: true).AddModifier(first, isOptional: false);
-            type.Int32();
-            metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static, name(Field), metadata.GetOrAddBlob(blob));
+            if (matrix) type.Array(element => element.Int32(), shape => shape.Shape(2, [.. sizes], [.. bounds]));
+            else type.Int32();
+            metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static, name(field), metadata.GetOrAddBlob(blob));
             JsonObject Nominal(string value, string? scope = null) =>
                 scope == null ? new() { ["t"] = "fqn", ["name"] = value }
                     : new() { ["t"] = "fqn", ["name"] = value, ["assembly"] = scope };
             JsonObject Modifier(bool required, string marker, JsonNode inner) =>
                 new() { ["t"] = "mod", ["req"] = required, ["m"] = Nominal(marker, AssemblyName), ["of"] = inner };
-            var integer = Nominal("System.Int32");
-            var signature = i == 0 ? Modifier(true, "First", Modifier(false, "Second", integer.DeepClone()))
-                : Modifier(false, "Second", Modifier(true, "First", integer.DeepClone()));
-            var read = new JsonObject { ["k"] = "staticField", ["ownerType"] = Nominal(Owner, AssemblyName), ["name"] = Field,
+            var valueType = matrix ? new JsonObject { ["t"] = "array", ["elem"] = Nominal("System.Int32"), ["rank"] = 2 }
+                : Nominal("System.Int32");
+            var exact = valueType.DeepClone();
+            if (matrix)
+            {
+                exact["sizes"] = new JsonArray(sizes.Select(size => (JsonNode?)JsonValue.Create(size)).ToArray());
+                exact["lowerBounds"] = new JsonArray(bounds.Select(bound => (JsonNode?)JsonValue.Create(bound)).ToArray());
+            }
+            var signature = !reverse ? Modifier(true, "First", Modifier(false, "Second", exact))
+                : Modifier(false, "Second", Modifier(true, "First", exact));
+            var read = new JsonObject { ["k"] = "staticField", ["ownerType"] = Nominal(Owner, AssemblyName), ["name"] = field,
                 ["fieldRef"] = new JsonObject { ["kind"] = "field", ["assembly"] = AssemblyName,
-                    ["declaringType"] = Nominal(Owner), ["name"] = Field, ["genericArity"] = 0, ["returnType"] = signature } };
+                    ["declaringType"] = Nominal(Owner), ["name"] = field, ["genericArity"] = 0, ["returnType"] = signature } };
             var write = read.DeepClone();
             write["k"] = "staticFieldSet";
             write["value"] = new JsonObject { ["k"] = "local", ["name"] = "value" };
             calls.Add(Method("WriteField" + i, Nominal("void"),
-                new JsonArray(new JsonObject { ["name"] = "value", ["type"] = integer.DeepClone() }),
+                new JsonArray(new JsonObject { ["name"] = "value", ["type"] = valueType.DeepClone() }),
                 new JsonObject { ["k"] = "exprStmt", ["expr"] = write }));
-            calls.Add(Method("ReadField" + i, integer, new JsonArray(), new JsonObject { ["k"] = "return", ["value"] = read }));
+            calls.Add(Method("ReadField" + i, valueType, new JsonArray(), new JsonObject { ["k"] = "return", ["value"] = read }));
         }
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
@@ -68,11 +80,14 @@ internal static class OrderedFieldSignatures
 
     internal static void Verify(Type consumer)
     {
-        Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(consumer.Assembly.Location)!, AssemblyName + ".dll"));
-        consumer.GetMethod("WriteField0")!.Invoke(null, [7]);
-        consumer.GetMethod("WriteField1")!.Invoke(null, [31]);
-        if (!Equals(consumer.GetMethod("ReadField0")!.Invoke(null, null), 7)
-            || !Equals(consumer.GetMethod("ReadField1")!.Invoke(null, null), 31))
-            throw new Exception("The two selected FieldDefs did not keep their separate signatures");
+        var producer = Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(consumer.Assembly.Location)!, AssemblyName + ".dll"));
+        object[] values = [7, 31, new int[2, 3], new int[3, 2], new int[2, 2]];
+        for (var i = 0; i < values.Length; i++)
+            consumer.GetMethod("WriteField" + i)!.Invoke(null, [values[i]]);
+        var fields = producer.GetType(Owner)!.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .OrderBy(field => field.MetadataToken).Select(field => field.GetValue(null)).ToArray();
+        if (!fields.SequenceEqual(values) || values.Where((value, i) =>
+                !Equals(consumer.GetMethod("ReadField" + i)!.Invoke(null, null), value)).Any())
+            throw new Exception("The selected FieldDefs did not keep their separate signatures");
     }
 }

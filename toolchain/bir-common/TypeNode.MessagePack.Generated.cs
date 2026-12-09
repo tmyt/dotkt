@@ -421,6 +421,8 @@ public static class TypeNodeMessagePack
         ulong seen = 0;
         TypeNode field_elem = default!;
         int? field_rank = default!;
+        int[]? field_sizes = default!;
+        int[]? field_lowerBounds = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -437,12 +439,20 @@ public static class TypeNodeMessagePack
                     Seen(ref seen, 4UL);
                     field_rank = Read_value27(ref reader);
                     break;
+                case "sizes":
+                    Seen(ref seen, 8UL);
+                    field_sizes = Read_value28(ref reader);
+                    break;
+                case "lowerBounds":
+                    Seen(ref seen, 16UL);
+                    field_lowerBounds = Read_value29(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = TypeNode.ArrayFromWire(field_elem, field_rank);
+        var value = TypeNode.ArrayFromWire(field_elem, field_rank, field_sizes, field_lowerBounds);
         return value;
     }
 
@@ -450,7 +460,7 @@ public static class TypeNodeMessagePack
     {
         CheckDepth(depth);
         TypeNode.ValidateArrayWire(node);
-        writer.WriteMapHeader(2 + ((node.SzArray ? (int?)null : node.Rank) is null ? 0 : 1));
+        writer.WriteMapHeader(2 + ((node.SzArray ? (int?)null : node.Rank) is null ? 0 : 1) + ((node.Sizes) is null ? 0 : 1) + ((node.LowerBounds) is null ? 0 : 1));
         writer.Write("t");
         writer.Write("array");
         writer.Write("elem");
@@ -459,6 +469,16 @@ public static class TypeNodeMessagePack
         {
             writer.Write("rank");
             Write_value27(ref writer, child_rank, depth + 1);
+        }
+        if ((node.Sizes) is { } child_sizes)
+        {
+            writer.Write("sizes");
+            Write_value28(ref writer, child_sizes, depth + 1);
+        }
+        if ((node.LowerBounds) is { } child_lowerBounds)
+        {
+            writer.Write("lowerBounds");
+            Write_value29(ref writer, child_lowerBounds, depth + 1);
         }
     }
 
@@ -553,7 +573,7 @@ public static class TypeNodeMessagePack
                     break;
                 case "cc":
                     Seen(ref seen, 2UL);
-                    field_cc = Read_value28(ref reader);
+                    field_cc = Read_value30(ref reader);
                     break;
                 case "genericArity":
                     Seen(ref seen, 4UL);
@@ -588,7 +608,7 @@ public static class TypeNodeMessagePack
         writer.Write("t");
         writer.Write("fnPtr");
         writer.Write("cc");
-        Write_value28(ref writer, node.CallingConvention, depth + 1);
+        Write_value30(ref writer, node.CallingConvention, depth + 1);
         writer.Write("genericArity");
         Write_value20(ref writer, node.GenericArity, depth + 1);
         writer.Write("requiredParams");
@@ -616,7 +636,7 @@ public static class TypeNodeMessagePack
                     break;
                 case "req":
                     Seen(ref seen, 2UL);
-                    field_req = Read_value29(ref reader);
+                    field_req = Read_value31(ref reader);
                     break;
                 case "m":
                     Seen(ref seen, 4UL);
@@ -642,7 +662,7 @@ public static class TypeNodeMessagePack
         writer.Write("t");
         writer.Write("mod");
         writer.Write("req");
-        Write_value29(ref writer, node.Req, depth + 1);
+        Write_value31(ref writer, node.Req, depth + 1);
         writer.Write("m");
         Write_type(ref writer, node.M, depth + 1);
         writer.Write("of");
@@ -689,15 +709,15 @@ public static class TypeNodeMessagePack
             {
                 case "packageName":
                     Seen(ref seen, 1UL);
-                    field_packageName = Read_value30(ref reader);
+                    field_packageName = Read_value32(ref reader);
                     break;
                 case "ownerPath":
                     Seen(ref seen, 2UL);
-                    field_ownerPath = Read_value31(ref reader);
+                    field_ownerPath = Read_value33(ref reader);
                     break;
                 case "name":
                     Seen(ref seen, 4UL);
-                    field_name = Read_value32(ref reader);
+                    field_name = Read_value34(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -713,11 +733,11 @@ public static class TypeNodeMessagePack
         CheckDepth(depth);
         writer.WriteMapHeader(3);
         writer.Write("packageName");
-        Write_value30(ref writer, node.PackageName, depth + 1);
+        Write_value32(ref writer, node.PackageName, depth + 1);
         writer.Write("ownerPath");
-        Write_value31(ref writer, node.OwnerPath, depth + 1);
+        Write_value33(ref writer, node.OwnerPath, depth + 1);
         writer.Write("name");
-        Write_value32(ref writer, node.Name, depth + 1);
+        Write_value34(ref writer, node.Name, depth + 1);
     }
 
     private static string Read_value16(ref MessagePackReader reader)
@@ -880,7 +900,39 @@ public static class TypeNodeMessagePack
         writer.Write(node);
     }
 
-    private static int Read_value28(ref MessagePackReader reader)
+    private static int[] Read_value28(ref MessagePackReader reader)
+    {
+        var value = ReadArray<int>(ref reader, Read_value35);
+        return value;
+    }
+
+    private static void Write_value28(ref MessagePackWriter writer, int[] node, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteArrayHeader(node.Length);
+        foreach (var child in node)
+        {
+            Write_value35(ref writer, child, depth + 1);
+        }
+    }
+
+    private static int[] Read_value29(ref MessagePackReader reader)
+    {
+        var value = ReadArray<int>(ref reader, Read_value36);
+        return value;
+    }
+
+    private static void Write_value29(ref MessagePackWriter writer, int[] node, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteArrayHeader(node.Length);
+        foreach (var child in node)
+        {
+            Write_value36(ref writer, child, depth + 1);
+        }
+    }
+
+    private static int Read_value30(ref MessagePackReader reader)
     {
         var value = reader.ReadInt32();
         if (value < 0) throw new FormatException();
@@ -888,62 +940,92 @@ public static class TypeNodeMessagePack
         return value;
     }
 
-    private static void Write_value28(ref MessagePackWriter writer, int node, int depth)
+    private static void Write_value30(ref MessagePackWriter writer, int node, int depth)
     {
         if (node < 0) throw new FormatException();
         if (node > 255) throw new FormatException();
         writer.Write(node);
     }
 
-    private static bool Read_value29(ref MessagePackReader reader)
+    private static bool Read_value31(ref MessagePackReader reader)
     {
         var value = reader.ReadBoolean();
         return value;
     }
 
-    private static void Write_value29(ref MessagePackWriter writer, bool node, int depth)
+    private static void Write_value31(ref MessagePackWriter writer, bool node, int depth)
     {
         writer.Write(node);
     }
 
-    private static string Read_value30(ref MessagePackReader reader)
+    private static string Read_value32(ref MessagePackReader reader)
     {
         var value = IrMessagePack.ReadString(ref reader);
         return value;
     }
 
-    private static void Write_value30(ref MessagePackWriter writer, string node, int depth)
+    private static void Write_value32(ref MessagePackWriter writer, string node, int depth)
     {
         IrMessagePack.WriteString(ref writer, node);
     }
 
-    private static string[] Read_value31(ref MessagePackReader reader)
+    private static string[] Read_value33(ref MessagePackReader reader)
     {
-        var value = ReadArray<string>(ref reader, Read_value32);
+        var value = ReadArray<string>(ref reader, Read_value34);
         return value;
     }
 
-    private static void Write_value31(ref MessagePackWriter writer, string[] node, int depth)
+    private static void Write_value33(ref MessagePackWriter writer, string[] node, int depth)
     {
         CheckDepth(depth);
         writer.WriteArrayHeader(node.Length);
         foreach (var child in node)
         {
-            Write_value32(ref writer, child, depth + 1);
+            Write_value34(ref writer, child, depth + 1);
         }
     }
 
-    private static string Read_value32(ref MessagePackReader reader)
+    private static string Read_value34(ref MessagePackReader reader)
     {
         var value = IrMessagePack.ReadString(ref reader);
         if (value.Length < 1) throw new FormatException();
         return value;
     }
 
-    private static void Write_value32(ref MessagePackWriter writer, string node, int depth)
+    private static void Write_value34(ref MessagePackWriter writer, string node, int depth)
     {
         if (node.Length < 1) throw new FormatException();
         IrMessagePack.WriteString(ref writer, node);
+    }
+
+    private static int Read_value35(ref MessagePackReader reader)
+    {
+        var value = reader.ReadInt32();
+        if (value < 0) throw new FormatException();
+        if (value > 536870911) throw new FormatException();
+        return value;
+    }
+
+    private static void Write_value35(ref MessagePackWriter writer, int node, int depth)
+    {
+        if (node < 0) throw new FormatException();
+        if (node > 536870911) throw new FormatException();
+        writer.Write(node);
+    }
+
+    private static int Read_value36(ref MessagePackReader reader)
+    {
+        var value = reader.ReadInt32();
+        if (value < -268435456) throw new FormatException();
+        if (value > 268435455) throw new FormatException();
+        return value;
+    }
+
+    private static void Write_value36(ref MessagePackWriter writer, int node, int depth)
+    {
+        if (node < -268435456) throw new FormatException();
+        if (node > 268435455) throw new FormatException();
+        writer.Write(node);
     }
 
     private delegate T Reader<T>(ref MessagePackReader reader);
