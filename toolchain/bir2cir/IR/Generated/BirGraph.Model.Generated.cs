@@ -38200,16 +38200,12 @@ internal sealed record BirMemberReference : BirGraphValue
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
         if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(rewrite("declaringType", BirGenericFrameRole.Lexical, DeclaringType.Value));
-        if (ParameterTypes.HasValue) ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => rewrite("parameterTypes", BirGenericFrameRole.Lexical, item0)).ToArray());
-        if (ReturnType.HasValue) ReturnType = OptionalField<TypeNode>.Of(rewrite("returnType", BirGenericFrameRole.Lexical, ReturnType.Value));
     }
     public override void RewriteOwnFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
         if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(rewrite("declaringType", BirGenericFrameRole.Lexical, DeclaringType.Value));
-        if (ParameterTypes.HasValue) ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => rewrite("parameterTypes", BirGenericFrameRole.Lexical, item0)).ToArray());
-        if (ReturnType.HasValue) ReturnType = OptionalField<TypeNode>.Of(rewrite("returnType", BirGenericFrameRole.Lexical, ReturnType.Value));
     }
     public override void RewritePhysicalFieldsInPlace(
         Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,

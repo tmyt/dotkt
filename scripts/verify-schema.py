@@ -593,6 +593,15 @@ class V:
             # in range, not that it is above one.
             if not isinstance(o["rank"], int) or isinstance(o["rank"], bool) or not 1 <= o["rank"] <= 32:
                 self.err(f, path, f"array.rank must be an integer between 1 and 32, got {o['rank']!r}")
+        if t == "array" and ("sizes" in o or "lowerBounds" in o):
+            rank = o.get("rank")
+            for name, low, high in (("sizes", 0, 0x1fffffff), ("lowerBounds", -0x10000000, 0x0fffffff)):
+                values = o.get(name)
+                if (type(rank) is not int or not isinstance(values, list) or len(values) > rank
+                        or any(type(value) is not int or not low <= value <= high for value in values)):
+                    self.err(f, path, f"array.{name} must be a CLR signature vector within its rank")
+            if not declaration_signature and not native_signature and not in_member_ref(path):
+                self.err(f, path, "exact array shape requires a declaration/memberRef signature, not an ordinary type slot")
         if t == "mod" and not isinstance(o.get("req"), bool):
             self.err(f, path, f"mod.req must be bool (true=modreq, false=modopt), got {o.get('req')!r}")
         if t == "fnPtr":

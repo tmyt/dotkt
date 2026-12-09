@@ -282,7 +282,6 @@ static partial class FBoundStarProjectionErasure
         {
             owner.Visit(node => {
                 if (copied) node.RewriteOwnTypeFieldsInPlace((field, role, type) => {
-                    if (node is BirMemberReference && field != "declaringType") return type;
                     var shifted = CapturedGenericInvocation.Map(type, tv =>
                         tv.Scope == "type" && tv.I >= prefix ? new TypeNode.Tv("type", tv.I + width) : tv);
                     var rewritten = SourceDeclarationSignature.RewriteType(shifted, f =>

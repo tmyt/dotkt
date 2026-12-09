@@ -191,6 +191,26 @@ public abstract partial record TypeNode
                     writer.WritePropertyName("rank");
                     writer.WriteNumberValue(value_rank);
                 }
+                if ((node.Sizes) is { } value_sizes)
+                {
+                    writer.WritePropertyName("sizes");
+                    writer.WriteStartArray();
+                    foreach (var item in value_sizes)
+                    {
+                        writer.WriteNumberValue(item);
+                    }
+                    writer.WriteEndArray();
+                }
+                if ((node.LowerBounds) is { } value_lowerBounds)
+                {
+                    writer.WritePropertyName("lowerBounds");
+                    writer.WriteStartArray();
+                    foreach (var item in value_lowerBounds)
+                    {
+                        writer.WriteNumberValue(item);
+                    }
+                    writer.WriteEndArray();
+                }
                 writer.WriteEndObject();
                 break;
             }
@@ -460,6 +480,8 @@ public abstract partial record TypeNode
         RequireToken(reader, JsonTokenType.StartObject);
         TypeNode? value_elem = null;
         int? value_rank = null;
+        int[]? value_sizes = null;
+        int[]? value_lowerBounds = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             RequireToken(reader, JsonTokenType.PropertyName);
@@ -475,11 +497,17 @@ public abstract partial record TypeNode
                     if (value_rank < 1) throw new FormatException();
                     if (value_rank > 32) throw new FormatException();
                     break;
+                case "sizes":
+                    value_sizes = ReadInt32ArrayJson(ref reader);
+                    break;
+                case "lowerBounds":
+                    value_lowerBounds = ReadInt32ArrayJson(ref reader);
+                    break;
                 default: reader.Skip(); break;
             }
         }
         RequireToken(reader, JsonTokenType.EndObject);
-        return ArrayFromWire(value_elem ?? throw new FormatException(), value_rank);
+        return ArrayFromWire(value_elem ?? throw new FormatException(), value_rank, value_sizes, value_lowerBounds);
     }
 
     private static ByRef ReadByRefJson(ref Utf8JsonReader reader)
@@ -656,6 +684,16 @@ public abstract partial record TypeNode
         var items = new List<string>();
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
             items.Add(reader.GetString()!);
+        RequireToken(reader, JsonTokenType.EndArray);
+        return items.ToArray();
+    }
+
+    private static int[] ReadInt32ArrayJson(ref Utf8JsonReader reader)
+    {
+        RequireToken(reader, JsonTokenType.StartArray);
+        var items = new List<int>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            items.Add(reader.GetInt32());
         RequireToken(reader, JsonTokenType.EndArray);
         return items.ToArray();
     }

@@ -104,10 +104,8 @@ static partial class FBoundStarProjectionErasure
             if (slots.Length == 0) continue;
             if (slots.All(r => r.Slot.SelectedReferenceMethod != null) && ProjectSelectedSlots(method, slots)) continue;
             // Slot bridge signatures and their boundary conversions are in
-            // the implementing frame. A selected MemberRef's signature, on
-            // the other hand, is in the referenced declaration's own frame.
+            // the implementing frame.
             method.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, t) => {
-                if (n is BirMemberReference && field != "declaringType") return t;
                 if (n is BirMethodImpl && field == "owner") return SlotOwners(t).Single();
                 if (n is BirCallInstance call && call.Recv.OrDefault() is BirThis ||
                     n is BirFieldGet get && get.Recv.OrDefault() is BirThis ||
