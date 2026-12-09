@@ -175,7 +175,7 @@ relation; ilemit emits pure CLR codegen):
      Override wiring is frontend-resolved (per the no-re-resolution invariant); bir2cir derives the
      concrete `add_E`/`remove_E` slot names off ref.dll from these refs, exactly as it does for
      property accessors.
-- **bir2cir** (new pass `ClrEventImplBinding.cs`, sibling of `ClrEventSubscriptionBinding.cs`): this is
+- **bir2cir** (`ClrEventImplBinding`): this is
   the Kotlin↔CLR relation. Resolve the interface event off ref.dll → its concrete `EventHandlerType`
   (the delegate `D`) and the interface accessor slot names. Rewrite the backing field to `<E>$delegate : D`,
   and rewrite each accessor's tagged body into a CIR directive `clrEventAccessorImpl` carrying the selected local
