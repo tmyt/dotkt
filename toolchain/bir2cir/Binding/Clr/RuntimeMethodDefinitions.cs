@@ -30,17 +30,23 @@ static class RuntimeMethodDefinitions
             MemberRef = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
                 declaring, frame),
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
         };
     }
 
     internal static BirMethodDefinition SelectExternal(MemberRefNode reference, ReferenceMetadataIndex refs)
-        => new() { MemberRef = OpenDefinition(reference), FromHandleRef = ClrMemberReferences.FromMethodHandle(refs) };
+        => new() {
+            MemberRef = OpenDefinition(reference),
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
+        };
 
     internal static BirConstructedMethodInfo SelectConstructedExternal(MemberRefNode reference,
         TypeNode[] typeArguments, MethodInfo declaration, ReferenceMetadataIndex refs) => new() {
             MemberRef = reference,
             TypeArgs = typeArguments,
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
             _resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(declaration, typeArguments.Length),
         };
 
@@ -136,6 +142,7 @@ static class RuntimeMethodDefinitions
         => new() {
             LocalMethodDefinition = IdentityOf(method),
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
+            Ret = ClrMemberReferences.MethodHandleResult(refs),
         };
 
     // A probe of an explicit slot is another use of the same interface

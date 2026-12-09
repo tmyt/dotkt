@@ -3,6 +3,8 @@ namespace System.Reflection
 {
     public sealed class MethodBase;
     public sealed class FieldInfo;
+    public sealed class MethodInfo;
+    public sealed class ConstructorInfo;
 }
 
 namespace expressionquote

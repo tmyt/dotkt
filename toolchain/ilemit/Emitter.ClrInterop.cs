@@ -150,7 +150,7 @@ sealed partial class Emitter
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
         EmitMethod(_il, OpCodes.Call, convert);
-        var result = HandleInfrastructureType("System.Reflection.MethodInfo");
+        var result = MapType(e.Ret);
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }
@@ -165,7 +165,7 @@ sealed partial class Emitter
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
         EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructed method handle conversion"));
-        var result = HandleInfrastructureType("System.Reflection.MethodInfo");
+        var result = MapType(e.Ret);
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }
@@ -192,7 +192,7 @@ sealed partial class Emitter
         EmitConstructorToken(constructor);
         _il.Emit(OpCodes.Ldtoken, constructor.DeclaringType);
         EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructor handle conversion"));
-        var result = HandleInfrastructureType("System.Reflection.ConstructorInfo");
+        var result = MapType(e.Ret);
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }

@@ -347,7 +347,7 @@ static partial class ForeignStarProjectionBinding
             : RuntimeMethodDefinitions.SelectExternal(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
             SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
-                new TypeNode.Fqn("System.Reflection.MethodInfo") }, result,
+                BirNodeType.Of((BirGraphNode)definition) }, result,
                 runtimeReceiver, (IBirExpression)((BirGraphValue)hint).DeepClone(),
                 SourceArray(Type, applied ? [] : methodArguments.Select(SourceClassRef)),
                 runtimeArguments, definition);

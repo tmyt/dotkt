@@ -17,6 +17,16 @@ static class ClrMemberReferences
     internal static MemberRefNode FromFieldHandle(ReferenceMetadataIndex refs) =>
         FromCoreHandle(refs, "System.Reflection.FieldInfo", "GetFieldFromHandle", "System.RuntimeFieldHandle");
 
+    internal static TypeNode.Fqn MethodHandleResult(ReferenceMetadataIndex refs) =>
+        CoreHandleResult(refs, "System.Reflection.MethodInfo");
+
+    internal static TypeNode.Fqn ConstructorHandleResult(ReferenceMetadataIndex refs) =>
+        CoreHandleResult(refs, "System.Reflection.ConstructorInfo");
+
+    static TypeNode.Fqn CoreHandleResult(ReferenceMetadataIndex refs, string name) =>
+        ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(name)
+            ?? throw new InvalidOperationException($"bir2cir: missing core handle result '{name}'"));
+
     // A compiler-authored handle conversion is part of the target's core ABI.
     // It must not go through source-visible type selection.
     private static MemberRefNode FromCoreHandle(ReferenceMetadataIndex refs, string declaring, string method, string handle)

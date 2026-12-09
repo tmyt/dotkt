@@ -57,8 +57,6 @@ static class BirNodeType
             BirSpreadConcat value => Array(value.Elem.OrDefault()),
             BirEnumValues value => Array(value.Type.OrDefault()),
             BirClassReference or BirRuntimeClass => new TypeNode.Fqn("System.Type"),
-            BirMethodDefinition or BirConstructedMethodInfo => new TypeNode.Fqn("System.Reflection.MethodInfo"),
-            BirConstructorDefinition => new TypeNode.Fqn("System.Reflection.ConstructorInfo"),
             BirFieldInfo value => value.FromHandleRef.OrDefault()?.ReturnType,
             BirExpressionQuote value => value.Type.OrDefault(),
             BirStackAsSpan value => value.Elem.OrDefault() is { } element
@@ -127,7 +125,7 @@ static class BirNodeType
             (new BirInstanceOrNull { Type = frame }, new TypeNode.Nullable(frame)),
             (new BirNullableValue { Elem = frame }, frame),
             (new BirExpressionQuote { Type = frame }, frame),
-            (new BirConstructedMethodInfo(), new TypeNode.Fqn("System.Reflection.MethodInfo")),
+            (new BirConstructedMethodInfo { Ret = frame }, frame),
             (new BirFieldInfo { FromHandleRef = fieldHandle }, fieldInfo),
             (new BirByRefOf { Inner = leaf }, new TypeNode.ByRef(frame)),
             (new BirByRefOf { Inner = new BirByRefLoad { Elem = frame } }, new TypeNode.ByRef(frame)),

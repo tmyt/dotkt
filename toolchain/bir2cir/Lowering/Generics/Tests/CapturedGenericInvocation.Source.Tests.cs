@@ -53,7 +53,8 @@ static partial class CapturedGenericInvocation
             new IBirStatement[] { new BirReturn { Value = Call() } }, true, "public");
         var selected = Method("selected", new[] { new BirTypeParameter { Name = "T" } }, new TypeNode[] { key }, Object, [], true, "public");
         selected.DeclarationId = "selected-id";
-        var runtime = Method("starProjectionInvokeCapturedHelper", [], RuntimeSignature, Object, [], true, "public");
+        var runtimeSignature = RuntimeSignature(ClrMemberReferences.MethodHandleResult(references));
+        var runtime = Method("starProjectionInvokeCapturedHelper", [], runtimeSignature, Object, [], true, "public");
         runtime.DeclarationId = "runtime-id";
         var roots = PreserveSourceFacts(new[] {
             new BirFileDeclaration { FileClass = "First", Methods = new[] { Caller() }, Types = new IBirTypeDeclaration[] {
@@ -110,7 +111,7 @@ static partial class CapturedGenericInvocation
             && emitted.Contains(helper.Name.Value) && forward.Ret.Value == String && forward.TypeArgs.Value.Single() == variable
             && !forward._capturedGenericArgument.HasValue && !forward._capturedGenericTarget.HasValue
             && !forward._capturedGenericResult.HasValue && !forward._resolvedMethodTypeParams.HasValue
-            && replacement.Method.Value == runtime.Name.Value && replacement.Args.Value.Length == RuntimeSignature.Length
+            && replacement.Method.Value == runtime.Name.Value && replacement.Args.Value.Length == runtimeSignature.Length
             && !helper.RoundtripTypeHeaderPending.HasValue && !helper.Methods.Value[0].RoundtripMetadataPending.HasValue,
             "typed invocation must continue live owners, preserve module order and append fresh unmarked helpers");
         RuntimeMethodDefinitions.BindLocalSlots(physical);
