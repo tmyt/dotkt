@@ -9,6 +9,17 @@ open class Base : MemoryStream()
 interface Tag
 class Marked<T> : Base(), Tag, ImportedTag<Int>
 
+interface FrameItem { val id: Int }
+
+open class FrameOwner<A>(val outer: A?) {
+    open inner class Frame<B : FrameItem>(val value: B?) {
+        open fun <R : B> identify(input: R?, fallback: R): R = input ?: fallback
+        open fun outerValue(): A? = outer
+    }
+
+    fun outerArray(values: Array<A>, index: Int): A = values[index]
+}
+
 annotation class SelectedLabel(val value: String = constructorLabel)
 
 class Holder<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {

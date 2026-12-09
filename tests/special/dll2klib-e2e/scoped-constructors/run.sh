@@ -30,8 +30,8 @@ verify_scoped_constructors() (
     printf '%s\n' "$producer" >> "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     # Only the selected producer and contract are visible to Kotlin.
-    "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
-        -classpath "$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib" -d "$out/consumer-bir"
+    local consumer_classpath="$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib"
+    "$KOTC" "$fixture/Consumer.kt" -no-stdlib -classpath "$consumer_classpath" -d "$out/consumer-bir"
     local producer_ctor
     producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
@@ -84,5 +84,15 @@ verify_scoped_constructors() (
     write_runtimeconfig "$out" ScopedConstructorConsumer
     cp "$STDLIB_RT_DLL" "$out/"
     dotnet "$out/ScopedConstructorConsumer.dll"
-    bash "$ROOT/tests/run-ilverify.sh" "$contract" "$producer" "$out/ScopedConstructorConsumer.dll"
+
+    emit_module ScopedInheritedFrameConsumer "$consumer_classpath" "$both" \
+        "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" "$fixture/InheritedFrame.kt"
+    jq -e '[.. | objects | .constraints? // empty | .[] | .. | objects
+            | select(.name? == "scoped.constructor.FrameItem")]
+        | length > 0 and all(.[]; .assembly == "ScopedConstructorProducer")' \
+        "$out/ScopedInheritedFrameConsumer-cir/InheritedFrame.cir.json" >/dev/null \
+        || die "a reflected generic bound lost its selected TypeDef"
+    write_runtimeconfig "$out" ScopedInheritedFrameConsumer
+    dotnet "$out/ScopedInheritedFrameConsumer.dll"
+    bash "$ROOT/tests/run-ilverify.sh" "$contract" "$producer" "$out/ScopedConstructorConsumer.dll" "$out/ScopedInheritedFrameConsumer.dll"
 )

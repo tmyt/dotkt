@@ -74,11 +74,13 @@ sealed partial class ReferenceMetadataIndex
             MethodTypeParams = sourceRows, SemanticMethodTypeParams = sourceRows, NullableFrame = frame,
         };
         var methodRows = index.PhysicalMethodTypeParametersInPhysicalFrame(identity);
+        var constraintAssembly = typeof(IComparable<>).Assembly.GetName().Name;
         Require(methodRows.Length == 2
             && methodRows.Select(parameter => parameter.Name.Value).SequenceEqual(reflectedMethod.GetGenericArguments().Select(parameter => parameter.Name))
             && methodRows[1].Constraints.Value.Any(type => type is TypeNode.Fqn {
-                Name: "System.IComparable", Args: [TypeNode.Tv { Scope: "method", I: 0 }],
-            }) && ReferenceEquals(index.NullableMethodFrame(identity), frame)
+                Name: "System.IComparable`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }],
+            } constraint && constraint.Assembly == constraintAssembly)
+            && ReferenceEquals(index.NullableMethodFrame(identity), frame)
             && ReferenceEquals(index._declarationById[identity].SemanticMethodTypeParams, sourceRows),
             "exact physical MethodDef rows were replaced by the source surface or caller frame");
         for (var position = 0; position < methodRows.Length; position++)
@@ -88,7 +90,8 @@ sealed partial class ReferenceMetadataIndex
         methodRows[1].Constraints.Value[0] = new TypeNode.Fqn("object");
         var freshMethod = index.PhysicalMethodTypeParametersInPhysicalFrame(identity);
         Require(!ReferenceEquals(freshMethod[1], methodRows[1])
-            && freshMethod[1].Constraints.Value.Any(type => type is TypeNode.Fqn { Name: "System.IComparable" }),
+            && freshMethod[1].Constraints.Value.Any(type => type is TypeNode.Fqn { Name: "System.IComparable`1" } constraint
+                && constraint.Assembly == constraintAssembly),
             "shipped MethodDef facts exposed shared mutable constraint arrays");
         var plain = typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(object), typeof(object) });
         var plainBinding = index._membersByOwner["System.String"].Single(binding => binding.MetadataToken == plain.MetadataToken);

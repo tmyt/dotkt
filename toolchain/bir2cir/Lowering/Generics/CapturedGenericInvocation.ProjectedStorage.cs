@@ -134,7 +134,7 @@ static partial class CapturedGenericInvocation
         var fixedAddresses = FixedAddresses(member.ParameterTypes.Value, values, locations);
         var candidates = LexicalCandidates(arguments, ownerScope, methodScope);
         if ((candidates.Length == 0 && fixedAddresses == null) || !TrySelectedMethod(site, refs, out var selected)) return call;
-        var methodFrame = AddressTarget.ReadFrame(selected.GetGenericArguments());
+        var methodFrame = refs.SelectedPhysicalMethodTypeParameters(selected);
         var application = BindFixedWitnesses(methodFrame, member.ParameterTypes.Value, owner.Args ?? [], arguments, [], candidates, ownerScope, methodScope, refs, fixedAddresses);
         if (application.Facets.Length == 0 && fixedAddresses == null) return call;
         var target = AddressTarget.FromReference(selected, member, refs, methodFrame);

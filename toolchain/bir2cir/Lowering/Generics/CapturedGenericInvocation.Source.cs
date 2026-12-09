@@ -237,7 +237,7 @@ static partial class CapturedGenericInvocation
             var frame = local?.TypeParams.OrEmpty() ?? site.SelectedFrame;
             if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
                 TrySelectedMethod(site, refs, out var selected))
-                frame = AddressTarget.ReadFrame(selected.GetGenericArguments());
+                frame = refs.SelectedPhysicalMethodTypeParameters(selected);
             if (frame?.Length != actual.Length) return false;
             int count;
             do {
@@ -273,10 +273,10 @@ static partial class CapturedGenericInvocation
             var id = node.SelectedGenericCallable ?? node.DeclarationIdentityFact.OrDefault();
             var local = LocalConsumer(site);
             var frame = local?.TypeParams.OrDefault()
-                ?? (id != null ? references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true) : null);
+                ?? (id != null ? references.PhysicalMethodTypeParametersInPhysicalFrame(id) : null);
             if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
                 TrySelectedMethod(site, references, out var selected))
-                frame = AddressTarget.ReadFrame(selected.GetGenericArguments());
+                frame = references.SelectedPhysicalMethodTypeParameters(selected);
             if (frame == null || frame.Length != actual.Length) return false;
             var ownerArgs = ((site.Member?.DeclaringType.OrDefault() ?? site.Owner) as TypeNode.Fqn)?.Args ?? [];
             var revised = actual;

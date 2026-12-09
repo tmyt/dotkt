@@ -109,7 +109,7 @@ sealed partial class ProjectedCallableEntries
         else
         {
             if (!references.TryDeclarationSignatureSlot(id, out slot) || !slot.IsInterface) return;
-            rows = references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true);
+            rows = references.PhysicalMethodTypeParametersInPhysicalFrame(id);
             // The physical entry supplies the slot, but the source declaration
             // owns the ordinary/nullable/storage frame shared by its entries.
             selectedFrame = references.NullableMethodFrame(contract?.RepresentationDeclaration
