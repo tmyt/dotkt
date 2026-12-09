@@ -111,10 +111,9 @@ static partial class NullableTvErasureCallRealign
 
     static BirGraphValue SourceUseNew(BirNew construction, Ctx context, out TypeNode result)
     {
-        var count = construction.Args.OrEmpty().Length;
         var owner = construction.Type.OrDefault() as TypeNode.Fqn;
-        var selected = SelectConstructorUse(owner, construction.ConstructorDeclarationId.OrDefault(), count, context.Idx);
-        SourceRealignArguments(construction, selected.Parameters, selected.Refusals, OwnerArguments(owner), null, context);
+        var selected = SelectConstructorUse(owner, construction.ConstructorDeclarationId.OrDefault(), construction.LocalCtorIndex, context.Idx);
+        SourceRealignArguments(construction, selected.Parameters, null, selected.OwnerArguments, null, context);
         result = construction.Type.OrDefault();
         return construction;
     }

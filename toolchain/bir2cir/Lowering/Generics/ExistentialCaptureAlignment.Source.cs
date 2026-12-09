@@ -97,7 +97,7 @@ static partial class ExistentialCaptureAlignment
                 throw new InvalidOperationException($"bir2cir: generated closure '{closureName}' capture '{fieldName}' has no exact constructor slot");
             field.Type = carrier;
             parameter.Type = carrier;
-            recordStorage?.Invoke(closureName, fieldName, position, constructor.Params.Value.Length, carrier);
+            recordStorage?.Invoke(closureName, fieldName, position, 0, carrier);
             if (raw)
             {
                 var source = NullableRepresentationViews.TypeFacts((BirGraphValue)closure)?.NullableFrame?.SemanticVariable((TypeNode.Tv)fieldType) ?? fieldType;

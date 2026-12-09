@@ -731,20 +731,8 @@ static class ReferenceMetadataReader
                             metadata.KotlinConstructorOwnerFrames[DottedFqn(ownerFqn)] = constructorFrame;
                             metadata.KotlinConstructorOwnerFrames[exactPhysicalOwner] = constructorFrame;
                         }
-                        // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
-                        // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
-                        // holds the pre-erasure `T?`.
-                        metadata.CtorBindings.Add(new CtorBinding(
-                            ownerFqn,
-                            exactPhysicalOwner,
-                            ctor.GetParameters().Length,
-                            ctor.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray(),
-                            dotKtAuthored
-                                ? ctor.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
-                                : null) {
-                            DeclarationId = constructorIdentity,
-                            DeclaringReference = constructorIdentity == null ? null : DeclaringReference.Of(type),
-                        });
+                        if (constructorIdentity != null)
+                            metadata.ConstructorOwners.Add((constructorIdentity, DeclaringReference.Of(type)));
                     }
                 }
                 catch (MalformedTrustedStaticCarrierException) { throw; }
