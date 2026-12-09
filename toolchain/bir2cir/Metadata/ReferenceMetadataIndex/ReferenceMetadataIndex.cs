@@ -247,6 +247,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         required ? _linkMethodSignatures.ExactMethod(method) : _linkMethodSignatures.Method(method);
     internal NativeSignatureReader.Signature TryExactLinkMethodSignature(MethodBase method) =>
         _linkMethodSignatures.TryExactMethod(method);
+    // Keep the compile declaration for reachability and source bindings.
+    // An emitted slot's name and blob belong to its selected physical image.
+    internal T EmittedMethodOf<T>(T selected, bool requireCounterpart = true) where T : MethodBase
+    {
+        if (!UsesShippedImage(selected.DeclaringType)) return selected;
+        return PhysicalTwinOf(selected, requireCounterpart);
+    }
+
+    internal NativeSignatureReader.Signature EmittedMethodSignature(MethodInfo selected) =>
+        LinkMethodSignature(EmittedMethodOf(selected), required: true);
+
     readonly Dictionary<Type, (Type Definition, System.Reflection.Metadata.EntityHandle Edge)[]> _metadataInterfaces = new();
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(Type root, TypeNode[] args, bool openShape = false)
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
@@ -524,11 +535,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || (requireOverridable && (!binding.IsVirtual || binding.IsFinal))) return false;
         var owner = binding.DeclarationPhysicalOwner ?? binding.Owner;
         var method = SelectedReferenceMethod(binding);
-        var signature = method == null ? null : LinkMethodSignature(method, required: true);
-        declaration = new ReferencedDeclarationSlot(owner, binding.Name, binding.MethodArity,
+        var emitted = method == null ? null : EmittedMethodOf(method, requireCounterpart: false);
+        if (method != null && emitted == null) return false;
+        var signature = emitted == null ? null : LinkMethodSignature(emitted, required: true);
+        declaration = new ReferencedDeclarationSlot(owner, emitted?.Name ?? binding.Name, binding.MethodArity,
             signature?.Parameters ?? binding.SignatureParameters ?? throw new InvalidOperationException($"Declaration '{id}' has no signature parameters"),
             signature?.Return ?? binding.SignatureReturn ?? throw new InvalidOperationException($"Declaration '{id}' has no signature return"),
-            _ownerKindByPhysicalOwner[owner] == "interface", binding.SignatureAllocated);
+            method?.DeclaringType.IsInterface ?? _ownerKindByPhysicalOwner[owner] == "interface", binding.SignatureAllocated);
         return true;
     }
 
@@ -4110,9 +4123,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 && (semanticConstraints ? member.NullableFrame?.SourceArity ?? member.MethodArity
                     : member.MethodArity) == methodArity
                 && member.Suspend == selectedSuspend
-                && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                && (!semanticConstraints && selectedDeclarationId != null || KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                     semanticConstraints ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams,
-                    ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) == selectedShape
+                    ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) == selectedShape)
                 // An explicit override identity selects the declaration even when its value slots were projected.
                 // Comparing its exact construction to the implementer's carrier must not undo that selection.
                 && (selectedDeclarationId != null
@@ -4129,9 +4142,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // custom modifiers already belong to the selected CLR MethodDef.
         var signatureMethod = selectedMethod ?? (selectedSuspend && !semanticConstraints && selectedDeclarationId != null
             ? SelectedReferenceMethod(match) : null);
-        var signatureParameters = signatureMethod == null ? PhysicalDeclarationSignature(match).Parameters
-            : LinkMethodSignature(signatureMethod, required: true).Parameters;
-        var physical = physicalValueSignature ? PhysicalOverrideValueSignature(match, selectedMethod)
+        var emitted = signatureMethod == null ? null : EmittedMethodOf(signatureMethod, requireCounterpart: false);
+        if (signatureMethod != null && emitted == null) return false;
+        var emittedSignature = emitted == null ? null : LinkMethodSignature(emitted, required: true);
+        var signatureParameters = emittedSignature?.Parameters ?? PhysicalDeclarationSignature(match).Parameters;
+        var physical = physicalValueSignature
+            ? emitted != null && emitted != signatureMethod
+                ? (Parameters: emittedSignature.Parameters.Select(SignatureValueTypes.Of).ToArray(),
+                    Return: SignatureValueTypes.Of(emittedSignature.Return))
+                : PhysicalOverrideValueSignature(match, selectedMethod)
             : (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode);
         declaration = new ReferencedMethodDeclaration(
             match.Name,
@@ -6063,7 +6082,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 (_, _, _) => { }, _ => { }, _ => { });
             if (owner.Methods.Value.Length != 2
                 || owner.Methods.Value[1].ClrInterfaceImpls.OrEmpty().SingleOrDefault() is not { } descriptor
-                || descriptor.SelectedNativeInterface != slot
+                || descriptor.SelectedReferenceMethod != slot
                 || descriptor.Params.Value.Single() is not TypeNode.Mod { M: TypeNode.Fqn { Name: "System.ObsoleteAttribute" } })
                 throw new InvalidOperationException("A referenced signature allocation lost its explicit slot obligation");
         }

@@ -324,7 +324,7 @@ static partial class KotlinOverrideSlotBridge
             {
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec,slot.DescriptorMember,implementation.Arity,
                     slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
-                descriptor.SelectedNativeInterface = slot.NativeInterfaceMethod;
+                descriptor.SelectedReferenceMethod = slot.NativeInterfaceMethod;
                 if (slot.NativeBaseMethod is { } selected && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn reached)
                     descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs,
                         context.LocalNames, selected, MemberRefNode.Kinds.Method, selected.DeclaringType, reached.Args ?? []));

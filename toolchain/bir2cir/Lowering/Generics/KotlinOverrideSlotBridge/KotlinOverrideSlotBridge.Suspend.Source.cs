@@ -66,8 +66,8 @@ static partial class KotlinOverrideSlotBridge
             void Fill(SelectedSlot slot)
             {
                 var implementation = slot.Implementation;
-                var selectedInterface = slot.IsInterface && slot.Referenced
-                    ? slot.NativeInterfaceMethod ?? refs.SelectedReferenceMethod(slot.SelectedReferencedDeclarationId)
+                var selectedReference = slot.Referenced
+                    ? slot.NativeInterfaceMethod ?? slot.NativeBaseMethod ?? refs.SelectedReferenceMethod(slot.SelectedReferencedDeclarationId)
                     : null;
                 inherited.TryGetValue(implementation, out var selectedBody);
                 if (selectedBody != null && !slot.IsInterface) return;
@@ -105,7 +105,10 @@ static partial class KotlinOverrideSlotBridge
                     || definition.Kind == "class" && inheritedDefault);
                 var needsExactBase = !slot.IsInterface && !slot.Referenced && slot.DescriptorMember != implementation.Name;
                 if (!needsSignature && !needsProperty && !needsExactInterface && !needsExactBase) return;
-                var typeParams = SubstituteParameters(slot.TypeParameters, slot.SemanticSpec.Args ?? []);
+                var typeParams = selectedReference == null
+                    ? SubstituteParameters(slot.TypeParameters, slot.SemanticSpec.Args ?? [])
+                    : SubstituteParameters(refs.EmittedMethodOf(selectedReference).GetGenericArguments()
+                        .Select(refs.SelectedNativeTypeParameter).ToArray(), slot.DescriptorSpec.Args ?? []);
                 if (!slot.IsInterface)
                 {
                     string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(Physical(type)));
@@ -130,7 +133,7 @@ static partial class KotlinOverrideSlotBridge
                     implementation.SetVirtual();
                     var exact = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                         slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
-                    exact.SelectedNativeInterface = selectedInterface;
+                    exact.SelectedReferenceMethod = selectedReference;
                     if (slot.Signature == null)
                         for (var at = 0; at < implementation.Parameters.Length; at++)
                             if (implementation.Parameters[at].Signature is { } discriminator)
@@ -182,7 +185,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                     slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
-                descriptor.SelectedNativeInterface = selectedInterface;
+                descriptor.SelectedReferenceMethod = selectedReference;
                 if (slot.ReferenceMember != null && slot.ReferenceMember != slot.DescriptorMember) descriptor.ReferenceMember = slot.ReferenceMember;
                 descriptor = AddSourceImpl(bridge, descriptor, slot.IsInterface);
                 if (!slot.IsInterface && implementation.Source is { } source
@@ -225,7 +228,7 @@ static partial class KotlinOverrideSlotBridge
 
     // A constructed signature can be shared by different selected MethodDefs.
     internal static bool SameSourceImpl(BirMethodImpl left, BirMethodImpl right) =>
-        left.SelectedNativeInterface == right.SelectedNativeInterface
+        left.SelectedReferenceMethod == right.SelectedReferenceMethod
         && ReferenceEquals(left.LocalMethodDefinition, right.LocalMethodDefinition)
         && left.LocalOverrideTarget == right.LocalOverrideTarget && left.StructurallyEquals(right);
 }

@@ -439,7 +439,7 @@ def outputs(root, definitions):
             model += ["    internal ReferenceMetadataIndex.ProjectedConstructorFactory? ReferencedProjectedFactory { get; set; }"]
         if name == "BirMethodImpl":
             model += ["    internal string? LocalOverrideTarget { get; set; }",
-                      "    internal System.Reflection.MethodInfo? SelectedNativeInterface { get; set; }"]
+                      "    internal System.Reflection.MethodInfo? SelectedReferenceMethod { get; set; }"]
         if name == "BirClrEventBacking":
             model += ["    internal LocalEventAccessors? SelectedEventAccessors { get; set; }"]
         if name == "BirPropertyDeclaration":

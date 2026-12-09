@@ -143,7 +143,7 @@ static class RuntimeMethodDefinitions
     internal static OptionalField<BirMemberReference> SelectedInterfaceDelegateTarget(BirMethodImpl slot,
         IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
         => slot.MemberRef.HasValue ? (BirMemberReference)slot.MemberRef.Value.DeepClone()
-            : slot.SelectedNativeInterface is { } selected
+            : slot.SelectedReferenceMethod is { } selected
                 ? BirMemberReference.FromPhysical(ClrMemberResolution.NativeInterfaceDeclarationReference(
                     refs, localTypes, selected, (TypeNode.Fqn)slot.Owner.Value, metadataBuild: false))
                 : default(OptionalField<BirMemberReference>);

@@ -23,7 +23,7 @@ static partial class SuspendColdLowering
             var args = new List<IBirExpression>();
             var parameters = new List<TypeNode>();
             if (_isMember) { args.Add(new BirThis { Outer = true }); parameters.Add(_selfType); }
-            foreach (var parameter in _params) { args.Add(Local(parameter.Name)); parameters.Add(parameter.Type); }
+            foreach (var parameter in _params) { args.Add(Local(parameter.Name)); parameters.Add(parameter.ValueType); }
             args.Add(Local(CompletionParameter)); parameters.Add(ContAny());
             var entry = ColdMethod(new IBirStatement[] {
                 new BirVariable { Name = StateMachineLocal, Type = sm,
@@ -139,7 +139,7 @@ static partial class SuspendColdLowering
             if (method.TypeParams.HasValue)
                 OwnerConstrainedMethodLowering.PreserveDispatchBounds(method, method.TypeParams.Value);
             method.KotlinSourceMember = _m.KotlinSourceMember.HasValue ? _m.KotlinSourceMember : _name;
-            method.SuspendSourceParams = _params.Select(parameter => BirGraphValue.CopyType(parameter.Type)).ToArray();
+            method.SuspendSourceParams = _params.Select(parameter => BirGraphValue.CopyType(parameter.DeclarationType)).ToArray();
             method.SuspendSourceRet = _m.Ret.HasValue ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(_m.Ret.Value)) : OptionalField<TypeNode>.Null;
         }
 
@@ -210,7 +210,7 @@ static partial class SuspendColdLowering
                             descriptor.LocalOverrideTarget = target + "|cold";
                         if (descriptor.LocalMethodDefinition is { } selected)
                             descriptor.LocalMethodDefinition = _module.ColdDefinitionOf(selected);
-                        if (descriptor.SelectedNativeInterface is { } taskSlot)
+                        if (descriptor.SelectedReferenceMethod is { } taskSlot)
                         {
                             // This is a different MethodDef in the same selected
                             // declaration family, not a renamed Task entry.
@@ -222,7 +222,7 @@ static partial class SuspendColdLowering
                                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
                                     System.Reflection.BindingFlags.NonPublic),
                                 ReferenceMetadataReader.ReadMethodDefinitionId, id + "|cold");
-                            descriptor.SelectedNativeInterface = coldSlot;
+                            descriptor.SelectedReferenceMethod = coldSlot;
                             descriptor.Member = coldSlot.Name;
                             descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
                             UsePhysicalSignature(descriptor, coldSlot);
@@ -234,7 +234,7 @@ static partial class SuspendColdLowering
                             descriptor.Ret = AnyTn;
                         }
                     }
-                    else if (descriptor.SelectedNativeInterface is { } taskSlot)
+                    else if (descriptor.SelectedReferenceMethod is { } taskSlot)
                         UsePhysicalSignature(descriptor, taskSlot);
                     else if (_m.ExistentialCallable == ExistentialCallableRole.Forwarder)
                     {
@@ -255,8 +255,10 @@ static partial class SuspendColdLowering
 
                 void UsePhysicalSignature(BirMethodImpl descriptor, System.Reflection.MethodInfo selected)
                 {
-                    var signature = _module.References.LinkMethodSignature(selected, required: true);
+                    var emitted = _module.References.EmittedMethodOf(selected);
+                    var signature = _module.References.LinkMethodSignature(emitted, required: true);
                     var arguments = ((TypeNode.Fqn)descriptor.Owner.Value).Args ?? [];
+                    descriptor.Member = emitted.Name;
                     descriptor.Params = signature.Parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray();
                     descriptor.Ret = SupertypeGraph.SubstOwnerTvs(signature.Return, arguments);
                 }

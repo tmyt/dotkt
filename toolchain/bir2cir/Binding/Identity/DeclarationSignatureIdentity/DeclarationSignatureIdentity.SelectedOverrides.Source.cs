@@ -127,7 +127,7 @@ static partial class DeclarationSignatureIdentity
                         method.ConstructedOverrideOwners, id, selectedOwnerName, declarations.ContainsKey(id) ? null : id))
                     {
                         var arguments = selectedOwner.Args ?? Array.Empty<TypeNode>();
-                        var selectedMethod = selectedInterface && selected.Method == null
+                        var selectedMethod = selected.Method == null
                             ? refs.SelectedReferenceMethod(id) : null;
                         var bodySource = KotlinOverrideSlotBridge.SourceDeclarationId(method.DeclarationId.OrDefault());
                         // A forwarding body already performs the required conversion for
@@ -136,15 +136,15 @@ static partial class DeclarationSignatureIdentity
                             .Where(body => ReferenceEquals(body, method)
                                 || body.OverrideAdapterGroup is KotlinOverrideSlotBridge.OverrideAdapterOrigin origin
                                     && origin.SourceDeclaration == bodySource)
-                            .SelectMany(body => body.ClrInterfaceImpls.OrEmpty())
-                            .Any(slot => Equals(slot.SelectedNativeInterface, selectedMethod)
+                            .SelectMany(body => (selectedInterface ? body.ClrInterfaceImpls : body.ClrBaseImpls).OrEmpty())
+                            .Any(slot => Equals(slot.SelectedReferenceMethod, selectedMethod)
                                 && slot.Owner.OrDefault() is { } application
                                 && BirTypeLowering.SamePhysicalSlotType(application, selectedOwner,
                                     new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), returnPosition: false)))
                             continue;
                         BindSlot(file, owner, method, new BirMethodImpl {
                             LocalOverrideTarget = selected.Method == null ? null : id,
-                            SelectedNativeInterface = selectedMethod,
+                            SelectedReferenceMethod = selectedMethod,
                             Owner = BirGraphValue.CopyType(selectedOwner), Member = name, Arity = arity,
                             Params = openParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                             Ret = SupertypeGraph.SubstOwnerTvs(openReturn, arguments),
@@ -164,8 +164,8 @@ static partial class DeclarationSignatureIdentity
 
     static bool SameSlot(BirMethodImpl left, BirMethodImpl right) =>
         TypeNodeDataEquality.Equal(left.Owner.OrDefault(), right.Owner.OrDefault())
-        && (left.SelectedNativeInterface != null || right.SelectedNativeInterface != null
-            ? Equals(left.SelectedNativeInterface, right.SelectedNativeInterface)
+        && (left.SelectedReferenceMethod != null || right.SelectedReferenceMethod != null
+            ? Equals(left.SelectedReferenceMethod, right.SelectedReferenceMethod)
             : left.LocalOverrideTarget != null && right.LocalOverrideTarget != null
                 ? left.LocalOverrideTarget == right.LocalOverrideTarget
                 : left.Member.OrDefault() == right.Member.OrDefault() && left.Arity.Equals(right.Arity));
