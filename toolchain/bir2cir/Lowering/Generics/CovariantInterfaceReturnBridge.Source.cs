@@ -194,7 +194,7 @@ static partial class CovariantInterfaceReturnBridge
                 // facade over its actual virtual entry. A MethodImpl cannot
                 // target that facade; the projected callable owns the slot.
                 if (!declaration.IsOverridable) continue;
-                var alias = refs.TryResolveClrOwner(semanticOwner.Name, out _, out _);
+                var alias = refs.IsAliasedOwner(semanticOwner);
                 var selectedMethod = declaration.PhysicalDeclaration;
                 var descriptorOwner = projectedOwner;
                 if (!alias)
@@ -223,20 +223,37 @@ static partial class CovariantInterfaceReturnBridge
                 var descriptorMember = declaration.PhysicalMember;
                 if (alias)
                 {
-                    if (accessor != null)
-                    {
-                        if (!refs.TryExternalPropertyAccessor(semanticOwner.Name, sourceMember, accessor, parameters.Length, arity,
-                                parameters, ownerArguments, out _, out _, out descriptorMember)) continue;
-                    }
-                    else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
-                        descriptorMember = intrinsic;
                     var context = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue);
-                    var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, context, typeArg: false)).ToArray();
-                    selectedMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs, descriptorOwner, descriptorMember, arity,
+                    var selectedId = edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault();
+                    if (accessor != null && selectedId != null)
+                    {
+                        if (!refs.TrySelectedNullableDeclaration(semanticOwner, selectedId, accessor, false,
+                                parameters.Length, arity, out var selectedAccessor)) continue;
+                        selectedMethod = refs.SelectAliasedPropertyOverride(semanticOwner, descriptorOwner, selectedAccessor,
+                            out descriptorOwner, out _);
+                        if (selectedMethod == null) continue;
+                        descriptorMember = selectedMethod.Name;
+                        var signature = refs.LinkMethodSignature(selectedMethod, required: true);
+                        slotParameters = signature.Parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(
+                            SignatureValueTypes.Of(parameter), descriptorOwner.Args ?? [])).ToArray();
+                        slotReturn = SupertypeGraph.SubstOwnerTvs(signature.Return, descriptorOwner.Args ?? []);
+                    }
+                    else
+                    {
+                        if (accessor != null)
+                        {
+                            if (!refs.TryExternalPropertyAccessor(semanticOwner.Name, sourceMember, accessor, parameters.Length, arity,
+                                    parameters, ownerArguments, out _, out _, out descriptorMember)) continue;
+                        }
+                        else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
+                            descriptorMember = intrinsic;
+                        var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, context, typeArg: false)).ToArray();
+                        selectedMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs, descriptorOwner, descriptorMember, arity,
                             comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                                 declarationParameters, physicalArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
                             out slotParameters, out slotReturn);
-                    if (selectedMethod == null) continue;
+                        if (selectedMethod == null) continue;
+                    }
                     // Alias binding selected the CLR declaration and its
                     // application together; retain its scope for emission.
                     descriptorOwner = ReferenceMetadataIndex.ClrDefinitionType(selectedMethod.DeclaringType)

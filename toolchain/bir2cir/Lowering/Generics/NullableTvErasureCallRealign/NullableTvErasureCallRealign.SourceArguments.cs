@@ -5,15 +5,17 @@ using DotKt.Cir;
 static partial class NullableTvErasureCallRealign
 {
     static TypeNode[] SourceRealignArguments(BirGraphValue call, TypeNode[] declarations, bool[] refusals,
-        TypeNode[] ownerArguments, TypeNode[] methodArguments, Ctx context, bool exactProperty = false)
+        TypeNode[] ownerArguments, TypeNode[] methodArguments, Ctx context, bool exactProperty = false,
+        TypeNode[] fixedSlots = null)
     {
         var arguments = SourceArguments(call);
         if (arguments == null) return null;
         var clrBound = call is BirGraphNode operation && IsClrBoundKind(operation.Tag);
-        var descriptor = SourceDescriptor(call);
+        var descriptor = fixedSlots == null ? SourceDescriptor(call) : null;
         if (descriptor?.Length != arguments.Length) descriptor = null;
         var haveDeclaration = declarations?.Length == arguments.Length;
         var haveRefusals = refusals?.Length == arguments.Length;
+        var haveFixedSlots = fixedSlots?.Length == arguments.Length;
         var types = new TypeNode[arguments.Length];
         // Settle every method argument first. The second phase must not derive
         // an earlier scalar argument against an instantiation later changed by
@@ -34,6 +36,7 @@ static partial class NullableTvErasureCallRealign
             var refused = haveRefusals && refusals[index];
             var target = !refused && haveDeclaration && declarations[index] != null
                 ? Subst(NullableGenericErasure.EraseNullableTv(declarations[index], _isValue), ownerArguments, methodArguments) : null;
+            if (haveFixedSlots) target = Subst(fixedSlots[index], ownerArguments, methodArguments);
             SourceRetypeConstruction(arguments[index], target);
             arguments[index] = (IBirExpression)SourceUseEval((BirGraphValue)arguments[index], context, out types[index]);
             // A selected CLR declaration owns its exact physical slot. Kotlin

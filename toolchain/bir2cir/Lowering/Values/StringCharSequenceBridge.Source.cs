@@ -446,7 +446,8 @@ static partial class StringCharSequenceBridge
     static IBirExpression SourceCoerceCharSeqArg(IBirExpression value, SourceBridgeEnv env, TypeNode target)
     {
         var source = BirGraphStaticType.Surface(value, env.Vars);
-        if (IsScalarCharSequence(target) && source is (TypeNode.Tv or TypeNode.Nullable { Of: TypeNode.Tv }))
+        if (CanRestoreMaterializedValue(source, target)
+            || IsScalarCharSequence(target) && source is (TypeNode.Tv or TypeNode.Nullable { Of: TypeNode.Tv }))
             return SourceRestoreErasedCharSequence(value, target);
         var conversion = SelectCharSequenceConversion(source,
             target is TypeNode.Fqn, SourceIsNotNullAssertion(value), value is BirConditional);

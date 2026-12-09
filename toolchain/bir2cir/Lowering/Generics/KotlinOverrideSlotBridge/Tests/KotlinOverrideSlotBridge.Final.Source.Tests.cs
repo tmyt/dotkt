@@ -189,22 +189,51 @@ static partial class KotlinOverrideSlotBridge
                 "Task/cold projections did not retain separate final physical obligations");
         }
 
+        // A selected local property's MethodDef is not replaced by a
+        // same-spelled property in a referenced Kotlin assembly.
+        {
+            var slot=Method("ReadLocal","local-slot",obj);
+            slot.Abstract=true; slot.Body=default; slot.PropertyName="value"; slot.PropertyAccessor="get";
+            var contract=new BirInterfaceDefinition { Kind="interface",Name="LocalSurface",Methods=new[] { slot } };
+            var implementation=Method("ReadBody","local-body",obj);
+            implementation.PropertyName="value"; implementation.PropertyAccessor="get";
+            var edge=Edge("LocalSurface","value","local-slot"); edge.Kind="getter";
+            implementation.Overrides=new[] { edge };
+            var owner=new BirClassDefinition { Kind="class",Name="LocalConsumer",Methods=new[] { implementation },
+                Interfaces=new TypeNode[] { new TypeNode.Fqn("LocalSurface") } };
+            var file=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { contract,owner } };
+            var metadata=new ReferenceDotKtMetadata();
+            metadata.DotKtOwners.Add("LocalSurface");
+            metadata.MemberBindings.Add(new("LocalSurface","ReadForeign",0,null,true,false,ParamTypeNodes:[],
+                ReturnTypeNode:obj,SourcePropertyName:"value",AccessorKind:"get",AssociatedPropertyName:"value"));
+            using var namesakes=ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+            ApplyAll([file],_=>false,namesakes,new HashSet<string> { "LocalSurface","LocalConsumer" },
+                false,new GenericRepresentationPolicy(new Dictionary<string,string>()),null,null,_=>true);
+            var descriptor=owner.Methods.Value.SelectMany(method=>method.ClrInterfaceImpls.OrEmpty()).Single();
+            Require(descriptor.Member.Value=="ReadLocal" && descriptor.LocalOverrideTarget=="local-slot",
+                "same-spelled referenced accessor displaced the selected local MethodDef");
+        }
+
         // The class-level DIM repair consumes the live exact interface descriptor only AFTER every owner allocates.
         foreach (var reverse in new[] { false,true })
         {
             var getter=Method("get_Source","source-get",obj);
             getter.PropertyName="value"; getter.PropertyAccessor="get"; getter.PropertyAssociation="source-value";
+            var namesake=Method("get_Other","other-get",obj);
+            namesake.PropertyName="value"; namesake.PropertyAccessor="get"; namesake.PropertyAssociation="other-value";
             var exact=Method("exact-get",null,obj);
             exact.PhysicalSlotBridge=true; exact.ClrInterfaceSlotBridge=true;
             KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(exact,"value","get","source-value");
             exact.ClrInterfaceImpls=new[] { SourceImplDescriptor(new TypeNode.Fqn("Defaults"),"get_Value",0,[],obj,null,false) };
-            var contract=new BirInterfaceDefinition { Kind="interface",Name="Defaults",Methods=new[] { getter,exact } };
+            var contract=new BirInterfaceDefinition { Kind="interface",Name="Defaults",
+                Methods=reverse ? new[] { namesake,getter,exact } : new[] { getter,namesake,exact } };
             var ordinary=Method("get_Value","ordinary",obj);
             var owner=new BirClassDefinition { Kind="class",Name="DefaultUser",Methods=new[] { ordinary },
                 Interfaces=new TypeNode[] { new TypeNode.Fqn("Defaults") },
                 InheritedDefaultAccessors=new[] { new BirInheritedDefaultAccessor {
                     PropertyName="value",PropertyAccessor="get",Params=Array.Empty<TypeNode>(),Ret=obj,
-                    Implementation=new BirInheritedImplementation { Owner=new TypeNode.Fqn("Defaults"),Member="value",Kind="getter",Arity=0 },
+                    Implementation=new BirInheritedImplementation { Owner=new TypeNode.Fqn("Defaults"),Member="value",
+                        Kind="getter",Arity=0,DeclarationId="source-get" },
                 } } };
             var first=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { contract } };
             var second=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { owner } };

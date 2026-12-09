@@ -116,6 +116,7 @@ static partial class KotlinOverrideSlotBridge
             var parameters = implementation.TypeParams.OrDefault();
             if (accessor == null || arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
             var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
+            var selectedAccessorId = implementation.DeclarationId.OrDefault();
             foreach (var spec in reachable.Where(selectedOwner)
                          .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
             {
@@ -128,7 +129,8 @@ static partial class KotlinOverrideSlotBridge
                         && KotlinPropertyAccessors.TryIdentity(method,out var name,out var role)
                         && name == implementation.Member.Value && role == accessor && method.TypeParams.OrEmpty().Length == arity
                         && SameSourceMethodTypeParameterShape(method.TypeParams.OrDefault(),parameters,arguments,arguments)
-                        && SignatureMatches(context.Views.Method(method),fact.Params.Value,fact.Ret.Value,arguments,context.References,context.IsValue)).ToArray();
+                        && (selectedAccessorId != null ? method.DeclarationId.OrDefault() == selectedAccessorId
+                            : SignatureMatches(context.Views.Method(method),fact.Params.Value,fact.Ret.Value,arguments,context.References,context.IsValue))).ToArray();
                     if (sources.Length != 1) continue;
                     var source = sources[0]; var association = source.PropertyAssociation.OrDefault();
                     foreach (var bridge in methods.Where(candidate => candidate.ClrInterfaceSlotBridge.OrDefault()
@@ -190,7 +192,7 @@ static partial class KotlinOverrideSlotBridge
                     continue;
                 }
                 var referenced = refs.ReferencedPropertyMethodImpls(spec,implementation.Member.Value,accessor,
-                    fact.Params.Value.Length,arity,fact.Params.Value,spec.Args ?? [],implementation.DeclarationId.OrDefault());
+                    fact.Params.Value.Length,arity,fact.Params.Value,spec.Args ?? [],selectedAccessorId);
                 if (referenced.Count != 0)
                 {
                     foreach (var selected in referenced)
@@ -206,6 +208,33 @@ static partial class KotlinOverrideSlotBridge
                             [ImportedMethodImplDescriptor(selected,descriptorOwner,slotParameters,slotReturn,
                                 SubstituteParameters(selected.TypeParams,arguments))],[],[],true,ImportedBody(selected,arguments));
                     }
+                    continue;
+                }
+                if (selectedAccessorId != null)
+                {
+                    if (!refs.TrySelectedNullableDeclaration(spec,selectedAccessorId,accessor,false,
+                            fact.Params.Value.Length,arity,out var selectedAccessor)) continue;
+                    var selectedMethod = refs.IsAliasedOwner(spec)
+                        ? refs.SelectAliasedPropertyOverride(spec,spec,selectedAccessor,out _,out _)
+                        : refs.SelectedReferenceMethod(selectedAccessor);
+                    if (selectedMethod == null) continue;
+                    var arguments = spec.Args ?? [];
+                    var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,selectedMethod,MemberRefNode.Kinds.Method,
+                        selectedMethod.DeclaringType,arguments);
+                    var parameterTypes = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,arguments)).ToArray();
+                    var returnType = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,arguments);
+                    var callOwner = (TypeNode.Fqn)exact.DeclaringType;
+                    var isCallable = selectedMethod.IsPublic && !selectedMethod.IsAbstract;
+                    if (!HasFinalSourceCollision(definition,declaration,selectedMethod.Name,arity,parameterTypes,returnType,
+                            context,isCallable)) continue;
+                    if (!isCallable) throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,
+                        implementation.Member.Value,accessor,$"the selected external body is not a public concrete MethodDef ({callOwner.Name}.{selectedMethod.Name})");
+                    var exactDescriptor = SourceImplDescriptor(callOwner,selectedMethod.Name,arity,parameterTypes,returnType,null,false);
+                    exactDescriptor.MemberRef = BirMemberReference.FromPhysical(exact);
+                    Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,callOwner,
+                        FinalMethodHeader(selectedMethod.Name,parameterTypes,returnType,arity),
+                        selectedAccessor.PropertyAssociation ?? selectedAccessorId,
+                        [exactDescriptor],[],[],false,exact);
                     continue;
                 }
                 if (!refs.TryExternalPropertyAccessor(spec.Name,implementation.Member.Value,accessor,fact.Params.Value.Length,

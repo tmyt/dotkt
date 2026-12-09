@@ -301,7 +301,7 @@ static partial class NullableTvErasureCallRealign
     // The owner axis prevents applying a base declaration's generic frame as a derived frame.
     static DeclSig LookupDeclarationIdentity(string identity, TypeNode.Fqn owner, DeclIndex index)
     {
-        if (owner == null || identity == null || !index.IsVisibleOwner(owner.Name)
+        if (owner == null || owner.DeclarationAssembly != null || !index.IsVisibleOwner(owner.Name)
             || !index.ByDeclarationOwner.TryGetValue(owner.Name, out var declarations)) return null;
         return declarations.GetValueOrDefault(identity);
     }
@@ -394,30 +394,34 @@ static partial class NullableTvErasureCallRealign
     static DeclSig LookupDecl(TypeNode.Fqn owner, string method, int argCount, int methodArity, bool isStatic,
         DeclIndex idx, UseSelection selection)
     {
-        if (idx.IsVisibleOwner(owner.Name) && idx.ByOwner.TryGetValue(owner.Name, out var sigs))
-        {
-            // An inherited call can still carry the derived owner before owner binding runs. A missing exact
-            // identity there must not select a derived sibling; the later flow pass uses the bound base owner.
-            if (selection.Identity != null) return null;
+        if (owner.DeclarationAssembly == null && idx.IsVisibleOwner(owner.Name) && idx.ByOwner.TryGetValue(owner.Name, out var sigs))
             return sigs.TryGetValue(method + "|" + argCount, out var local) ? local : null;
-        }
         return LookupReferencedDecl(owner, method, argCount, methodArity, isStatic, selection);
     }
+
+    static DeclSig LookupReferencedDeclaration(UseSelection selection, TypeNode.Fqn owner,
+        bool isStatic, int argCount, int methodArity)
+        => _refs != null && owner != null && _refs.TryNullableSlotsOfSelectedDeclaration(owner,
+            selection.Identity, selection.AccessorKind, isStatic, argCount, methodArity,
+            out var ret, out var parameters, out var refused)
+                ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused } : null;
+
+    static TypeNode[] UseSignature(UseSelection selection, int argCount)
+        => selection.Signature is { } signature && signature.Length == argCount && signature.All(type => type != null)
+            ? signature : null;
 
     static DeclSig LookupReferencedDecl(TypeNode.Fqn owner, string method, int argCount, int methodArity,
         bool isStatic, UseSelection selection)
     {
-        var signature = selection.Signature;
-        if (signature == null || signature.Length != argCount || signature.Any(type => type == null)) signature = null;
-        var identity = selection.Identity;
+        var signature = UseSignature(selection, argCount);
         // Exact closed parameter slots can consume an object-erased argument. This does not grant ownership of
         // unchanged returns: runtime helpers may already carry another lowering's semantic result projection.
         // Keep return facts limited to nullable-erasure carriers or open physical declarations.
         return _refs != null
             && _refs.TryNullableGenericSlot(owner.Name, method, isStatic, argCount, methodArity,
                out var ret, out var ps, out var refused, ownerTypeArguments: OwnerArguments(owner) ?? Array.Empty<TypeNode>(),
-               resolvedSignature: signature, includeUnchanged: signature != null || identity != null,
-               selectedDeclarationId: identity, includeUnchangedReturn: false)
+               resolvedSignature: signature, includeUnchanged: signature != null, includeUnchangedReturn: false,
+               selectedOwner: owner.DeclarationAssembly != null ? owner : null)
             ? new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused }
             : null;
     }
@@ -436,12 +440,10 @@ static partial class NullableTvErasureCallRealign
         var local = LookupLocalPropertyDecl(selection, owner, argCount, methodArity, isStatic, idx);
         if (local != null) return local;
         if (_refs == null || owner == null) return null;
-        var signature = selection.Signature;
-        if (signature == null || signature.Length != argCount || signature.Any(type => type == null))
-            signature = null;
+        var signature = UseSignature(selection, argCount);
         return _refs.TryNullableGenericPropertySlot(owner.Name, propertyName, accessorKind, isStatic,
             argCount, methodArity, signature, OwnerArguments(owner) ?? Array.Empty<TypeNode>(),
-            out var ret, out var parameters, out var refused)
+            out var ret, out var parameters, out var refused, selectedOwner: owner.DeclarationAssembly != null ? owner : null)
             ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused }
             : null;
     }
@@ -449,7 +451,7 @@ static partial class NullableTvErasureCallRealign
     static DeclSig LookupLocalPropertyDecl(UseSelection selection, TypeNode.Fqn owner, int argCount, int methodArity,
         bool isStatic, DeclIndex idx)
     {
-        if (!selection.Property) return null;
+        if (!selection.Property || owner?.DeclarationAssembly != null) return null;
         var key = PropertyKey(selection.PropertyName, selection.AccessorKind, argCount, methodArity, isStatic);
         IReadOnlyList<DeclSig> candidates = null;
         if (owner != null && idx.IsVisibleOwner(owner.Name)
@@ -470,9 +472,7 @@ static partial class NullableTvErasureCallRealign
             candidates = members;
         if (candidates == null || candidates.Count == 0) return null;
 
-        var signature = selection.Signature;
-        if (signature == null || signature.Length != argCount || signature.Any(type => type == null))
-            signature = null;
+        var signature = UseSignature(selection, argCount);
         var matches = candidates.Where(candidate => signature == null
                 || candidate.Params.Select(parameter => owner?.Args == null
                         ? parameter
@@ -773,6 +773,12 @@ static partial class NullableTvErasureCallRealign
 
     static bool SameClassifier(TypeNode.Fqn left, TypeNode.Fqn right, ReferenceMetadataIndex refs)
     {
+        if (left.DeclarationAssembly != null || right.DeclarationAssembly != null)
+        {
+            if (left.Name == right.Name && left.Assembly == right.Assembly && left.KotlinAssembly == right.KotlinAssembly)
+                return true;
+            return refs?.CallerDefinition(left) is { } definition && refs.CallerDefinition(right) == definition;
+        }
         if (left.Name == right.Name) return true;
         if (refs == null) return false;
         if (refs.TryExactPhysicalTypeName(left.Name, left.Args?.Length ?? 0, out var leftExact)

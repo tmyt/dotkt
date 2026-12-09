@@ -59,6 +59,7 @@ import roundtrip.memberextensionsurface.topLevelCustomGetter
 import roundtrip.memberextensionsurface.topLevelCustomSetter
 import roundtrip.propertytypes.PropertyHolder
 import roundtrip.defaultpropertyslot.ReferencedDefaultPropertySlot
+import roundtrip.defaultpropertyslot.ReferencedKotlinDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedGenericDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedPropertySlotBase
 import roundtrip.covariantdefaultpropertyslot.ReferencedCovariantDefaultPropertySlot
@@ -118,6 +119,12 @@ private class ReferencedDefaultPropertyWithFunctionCollision : ReferencedDefault
     fun set_value(next: Int) {}
 }
 
+private class ReferencedKotlinDefaultPropertyWithFunctionCollision : ReferencedKotlinDefaultPropertySlot {
+    var ownWrite: Int = 0
+    fun get_value(): Int = 2
+    fun set_value(next: Int) { ownWrite = next }
+}
+
 private class ReferencedGenericDefaultPropertyWithFunctionCollision :
     ReferencedGenericDefaultPropertySlot<String> {
     override fun defaultValue(): String = "generic-default"
@@ -173,6 +180,18 @@ class RoundtripSurfaceTests {
         val generic = ReferencedGenericSuperDerived()
         ClassicAssert.AreEqual("derived>generic-base:call", generic.inherited("call"))
         ClassicAssert.AreEqual("derived>property-base", generic.inheritedProperty)
+    }
+
+    @TestAttribute
+    fun referencedKotlinDefaultPropertyKeepsBothAccessorsBesideOrdinaryFunctions() {
+        val implementation = ReferencedKotlinDefaultPropertyWithFunctionCollision()
+        val property: ReferencedKotlinDefaultPropertySlot = implementation
+        ClassicAssert.AreEqual(1, property.value)
+        ClassicAssert.AreEqual(2, implementation.get_value())
+        property.value = 9
+        ClassicAssert.AreEqual(0, implementation.ownWrite)
+        implementation.set_value(10)
+        ClassicAssert.AreEqual(10, implementation.ownWrite)
     }
 
     @TestAttribute
