@@ -163,7 +163,7 @@ static partial class DeclarationIdentityBinding
         var inheritedNames = AllocatePhysicalNames(new[] { inheritedRoot }, out var inheritedCarriers);
         var noticed = 0;
         ApplyLocal(new[] { inheritedRoot }, inheritedNames, inheritedCarriers,
-            new SourceDeclarationSignatures(), new Dictionary<string, int[]>(), null, (file, owner, method, id) => {
+            new SourceDeclarationSignatures(), new Dictionary<string, int[]>(), (file, owner, method, id) => {
                 if (!ReferenceEquals(file, inheritedRoot) || owner != null || !ReferenceEquals(method, inherited)
                     || inherited.DeclarationId.Value != id)
                     throw new InvalidOperationException("Facade identity consumption lost its actual source occurrence");

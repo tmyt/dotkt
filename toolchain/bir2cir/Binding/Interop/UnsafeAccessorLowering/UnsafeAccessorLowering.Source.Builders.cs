@@ -55,7 +55,7 @@ static partial class UnsafeAccessorLowering
         string targetName, int kind, TypeNode.Fqn owner, BirTypeParameter[] ownerParameters,
         BirTypeParameter[] methodParameters, TypeNode result, TypeNode[] signature, bool includeTarget,
         string targetDeclarationId = null, TypeNode nullableReturn = null, bool ownershipKnown = false,
-        bool shareGenericEntry = false)
+        bool shareGenericEntry = false, bool localTarget = false)
     {
         if (context.Accessors.TryGetValue(key, out var existing)) return existing;
         var ownerCount = ownerParameters?.Length ?? 0;
@@ -71,8 +71,8 @@ static partial class UnsafeAccessorLowering
         var accessor = SourceAccessorDeclaration(accessorName, result, parameters.ToArray(), kind, targetName, context.References);
         accessor.DeclarationId = identity;
         if (kind is 1 or 2 && methodFrame is { Length: > 0 } && targetDeclarationId != null)
-            accessor.ProjectedAccessBinding = (identity, targetDeclarationId);
-        if (targetDeclarationId != null)
+            accessor.ProjectedAccessBinding = (identity, targetDeclarationId, !localTarget);
+        if (targetDeclarationId != null && localTarget)
         {
             if (kind == 0) accessor.UnsafeSignatureTargetDeclarationId = targetDeclarationId;
             else accessor.UnsafeTargetDeclarationId = targetDeclarationId;
@@ -110,8 +110,8 @@ static partial class UnsafeAccessorLowering
                 Params = parameters.Select(p => (BirParameter)p.DeepClone()).ToArray(), Ret = CopySourceType(result),
                 Body = SourceReturningBody(call, result), Attrs = Array.Empty<BirAttribute>(),
             };
-            if (targetDeclarationId != null) wrapper.UnsafeSignatureTargetDeclarationId = targetDeclarationId;
-            if (accessor.ProjectedAccessBinding != null) wrapper.ProjectedAccessBinding = (wrapperIdentity, targetDeclarationId);
+            if (targetDeclarationId != null && localTarget) wrapper.UnsafeSignatureTargetDeclarationId = targetDeclarationId;
+            if (accessor.ProjectedAccessBinding != null) wrapper.ProjectedAccessBinding = (wrapperIdentity, targetDeclarationId, !localTarget);
             if (methodFrame != null) wrapper.TypeParams = CopySourceParameters(methodFrame);
             StampSourceNullableOwnership(wrapper, nullableReturn, ownershipKnown);
             var holder = new BirClassDefinition {

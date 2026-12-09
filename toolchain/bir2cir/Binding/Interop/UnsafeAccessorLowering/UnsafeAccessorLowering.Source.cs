@@ -156,9 +156,9 @@ static partial class UnsafeAccessorLowering
             node = ClrMemberResolution.RestrictedEventCall(add, context.References) ?? node;
         else if (node is BirEventRemove remove && remove.MemberVisibility.OrDefault() is "private" or "protected" or "internal")
             node = ClrMemberResolution.RestrictedEventCall(remove, context.References) ?? node;
+        if (node is not BirCallInstance && SourceSuperEdgeOf(node) is { Receiver: not BirThis } super)
+            return RewriteSourceSuper(node, super, caller, context);
         return node switch {
-            BirNativeInstance n when n.Super.OrDefault() && n.Recv.OrDefault() is not BirThis
-                => RewriteSourceSuper(n, SourceMethodEdgeOf(n), caller, context),
             BirCallInstance or BirCallStatic or BirConstrainedCall => RewriteSourceMethod(node, caller, context, inner),
             BirNewBoundDelegate bound => RewriteSourceBound(bound, caller, context, inner),
             BirNew construction => RewriteSourceConstructor(construction, caller, context),
@@ -193,6 +193,9 @@ static partial class UnsafeAccessorLowering
         return false;
     }
     static string SourceTypeKey(TypeNode type) => type == null ? "null" : TypeNode.ToJson(type);
+    // Accessors and their holders use open declaration slots. The use site
+    // alone carries the exact constructed arguments through SourceCallOwner.
+    static string SourceOpenOwnerKey(TypeNode.Fqn owner) => SourceTypeKey(owner with { Args = null });
     static TypeNode CopySourceType(TypeNode type) => type == null ? null : BirGraphValue.CopyType(type);
     static TypeNode[] CopySourceTypes(IEnumerable<TypeNode> types) => types.Select(CopySourceType).ToArray();
     static TypeNode OpenSourceOwner(TypeNode.Fqn owner, int count) => owner with {
@@ -206,7 +209,7 @@ static partial class UnsafeAccessorLowering
     static BirTypeParameter[] SourceOwnerParameters(SourceHost host, BirTypeParameter[] semantic,
         TypeNode.Fqn owner, ReferenceMetadataIndex refs)
         => host != null ? (host.Type == null ? Array.Empty<BirTypeParameter>() : TypeParameterFrame.Declarations(host.Type).ToArray())
-            : owner.Assembly != null ? refs?.SelectedOwnerTypeParametersInPhysicalFrame(owner, scopedConstraints: true) ?? semantic
+            : owner.DeclarationAssembly != null ? refs?.SelectedOwnerTypeParametersInPhysicalFrame(owner, scopedConstraints: true) ?? semantic
             : refs?.OwnerTypeParametersInPhysicalFrame(owner.Name)?.ToArray() ?? semantic;
     static BirTypeParameter[] SourceMethodParameters(BirFunctionDeclaration target, BirTypeParameter[] semantic)
         => target?.TypeParams.OrDefault() ?? semantic;
@@ -232,10 +235,11 @@ static partial class UnsafeAccessorLowering
     {
         if (local != null) return null;
         if (id == null)
-            return !propertyAccessor && refs?.HasDotKtOwner(owner.Name) == true && signature.All(t => t != null)
-                && refs.TryUnsafeAccessorVirtualSourceMethod(owner.Name, method, arity, isStatic, signature, result,
+            return !propertyAccessor && refs != null && signature.All(t => t != null)
+                && (owner.DeclarationAssembly == null ? refs.HasDotKtOwner(owner.Name) : refs.DescribeSelectedType(owner).KotlinAbi)
+                && refs.TryUnsafeAccessorVirtualSourceMethod(owner, method, arity, isStatic, signature, result,
                     owner.Args ?? Array.Empty<TypeNode>(), methodParameters, out var virtualTarget) ? virtualTarget : null;
-        if (refs?.TryUnsafeAccessorSourceMethod(id, owner.Name, arity, isStatic, out var target) == true) return target;
+        if (refs?.TryUnsafeAccessorSourceMethod(id, owner, arity, isStatic, out var target) == true) return target;
         throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{method}' has no exact referenced MethodDef for declaration identity '{id}'");
     }
 }
