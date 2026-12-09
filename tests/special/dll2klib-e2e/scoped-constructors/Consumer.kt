@@ -9,6 +9,7 @@ import scoped.constructor.EventBase
 import scoped.constructor.EventMiddle
 import scoped.constructor.Holder
 import scoped.constructor.Marked
+import scoped.constructor.SelectedLabel
 import scoped.constructor.SuspendBase
 import scoped.constructor.SuspendChild
 import scoped.constructor.SuspendDefaultContract
@@ -17,6 +18,7 @@ import scoped.constructor.SuspendParent
 import scoped.constructor.SuspendResult
 import scoped.constructor.Tag
 
+@SelectedLabel("producer")
 private class Relay<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {
     fun create(marker: Int): Any = Holder<A, B>(marker)
 }
