@@ -378,20 +378,9 @@ sealed partial class Emitter
     // The scalar reference supplies the complete declaration identity. This helper only projects that identity into
     // the target metadata universe; it does not construct or rank a candidate set from the call node.
     /// <summary>The method a `clr*` call names. A lookup, not a choice.</summary>
-    readonly record struct ClrMethodTarget(MemberRefNode Reference, bool LocalAccessor,
-        OptionalField<TypeNode> LocalOwner, TypeNode[] Signature);
-
-    MethodInfo LinkClrMethod(Type type, string name, ClrMethodTarget target, bool instance)
+    MethodInfo LinkClrMethod(Type type, string name, MemberRefNode target, bool instance)
     {
-        if (PrimaryFromRef(target.Reference) is MethodInfo referenced) return referenced;
-        if (target.LocalAccessor)
-        {
-            var sig = target.Signature
-                ?? throw new InvalidOperationException(
-                    $"ilemit: local accessor {type?.FullName}.{name} carries no exact signature");
-            // member-lookup-residual: explicit CLR local accessor signature linkage, not an ordinary method call.
-            return LinkLocalMethod(target.LocalOwner.Value, name, out _, sig, 0);
-        }
+        if (PrimaryFromRef(target) is MethodInfo referenced) return referenced;
         throw new InvalidOperationException(
             $"ilemit: clr{(instance ? "Instance" : "Static")} call to {type?.FullName}.{name} carries no resolved "
             + "member reference. Every external member arrives named; a node without one is an earlier-layer drop");
@@ -425,15 +414,15 @@ sealed partial class Emitter
 
     Type EmitClrCall(CirNativeStatic e, bool deref = true) =>
         EmitClrCall(e.Type, e.Method,
-            new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)),
+            e.MemberRef.OrDefault(),
             e.TypeArgs, e.Args, e.Ret, null, null, instance: false, deref: deref);
 
     Type EmitClrCall(CirNativeInstance e, bool deref = true) =>
         EmitClrCall(e.Type, e.Method,
-            new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)),
+            e.MemberRef.OrDefault(),
             e.TypeArgs, e.Args, e.Ret, e.Recv, e.Dispatch, instance: true, deref: deref);
 
-    Type EmitClrCall(TypeNode owner, string name, ClrMethodTarget target, OptionalField<TypeNode[]> typeArguments,
+    Type EmitClrCall(TypeNode owner, string name, MemberRefNode target, OptionalField<TypeNode[]> typeArguments,
         ICirExpression[] args, OptionalField<TypeNode> ret, ICirExpression receiver, string dispatch, bool instance, bool deref)
     {
         // `ClrRef` (not `ResolveType`) so a method on a constructed generic .NET type (`Collection<int>`) resolves.
@@ -518,7 +507,7 @@ sealed partial class Emitter
         var isStatic = e.Static;
         if (e.Member == "accessor")
         {
-            var getter = LinkClrMethod(type, e.Accessor.Value, new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: !isStatic);
+            var getter = LinkClrMethod(type, e.Accessor.Value, e.MemberRef.OrDefault(), instance: !isStatic);
             if (!isStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
             if (isStatic) EmitMethod(_il, OpCodes.Call, getter);
             else EmitClrDispatch(getter, RequireDispatch(e.Dispatch, type, "clrPropGet"), type);
@@ -544,7 +533,7 @@ sealed partial class Emitter
         var isStatic = e.Static;
         if (e.Member == "accessor")
         {
-            var setter = LinkClrMethod(type, e.Accessor.Value, new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: !isStatic);
+            var setter = LinkClrMethod(type, e.Accessor.Value, e.MemberRef.OrDefault(), instance: !isStatic);
             if (!isStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
             EmitArgs2(new[] { e.Value }, ParametersOf(setter));
             if (isStatic) EmitMethod(_il, OpCodes.Call, setter);
@@ -571,14 +560,11 @@ sealed partial class Emitter
 
     // `.NET event +=/-=` -> call the event's add/remove accessor with the handler bound as the event's OWN
     // delegate type (e.g. EventHandler).
-    // W1-S3 (#46 / #121 / #113) CONSUME-ONLY event add/remove. bir2cir either bound a local synthesized accessor by
-    // its complete signature or resolved the EventInfo off the ref.dll and stamped its memberRef plus `dispatch`.
-    // ilemit LINKS that exact accessor (LinkClrMethod — hard-fails a missing/ambiguous slot, so the old unchecked
-    // `GetEvent(...).GetAddMethod()` NRE on a missing/value-type/constructed-generic event is gone) and consumes the
-    // carried dispatch.
+    // Local subscriptions use ordinary MethodDef calls. These nodes carry the
+    // exact external accessor and dispatch selected from Event/MethodSemantics.
     // bir2cir materializes the handler as the accessor's exact nominal delegate once, before it reaches either add or
     // remove. ilemit neither re-resolves its Invoke nor reconstructs a delegate conversion from the value's shape.
-    Type EmitClrEvent(TypeNode owner, bool isStatic, string accessorName, ClrMethodTarget target,
+    Type EmitClrEvent(TypeNode owner, bool isStatic, string accessorName, MemberRefNode target,
         OptionalField<string> carriedDispatch, OptionalField<ICirExpression> receiver, bool handlerExact, ICirExpression handler, bool add)
     {
         var type = ClrRef(owner);

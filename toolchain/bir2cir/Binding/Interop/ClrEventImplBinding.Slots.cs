@@ -5,37 +5,22 @@ using DotKt.Cir;
 
 static partial class ClrEventImplBinding
 {
-    sealed record LocalEventRow(string Kind, string Name, TypeNode Delegate);
-    sealed record LocalAccessorRow(string Name, bool Special, bool HasParameters,
-        Func<TypeNode[]> Signature, Func<string> Identity, Action<string> BindIdentity, string Visibility);
-
-    // Owning declarations supply live readers to this selection rule.
-    // The graph's constructed-edge authority remains SupertypeGraph; no event
-    // catalog or declaration provenance is reconstructed from an emitted body.
+    // Resolve the source event on its constructed inheritance edge. Its
+    // EventDef already owns the accessor identities; never select them again.
     sealed class LocalEventResolver(
         IReadOnlyDictionary<string, SupertypeGraph.Def> definitions,
-        Func<SupertypeGraph.Def, IEnumerable<LocalEventRow>> events,
-        Func<SupertypeGraph.Def, IEnumerable<LocalAccessorRow>> accessors)
+        IReadOnlyDictionary<string, IBirTypeDeclaration> owners)
     {
-        (TypeNode[] Signature, string Identity, string Visibility) Accessor(SupertypeGraph.Def definition, string name)
+        static BirFunctionDeclaration Accessor(IBirTypeDeclaration owner, MethodDefinitionIdentity identity)
         {
-            var candidates = accessors(definition).Where(method => method.Name == name && method.Special && method.HasParameters).ToArray();
-            if (candidates.Length != 1)
-                throw new InvalidOperationException($"bir2cir: synthesized local event accessor '{definition.Name}.{name}' resolves to {candidates.Length} declarations");
-            var selected = candidates[0];
-            var identity = selected.Identity();
-            if (identity == null)
-            {
-                identity = DeclarationIdentityBinding.PhysicalOnlyId(
-                    "clr-event-accessor:" + EventAccessorIdentity(definition.Name, name), "accessor");
-                selected.BindIdentity(identity);
-            }
-            return (selected.Signature(), identity, selected.Visibility ?? "public");
+            var selected = identity == null ? null : owner.Methods.OrEmpty().SingleOrDefault(method => method.LocalMethodDefinition == identity);
+            return selected ?? throw new InvalidOperationException(
+                $"bir2cir: local event on '{owner.Name.Value}' has no selected accessor declaration");
         }
 
         LocalEventBinding FromOwner(TypeNode.Fqn owner, string name)
         {
-            if (!definitions.ContainsKey(owner.Name)) return null;
+            if (owner.DeclarationAssembly != null || !definitions.ContainsKey(owner.Name)) return null;
             var pending = new Queue<TypeNode.Fqn>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             pending.Enqueue(owner);
@@ -46,20 +31,21 @@ static partial class ClrEventImplBinding
                 for (var index = 0; index < count; index++)
                 {
                     var spec = pending.Dequeue();
-                    if (!seen.Add(SupertypeGraph.TypeKey(spec)) || !definitions.TryGetValue(spec.Name, out var definition)) continue;
+                    if (spec.DeclarationAssembly != null || !seen.Add(SupertypeGraph.TypeKey(spec))
+                        || !definitions.TryGetValue(spec.Name, out var definition)) continue;
                     var arguments = SupertypeGraph.EffectiveArgs(spec, definition.Arity);
                     if (arguments == null)
                         throw new InvalidOperationException($"bir2cir: local clrEvent owner '{spec.Name}' has {definition.Arity} type parameter(s), "
                             + "but the subscription owner does not carry that constructed argument vector");
-                    foreach (var declaration in events(definition))
+                    var declaring = owners[definition.Name];
+                    foreach (var declaration in declaring.ClrEvents.OrEmpty())
                     {
-                        if (declaration.Kind != "clrEventDecl" || declaration.Name != name) continue;
-                        var delegateType = declaration.Delegate
+                        if (declaration.K.OrDefault() != "clrEventDecl" || declaration.Name.OrDefault() != name) continue;
+                        var delegateType = declaration.DelegateType.OrDefault()
                             ?? throw new InvalidOperationException($"bir2cir: local clrEvent '{spec.Name}.{name}' has no concrete delegate type");
-                        var add = Accessor(definition, "add_" + name);
-                        var remove = Accessor(definition, "remove_" + name);
+                        var accessors = declaration.SelectedEventAccessors;
                         matches.Add(new LocalEventBinding(SupertypeGraph.SubstOwnerTvs(delegateType, arguments), spec,
-                            add.Signature, remove.Signature, add.Identity, remove.Identity, add.Visibility, remove.Visibility));
+                            Accessor(declaring, accessors?.Add), Accessor(declaring, accessors?.Remove)));
                     }
                     foreach (var parent in definition.Interfaces)
                         if (SupertypeGraph.SubstOwnerTvs(parent, arguments) is TypeNode.Fqn constructed) pending.Enqueue(constructed);
@@ -102,13 +88,7 @@ static partial class ClrEventImplBinding
         var owners = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(file => file.Types.OrEmpty()))
             if (owner.Name.HasValue) owners[owner.Name.Value] = owner;
-        var resolver = new LocalEventResolver(definitions,
-            definition => owners[definition.Name].ClrEvents.OrEmpty().Select(declaration => new LocalEventRow(
-                declaration.K.OrDefault(), declaration.Name.OrDefault(), declaration.DelegateType.OrDefault())),
-            definition => owners[definition.Name].Methods.OrEmpty().Select(method => new LocalAccessorRow(
-                method.Name.OrDefault(), method.SpecialName.OrDefault(), method.Params.HasValue,
-                () => method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-                () => method.DeclarationId.OrDefault(), identity => method.DeclarationId = identity, method.Vis.OrDefault())));
+        var resolver = new LocalEventResolver(definitions, owners);
         var empty = Array.Empty<BirTypeParameter>();
         var scopes = new Dictionary<BirGraphValue, (BirTypeParameter[] Owner, BirTypeParameter[] Method)>(ReferenceEqualityComparer.Instance);
         foreach (var root in roots)
@@ -152,44 +132,32 @@ static partial class ClrEventImplBinding
     static BirGraphValue BindSourceSubscription(BirGraphValue node, LocalEventBinding binding)
     {
         var add = node is BirEventAdd;
-        var (type, name, isStatic, receiver, handler) = node switch {
-            BirEventAdd value => (value.Type.OrDefault(), value.Event.OrDefault(), value.Static.OrDefault(), value.Recv, value.Handler),
-            BirEventRemove value => (value.Type.OrDefault(), value.Event.OrDefault(), value.Static.OrDefault(), value.Recv, value.Handler),
+        var (type, isStatic, receiver, handler) = node switch {
+            BirEventAdd value => (value.Type.OrDefault(), value.Static.OrDefault(), value.Recv, value.Handler),
+            BirEventRemove value => (value.Type.OrDefault(), value.Static.OrDefault(), value.Recv, value.Handler),
             _ => throw new InvalidOperationException("Not an event subscription"),
         };
-        var accessor = (add ? "add_" : "remove_") + name;
-        var identity = add ? binding.AddIdentity : binding.RemoveIdentity;
-        var signature = (add ? binding.AddSignature : binding.RemoveSignature).Select(Copy).ToArray();
+        var selected = add ? binding.Add : binding.Remove;
+        var accessor = selected.Name.Value;
+        if (!selected.DeclarationId.HasValue)
+            selected.DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(
+                "clr-event-accessor:" + EventAccessorIdentity(binding.AccessorOwner.Name, accessor), "accessor");
+        var identity = selected.DeclarationId.Value;
+        var signature = selected.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Copy).ToArray();
         var cast = new BirCast { Type = Copy(binding.DelegateType), E = handler.IsPresent ? handler : OptionalField<IBirExpression>.Null };
-        var dispatch = isStatic ? "call" : type is TypeNode.Tv ? "constrained" : "callvirt";
-        var visibility = add ? binding.AddVisibility : binding.RemoveVisibility;
-        if (visibility is "private" or "protected")
-        {
-            var arguments = new IBirExpression[] { cast };
-            var result = new TypeNode.Fqn("kotlin.Unit");
-            if (isStatic) return new BirCallStatic { Owner = Copy(binding.AccessorOwner), Method = accessor,
-                DeclarationId = identity, Sig = signature, Args = arguments, Virtual = false, Ret = result, Sty = Copy(result) };
-            if (type is TypeNode.Tv) return new BirConstrainedCall { Iface = Copy(binding.AccessorOwner), RecvType = Copy(type),
-                Method = accessor, DeclarationId = identity, Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
-                Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };
-            return new BirCallInstance { OwnerType = Copy(binding.AccessorOwner), Method = accessor, DeclarationId = identity,
-                Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
-                Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };
-        }
-        if (node is BirEventAdd adding)
-        {
-            adding.Accessor = accessor; adding.AccessorOwner = Copy(binding.AccessorOwner); adding.DeclarationId = identity;
-            adding.DelegateType = Copy(binding.DelegateType); adding.Handler = cast; adding.Sig = signature;
-            adding.LocalAccessor = true; adding.Dispatch = dispatch;
-        }
-        else
-        {
-            var removing = (BirEventRemove)node;
-            removing.Accessor = accessor; removing.AccessorOwner = Copy(binding.AccessorOwner); removing.DeclarationId = identity;
-            removing.DelegateType = Copy(binding.DelegateType); removing.Handler = cast; removing.Sig = signature;
-            removing.LocalAccessor = true; removing.Dispatch = dispatch;
-        }
-        return node;
+        // Once the accessor is selected, event subscription is a call to that
+        // declaration. Keep the handler's nominal conversion before the call
+        // and let the ordinary method pipeline carry the selected operand.
+        var arguments = new IBirExpression[] { cast };
+        var result = new TypeNode.Fqn("kotlin.Unit");
+        if (isStatic) return new BirCallStatic { Owner = Copy(binding.AccessorOwner), Method = accessor,
+            DeclarationId = identity, Sig = signature, Args = arguments, Virtual = false, Ret = result, Sty = Copy(result) };
+        if (type is TypeNode.Tv) return new BirConstrainedCall { Iface = Copy(binding.AccessorOwner), RecvType = Copy(type),
+            Method = accessor, DeclarationId = identity, Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
+            Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };
+        return new BirCallInstance { OwnerType = Copy(binding.AccessorOwner), Method = accessor, DeclarationId = identity,
+            Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
+            Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };
     }
 
     // Resolve cross-file raises after all synthesized raise methods exist. Copy the

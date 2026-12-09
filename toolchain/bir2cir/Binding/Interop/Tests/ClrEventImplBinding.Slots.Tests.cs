@@ -24,23 +24,29 @@ static partial class ClrEventImplBinding
             Ret = T("kotlin.Unit"), Body = Array.Empty<IBirStatement>(),
         };
         var baseAdd = Accessor("add", variable);
+        baseAdd.Name = "selectedAdd";
         var baseRemove = Accessor("remove", variable, "protected");
         var raiseDeclaration = new BirFunctionDeclaration { Name = "raisePhysical", DeclarationId = "exact-raise", SpecialName = true,
             Params = new[] { new BirParameter { Name = "value", Type = variable } }, Ret = T("kotlin.Unit"), Body = Array.Empty<IBirStatement>() };
-        var baseEvent = new BirClrEventBacking { K = "clrEventDecl", Name = "Changed", DelegateType = Delegate(variable), EventRaiseDeclarationId = "exact-raise" };
+        BirClrEventBacking Event(BirFunctionDeclaration add, BirFunctionDeclaration remove, TypeNode element) => new() {
+            K = "clrEventDecl", Name = "Changed", DelegateType = Delegate(element),
+            SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove), null),
+        };
+        var baseEvent = Event(baseAdd, baseRemove, variable);
+        baseEvent.EventRaiseDeclarationId = "exact-raise";
         var baseOwner = new BirClassDefinition { Name = "Base", Kind = "class",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "Captured" } }, TypeParams = new[] { new BirTypeParameter { Name = "Element" } },
-            Methods = new[] { baseAdd, baseRemove, raiseDeclaration }, ClrEvents = new[] { baseEvent } };
+            Methods = new[] { Accessor("add", variable), baseAdd, baseRemove, raiseDeclaration }, ClrEvents = new[] { baseEvent } };
+        var otherAdd = Accessor("add", text);
+        var otherRemove = Accessor("remove", text);
         var other = new BirInterfaceDefinition { Name = "Other", Kind = "interface",
-            Methods = new[] { Accessor("add", text), Accessor("remove", text) },
-            ClrEvents = new[] { new BirClrEventBacking { K = "clrEventDecl", Name = "Changed", DelegateType = Delegate(text) } } };
+            Methods = new[] { otherAdd, otherRemove }, ClrEvents = new[] { Event(otherAdd, otherRemove, text) } };
         var staticAdd = Accessor("add", text, isStatic: true);
         var staticRemove = Accessor("remove", text, "private", isStatic: true);
         var staticRaise = new BirFunctionDeclaration { Name = "raiseStatic", DeclarationId = "exact-static-raise", Static = true,
             Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = T("kotlin.Unit"), Body = Array.Empty<IBirStatement>() };
         var staticOwner = new BirClassDefinition { Name = "StaticOwner", Kind = "class", Methods = new[] { staticAdd, staticRemove, staticRaise },
-            ClrEvents = new[] { new BirClrEventBacking { K = "clrEventDecl", Name = "Changed", DelegateType = Delegate(text), Static = true,
-                EventRaiseDeclarationId = "exact-static-raise" } } };
+            ClrEvents = new[] { Event(staticAdd, staticRemove, text) with { Static = true, EventRaiseDeclarationId = "exact-static-raise" } } };
         var derived = new BirClassDefinition { Name = "Derived", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = new TypeNode.Fqn("Base", new[] { text, (TypeNode)new TypeNode.Tv("type", 0) }) };
         var closedBase = new TypeNode.Fqn("Base", new[] { text, integer });
@@ -50,8 +56,9 @@ static partial class ClrEventImplBinding
         var constrained = new BirEventRemove { Type = new TypeNode.Tv("method", 0), Event = "Changed", Recv = Local("bounded"), Handler = Local("handler") };
         var staticSubscription = new BirEventRemove { Type = T("StaticOwner"), Event = "Changed", Static = true, Handler = Local("stringHandler") };
         var externalHandler = Local("external");
-        var external = new BirEventAdd { Type = T("System.ComponentModel.INotifyPropertyChanged"), Event = "PropertyChanged",
+        var external = new BirEventAdd { Type = closedBase with { Assembly = "Foreign" }, Event = "Changed",
             Recv = Local("externalReceiver"), Handler = externalHandler };
+        var inheritedStatement = Statement(inherited);
         var constrainedStatement = Statement(constrained);
         var staticStatement = Statement(staticSubscription);
         var caller = new BirFunctionDeclaration { Name = "caller", Params = new[] {
@@ -63,7 +70,7 @@ static partial class ClrEventImplBinding
             new BirParameter { Name = "externalReceiver", Type = T("System.ComponentModel.INotifyPropertyChanged") },
         }, TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new[] { closedBase } } },
             Ret = T("kotlin.Unit"),
-            Body = new IBirStatement[] { Statement(inherited), constrainedStatement, staticStatement, Statement(external) } };
+            Body = new IBirStatement[] { inheritedStatement, constrainedStatement, staticStatement, Statement(external) } };
 
         // Equal method records in different closure TypeDefs must retain their
         // actual enclosing frames, including a captured-parameter prefix.
@@ -86,12 +93,12 @@ static partial class ClrEventImplBinding
         var originalOwners = consumer.Types.Value;
         BindLocalSubscriptionsAll(new[] { producer, consumer });
         Require(ReferenceEquals(consumer.Types.Value, originalOwners) && ReferenceEquals(consumer.Methods.Value[0], caller)
-            && inherited.LocalAccessor.Value && inherited.Dispatch.Value == "callvirt"
-            && inherited.AccessorOwner.Value is TypeNode.Fqn { Name: "Base", Args: [TypeNode.Fqn { Name: "kotlin.String" }, TypeNode.Fqn { Name: "kotlin.Int" }] }
-            && inherited.DelegateType.Value is TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] }
-            && ReferenceEquals(inherited.Recv.Value, receiver) && inherited.Handler.Value is BirCast cast && ReferenceEquals(cast.E.Value, handler)
-            && inherited.DeclarationId.Value == baseAdd.DeclarationId.Value
-            && inherited.Sig.Value is [TypeNode.Mod { Of: TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Tv { Scope: "type", I: 1 }] } }],
+            && inheritedStatement.Expr.Value is BirCallInstance { Virtual.Value: true, Method.Value: "selectedAdd" } bound
+            && bound.OwnerType.Value is TypeNode.Fqn { Name: "Base", Args: [TypeNode.Fqn { Name: "kotlin.String" }, TypeNode.Fqn { Name: "kotlin.Int" }] }
+            && ReferenceEquals(bound.Recv.Value, receiver)
+            && bound.Args.Value is [BirCast { Type.Value: TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] } } cast]
+            && ReferenceEquals(cast.E.Value, handler) && bound.DeclarationId.Value == baseAdd.DeclarationId.Value
+            && bound.Sig.Value is [TypeNode.Mod { Of: TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Tv { Scope: "type", I: 1 }] } }],
             "cross-file constructed owner/delegate/open physical signature/actual identity");
         Require(constrainedStatement.Expr.Value is BirConstrainedCall { RecvType.Value: TypeNode.Tv { Scope: "method", I: 0 },
                 Iface.Value: TypeNode.Fqn { Name: "Base" }, Method.Value: "remove_Changed", DeclarationId.Value: var selected,
@@ -99,10 +106,13 @@ static partial class ClrEventImplBinding
             && selected == baseRemove.DeclarationId.Value, "protected constrained subscription must enter the ordinary lexical-access call path");
         Require(staticStatement.Expr.Value is BirCallStatic { Owner.Value: TypeNode.Fqn { Name: "StaticOwner" }, Virtual.Value: false,
                 Method.Value: "remove_Changed", Args.Value: [BirCast] }, "private static subscription must not acquire a receiver");
-        Require(firstSubscription.DelegateType.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Int" }] }
-            && secondSubscription.DelegateType.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] },
+        Require(((BirExpressionStatement)firstClosure.Methods.Value[0].Body.Value[0]).Expr.Value
+                is BirConstrainedCall { Args.Value: [BirCast { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Int" }] } }] }
+            && ((BirExpressionStatement)secondClosure.Methods.Value[0].Body.Value[0]).Expr.Value
+                is BirConstrainedCall { Args.Value: [BirCast { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] } }] },
             "sibling closure frame identity/captured prefix");
-        Require(!external.LocalAccessor.IsPresent && !external.DelegateType.IsPresent && ReferenceEquals(external.Handler.Value, externalHandler),
+        Require(ReferenceEquals(((BirExpressionStatement)caller.Body.Value[3]).Expr.Value, external)
+            && ReferenceEquals(external.Handler.Value, externalHandler),
             "referenced events must remain for native member binding");
 
         var argument = new BirCallStatic { Method = "argument", Ret = integer, Args = Array.Empty<IBirExpression>() };

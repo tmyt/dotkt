@@ -54,31 +54,6 @@ static partial class FBoundStarProjectionErasure
         if (matches.Count == 1) call.Owner = matches.Values.Single();
     }
 
-    static void BindLocalEventAccessorSource(BirGraphValue node, SourceRewriteState state)
-    {
-        var call = node switch {
-            BirEventAdd value when value.LocalAccessor.OrDefault() => new BirCallInstance {
-                OwnerType = value.AccessorOwner, DeclarationId = value.DeclarationId, Method = value.Accessor,
-                Sig = value.Sig, Recv = value.Recv, Args = new[] { value.Handler.OrDefault() }, Ret = new TypeNode.Fqn("kotlin.Unit") },
-            BirEventRemove value when value.LocalAccessor.OrDefault() => new BirCallInstance {
-                OwnerType = value.AccessorOwner, DeclarationId = value.DeclarationId, Method = value.Accessor,
-                Sig = value.Sig, Recv = value.Recv, Args = new[] { value.Handler.OrDefault() }, Ret = new TypeNode.Fqn("kotlin.Unit") },
-            _ => null,
-        };
-        if (call == null) return;
-        var selected = (BirCallInstance)BindInheritedStarMemberSource(call, state, alignResult: false);
-        // This is the already-selected event edge, not an invocation to insert.
-        // The event continues owning its original receiver and handler.
-        if (node is BirEventAdd add) {
-            add.AccessorOwner = selected.OwnerType; add.Accessor = selected.Method;
-            add.Sig = selected.Sig; add.DeclarationId = selected.DeclarationId;
-        } else {
-            var remove = (BirEventRemove)node;
-            remove.AccessorOwner = selected.OwnerType; remove.Accessor = selected.Method;
-            remove.Sig = selected.Sig; remove.DeclarationId = selected.DeclarationId;
-        }
-    }
-
     static BirGraphValue BindDeclarationCarrierResultSource(BirGraphValue node, SourceRewriteState state)
     {
         if (node is not (BirCallStatic or BirCallInstance) || node.DeclarationIdentityFact.OrDefault() is not string identity

@@ -298,14 +298,14 @@ static partial class ClrMemberResolution
 
     internal static BirGraphValue RestrictedEventCall(BirEventAdd node, ReferenceMetadataIndex refs)
         => RestrictedEventSourceCall(refs, node.Type.OrDefault(), node.Event.OrDefault(), true,
-            node.Static.OrDefault(), node.LocalAccessor.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault());
+            node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault());
     internal static BirGraphValue RestrictedEventCall(BirEventRemove node, ReferenceMetadataIndex refs)
         => RestrictedEventSourceCall(refs, node.Type.OrDefault(), node.Event.OrDefault(), false,
-            node.Static.OrDefault(), node.LocalAccessor.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault());
+            node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault());
     static BirGraphValue RestrictedEventSourceCall(ReferenceMetadataIndex refs, TypeNode type, string name,
-        bool add, bool isStatic, bool localAccessor, IBirExpression receiver, IBirExpression handler)
+        bool add, bool isStatic, IBirExpression receiver, IBirExpression handler)
     {
-        if (localAccessor || type is not TypeNode.Fqn owner) return null;
+        if (type is not TypeNode.Fqn owner) return null;
         var plan = RestrictedEventPlan(refs, owner, name, add, isStatic);
         if (plan == null) return null;
         var reference = plan.Reference;
