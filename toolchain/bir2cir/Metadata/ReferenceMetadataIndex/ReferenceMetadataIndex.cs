@@ -982,7 +982,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : _linkSignatures;
         _executablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>
             new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaultsByDeclarationId,
-                assembly.DotKt.InlinePayloads, assembly.DotKt.InlinePayloadsByDeclarationId)));
+                assembly.DotKt.InlinePayloadsByDeclarationId)));
         var ambiguousFrames = new HashSet<string>(StringComparer.Ordinal);
         var ambiguousConstructorFrames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var asm in assemblies)
@@ -6367,7 +6367,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string> InnerSemanticOwner = new(StringComparer.Ordinal);
     // Writer-owned decoded templates, read-only after scan. Splice readers
     // receive independent graphs through ReferenceExecutablePayloads queries.
-    public readonly Dictionary<string, List<BirInlinePayload>> InlinePayloads = new(StringComparer.Ordinal);
     public readonly Dictionary<string, BirInlinePayload> InlinePayloadsByDeclarationId = new(StringComparer.Ordinal);
     // Top-level fun name -> its @ClrIntrinsic fully-qualified static target ("System.Diagnostics.Stopwatch.GetTimestamp").
     // A top-level fun is a static method of a file facade; its call site is `callStatic owner=null`.

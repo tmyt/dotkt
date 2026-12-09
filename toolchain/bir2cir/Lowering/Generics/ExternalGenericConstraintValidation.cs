@@ -22,7 +22,7 @@ static partial class ExternalGenericConstraintValidation
     // Keep this boundary aligned with TypeOwnershipLowering's lexical-frame rewrites.
     static readonly HashSet<string> ForeignDeclarationTypeKeys = new(StringComparer.Ordinal)
     {
-        "sig", "resolvedMemberParams", "shapeTypes", "paramSig", "delegationSig",
+        "sig", "resolvedMemberParams", "shapeTypes", "delegationSig",
         "memberOwnerTypeParams", "memberMethodTypeParams", "memberReturnType", "memberSignature", "memberType",
         ClrMemberResolution.ResolvedMethodTypeParamsKey,
     };

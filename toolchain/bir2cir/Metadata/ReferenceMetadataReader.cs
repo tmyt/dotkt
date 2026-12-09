@@ -726,25 +726,13 @@ static class ReferenceMetadataReader
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
                                     nativeSignature?.Parameters[i] ?? DeclarationTypeNode(parameter.ParameterType))).ToArray() : null,
                         });
-                        // [KotlinInline] raw-BIR carrier (#71/#75 S1): decode the versioned carrier now (the codec is
-                        // BirCarrier, shared) and key it owner|name|pc|ga so InlineSplice can splice this external inline
-                        // fn's body at a cross-module call site. This carrier is compiler-internal ABI: an older or
-                        // malformed payload is unsupported and never enters a plain-call compatibility path.
-                        // ga = generic arity.
+                        // Index the imported inline body by the declaration that owns it.
                         if (ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
                         {
                             try
                             {
                                 var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
                                 OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!);
-                                // §4.2 (#75 S4b): key `owner|name|pc|ga` -> a LIST of candidate overload payloads. pc/ga come
-                                // from the .NET method (the payload counts them identically: an extension receiver rides as a
-                                // leading `__self` param). InlineSplice picks the UNIQUE candidate whose decoded `params[i].type`
-                                // structurally matches the call's paramSig — the decoded params are kotc-emitted decl nodes, so
-                                // they equal the callInline's paramSig exactly (both from `birType(param.type)`).
-                                var ikey = indexedOwnerFqn + "|" + method.Name + "|" + method.GetParameters().Length + "|" + method.GetGenericArguments().Length;
-                                if (!metadata.InlinePayloads.TryGetValue(ikey, out var ilst)) metadata.InlinePayloads[ikey] = ilst = new List<BirInlinePayload>();
-                                ilst.Add(decoded);
                                 if (declarationIdentity?.Id is string declarationId
                                     && !metadata.InlinePayloadsByDeclarationId.TryAdd(declarationId, decoded))
                                     throw new InvalidDataException($"duplicate inline declaration identity '{declarationId}'");

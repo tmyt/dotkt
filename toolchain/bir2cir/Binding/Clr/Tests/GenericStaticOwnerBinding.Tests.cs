@@ -116,7 +116,7 @@ static partial class GenericStaticOwnerBinding
             || implementation.SemanticOwner.OrDefault() != carrierName || implementation.StaticSemanticOwner.IsPresent)
             throw new InvalidOperationException("Generic static placement lost declaration identity, source frames, or initialization ownership");
         var engine = new InlineExpansion(new InlinePassContext {
-            File = root, References = null, Bodies = null, Dispatch = null, CompanionExtensions = null,
+            File = root, References = null, Bodies = null, CompanionExtensions = null,
             NextSpliceIdentity = () => 1, AppLocalMethodIds = InlineSplice.CollectAppLocalMethodIds(roots),
         });
         var inner = new TypeNode.Fn(false, text, Array.Empty<TypeNode>());

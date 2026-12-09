@@ -8,7 +8,6 @@ sealed class InlinePassContext
     internal required BirFileDeclaration File { get; init; }
     internal required ReferenceMetadataIndex References { get; init; }
     internal required InlineBirIndex Bodies { get; init; }
-    internal required IReadOnlyDictionary<string, InlineSplice.DispatchDef> Dispatch { get; init; }
     internal required CompanionExtensionBinding.LocalIndex CompanionExtensions { get; init; }
     internal required Func<int> NextSpliceIdentity { get; init; }
     internal required HashSet<string> AppLocalMethodIds { get; init; }

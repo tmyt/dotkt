@@ -3514,7 +3514,6 @@ internal static class BirGraphDom
                 case "recvs": break;
                 case "args": break;
                 case "retType": break;
-                case "paramSig": break;
                 case "semanticOwner": break;
                 case "companionReceiver": break;
                 case "declarationId": break;
@@ -3531,7 +3530,6 @@ internal static class BirGraphDom
             Recvs = Field<BirInlineReceivers>(fields, "recvs", value => ReadBirInlineReceivers(value!)),
             Args = Field<IBirExpression?[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!)).ToArray()),
             RetType = Field<TypeNode>(fields, "retType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ParamSig = Field<TypeNode[]>(fields, "paramSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),

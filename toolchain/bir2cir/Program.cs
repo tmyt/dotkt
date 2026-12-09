@@ -530,13 +530,12 @@ sealed class Pipeline
         InlineBirStash.Reset();
         InlineBirStash.Stash(captured);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
-        var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         foreach (var source in captured)
         {
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
-            InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
+            InlineSplice.Apply(source, refs, appLocalStaticMethodIds,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
         }
         var isValueFqn = sourceIsValue;

@@ -54,7 +54,7 @@ static class InlineBirStashTests
             Params = new[] { new BirParameter { Name = "receiver", Type = integer, Mods = new BirModifiers { ExtensionReceiver = true } } },
             Body = Array.Empty<IBirStatement>(),
         };
-        var dispatch = new BirFunctionDeclaration { Name = "dispatch", Mods = new BirModifiers { Inline = true },
+        var dispatch = new BirFunctionDeclaration { Name = "dispatch", DeclarationId = "dispatch", Mods = new BirModifiers { Inline = true },
             Params = Array.Empty<BirParameter>(), Ret = integer, Body = Array.Empty<IBirStatement>() };
         var carrier = new BirClassDefinition { Name = "Box$Static", Kind = "class", StaticCarrier = new BirStaticCarrier { Owner = "Box" },
             Methods = new[] { extension, second } };
@@ -86,26 +86,26 @@ static class InlineBirStashTests
 
         var member = index.Declaration("extension");
         if (member.Owner.Value != "Box$Static" || member.Recv.Value != "extensionParam" || member.Static.Value
-            || !ReferenceEquals(index.Candidates("Box", "extend", 1, 0)?.Single(), member)
-            || index.Candidates("Box$Static", "extend", 1, 0) != null
-            || index.OwnerlessCandidates("dispatch", 0, 0) != null)
+            || index.Declaration("dispatch")?.Recv.Value != "dispatch")
             throw new InvalidOperationException("Executable stash lost physical/semantic owner association or receiver eligibility");
 
-        BirCallInline Call(TypeNode signature, string identity = null) => new() {
+        BirCallInline Call(string identity = null) => new() {
             Owner = new TypeNode.Fqn(facade), Callee = new TypeNode.Fqn(facade + ".pick"),
-            Pc = 1, Ga = 0, ParamSig = new[] { signature }, DeclarationId = identity == null ? default : identity,
+            Pc = 1, Ga = 0, DeclarationId = identity == null ? default : identity,
         };
-        var exact = InlineSplice.ResolvePayload(Call(text, "pick-int"), index, null);
-        var selected = InlineSplice.ResolvePayload(Call(text), index, null);
-        var ownerlessCall = Call(integer); ownerlessCall.Owner = default;
+        var exact = InlineSplice.ResolvePayload(Call("pick-int"), index, null);
+        var selected = InlineSplice.ResolvePayload(Call("pick-string"), index, null);
+        var ownerlessCall = Call("pick-int"); ownerlessCall.Owner = default;
         var selectedOwnerless = InlineSplice.ResolvePayload(ownerlessCall, index, null);
         if (!exact.SameModule || exact.Payload?.DeclarationId.OrDefault() != "pick-int"
             || !selected.SameModule || selected.Payload?.DeclarationId.OrDefault() != "pick-string"
-            || !selectedOwnerless.SameModule || selectedOwnerless.Payload?.DeclarationId.OrDefault() != "pick-int")
-            throw new InvalidOperationException("Executable stash selection diverged from exact identity, overload or ownerless policy");
+            || !selectedOwnerless.SameModule || selectedOwnerless.Payload?.DeclarationId.OrDefault() != "pick-int"
+            || InlineSplice.ResolvePayload(Call(), index, null).Payload != null
+            || InlineSplice.ResolvePayload(Call("wrong-id"), index, null).Payload != null)
+            throw new InvalidOperationException("An inline payload must come from the selected declaration, not an overload matching its spelling");
         ((BirSourcePoint)exact.Payload.Body.Value[0]).Span = OptionalField<BirSourceSpan>.Null;
         if (local.Body.Value[0] is not BirSourcePoint { Span.HasValue: true }
-            || InlineSplice.ResolvePayload(Call(integer, "pick-int"), index, null).Payload.Body.Value[0] is not BirSourcePoint { Span.HasValue: true })
+            || InlineSplice.ResolvePayload(Call("pick-int"), index, null).Payload.Body.Value[0] is not BirSourcePoint { Span.HasValue: true })
             throw new InvalidOperationException("Executable splice materializations share mutable stash nodes");
 
         // Exercise the publication/import boundary before re-hoisting: the
