@@ -139,7 +139,7 @@ static partial class CollectionBclSlotSynthesis
                 && ReferenceMetadataReader.ReadMethodDefinitionId(method) is { } id
                 && refs.SelectedSourceMemberName(id, owner) == role);
         var reference = ClrMemberReferences.MemberRefOf(refs, null, selected, MemberRefNode.Kinds.Method,
-            declaration, [], exactSignature: true);
+            declaration, []);
         call.MemberRef = BirMemberReference.FromPhysical(reference);
         call.OwnerType = ((TypeNode.Fqn)reference.DeclaringType) with { Assembly = reference.Assembly };
         call.Method = reference.Name;
