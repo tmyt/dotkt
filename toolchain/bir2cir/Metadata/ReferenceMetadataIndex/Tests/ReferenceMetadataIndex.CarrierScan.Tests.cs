@@ -960,13 +960,15 @@ sealed partial class ReferenceMetadataIndex
                     SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return), true, true,
                     foreignMarker: foreignMarker, foreignFacade: true));
                 using var pe = new PEReader(File.OpenRead(path));
-                if (new MetadataAttributes(pe.GetMetadataReader()).IsDotKtAssembly == foreignMarker)
+                var attrs = new MetadataAttributes(pe.GetMetadataReader());
+                if (attrs.IsDotKtAssembly == foreignMarker)
                     failures.Add($"{stem}: PE assembly provenance");
+                if (attrs.TypeFacts(MetadataTokens.TypeDefinitionHandle(3))?.Role == KotlinTypeRole.FileFacade)
+                    failures.Add($"{stem}: external facade attribute");
                 using var index = Build([typeof(object).Assembly.Location, foreign, path]);
                 var facts = index.Assemblies.Single(assembly => assembly.Path == path).DotKt;
                 var method = facts.MemberBindings.Single(method => method.Name == "Read");
                 if ((method.KotlinReturnType == null) != foreignMarker) failures.Add($"{stem}: reference assembly provenance");
-                if (facts.FileClassOwners.Contains("CarrierScanSubject")) failures.Add($"{stem}: external facade attribute");
             }
             // Presence of a trusted local definition must not authorize a
             // namesake constructor from a different assembly.
@@ -984,7 +986,7 @@ sealed partial class ReferenceMetadataIndex
             using (var index = Build([typeof(object).Assembly.Location, foreign, mixed]))
             {
                 var facts = index.Assemblies.Single(assembly => assembly.Path == mixed).DotKt;
-                if (!facts.DotKtOwners.Contains("CarrierScanSubject") || facts.FileClassOwners.Contains("CarrierScanSubject"))
+                if (!facts.DotKtOwners.Contains("CarrierScanSubject"))
                     failures.Add("foreign TypeDef constructor overrode local Kotlin ownership");
             }
             if (failures.Count != 0)

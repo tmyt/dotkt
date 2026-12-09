@@ -6,8 +6,7 @@
 // declaration's parameter list, the call's argument list, the overload signature key and the `@KotlinDefault`
 // index all count that one physical sequence. Every case here is a shape that failed before that rule was applied
 // on BOTH sides of a call: the call sites dropped the context argument (short arg list -> InvalidProgramException,
-// or a silent null for a generic context type), the overload/`paramSig` key was one arity short of the
-// declaration it selected, and an omitted default reading a context parameter emitted a dangling local.
+// or a silent null for a generic context type), and an omitted default reading a context parameter emitted a dangling local.
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 

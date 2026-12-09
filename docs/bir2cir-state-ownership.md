@@ -220,11 +220,11 @@ cache invalidation. Grouping fields does not permit later writers.
 |---|---|
 | Input identity / diagnostics | `assemblies`, `compileRefs`; each `ReferenceAssembly.DotKt` scan result and its `Diagnostics` |
 | Type identity / representation | `ownerAlias`, `ownerAliasKind`, `ownerKind`, `ownerKindByPhysicalOwner`, `byRefLikeOwners`, `byRefLikePhysicalOwners`, `dotKtOwners`, `richEnums`, `conflictingRichEnums`, `basicEnums`, `conflictingBasicEnums`, `existentialPhysicalBySemanticOwner`, `existentialPhysicalOwners`, `existentialSemanticByPhysicalOwner`, `managedReferenceContracts` |
-| Companion / static declaration hosts | `fileClassOwners`, `companionStaticByPhysicalOwner`, `singletonCompanionCarrierBySemanticOwner`, `semanticOwnerByCompanionCarrier`, `companionCarrierByPhysicalOwner`, `companionSourceNameByPhysicalOwner`, `companionExtensionMembers`, `companionPhysicalOwnerBySemanticType`, `genericStaticCarrierBySemanticOwner`, `genericStaticCarriers`, `companionSemanticTypeByPhysicalOwner` |
+| Companion / static declaration hosts | `companionStaticByPhysicalOwner`, `singletonCompanionCarrierBySemanticOwner`, `semanticOwnerByCompanionCarrier`, `companionCarrierByPhysicalOwner`, `companionSourceNameByPhysicalOwner`, `companionExtensionMembers`, `companionPhysicalOwnerBySemanticType`, `genericStaticCarrierBySemanticOwner`, `genericStaticCarriers`, `companionSemanticTypeByPhysicalOwner` |
 | Declaration frames / constraints | `ownerArity`, `ownerTypeParams`, `ownerTypeParamDeclarations`, `ownerNullableFrames`, `kotlinConstructorOwnerFrames`, `publicParameterlessConstructibleOwners`, `publicParameterlessConstructiblePhysicalOwners`, `ownerCtorParams`, `ownerTypeParamConstraints`, `ownerTypeParamBounds`, `innerCapturedCount`, `innerSemanticOwner` |
 | Member / constructor / hierarchy identity | `membersByOwner`, `membersByPhysicalOwner`, `methodImplsByBody`, `declarationById`, `declarationFamilyCounts`, `ctorsByOwner`, `aliasConstructorAdaptersByOwner`, `referenceTypeShapes`, `referenceTypeShapesByPhysicalOwner`, `exactPhysicalTypeByDottedName`, `physicalTypeBySemanticName` |
-| Compiler binding facts | `helperTypes`, `restrictsSuspension`, `topLevelIntrinsics`, `topLevelIntrinsicsBySig`, `ambiguousTopLevelIntrinsics`, `topLevelIntrinsicByref`, `extMemberIntrinsics`, `inlineBacking`, `topLevelStatics`, `collectionFactories` |
-| Default / inline payload authority | Index `executablePayloads` delegates to `ReferenceExecutablePayloads`: private `defaults`, `conflictingDefaults`, `defaultsById`, `conflictingDefaultIds`, `ownerlessDefaults`, `ambiguousDefaults`, `inline`, `inlineById`, `conflictingInlineIds`, `ownerlessInline`. Construction is the only writer; every query returns an independent graph |
+| Compiler binding facts | `helperTypes`, `restrictsSuspension`, `inlineBacking`, `collectionFactories`; top-level intrinsic and byref bindings belong to the selected declaration |
+| Default / inline payload authority | Index `executablePayloads` delegates to `ReferenceExecutablePayloads` for defaults and selected inline declarations. Construction is the only writer; every query returns an independent graph |
 
 Payload lookup returns source ingredients for the owning splice/admission
 contract, not permission to mutate the stored shared payload. `TypeNode` arrays
@@ -300,9 +300,9 @@ or changing local-membership input to invalidate.
 Queries return independent maps/graphs for the existing splice/admission owners.
 Materializing one lookup result cannot change the templates. Mutation of a
 completed scan is not a supported operation to add defensive guarantees for.
-Default signature/relaxed/arity ordering,
-constructor separation, conflict handling and stdlib ownerless candidates retain
-their existing policies. Scan conflict recording and query comparison share
+Default signature/relaxed/arity ordering, constructor separation, and stdlib
+ownerless defaults retain their existing policies. Inline payloads use selected
+declaration identities. Scan conflict recording and query comparison share
 `ExecutableBirCodec`'s pure equality helper; this catalog does not interpret expressions,
 select overloads from bodies, or reconstruct declaration identities.
 
@@ -341,14 +341,14 @@ whole-pipeline reentrancy or replace every pass's invocation state.
 
 | Adjacent owner / state | Current producer, consumers and lifetime dependency |
 |---|---|
-| `MemberCallSubstitution`: `_localTopLevelFns`, `_attributeTopLevelOwner`, `_typesWithDeclaredIterator`, `_iteratorTypeDefinitions`, `_localPropertyAccessors`, `_localPropertyOwners`, `_isValue`, `_representations`, `_localFactories`, `_localDeclarationIds` | Source `Apply` replaces invocation inputs and derives iterator/property views; substitution readers consume them and write current calls. Inputs come from module inventory, representation policy and physical property preparation. A narrowed exact-binding unit must receive those facts explicitly, not read this neighbor's ambient state |
+| `MemberCallSubstitution`: `_typesWithDeclaredIterator`, `_iteratorTypeDefinitions`, `_localPropertyAccessors`, `_localPropertyOwners`, `_isValue`, `_representations`, `_localFactories`, `_localDeclarationIds` | Source `Apply` replaces invocation inputs and derives iterator/property views; substitution readers consume them and write current calls. Inputs come from representation policy, selected declarations and physical property preparation. A narrowed exact-binding unit must receive those facts explicitly, not read this neighbor's ambient state |
 | `ForeignStarProjectionBinding`: `_reservedNames`, `_closedViewHints`, `_dependentLocalTypes`, `_localExistentialOwners`, `_localClrAliases`, `_nextTemp`, `_nextDelegateAdapter`, `_bindProjectedHelpers`, `_projectValueType`, `UsedRuntimeFallback` | Realization explicitly calls `ApplyAll` to initialize module binding/usage. Pipeline `ApplyLate` intentionally continues usage/adapter numbering while refreshing current-root hints/names/locals. Projection and materialized-declaration callbacks carry only their named operations; `RequireRuntimeFallback` records usage through the foreign owner's API |
 | `CapturedGenericInvocation`: `_next`, `_parameterWitnesses`, `_methodWitnessFrames` | `PreserveSourceFacts` resets all three before capture; witness preparation and later physical binding consume continuing declaration facts. Source preservation, witness capture and final physical binding are separate pipeline clocks; reset order is currently process-global |
 | `ClosureSynthesis._pendingCaptureRefusals` | Owning ordinary/materialized synthesis records heap-capture verdicts; `AssertSurvivingCapturesLegal` queries actual surviving classes after suspend pruning. No module reset/release is present. This is deferred storage-legality state, not permission to reclassify captures in an unrelated consumer |
 | `NullableTvErasureCallRealign`: `_isValue`, `_refs`, `_sourceApplicationOrder` | Inherited/source-use entry points set invocation inputs, and scalar binding helpers read them. Prepared declaration views and producer transitions remain the authority; narrowing must not reintroduce a competing nullable-signature catalog |
 | `StringCharSequenceBridge`: `_adapterEmitted`, `_fired`, `_refs`, `_retLambdas`, `_delegateAdapterCounter`, `_counter` | Source entry sets per-file inputs/usage; initial and materialized adapters share assembly-level emission and numbering state. Carrier/suspend producers call the materialized-return boundary. Graph birth still owes closure/declaration admission; this state is not immutable shared vocabulary |
 | `ContinuationErasure`: `_continuationTypeNames`, `_resultTypeNames`, `_physicalTypeNames` | Source preservation and erasure set physical-name inputs through `SetTypeNames`; recursive protocol projection reads them. These are reference-universe inputs stored process-wide, not independent semantic authority |
-| `InlineBirStash.Current` / `InlineBirIndex` | Pipeline `Reset` creates an executable-publication index before per-file lowering, then `Stash` populates candidate/ownerless/identity dictionaries. Inline splicing reads frozen rows and materializes independent graphs; reference payload queries are a distinct authority. Current lifetime depends on reset, not an explicit compilation owner |
+| `InlineBirStash.Current` / `InlineBirIndex` | Pipeline `Reset` creates an executable-publication index before per-file lowering, then `Stash` records bodies by declaration identity. Inline splicing reads frozen rows and materializes independent graphs; reference payload queries are a distinct authority. Current lifetime depends on reset, not an explicit compilation owner |
 
 The realization/foreign-binding callback cycle is intentional: realization
 supplies a scalar projection and a callback for actual materialized declarations;
