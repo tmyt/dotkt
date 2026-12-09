@@ -381,6 +381,18 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 	fi
 	if [[ "$proj" == "tests/roundtrip/charsequence-polymorphic-consumer" ]]; then
+		if ! jq -e '
+			[.. | objects | select(.k == "new"
+				and .memberRef.assembly == "RoundtripProducer"
+				and (.memberRef.declaringType.name | contains("CharSequenceSupertypesKt")
+					and contains("$PropRef")))] as $constructors
+			| ($constructors | length) == 2
+			and ($constructors | map(.memberRef.declaringType.name) | unique | length) == 1
+			and ($constructors | map(.memberRef.declaringType.args) | unique | length) == 2
+			and ([.. | objects | select(.memberRef.name? == "liftedPropertyReference")] | length) == 0
+		' "$dir/obj/$CONFIGURATION/net10.0/cir/CharSequenceConstructorTests.cir.json" >/dev/null; then
+			echo "  INLINE PROPERTY CONSTRUCTOR FAIL — missing selected producer constructor"; rc=1
+		fi
 		if python3 "$ROOT/tests/roundtrip/assert-charsequence-boundary-inline.py" --polymorphic \
 			"$ROOT/tests/roundtrip/upstream-stdlib-producer/obj/$CONFIGURATION/net10.0/cir/CharSequenceBoundaries.cir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/CharSequencePolymorphicInlineTests.bir.json" \

@@ -46,7 +46,7 @@ static partial class SuspendColdLowering
             };
             if (!_baseIsLocal)
             {
-                invoke.PendingOverrideOwner = new TypeNode.Fqn(BaseContinuationImplFqn);
+                invoke.PendingOverrideOwner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
                 invoke.PendingOverrideReturn = AnyTn;
             }
             var methods = new List<BirFunctionDeclaration> { invoke };
@@ -136,7 +136,7 @@ static partial class SuspendColdLowering
                 Ret = ContUnit(), Body = body, Attrs = Array.Empty<BirAttribute>() };
             if (!_baseIsLocal)
             {
-                method.PendingOverrideOwner = new TypeNode.Fqn(BaseContinuationImplFqn);
+                method.PendingOverrideOwner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
                 method.PendingOverrideReturn = ContUnit();
             }
             return method;
