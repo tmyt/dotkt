@@ -224,9 +224,9 @@ sealed partial class ReferenceMetadataIndex
         })
         {
             var declaration = authored.GetMethod(physical);
+            var signature = index.LinkMethodSignature(declaration, required: true);
             index._declarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, false, false,
-                ParamTypeNodes: ClrMemberReferences.RefParamsOf(index, null, declaration),
-                ReturnTypeNode: ClrMemberReferences.RefReturnOf(index, null, declaration), IsPublic: true,
+                ParamTypeNodes: signature.Parameters, ReturnTypeNode: signature.Return, IsPublic: true,
                 DeclarationSemanticParams: parameters,
                 DeclarationPhysicalOwner: authored.FullName, MetadataToken: declaration.MetadataToken) {
                 DeclaringReference = DeclaringReference.Of(authored),

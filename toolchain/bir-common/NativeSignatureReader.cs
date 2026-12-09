@@ -216,6 +216,12 @@ public sealed class NativeSignatureReader
 
     public Signature ExactMethod(MethodBase method)
     {
+        try { return ReadExactMethod(method); }
+        catch (UnrepresentableArrayShape ex) { throw new InvalidDataException(ex.Message, ex); }
+    }
+
+    Signature ReadExactMethod(MethodBase method)
+    {
         var key = (method.Module.FullyQualifiedName, method.Module.ModuleVersionId, method.MetadataToken);
         if (_methods.TryGetValue(key, out var cached)) return cached;
         using var stream = File.OpenRead(key.FullyQualifiedName);
@@ -227,6 +233,17 @@ public sealed class NativeSignatureReader
         _methods.Add(key, result);
         return result;
     }
+
+    // A native shape with no TypeNode representation cannot match an
+    // exact TypeNode signature. Do not suppress bad metadata or missing types.
+    public Signature? TryExactMethod(MethodBase method)
+    {
+        try { return ReadExactMethod(method); }
+        catch (UnrepresentableArrayShape) { return null; }
+    }
+
+    sealed class UnrepresentableArrayShape()
+        : NotSupportedException("Bounded native array signatures are not supported by the target persisted encoder");
 
     public TypeNode? Field(FieldInfo field)
     {
@@ -252,7 +269,7 @@ public sealed class NativeSignatureReader
         public T GetArrayType(T element, ArrayShape shape)
         {
             if (shape.Sizes.Length != 0 || shape.LowerBounds.Any(bound => bound != 0))
-                throw new InvalidDataException("Bounded native array signatures are not supported by the target persisted encoder");
+                throw new UnrepresentableArrayShape();
             return factory.Compose(nodes => TypeNode.Array.General(nodes[0], shape.Rank), [element]);
         }
         public T GetSZArrayType(T element) => factory.Compose(nodes => new TypeNode.Array(nodes[0]), [element]);

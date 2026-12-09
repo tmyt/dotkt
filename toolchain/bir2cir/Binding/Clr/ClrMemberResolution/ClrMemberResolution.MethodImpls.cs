@@ -80,14 +80,15 @@ static partial class ClrMemberResolution
         candidate = (MethodInfo)ClrMemberReferences.OpenDeclarationOf(candidate);
         var declarer = ClrMemberReferences.DeclaringTypeRef(bindingReferences, bindingLocalTypes, candidate, open, ownerArgs ?? Array.Empty<TypeNode>()) as TypeNode.Fqn;
         var declaringArgs = declarer?.Args ?? Array.Empty<TypeNode>();
-        var signature = bindingReferences.LinkMethodSignature(candidate, required: false);
-        var candidateParameters = (signature?.Parameters
-                ?? ClrMemberReferences.RefParamsOf(bindingReferences, bindingLocalTypes, candidate, scoped: true))
+        // The descriptor is already physical. Compare the same shipped
+        // declaration that MemberRefOf will reference, not its logical twin.
+        var shipped = bindingReferences.PhysicalTwinOf(candidate) ?? candidate;
+        if (bindingReferences.TryExactLinkMethodSignature(shipped) is not { } signature) return false;
+        var candidateParameters = signature.Parameters
             .Select(type => MethodImplComparisonType(
                 SupertypeGraph.SubstOwnerTvs(type, declaringArgs), bindingReferences)).ToArray();
         var candidateReturn = MethodImplComparisonType(
-            SupertypeGraph.SubstOwnerTvs(signature?.Return
-                ?? ClrMemberReferences.RefReturnOf(bindingReferences, bindingLocalTypes, candidate, scoped: true), declaringArgs),
+            SupertypeGraph.SubstOwnerTvs(signature.Return, declaringArgs),
             bindingReferences);
         var descriptorParameters = parameters.Select(type => MethodImplComparisonType(type, bindingReferences)).ToArray();
         var descriptorReturn = MethodImplComparisonType(ret, bindingReferences);

@@ -557,23 +557,28 @@ sealed partial class Emitter
         _ => "object",
     };
 
-    string DefinitionSigCanon(DotKt.Bir.TypeNode t) => t switch
+    string DefinitionSigCanon(DotKt.Bir.TypeNode t) => DefinitionSigCanon(t, SignatureTypeDefinition);
+
+    string DefinitionSigCanon(DotKt.Bir.TypeNode t, Func<DotKt.Bir.TypeNode.Fqn, Type> resolve)
     {
-        DotKt.Bir.TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + DefinitionSigCanon(m.M) + ":" + DefinitionSigCanon(m.Of),
-        DotKt.Bir.TypeNode.Fqn f => NominalDefinitionSignature(
-            SignatureTypeDefinition(f), f.Args),
-        DotKt.Bir.TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
-        DotKt.Bir.TypeNode.Fn fn => DelegateDefinitionSignature(fn),
-        DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, DefinitionSigCanon),
-        DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + DefinitionSigCanon(pointer.Of),
-        DotKt.Bir.TypeNode.Nullable n => IsSignatureValueType(n.Of)
-            ? NominalDefinitionSignature(Bcl("System.Nullable`1"), [n.Of])
-            : DefinitionSigCanon(n.Of),
-        DotKt.Bir.TypeNode.Oblivious o => DefinitionSigCanon(o.Of),
-        DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + DefinitionSigCanon(a.Elem),
-        DotKt.Bir.TypeNode.ByRef b => "byref:" + DefinitionSigCanon(b.Of),
-        _ => "object",
-    };
+        string Canon(DotKt.Bir.TypeNode node) => node switch
+        {
+            DotKt.Bir.TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + Canon(m.M) + ":" + Canon(m.Of),
+            DotKt.Bir.TypeNode.Fqn f => NominalDefinitionSignature(resolve(f), f.Args, Canon),
+            DotKt.Bir.TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
+            DotKt.Bir.TypeNode.Fn fn => DelegateDefinitionSignature(fn, Canon),
+            DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, Canon),
+            DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + Canon(pointer.Of),
+            DotKt.Bir.TypeNode.Nullable n => (n.Of is DotKt.Bir.TypeNode.Fqn named ? IsValueType(resolve(named)) : IsSignatureValueType(n.Of))
+                ? NominalDefinitionSignature(Bcl("System.Nullable`1"), [n.Of], Canon)
+                : Canon(n.Of),
+            DotKt.Bir.TypeNode.Oblivious o => Canon(o.Of),
+            DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + Canon(a.Elem),
+            DotKt.Bir.TypeNode.ByRef b => "byref:" + Canon(b.Of),
+            _ => "object",
+        };
+        return Canon(t);
+    }
 
     // Resolve only the nominal leaves, by the same TypeDef mapping used to
     // emit the signature. Open variables belong to the encoded frame, not a
@@ -582,20 +587,20 @@ sealed partial class Emitter
         type.Assembly != null || type.Args == null ? MapType(type with { Args = null })
             : GenericDefinition(type.Name, type.Args.Length);
 
-    string NominalDefinitionSignature(Type definition, DotKt.Bir.TypeNode[] arguments)
+    static string NominalDefinitionSignature(Type definition, DotKt.Bir.TypeNode[] arguments, Func<DotKt.Bir.TypeNode, string> encode)
     {
         static string Part(string value) => $"{value.Length}:{value}";
         var identity = "def:" + Part(definition.Assembly.FullName) + Part(definition.FullName);
         return arguments is { Length: > 0 }
-            ? identity + "[" + string.Join(",", arguments.Select(DefinitionSigCanon)) + "]" : identity;
+            ? identity + "[" + string.Join(",", arguments.Select(encode)) + "]" : identity;
     }
 
-    string DelegateDefinitionSignature(DotKt.Bir.TypeNode.Fn function)
+    string DelegateDefinitionSignature(DotKt.Bir.TypeNode.Fn function, Func<DotKt.Bir.TypeNode, string> encode)
     {
         var family = function.Clr ?? throw new NotSupportedException("CIR function type is missing its CLR delegate family");
         var arguments = function.DelegateParams;
         if (family is "System.Func" or "DotKt.Runtime.CompilerServices.KFunc") arguments = arguments.Append(function.Ret).ToArray();
-        return NominalDefinitionSignature(DelegateDefinition(family, arguments.Length), arguments);
+        return NominalDefinitionSignature(DelegateDefinition(family, arguments.Length), arguments, encode);
     }
 
     static string FunctionPointerKey(DotKt.Bir.TypeNode.FnPtr signature, Func<DotKt.Bir.TypeNode, string> encode) =>
