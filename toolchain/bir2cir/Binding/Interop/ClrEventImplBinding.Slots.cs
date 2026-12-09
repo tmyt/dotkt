@@ -164,7 +164,7 @@ static partial class ClrEventImplBinding
     internal static void BindRaisesAll(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
         var files = roots.ToArray();
-        var signatures = new Dictionary<(string Owner, string Event), RaiseBinding>();
+        var signatures = new Dictionary<(string Owner, string Declaration), RaiseBinding>();
         foreach (var owner in files.SelectMany(file => file.Types.OrEmpty()))
         {
             if (!owner.Name.HasValue || !owner.Methods.HasValue) continue;
@@ -173,8 +173,8 @@ static partial class ClrEventImplBinding
                 if (!declaration.EventRaiseDeclarationId.HasValue) continue;
                 var identity = declaration.EventRaiseDeclarationId.Value;
                 var method = owner.Methods.Value.Single(candidate => candidate.DeclarationId.OrDefault() == identity);
-                signatures[(owner.Name.Value, declaration.Name.OrDefault())] = new RaiseBinding(method.Name.OrDefault(),
-                    method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), identity, method.Static.OrDefault());
+                signatures.Add((owner.Name.Value, identity), new RaiseBinding(method.Name.OrDefault(),
+                    method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), identity, method.Static.OrDefault()));
                 declaration.EventRaiseDeclarationId = default;
             }
         }
@@ -185,19 +185,8 @@ static partial class ClrEventImplBinding
         }
     }
 
-    static MethodInfo ReferencedRaise(TypeNode.Fqn owner, string name, ReferenceMetadataIndex refs)
-    {
-        var referenced = ClrMemberResolution.ResolveOwnerType(owner, refs);
-        if (referenced == null || !refs.HasDotKtOwner(owner.Name))
-            throw new InvalidOperationException($"bir2cir: cannot raise the .NET event '{name}' on '{owner.Name}' — you can only raise an "
-                + "event you DECLARE in Kotlin (`override val E by clrEvent()`), not a consumed foreign .NET event");
-        var declaration = referenced.GetEvent(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        return declaration?.GetRaiseMethod(true)
-            ?? throw new InvalidOperationException($"bir2cir: referenced Kotlin event '{owner.Name}.{name}' has no raise declaration");
-    }
-
     static void BindSourceRaise(BirGraphSlot slot, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<(string Owner, string Event), RaiseBinding> signatures, BirTemporaryNames names)
+        IReadOnlyDictionary<(string Owner, string Declaration), RaiseBinding> signatures, BirTemporaryNames names)
     {
         var node = slot.Value;
         if (node == null || node is IBirExecutablePayload) return;
@@ -247,8 +236,10 @@ static partial class ClrEventImplBinding
         }
 
         BirGraphValue call;
-        if (signatures.TryGetValue((owner.Name, name), out var local))
+        if (owner.DeclarationAssembly == null && raise.EventDeclarationId.OrDefault() is { } selectedId)
         {
+            if (!signatures.TryGetValue((owner.Name, RaiseIdentity(selectedId)), out var local))
+                throw new InvalidOperationException($"bir2cir: selected Kotlin event '{owner.Name}.{name}' has no local raise accessor");
             var arguments = Arguments(local.Signature.Length);
             call = local.IsStatic
                 ? new BirCallStatic { Owner = Copy(owner), Method = local.Name, Sig = local.Signature.Select(Copy).ToArray(),
@@ -259,14 +250,19 @@ static partial class ClrEventImplBinding
         }
         else
         {
-            var method = ReferencedRaise(owner, name, refs);
+            if (raise.NativeEvent.OrDefault() is not { RaiseKey.HasValue: true } native)
+                throw new InvalidOperationException($"bir2cir: cannot raise the .NET event '{name}' on '{owner.Name}' — you can only raise an "
+                    + "event you DECLARE in Kotlin (`override val E by clrEvent()`), not a consumed foreign .NET event");
+            var declaring = ApplySelectedEventOwner(owner, native);
+            var isInstance = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(native.RaiseKey.Value);
+            var (_, method) = ClrMemberResolution.SelectedEventAccessor(refs, declaring, !isInstance, native.RaiseKey.Value);
             var arguments = Arguments(method.GetParameters().Length);
             // The MethodDef identifies the raise accessor, not necessarily the final
             // dispatch slot. Its projected bridge may accept object rather than T.
             const ClrMemberResolution.OperandBinding operands = ClrMemberResolution.OperandBinding.FinalSlot;
             call = method.IsStatic
-                ? ClrMemberResolution.ExactStaticCall(null, refs, method, owner, arguments, operands)
-                : ClrMemberResolution.ExactInstanceCall(null, refs, method, owner, receiver.OrDefault(), arguments, operands);
+                ? ClrMemberResolution.ExactStaticCall(null, refs, method, declaring, arguments, operands)
+                : ClrMemberResolution.ExactInstanceCall(null, refs, method, declaring, receiver.OrDefault(), arguments, operands);
         }
         // Kotlin super access is an instance declaration access. Restore the
         // original derived this instead of the exact binder's base cast.

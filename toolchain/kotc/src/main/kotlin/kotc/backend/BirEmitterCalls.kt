@@ -1108,9 +1108,15 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			else -> null
 		}
 		val receiver = eventRecv?.let { expr(it) }
+		val importedEvent = selectedClrEvent(prop)
+		val declaration = importedEvent?.first ?: prop.takeUnless { it.isFakeOverride }
+			?: prop.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: prop
+		val localId = if (importedEvent == null && clrEventDelegateCall(declaration) != null)
+			declaration.getter?.let(::declarationIdForPhysicalAllocation) else null
 		return BirEventRaise(type = eventOwnerType(prop, eventRecv), event = prop.name.asString(),
 			isStatic = isStatic, superCall = eventAccess.superQualifierSymbol != null,
 			recv = receiver, args = direct?.map { expr(it) },
+			eventDeclarationId = localId, nativeEvent = importedEvent?.second,
 			packedArgs = if (direct == null) argument?.let(::expr) else null)
 	}
 	// A `StackBuffer<T>` member access while its block is being spliced -> a stack op (ptr + index).

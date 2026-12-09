@@ -26,14 +26,16 @@ static partial class ClrEventImplBinding
         var baseAdd = Accessor("add", variable);
         baseAdd.Name = "selectedAdd";
         var baseRemove = Accessor("remove", variable, "protected");
-        var raiseDeclaration = new BirFunctionDeclaration { Name = "raisePhysical", DeclarationId = "exact-raise", SpecialName = true,
+        var raiseId = RaiseIdentity("exact-raise");
+        var staticRaiseId = RaiseIdentity("exact-static-raise");
+        var raiseDeclaration = new BirFunctionDeclaration { Name = "raisePhysical", DeclarationId = raiseId, SpecialName = true,
             Params = new[] { new BirParameter { Name = "value", Type = variable } }, Ret = T("kotlin.Unit"), Body = Array.Empty<IBirStatement>() };
         BirClrEventBacking Event(BirFunctionDeclaration add, BirFunctionDeclaration remove, TypeNode element) => new() {
             K = "clrEventDecl", Name = "Changed", DelegateType = Delegate(element),
             SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove), null),
         };
         var baseEvent = Event(baseAdd, baseRemove, variable);
-        baseEvent.EventRaiseDeclarationId = "exact-raise";
+        baseEvent.EventRaiseDeclarationId = raiseId;
         var baseOwner = new BirClassDefinition { Name = "Base", Kind = "class",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "Captured" } }, TypeParams = new[] { new BirTypeParameter { Name = "Element" } },
             Methods = new[] { Accessor("add", variable), baseAdd, baseRemove, raiseDeclaration }, ClrEvents = new[] { baseEvent } };
@@ -43,10 +45,10 @@ static partial class ClrEventImplBinding
             Methods = new[] { otherAdd, otherRemove }, ClrEvents = new[] { Event(otherAdd, otherRemove, text) } };
         var staticAdd = Accessor("add", text, isStatic: true);
         var staticRemove = Accessor("remove", text, "private", isStatic: true);
-        var staticRaise = new BirFunctionDeclaration { Name = "raiseStatic", DeclarationId = "exact-static-raise", Static = true,
+        var staticRaise = new BirFunctionDeclaration { Name = "raiseStatic", DeclarationId = staticRaiseId, Static = true,
             Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = T("kotlin.Unit"), Body = Array.Empty<IBirStatement>() };
         var staticOwner = new BirClassDefinition { Name = "StaticOwner", Kind = "class", Methods = new[] { staticAdd, staticRemove, staticRaise },
-            ClrEvents = new[] { Event(staticAdd, staticRemove, text) with { Static = true, EventRaiseDeclarationId = "exact-static-raise" } } };
+            ClrEvents = new[] { Event(staticAdd, staticRemove, text) with { Static = true, EventRaiseDeclarationId = staticRaiseId } } };
         var derived = new BirClassDefinition { Name = "Derived", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = new TypeNode.Fqn("Base", new[] { text, (TypeNode)new TypeNode.Tv("type", 0) }) };
         var closedBase = new TypeNode.Fqn("Base", new[] { text, integer });
@@ -118,22 +120,23 @@ static partial class ClrEventImplBinding
 
         var argument = new BirCallStatic { Method = "argument", Ret = integer, Args = Array.Empty<IBirExpression>() };
         var thisReceiver = new BirThis { Sty = new TypeNode.Fqn("Derived", new[] { integer }) };
-        var raising = Statement(new BirEventRaise { Type = closedBase, Event = "Changed", Super = true, Recv = thisReceiver,
+        var raising = Statement(new BirEventRaise { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "exact-raise", Super = true, Recv = thisReceiver,
             Args = new IBirExpression[] { argument } });
-        var raisingStatic = Statement(new BirEventRaise { Type = T("StaticOwner"), Event = "Changed", Static = true,
+        var raisingStatic = Statement(new BirEventRaise { Type = T("StaticOwner"), Event = "DisplayOnly", EventDeclarationId = "exact-static-raise", Static = true,
             Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") } } });
         caller.Body = caller.Body.Value.Concat(new IBirStatement[] { raising, raisingStatic }).ToArray();
         BindRaisesAll(new[] { producer, consumer }, null);
         Require(!baseEvent.EventRaiseDeclarationId.IsPresent && !staticOwner.ClrEvents.Value[0].EventRaiseDeclarationId.IsPresent
-            && raising.Expr.Value is BirCallInstance { Method.Value: "raisePhysical", DeclarationId.Value: "exact-raise",
+            && raising.Expr.Value is BirCallInstance { Method.Value: "raisePhysical", DeclarationId.Value: var selectedRaise,
                 Sig.Value: [TypeNode.Tv { Scope: "type", I: 1 }], Super.Value: true, Virtual.Value: false } raised
-            && ReferenceEquals(raised.Recv.Value, thisReceiver) && raised.Args.Value[0] is BirCast boxed
+            && selectedRaise == raiseId && ReferenceEquals(raised.Recv.Value, thisReceiver) && raised.Args.Value[0] is BirCast boxed
             && boxed.Type.Value is TypeNode.Nullable { Of: TypeNode.Fqn { Name: "kotlin.Any" } }
             && ReferenceEquals(boxed.E.Value, argument)
             && !raised.Ret.IsPresent && !raised.Sty.IsPresent,
             "selected local raise identity/open signature/super receiver/argument single evaluation/fact absence");
-        Require(raisingStatic.Expr.Value is BirCallStatic { Method.Value: "raiseStatic", DeclarationId.Value: "exact-static-raise",
-            Sig.Value: [TypeNode.Fqn { Name: "kotlin.String" }], Virtual.Value: false }, "selected static raise declaration");
+        Require(raisingStatic.Expr.Value is BirCallStatic { Method.Value: "raiseStatic", DeclarationId.Value: var selectedStaticRaise,
+            Sig.Value: [TypeNode.Fqn { Name: "kotlin.String" }], Virtual.Value: false } && selectedStaticRaise == staticRaiseId,
+            "selected static raise declaration");
         Require(!other.ClrEvents.Value[0].EventRaiseDeclarationId.IsPresent && baseAdd.DeclarationId.HasValue && baseRemove.DeclarationId.HasValue,
             "accessor-only declarations must not gain a raise identity");
         Console.WriteLine("[event slots] self-test OK (cross-file declarations, constructed/captured frames, sibling identity, lexical calls and exact raises)");

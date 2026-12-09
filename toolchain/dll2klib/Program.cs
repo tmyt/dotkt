@@ -2718,7 +2718,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     canWrite: false,
                     (accessor.Attributes & MethodAttributes.Static) != 0)),
             };
-            projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, eventAccessors));
+            projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, eventAccessors,
+                allowRaise: _attrs.IsDotKtAssembly));
             result.Property.Add(projectedEvent);
             propertyNames.Add(_md.GetString(ev.Name));
         }
@@ -5856,7 +5857,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 _md.GetString(_md.GetEventDefinition(handle).Name) == nativeEvent);
             if (eventHandle.IsNil)
                 throw new InvalidDataException("Kotlin property accessor names a missing native event");
-            projected.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, _md.GetEventDefinition(eventHandle).GetAccessors()));
+            projected.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md,
+                _md.GetEventDefinition(eventHandle).GetAccessors(), allowRaise: _attrs.IsDotKtAssembly));
         }
         AddEventAssociation(property);
         var getterIdentity = getterHandle.IsNil ? null : KotlinDeclarationIdentityCarrier(getterHandle)?.Id;
@@ -6185,13 +6187,15 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     private static Annotation EventDeclarationAnnotation(NameTable names, MetadataReader reader,
-        EventAccessors accessors, TypeNode.Fqn? declaringOwner = null)
+        EventAccessors accessors, TypeNode.Fqn? declaringOwner = null, bool allowRaise = false)
     {
         if (accessors.Adder.IsNil || accessors.Remover.IsNil)
             throw new InvalidDataException("projected CLR event must have both subscription accessors");
         var annotation = new Annotation { Id = names.Class("kotlin.clr.ClrEventDeclaration") };
         AddStringAnnotationArgument(annotation, names, "addKey", RawSignatureTypeProvider.MethodKey(reader, accessors.Adder));
         AddStringAnnotationArgument(annotation, names, "removeKey", RawSignatureTypeProvider.MethodKey(reader, accessors.Remover));
+        if (allowRaise && !accessors.Raiser.IsNil)
+            AddStringAnnotationArgument(annotation, names, "raiseKey", RawSignatureTypeProvider.MethodKey(reader, accessors.Raiser));
         if (declaringOwner != null)
             AddStringAnnotationArgument(annotation, names, "declaringOwner", TypeNode.ToJson(declaringOwner));
         return annotation;

@@ -54,6 +54,7 @@ public annotation class ClrEventDeclaration(
     val addKey: String,
     val removeKey: String,
     val declaringOwner: String = "",
+    val raiseKey: String = "",
 )
 
 // Marks a metadata-only suspend declaration synthesized by dll2klib beside a

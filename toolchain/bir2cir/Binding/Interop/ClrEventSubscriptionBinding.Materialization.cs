@@ -111,8 +111,6 @@ static partial class ClrEventSubscriptionBinding
             TypeNode selectedOwner = null;
             if (binding != null)
                 selectedOwner = ClrEventImplBinding.ApplySelectedEventOwner(owner, binding);
-            else if (refs.TryClrEventIsStatic(owner as TypeNode.Fqn, read.Name.OrDefault(), out var declaredStatic))
-                isStatic = declaredStatic;
             var id = next++;
             var receiverLocal = $"__clrEventReceiver{id}";
             var free = selectedOwner == null ? FreeVariables(owner, handler) : FreeVariables(owner, handler, selectedOwner);

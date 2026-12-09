@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -44,7 +47,8 @@ static partial class ClrEventImplBinding
             BirClassDefinition Owner(string name, TypeNode sourceHandler, string modality = "open") => new() {
                 Name = name, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 ClrEvents = new[] { new BirClrEventBacking { K = "clrEventBacking", Name = "Changed",
-                    HandlerType = sourceHandler, Modality = modality, PropertyAssociation = "property" } },
+                    HandlerType = sourceHandler, Modality = modality, PropertyAssociation = "property",
+                    EventDeclarationId = name + "-event" } },
                 Methods = new[] { Accessor("add", sourceHandler), Accessor("remove", sourceHandler), Accessor("raise", sourceHandler),
                     new BirFunctionDeclaration { Name = "getChanged", PropertyAssociation = "property", PropertyAccessor = "get", Virtual = true } },
             };
@@ -62,23 +66,42 @@ static partial class ClrEventImplBinding
             var existingField = new BirFieldDeclaration { Name = "existing", Type = text };
             localDerived.Fields = new[] { existingField };
             var nativeDerived = Owner("NativeDerived", handler, "final");
-            nativeDerived.ClrEvents.Value[0].ClassOverrideOwner = new TypeNode.Fqn(
-                nameof(ClrEventImplementationNativeBase<object>), new TypeNode[] { variable });
+            var nativeBaseType = typeof(ClrEventImplementationNativeBase<>);
+            var nativeBaseOwner = new TypeNode.Fqn(nativeBaseType.FullName, new TypeNode[] { variable }) {
+                Assembly = nativeBaseType.Assembly.GetName().Name,
+            };
+            nativeDerived.ClrEvents.Value[0].ClassOverrideOwner = nativeBaseOwner;
             var nativeAdd = nativeDerived.Methods.Value[0];
+            nativeAdd.Overrides = new[] { new BirOverride { Owner = nativeBaseOwner, Kind = "event-add",
+                Member = "DisplayOnly", Arity = 1, NativeEvent = Selection(nativeBaseType, "Changed") } };
             var staticOwner = Owner("Static", new TypeNode.Nullable(new TypeNode.Fn(false,
                 new TypeNode.Fqn("kotlin.Unit"), Array.Empty<TypeNode>())), "final");
             staticOwner.ClrEvents.Value[0].Static = true;
             foreach (var method in staticOwner.Methods.Value.Take(3)) method.Static = true;
-            var interfaceOwner = new TypeNode.Fqn("System.ComponentModel.INotifyPropertyChanged");
+            var interfaceType = typeof(System.ComponentModel.INotifyPropertyChanged);
+            var interfaceOwner = new TypeNode.Fqn(interfaceType.FullName) { Assembly = interfaceType.Assembly.GetName().Name };
+            var selectedEvent = Selection(interfaceType, "PropertyChanged");
+            static BirNativeEventBinding Selection(Type type, string name)
+            {
+                var @event = type.GetEvent(name);
+                using var stream = File.OpenRead(type.Assembly.Location);
+                using var image = new PEReader(stream);
+                var reader = image.GetMetadataReader();
+                string Key(System.Reflection.MethodInfo method) => DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(
+                    reader, MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff));
+                return new BirNativeEventBinding { AddKey = Key(@event.GetAddMethod()), RemoveKey = Key(@event.GetRemoveMethod()) };
+            }
             var forwardAdd = Accessor("add", handler);
             var forwardRemove = Accessor("remove", handler);
             foreach (var method in new[] { forwardAdd, forwardRemove }) {
                 method.Name = method.Name.Value.Replace("Changed", "PropertyChanged");
-                method.Overrides = new[] { new BirOverride { Owner = interfaceOwner, Member = "PropertyChanged" } };
+                method.Overrides = new[] { new BirOverride { Owner = interfaceOwner, Member = "DisplayOnly", Arity = 1,
+                    Kind = ReferenceEquals(method, forwardAdd) ? "event-add" : "event-remove", NativeEvent = selectedEvent } };
             }
             var receiver = new BirLocal { Name = "receiver", Sty = interfaceOwner };
             var forwarding = new BirClassDefinition { Name = "Forwarding", Kind = "class",
-                ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "PropertyChanged", OwnerType = interfaceOwner, Recv = receiver } },
+                ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "PropertyChanged", OwnerType = interfaceOwner,
+                    Recv = receiver, NativeEvent = selectedEvent } },
                 Methods = new[] { forwardAdd, forwardRemove },
             };
             var owners = new IBirTypeDeclaration[] { localDerived, nativeDerived, staticOwner, forwarding };

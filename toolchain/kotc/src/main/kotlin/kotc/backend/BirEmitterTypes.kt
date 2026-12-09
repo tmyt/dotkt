@@ -621,7 +621,7 @@ internal fun BirEmitter.selectedClrEvent(property: IrProperty): Pair<IrProperty,
 			return ((annotation.arguments.getOrNull(index) as? IrConst)?.value as? String)?.takeIf { it.isNotEmpty() }
 		}
 		return kotc.bir.BirNativeEventBinding(requireNotNull(argument("addKey")), requireNotNull(argument("removeKey")),
-			argument("declaringOwner"))
+			raiseKey = argument("raiseKey"), declaringOwner = argument("declaringOwner"))
 	}
 	fun localEvent(declaration: IrProperty) = clrEventDelegateCall(declaration) != null ||
 		declaration.origin == org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin.DELEGATED_MEMBER

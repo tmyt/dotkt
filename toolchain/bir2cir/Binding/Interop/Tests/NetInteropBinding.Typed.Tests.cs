@@ -48,9 +48,16 @@ static partial class NetInteropBinding
             new TypeNode.Fqn("System.ConsoleCancelEventHandler"),
         });
         var eventStamp = new TypeNode.Oblivious(eventHandle);
-        var eventRead = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Console"),
-            Method = "CancelKeyPress", Prop = "get", Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
-            Ret = eventHandle, Sty = eventStamp };
+        using var consolePe = new PEReader(File.OpenRead(typeof(Console).Assembly.Location));
+        var consoleEvent = typeof(Console).GetEvent("CancelKeyPress");
+        string EventKey(System.Reflection.MethodInfo accessor) => DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(
+            consolePe.GetMetadataReader(), (MethodDefinitionHandle)MetadataTokens.EntityHandle(accessor.MetadataToken));
+        var nativeEvent = new BirNativeEventBinding {
+            AddKey = EventKey(consoleEvent.GetAddMethod()), RemoveKey = EventKey(consoleEvent.GetRemoveMethod()),
+        };
+        var eventRead = new BirEventGet { Type = new TypeNode.Fqn("System.Console") { Assembly = "System.Console" },
+            Name = "DisplayOnly", Static = false, Recv = Local("companion"),
+            NativeEvent = nativeEvent, Ret = eventHandle, Sty = eventStamp };
         var protectedOwner = new TypeNode.Fqn("System.Collections.ObjectModel.KeyedCollection", new TypeNode[] { text, text });
         var protectedCall = new BirCallInstance { OwnerType = protectedOwner, Method = "GetKeyForItem",
             MemberVisibility = "protected", DeclarationId = "selected-protected-member",
@@ -102,8 +109,8 @@ static partial class NetInteropBinding
             || !ReferenceEquals(operation.Args.Value[0], operatorReceiver) || !ReferenceEquals(operation.Args.Value[1], operatorArgument)
             || operation.ArgTypes.Value.Any(type => type != decimalType))
             throw new InvalidOperationException("Native binding lost a selected member, exact signature, result stamp or occurrence");
-        if (At(8) is not BirEventGet { Name.Value: "CancelKeyPress", Static.Value: true } eventValue
-            || eventValue.Ret.Value != eventHandle || eventValue.Sty.Value != eventStamp || eventValue.Recv.IsPresent
+        if (!ReferenceEquals(At(8), eventRead) || !eventRead.Static.Value || !ReferenceEquals(eventRead.NativeEvent.Value, nativeEvent)
+            || eventRead.Ret.Value != eventHandle || eventRead.Sty.Value != eventStamp || eventRead.Recv.IsPresent
             || !ReferenceEquals(At(9), protectedCall) || protectedCall.OwnerType.Value != protectedOwner
             || protectedCall.Method.Value != "GetKeyForItem" || protectedCall.MemberVisibility.Value != "protected"
             || protectedCall.DeclarationId.Value != "selected-protected-member" || protectedCall.Ret.Value != text)

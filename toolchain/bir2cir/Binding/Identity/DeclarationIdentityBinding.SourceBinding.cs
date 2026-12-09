@@ -45,6 +45,9 @@ static partial class DeclarationIdentityBinding
                 case BirEventGet read when read.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
                     && !read.NativeEvent.HasValue:
                     throw new InvalidOperationException($"bir2cir: {path}: imported event '{owner.Name}.{read.Name.OrDefault()}' has no selected accessors");
+                case BirClrEventForwarder forwarder when forwarder.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
+                    && !forwarder.NativeEvent.HasValue:
+                    throw new InvalidOperationException($"bir2cir: {path}: imported delegated event '{owner.Name}.{forwarder.Name.OrDefault()}' has no selected accessors");
             }
             node.VisitChildren(visit);
 

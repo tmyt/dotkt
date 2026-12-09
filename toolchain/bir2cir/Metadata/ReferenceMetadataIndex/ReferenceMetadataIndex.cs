@@ -3026,49 +3026,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    // The frontend deliberately preserves the Kotlin surface of a CLR static class as an `object`: an event read on
-    // that object therefore reaches BIR with an INSTANCE-looking receiver. Static/instance is nevertheless a CLR ABI
-    // fact. Resolve it from the referenced declaration here so ClrEventSubscriptionBinding can produce final CIR
-    // without asking ilemit to reinterpret the member. Refuse hierarchy collisions instead of selecting the first
-    // reflection result.
-    public bool TryClrEventIsStatic(TypeNode.Fqn owner, string eventName, out bool isStatic)
-    {
-        isStatic = false;
-        if (owner == null || eventName == null) return false;
-        var type = ResolveNetType(owner);
-        if (type == null) return false;
-
-        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var matches = new List<bool>();
-        var seen = new HashSet<Type>();
-        var stack = new Stack<Type>();
-        stack.Push(type);
-        while (stack.Count > 0)
-        {
-            var cur = stack.Pop();
-            if (cur == null || !seen.Add(cur)) continue;
-            try
-            {
-                foreach (var ev in cur.GetEvents(Flags))
-                {
-                    if (ev.Name != eventName) continue;
-                    var accessor = ev.GetAddMethod(nonPublic: true) ?? ev.GetRemoveMethod(nonPublic: true);
-                    if (accessor != null) matches.Add(accessor.IsStatic);
-                }
-            }
-            catch { /* an incomplete metadata dependency cannot establish a unique declaration */ }
-            Type baseType = null;
-            try { baseType = cur.BaseType; } catch { }
-            if (baseType != null) stack.Push(baseType);
-            try { foreach (var i in cur.GetInterfaces()) stack.Push(i); } catch { }
-        }
-
-        if (matches.Count != 1) return false;
-        isStatic = matches[0];
-        return true;
-    }
-
     // Address-taking selects the actual declared FieldDef, never its synthesized ordinary-value getter.
     internal bool HasReferencedFieldLocation(TypeNode.Fqn owner, string name, bool isStatic)
     {

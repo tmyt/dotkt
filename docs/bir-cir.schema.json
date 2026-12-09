@@ -976,10 +976,10 @@
       "type": "object", "x-dotkt-model": { "name": "BirClrEventBacking", "domain": "birCoreValues", "loweringProperties": { "eventRaiseDeclarationId": { "type": "string" } } },
       "properties": {
         "k": { "const": "clrEventBacking" }, "name": { "type": "string" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
-        "propertyAssociation": { "type": "string" }, "handlerType": { "$ref": "#/$defs/type" }, "modality": { "type": "string" },
+        "propertyAssociation": { "type": "string" }, "eventDeclarationId": { "type": "string" }, "handlerType": { "$ref": "#/$defs/type" }, "modality": { "type": "string" },
         "classOverrideOwner": { "$ref": "#/$defs/type" }, "policyField": { "type": "string" }
       },
-      "required": ["k", "name", "static", "propertyAssociation", "handlerType", "modality"], "additionalProperties": false
+      "required": ["k", "name", "static", "propertyAssociation", "eventDeclarationId", "handlerType", "modality"], "additionalProperties": false
     },
     "birClrEventForwarder": {
       "type": "object", "x-dotkt-model": { "name": "BirClrEventForwarder", "domain": "birCoreValues" },
@@ -1076,6 +1076,7 @@
       "properties": {
         "addKey": { "type": "string" },
         "removeKey": { "type": "string" },
+        "raiseKey": { "type": "string", "description": "Selected raise MethodDef for an event declared by Kotlin." },
         "declaringOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType", "x-dotkt-json-content": "#/$defs/type", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "$comment": "For an inherited view, the selected CLR declaring application in the projected declaration's open owner frame. For a direct projection the selected owner is the event read's type." }
       },
       "required": ["addKey", "removeKey"], "additionalProperties": false
@@ -1098,6 +1099,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirEventRaise", "domain": "birCore", "role": "expression", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
       "properties": {
         "k": { "const": "clrEventRaise" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "event": { "type": "string" },
+        "eventDeclarationId": { "type": "string" }, "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
         "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
         "super": { "type": "boolean", "x-dotkt-kotlin-name": "superCall" },
         "recv": { "$ref": "#/$defs/birExpressionNode" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },

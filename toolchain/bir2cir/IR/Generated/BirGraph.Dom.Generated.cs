@@ -2926,6 +2926,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "static": break;
                 case "propertyAssociation": break;
+                case "eventDeclarationId": break;
                 case "handlerType": break;
                 case "modality": break;
                 case "classOverrideOwner": break;
@@ -2943,6 +2944,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             HandlerType = Field<TypeNode>(fields, "handlerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Modality = Field<string>(fields, "modality", value => value!.GetValue<string>()),
             ClassOverrideOwner = Field<TypeNode>(fields, "classOverrideOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -3244,6 +3246,7 @@ internal static class BirGraphDom
             {
                 case "addKey": break;
                 case "removeKey": break;
+                case "raiseKey": break;
                 case "declaringOwner": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirNativeEventBinding at {source.GetPath()}");
             }
@@ -3251,6 +3254,7 @@ internal static class BirGraphDom
         {
             AddKey = Field<string>(fields, "addKey", value => value!.GetValue<string>()),
             RemoveKey = Field<string>(fields, "removeKey", value => value!.GetValue<string>()),
+            RaiseKey = Field<string>(fields, "raiseKey", value => value!.GetValue<string>()),
             DeclaringOwner = Field<SourceDeclarationType>(fields, "declaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
         };
     }
@@ -3302,6 +3306,8 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "clrEventRaise") throw new FormatException(); break;
                 case "type": break;
                 case "event": break;
+                case "eventDeclarationId": break;
+                case "nativeEvent": break;
                 case "static": break;
                 case "super": break;
                 case "recv": break;
@@ -3314,6 +3320,8 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Event = Field<string>(fields, "event", value => value!.GetValue<string>()),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),

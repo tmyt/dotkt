@@ -105,7 +105,7 @@ static partial class ClrEventImplBinding
             PublishEventSubscription(add, declarationAssembly, type.Name.Value);
             PublishEventSubscription(remove, declarationAssembly, type.Name.Value);
             // Physical-only identity is the same scalar event-accessor identity used by late subscriptions.
-            var identity = EventAccessorIdentity(declarationAssembly, type.Name.OrDefault(), raise.Name.OrDefault());
+            var identity = RaiseIdentity(backing.EventDeclarationId.Value);
             raise.DeclarationId = identity;
             declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name,
                 DelegateType = Copy(delegateType), EventRaiseDeclarationId = identity,
@@ -141,6 +141,8 @@ static partial class ClrEventImplBinding
     }
 
     static TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
+
+    static string RaiseIdentity(string declarationId) => DeclarationIdentityBinding.PhysicalOnlyId(declarationId, "event-raise");
 
     static BirMethodImpl EventSlotDescriptor(ReferenceMetadataIndex refs, MethodInfo slot, TypeNode[] arguments)
     {

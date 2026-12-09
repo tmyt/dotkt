@@ -1519,7 +1519,8 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 			val field = p.backingField ?: error("custom CLR event '$name' has no Kotlin delegate field")
 			field.name.asString()
 		} else null
-		backings.add(BirClrEventBacking(name, isStatic, propertyAssociation(p), handler, p.modality.name.lowercase(),
+		backings.add(BirClrEventBacking(name, isStatic, propertyAssociation(p), handlerType = handler, modality = p.modality.name.lowercase(),
+			eventDeclarationId = requireNotNull(p.getter?.let(::declarationIdForPhysicalAllocation)),
 			classOverrideOwner = classOverride, policyField = policyField))
 		// Preserve source override owners and modality; bir2cir selects native slot reuse, delegate signatures and
 		// whether a referenced event has a raise slot at all. These shells do not choose that physical representation.

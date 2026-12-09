@@ -3089,6 +3089,7 @@ data class BirClrEventBacking(
     val name: String,
     val isStatic: Boolean,
     val propertyAssociation: String,
+    val eventDeclarationId: String,
     val handlerType: TypeNode,
     val modality: String,
     val classOverrideOwner: TypeNode? = null,
@@ -3105,6 +3106,8 @@ data class BirClrEventBacking(
         output.append(isStatic)
         if (hasField) output.append(','); hasField = true; output.append("\"propertyAssociation\":")
         TypeNodeJson.writeString(propertyAssociation, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
+        TypeNodeJson.writeString(eventDeclarationId, output)
         if (hasField) output.append(','); hasField = true; output.append("\"handlerType\":")
         handlerType.writeJson(output)
         if (hasField) output.append(','); hasField = true; output.append("\"modality\":")
@@ -3461,6 +3464,7 @@ data class BirNewSuspendLambda(
 data class BirNativeEventBinding(
     val addKey: String,
     val removeKey: String,
+    val raiseKey: String? = null,
     val declaringOwner: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -3470,6 +3474,10 @@ data class BirNativeEventBinding(
         TypeNodeJson.writeString(addKey, output)
         if (hasField) output.append(','); hasField = true; output.append("\"removeKey\":")
         TypeNodeJson.writeString(removeKey, output)
+        raiseKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"raiseKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         declaringOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declaringOwner\":")
             TypeNodeJson.writeString(value, output)
@@ -3547,6 +3555,8 @@ data class BirEventRaise(
     val event: String,
     val isStatic: Boolean,
     val superCall: Boolean,
+    val eventDeclarationId: String? = null,
+    val nativeEvent: BirNativeEventBinding? = null,
     val recv: BirExpression? = null,
     val args: List<BirExpression>? = null,
     val packedArgs: BirExpression? = null
@@ -3557,6 +3567,14 @@ data class BirEventRaise(
         type.writeJson(output)
         output.append(",\"event\":")
         TypeNodeJson.writeString(event, output)
+        eventDeclarationId?.let { value ->
+            output.append(",\"eventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeEvent?.let { value ->
+            output.append(",\"nativeEvent\":")
+            value.writeJson(output)
+        }
         output.append(",\"static\":")
         output.append(isStatic)
         output.append(",\"super\":")

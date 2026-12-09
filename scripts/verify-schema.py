@@ -405,6 +405,8 @@ class V:
         for key in shape["required"]:
             if not isinstance(value[key], str) or not value[key]:
                 self.err(f, path + "/" + key, "expected a nonempty native method key")
+        if "raiseKey" in value and (not isinstance(value["raiseKey"], str) or not value["raiseKey"]):
+            self.err(f, path + "/raiseKey", "expected a nonempty native method key")
         if "declaringOwner" in value:
             self.frozen_declaring_type(f, path + "/declaringOwner", value["declaringOwner"])
 
@@ -1360,9 +1362,14 @@ class V:
                 if key == "nativeEvent":
                     forwarder = set(_definitions["birClrEventForwarder"]["required"]) <= set(o) and "/clrEventForwarders[" in path
                     override = o.get("kind") in ("event-add", "event-remove") and "/overrides[" in path
-                    if not f.endswith(".bir.json") or not (o.get("k") == "clrEventGet" or forwarder or override):
-                        self.err(f, p, "nativeEvent belongs to a BIR event read, forwarder, or override and must be consumed before CIR")
+                    if not f.endswith(".bir.json") or not (o.get("k") in ("clrEventGet", "clrEventRaise") or forwarder or override):
+                        self.err(f, p, "nativeEvent is a BIR-only event binding")
                     self.native_event_binding(f, p, val)
+                    continue
+                if key == "eventDeclarationId":
+                    if (not f.endswith(".bir.json") or o.get("k") not in ("clrEventBacking", "clrEventRaise")
+                            or not isinstance(val, str) or not val):
+                        self.err(f, p, "eventDeclarationId must select a Kotlin event declaration in BIR")
                     continue
                 if key == "externalMember":
                     if not f.endswith(".bir.json") or o.get("k") not in ("callInstance", "callStatic"):
