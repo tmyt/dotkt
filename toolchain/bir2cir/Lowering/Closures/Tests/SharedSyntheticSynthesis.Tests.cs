@@ -29,11 +29,14 @@ static partial class SharedSyntheticSynthesis
             Args = new IBirExpression[] { new BirConstant { Type = obj, Value = new BirLiteral.NullLiteral() } },
             ArgTypes = new TypeNode[] { obj },
         };
+        var referenced = (BirNew)construction.DeepClone();
+        referenced.Type = ((TypeNode.Fqn)referenced.Type.Value) with { KotlinAssembly = "Other" };
         var parameter = new BirParameter { Name = "hint", Type = integer, SharedCellType = new TypeNode.Fqn("HintOnlyCell") };
         var method = new BirFunctionDeclaration {
             Name = "use", Params = new[] { parameter }, _syntheticTypeArgs = OptionalField<TypeNode[]>.Null,
             Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = construction },
+                new BirExpressionStatement { Expr = referenced },
                 // The old reference trigger includes a literal exactly equal to
                 // the identity, not only a structured type node's name.
                 new BirExpressionStatement { Expr = new BirConstant {
@@ -72,10 +75,11 @@ static partial class SharedSyntheticSynthesis
             && cell.Ctors.Value[0].Body.Value[0] is BirSetField { OwnerType.Value: TypeNode.Fqn {
                 Args: [TypeNode.Tv { Scope: "type", I: 0 }, TypeNode.Tv { Scope: "type", I: 1 }],
             } }
-            && construction.MemberSignature.Value is [TypeNode.Fqn { Name: "object" }]
+            && construction.LocalCtorIndex is { HasValue: true, Value: 0 } && !construction.MemberSignature.IsPresent
+            && !referenced.LocalCtorIndex.IsPresent && !referenced.MemberSignature.IsPresent
             && construction.Type.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Int" }, TypeNode.Nullable] }
             && storage.SequenceEqual(new[] { new CellStorage("ErasedCell", "v", 0) }),
-            "native location, exact open constructor signature or storage handoff changed");
+            "selected native location/constructor/storage was lost or applied to a referenced namesake");
         Require(registry.TypeParams.Value[0].Name.Value == "SourceT" && !parameter.SharedCellType.IsPresent
             && !method._syntheticTypeArgs.IsPresent,
             "synthesis mutated registry descriptors or retained transient shared-frame facts");
