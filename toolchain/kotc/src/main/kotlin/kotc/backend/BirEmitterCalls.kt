@@ -863,9 +863,18 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val methodKey = if (keyDeclaration != null) nativeDeclarationKey(keyDeclaration, "methodKey")
 		else nativeDeclarationKey(selectedTarget, "methodKey")
 			?: identityTarget?.takeUnless { it === selectedTarget }?.let { nativeDeclarationKey(it, "methodKey") }
+	fun carriesSelectedMember(method: String?, accessor: String?): Boolean {
+		if (method == selectedTarget.name.asString()) return true
+		val property = selectedTarget.correspondingPropertySymbol?.owner ?: return false
+		return method == property.name.asString() && when (accessor) {
+			"get" -> property.getter === selectedTarget
+			"set" -> property.setter === selectedTarget
+			else -> false
+		}
+	}
 	if (methodKey != null) rendered = when (val node = rendered) {
-		is BirCallStatic -> if (node.method == selectedTarget.name.asString()) node.copy(nativeMethodKey = methodKey) else node
-		is BirCallInstance -> if (node.method == selectedTarget.name.asString()) node.copy(nativeMethodKey = methodKey) else node
+		is BirCallStatic -> if (carriesSelectedMember(node.method, node.prop)) node.copy(nativeMethodKey = methodKey) else node
+		is BirCallInstance -> if (carriesSelectedMember(node.method, node.prop)) node.copy(nativeMethodKey = methodKey) else node
 		else -> node
 	}
 	// A super call invokes the selected implementation, not the inherited fake declaration
@@ -875,9 +884,9 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		val provider = selectedTarget.resolveFakeOverride()?.parent as? IrClass
 		if (provider != null) rendered = rendered.copy(ownerType = ownerSpec(provider, dispatchReceiver(call)?.type))
 	}
-	if (externalMember != null && rendered is BirCallStatic && rendered.method == selectedTarget.name.asString())
+	if (externalMember != null && rendered is BirCallStatic && carriesSelectedMember(rendered.method, rendered.prop))
 		rendered = rendered.copy(externalMember = externalMember)
-	if (externalMember != null && rendered is BirCallInstance && rendered.method == selectedTarget.name.asString()) {
+	if (externalMember != null && rendered is BirCallInstance && carriesSelectedMember(rendered.method, rendered.prop)) {
 		val receiver = dispatchReceiver(call) ?: error("Selected external instance member has no receiver")
 		val declaration = requireNotNull(externalMemberSource)
 		val projectedKey = nativeDeclarationKey(declaration, "methodKey")
@@ -1746,7 +1755,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// method on the file class — reading/writing the raw field would SKIP it (a silent cross-module miscompile).
 		// (body==null = external declaration.)
 		(callee.correspondingPropertySymbol?.owner)?.let { p ->
-			val externalPropertyOwner = clrExternalOwnerType(p)
+			val externalPropertyOwner = clrExternalOwnerType(callee) ?: clrExternalOwnerType(p)
 			if (declaringClass == null) externalPropertyOwner?.let { fileClass ->
 				val companionReceiver = companionReceiverCallType(p, call)
 				val setter = callee === p.setter

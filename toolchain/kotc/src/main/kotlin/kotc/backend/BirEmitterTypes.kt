@@ -590,9 +590,10 @@ private fun BirEmitter.clrExternalAnnotation(
 	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
 ): IrConstructorCall? {
 	val host = (decl as? IrSimpleFunction)?.correspondingPropertySymbol?.owner ?: decl
-	return host.annotations.firstOrNull {
+	fun binding(container: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer) = container.annotations.firstOrNull {
 		it.type.classFqName?.asString() == "kotlin.clr.ClrExternal"
-	}?.takeUnless {
+	}
+	return (binding(decl) ?: host.takeUnless { it === decl }?.let(::binding))?.takeUnless {
 		val callable = (decl as? IrFunction) ?: (decl as? IrProperty)?.getter
 		callable != null && ownsSourceCallable(callable)
 	}

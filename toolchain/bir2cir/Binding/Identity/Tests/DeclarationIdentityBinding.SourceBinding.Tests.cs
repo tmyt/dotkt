@@ -57,6 +57,8 @@ static partial class DeclarationIdentityBinding
         ValidateImportedCallSelections(importedStatic, "test");
         importedStatic.NativeMethodKey = default;
         Require(MissingSelectionRejected(importedStatic), "a scoped static method still needs an exact declaration");
+        importedStatic.Prop = "get";
+        Require(MissingSelectionRejected(importedStatic), "a scoped CLR property getter cannot replace its selected accessor with a label");
         var nativeOwner = importedStatic.OwnerType.Value;
         var nativeStatic = new BirNativeStatic { Type = nativeOwner, Method = "staticLabel", NativeMethodKey = "selected" };
         ValidateImportedCallSelections(nativeStatic, "test");
