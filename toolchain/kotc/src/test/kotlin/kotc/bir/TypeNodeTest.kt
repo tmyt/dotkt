@@ -110,7 +110,7 @@ class TypeNodeTest {
         assertSame(carrier, carrier.withDefaultDispatchRoot())
         val call = BirCallInline(TypeNode.Fqn("demo.invoke"), null, 2, 1, listOf(frame),
             BirInlineReceivers(extension = value, dispatchTypeArgs = listOf(frame)),
-            listOf(carrier, null), frame, listOf(frame))
+            listOf(carrier, null), frame, declarationId = "demo-selected-inline")
         assertSame(value, carrier.result)
         assertSame(value, capture.value)
         assertSame(transfer, (carrier.body[0] as BirBlock).body[0])

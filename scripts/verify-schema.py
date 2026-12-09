@@ -88,6 +88,7 @@ REQUIRED_OPERATION_REFS = {
 # Required fields whose role is owned by the node discriminator. In particular, `to` cannot be a global type key:
 # conv.to is a Type while for/forRange.to is an expression. Keep these checks kind-directed for the same reason.
 REQUIRED_NODE_FIELDS = {
+    "callInline": ("declarationId",),
     "lateinitIsInitialized": ("lateinitDeclarationId",),
     "conv": ("e", "to"),
     "enumBits": ("e", "type", "underlying"),

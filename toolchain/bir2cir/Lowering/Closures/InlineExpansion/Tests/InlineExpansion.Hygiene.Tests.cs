@@ -11,7 +11,7 @@ sealed partial class InlineExpansion
             new BirFunctionDeclaration { Name = "helper", DeclarationId = "local", Static = true },
         } };
         var engine = new InlineExpansion(new InlinePassContext {
-            File = file, References = null, Bodies = null, Dispatch = null,
+            File = file, References = null, Bodies = null,
             CompanionExtensions = null, NextSpliceIdentity = () => 1,
             AppLocalMethodIds = InlineSplice.CollectAppLocalMethodIds([file]), NextLabelId = 40,
         });
@@ -168,7 +168,7 @@ sealed partial class InlineExpansion
 
         var normalizer = new InlineExpansion(new InlinePassContext {
             File = new BirFileDeclaration(), References = ReferenceMetadataIndex.Build(Array.Empty<string>()),
-            Bodies = null, Dispatch = null, CompanionExtensions = null,
+            Bodies = null, CompanionExtensions = null,
             NextSpliceIdentity = () => 1, AppLocalMethodIds = new(StringComparer.Ordinal),
         });
         foreach (var makeBody in new Func<IBirStatement[], BirGraphValue>[] {

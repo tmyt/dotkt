@@ -8462,11 +8462,10 @@ internal static partial class BirGraphJson
         OptionalField<BirInlineReceivers> field5 = default;
         OptionalField<IBirExpression?[]> field6 = default;
         OptionalField<TypeNode> field7 = default;
-        OptionalField<TypeNode[]> field8 = default;
-        OptionalField<string> field9 = default;
-        OptionalField<TypeNode> field10 = default;
-        OptionalField<string> field11 = default;
-        OptionalField<IBirExpression?[]> field12 = default;
+        OptionalField<string> field8 = default;
+        OptionalField<TypeNode> field9 = default;
+        OptionalField<string> field10 = default;
+        OptionalField<IBirExpression?[]> field11 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -8474,7 +8473,7 @@ internal static partial class BirGraphJson
             if (!reader.Read()) throw new FormatException();
             switch (key)
             {
-                case "k": Seen(ref seen, 1UL << 13); if (ReadString(ref reader) != "callInline") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 12); if (ReadString(ref reader) != "callInline") throw new FormatException(); break;
                 case "callee":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
@@ -8507,25 +8506,21 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
-                case "paramSig":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
-                    break;
                 case "semanticOwner":
-                    Seen(ref seen, 1UL << 9);
-                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "companionReceiver":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
                 case "declarationId":
-                    Seen(ref seen, 1UL << 11);
-                    field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "preparedDefaults":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.Null ? null : ReadBirExpression(ref reader)));
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.Null ? null : ReadBirExpression(ref reader)));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -8541,11 +8536,10 @@ internal static partial class BirGraphJson
             Recvs = field5,
             Args = field6,
             RetType = field7,
-            ParamSig = field8,
-            SemanticOwner = field9,
-            CompanionReceiver = field10,
-            DeclarationId = field11,
-            PreparedDefaults = field12,
+            SemanticOwner = field8,
+            CompanionReceiver = field9,
+            DeclarationId = field10,
+            PreparedDefaults = field11,
         };
     }
 
