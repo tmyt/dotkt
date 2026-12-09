@@ -68,28 +68,22 @@ static partial class StringCharSequenceBridge
                     if (ctor.DeclarationId.OrDefault() is string id && ctor.Params.OrDefault() is { } parameters
                         && parameters.Any(p => PotentialView(p.Type.OrDefault())))
                         local[(type.Name.Value, id)] = parameters.Select(p => p.Type.OrDefault()).ToArray();
-        var referenced = new Dictionary<(string, string), TypeNode[]>();
+        var referenced = new Dictionary<(string Name, int Arity, string ClrScope, string KotlinScope, string Id),
+            (TypeNode.Fqn Owner, TypeNode[] Slots)?>();
         return (owner, id, referenceSignature) => {
-            if (owner == null) return null;
-            if (id != null && local.TryGetValue((owner.Name, id), out var slots))
+            if (owner == null || id == null) return null;
+            if (owner.DeclarationAssembly == null && local.TryGetValue((owner.Name, id), out var slots))
                 return innerOrder.DeclarationArguments(owner) is { Length: > 0 } args
                     ? slots.Select(slot => SubstCallTvs(slot, args, Array.Empty<TypeNode>())).ToArray() : slots;
             // A stripped reference exports an exact constructor identity. Do not
             // use another overload's parameter types or reflect unrelated calls.
-            if (referenceSignature == null) return null;
-            if (id != null && referenceSignature.Any(t => IsScalarCharSequence(t) || IsSourceCharSeqT(t)))
-            {
-                if (!referenced.TryGetValue((owner.Name, id), out var open))
-                    referenced[(owner.Name, id)] = open = refs?.ReferencedKotlinConstructorSlots(owner, id);
-                if (open != null)
-                {
-                    var ownerArgs = innerOrder.DeclarationArguments(owner) ?? Array.Empty<TypeNode>();
-                    return open.Select(t => PreserveReferenceNull(SubstCallTvs(t, ownerArgs, Array.Empty<TypeNode>()))).ToArray();
-                }
-            }
-            // Reflection supplies only the CLR type of a generated capture,
-            // not its Kotlin nullability. Preserve null when adapting it.
-            return refs?.OwnerCtorParamTypes(owner.Name)?.Select(PreserveReferenceNull).ToArray();
+            if (referenceSignature?.Any(t => IsScalarCharSequence(t) || IsSourceCharSeqT(t)) != true) return null;
+            var key = (owner.Name, owner.Args?.Length ?? 0, owner.Assembly, owner.KotlinAssembly, id);
+            if (!referenced.TryGetValue(key, out var open))
+                referenced[key] = open = refs?.ReferencedKotlinConstructorSlots(owner, id);
+            if (open is not { } selected) return null;
+            var ownerArgs = innerOrder.DeclarationArguments(selected.Owner with { Args = owner.Args }) ?? Array.Empty<TypeNode>();
+            return selected.Slots.Select(t => PreserveReferenceNull(SubstCallTvs(t, ownerArgs, Array.Empty<TypeNode>()))).ToArray();
         };
         static TypeNode PreserveReferenceNull(TypeNode slot) => slot is TypeNode.Fqn && (IsScalarCharSequence(slot) || IsSourceCharSeqT(slot))
             ? new TypeNode.Nullable(slot) : slot;
