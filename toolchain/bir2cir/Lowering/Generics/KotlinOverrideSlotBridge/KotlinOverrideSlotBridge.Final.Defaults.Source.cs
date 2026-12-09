@@ -232,7 +232,8 @@ static partial class KotlinOverrideSlotBridge
                     var exactDescriptor = SourceImplDescriptor(callOwner,selectedMethod.Name,arity,parameterTypes,returnType,null,false);
                     exactDescriptor.MemberRef = BirMemberReference.FromPhysical(exact);
                     Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,callOwner,
-                        FinalMethodHeader(selectedMethod.Name,parameterTypes,returnType,arity),selectedAccessor.PropertyAssociation,
+                        FinalMethodHeader(selectedMethod.Name,parameterTypes,returnType,arity),
+                        selectedAccessor.PropertyAssociation ?? selectedAccessorId,
                         [exactDescriptor],[],[],false,exact);
                     continue;
                 }
