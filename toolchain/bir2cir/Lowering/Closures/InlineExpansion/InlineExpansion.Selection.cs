@@ -7,93 +7,17 @@ using DotKt.Cir;
 
 sealed partial class InlineExpansion
 {
-    (BirInlinePayload Payload, bool SameModule, string Diagnostic) SelectPayload(string identity, string owner,
-        string name, int parameters, int arity, TypeNode[] signature) => InlineSplice.SelectPayload(
-            identity, owner, name, parameters, arity, signature, Pass.Bodies, Pass.References);
-
     BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas)
     {
         if (node == null) return null;
+        // kotc identifies inline forwards at the source call. A plain call is
+        // not permission to search for and splice a same-name declaration.
         if (node is BirCallInline inline && inline.Args.HasValue)
-        {
             for (var index = 0; index < inline.Args.Value.Length; index++)
                 if (inline.Args.Value[index] is BirLocal { Name.HasValue: true } local && lambdas.TryGetValue(local.Name.Value, out var lambda))
                     inline.Args.Value[index] = (BirInlineLambda)lambda.DeepClone();
-        }
-        else if (node is BirCallStatic or BirCallInstance)
-        {
-            var arguments = node is BirCallStatic staticCall ? staticCall.Args.OrDefault() : ((BirCallInstance)node).Args.OrDefault();
-            if (arguments?.Any(argument => argument is BirLocal { Name.HasValue: true } local && lambdas.ContainsKey(local.Name.Value)) == true)
-                node = TryForwardCall(node, lambdas);
-        }
         node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas)));
         return node;
-    }
-
-    BirGraphValue TryForwardCall(BirGraphValue source, Dictionary<string, BirInlineLambda> lambdas)
-    {
-        var instance = source as BirCallInstance;
-        var staticCall = source as BirCallStatic;
-        var name = instance?.Method.OrDefault() ?? staticCall?.Method.OrDefault();
-        var arguments = instance?.Args.OrDefault() ?? staticCall?.Args.OrDefault();
-        if (name == null || arguments == null) return source;
-        var signature = instance?.Sig.OrDefault() ?? staticCall?.Sig.OrDefault();
-        var types = instance?.TypeArgs.OrDefault() ?? staticCall?.TypeArgs.OrDefault();
-        var owner = instance == null ? (staticCall.Owner.OrDefault() as TypeNode.Fqn)?.Name : (instance.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
-        if (instance != null && owner == null) return source;
-        var selected = SelectPayload(null, owner, name, arguments.Length, types?.Length ?? 0, signature);
-        if (selected.Payload == null) return source;
-        var payload = selected.Payload;
-        var ownerOut = instance != null ? payload.Owner.OrDefault() ?? owner : owner;
-        var role = payload.Recv.OrDefault();
-        var isStatic = payload.Static.OrDefault();
-        var payloadBody = new BirValueBlock { Stmts = payload.Body.OrEmpty() };
-        if (instance?.Recv.HasValue == true && role == "extensionParam" && isStatic && HasNode(payloadBody, "this")) return source;
-        var receivers = new BirInlineReceivers();
-        var start = 0;
-        if (role == "extensionParam")
-        {
-            receivers.Extension = OptionalField<IBirExpression>.Of(Copy(arguments[0])); start = 1;
-            if (!isStatic && instance?.Recv.HasValue == true) receivers.Dispatch = OptionalField<IBirExpression>.Of(Copy(instance.Recv.Value));
-        }
-        else if (role == "dispatch" && instance?.Recv.HasValue == true)
-        {
-            receivers.Dispatch = OptionalField<IBirExpression>.Of(Copy(instance.Recv.Value));
-            var receiverType = instance.Recv.Value is BirCast cast ? cast.Type.OrDefault() as TypeNode.Fqn : null;
-            receiverType ??= instance.OwnerType.OrDefault() as TypeNode.Fqn;
-            if (receiverType != null && ResolveConstructedSuper(receiverType, ownerOut) is TypeNode.Fqn { Args.Length: > 0 } declaration)
-            {
-                receivers.DispatchTypeArgs = declaration.Args.Select(CopyType).ToArray();
-                receivers.DispatchOwnerTypeArgs = declaration.Args.Select(CopyType).ToArray();
-            }
-        }
-        var forwarded = new List<IBirExpression>();
-        for (var index = start; index < arguments.Length; index++)
-            forwarded.Add(arguments[index] is BirLocal { Name.HasValue: true } local && lambdas.TryGetValue(local.Name.Value, out var lambda)
-                ? (BirInlineLambda)lambda.DeepClone() : Copy(arguments[index]));
-        return new BirCallInline {
-            Callee = new TypeNode.Fqn(name), Owner = OptionalField<TypeNode>.Of(ownerOut == null ? null : new TypeNode.Fqn(ownerOut)),
-            Pc = arguments.Length, Ga = types?.Length ?? 0, ParamSig = (signature ?? Array.Empty<TypeNode>()).Select(CopyType).ToArray(),
-            TypeArgs = (types ?? Array.Empty<TypeNode>()).Select(CopyType).ToArray(), Recvs = receivers, Args = forwarded.ToArray(),
-            RetType = OptionalField<TypeNode>.Of(CopyType(instance?.Ret.OrDefault() ?? staticCall?.Ret.OrDefault())),
-        };
-    }
-
-    TypeNode.Fqn ResolveConstructedSuper(TypeNode.Fqn start, string target)
-    {
-        var queue = new Queue<TypeNode.Fqn>(); queue.Enqueue(start);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (queue.TryDequeue(out var current))
-        {
-            if (!seen.Add(current.ToString())) continue;
-            if (current.Name == target) return current;
-            if (Pass.Dispatch == null || !Pass.Dispatch.TryGetValue(current.Name, out var shape)) continue;
-            var arguments = shape.Arity == 0 ? Array.Empty<TypeNode>() : current.Args;
-            if (arguments == null || arguments.Length != shape.Arity) continue;
-            if (shape.Base != null) queue.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(shape.Base, arguments));
-            foreach (var face in shape.Interfaces) queue.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(face, arguments));
-        }
-        return null;
     }
 
     internal static TypeNode CopyType(TypeNode type) => type == null ? null : BirGraphValue.CopyType(type);

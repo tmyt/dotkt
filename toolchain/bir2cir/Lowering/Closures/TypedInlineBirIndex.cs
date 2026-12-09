@@ -10,8 +10,6 @@ using DotKt.Cir;
 sealed class TypedInlineBirIndex
 {
     readonly Dictionary<string, BirInlinePayload> identities = new(StringComparer.Ordinal);
-    readonly Dictionary<(string Owner, string Name, int Parameters, int Arity), List<BirInlinePayload>> candidates = new();
-    readonly Dictionary<(string Name, int Parameters, int Arity), List<BirInlinePayload>> ownerless = new();
 
     internal TypedInlineBirIndex(IEnumerable<BirFileDeclaration> files)
     {
@@ -32,15 +30,6 @@ sealed class TypedInlineBirIndex
                     }.DeepClone();
                     if (payload.DeclarationId.HasValue && !identities.TryAdd(payload.DeclarationId.Value, payload))
                         throw new InvalidOperationException($"duplicate inline declaration identity '{payload.DeclarationId.Value}'");
-                    var key = (owner, method.Name.Value, parameters.Length, method.TypeParams.OrEmpty().Length);
-                    if (!candidates.TryGetValue(key, out var list)) candidates[key] = list = new();
-                    list.Add(payload);
-                    if (owner.StartsWith("kotlin.", StringComparison.Ordinal) && payload.Recv.Value != "dispatch")
-                    {
-                        var shortKey = (method.Name.Value, parameters.Length, method.TypeParams.OrEmpty().Length);
-                        if (!ownerless.TryGetValue(shortKey, out var choices)) ownerless[shortKey] = choices = new();
-                        choices.Add(payload);
-                    }
                 }
                 var nested = declaration is BirFileDeclaration root ? root.Types.OrEmpty() : Array.Empty<IBirTypeDeclaration>();
                 foreach (var type in nested)
@@ -61,14 +50,7 @@ sealed class TypedInlineBirIndex
 
     internal BirInlinePayload Resolve(BirCallInline call, ReferenceMetadataIndex references, out bool sameModule, string context)
     {
-        var owner = (call.Owner.OrDefault() as TypeNode.Fqn)?.Name;
-        var callee = (call.Callee.OrDefault() as TypeNode.Fqn)?.Name;
-        var name = callee?.Contains('.') == true ? callee[(callee.LastIndexOf('.') + 1)..] : callee;
-        var result = InlinePayloadSelection.Resolve<BirInlinePayload>(call.DeclarationId.OrDefault(), owner, name, call.Pc.OrDefault(), call.Ga.OrDefault(),
-            call.ParamSig.OrDefault(), id => identities.GetValueOrDefault(id), references == null ? null : references.InlineValueByDeclarationIdentity,
-            (o, n, p, a) => candidates.GetValueOrDefault((o, n, p, a)), references == null ? null : references.InlineValueCandidates,
-            (n, p, a) => ownerless.GetValueOrDefault((n, p, a)), references == null ? null : references.OwnerlessInlineValueCandidates,
-            payload => payload.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray());
+        var result = InlinePayloadSelection.Resolve(call, identities.GetValueOrDefault, references);
         if (result.Payload == null) throw new InvalidOperationException("bir2cir: " + context + ": " + result.Diagnostic);
         sameModule = result.SameModule;
         return (BirInlinePayload)result.Payload.DeepClone();
@@ -78,8 +60,4 @@ sealed class TypedInlineBirIndex
 sealed partial class ReferenceMetadataIndex
 {
     internal BirInlinePayload InlineValueByDeclarationIdentity(string id) => _executablePayloads.InlineByIdentity(id);
-    internal IReadOnlyList<BirInlinePayload> InlineValueCandidates(string owner, string name, int pc, int ga)
-        => _executablePayloads.InlineCandidates(owner, name, pc, ga);
-    internal IReadOnlyList<BirInlinePayload> OwnerlessInlineValueCandidates(string name, int pc, int ga)
-        => _executablePayloads.OwnerlessInlineCandidates(name, pc, ga);
 }
