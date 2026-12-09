@@ -37,9 +37,9 @@ static partial class AliasHelperHoist
     static bool IsAliasTypeDef(string name, ReferenceMetadataIndex refs, out string fqn)
     {
         fqn = null;
-        if (name == null) return false;
+        if (name == null || !refs.OwnsStdlibRuntimeDeclaration(name)) return false;
         var bare = ReferenceMetadataIndex.BareOwnerFqn(name);
-        if (!refs.Aliases.ContainsKey(bare) && !IsNativeArrayOwner(bare)) return false;
+        if (!refs.TryResolveClrOwner(new TypeNode.Fqn(name), out _, out _) && !IsNativeArrayOwner(bare)) return false;
         fqn = bare;
         return true;
     }

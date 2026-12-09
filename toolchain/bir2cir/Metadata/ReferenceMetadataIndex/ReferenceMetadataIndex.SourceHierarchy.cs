@@ -133,6 +133,37 @@ sealed partial class ReferenceMetadataIndex
             metadata?.AliasesByTypeDef.GetValueOrDefault(exact),
             metadata?.NullableFrames.GetValueOrDefault(exact));
 
+    internal bool TryResolveClrOwner(TypeNode.Fqn owner, out string target, out string kind)
+    {
+        target = kind = null;
+        if (owner.Assembly != null || owner.ProducerRelative == true) return false;
+        if (owner.KotlinAssembly is { } scope)
+            return TryReadAlias(ScopedOwnerMetadata(scope), owner, out target, out kind);
+        return TryGetLocalTypeAlias(owner, out target, out kind) ? target != null
+            : TryResolveClrOwner(owner.Name, out target, out kind);
+    }
+
+    // True means the owner is local even if the selected declaration has no alias.
+    internal bool TryGetLocalTypeAlias(TypeNode.Fqn owner, out string target, out string kind)
+    {
+        target = kind = null;
+        if (owner.DeclarationAssembly != null || owner.ProducerRelative == true || !IsLocalEmittedType(owner.Name)) return false;
+        if (_compilerSourceAliases?.TryGetValue(owner.Name, out var declared) == true)
+            (target, kind) = declared;
+        else if (CompilesStdlib && CompileStdlibName is { } scope)
+            TryReadAlias(ScopedOwnerMetadata(scope), owner, out target, out kind);
+        return true;
+    }
+
+    static bool TryReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string target, out string kind)
+    {
+        target = kind = null;
+        var definition = KotlinMetadataName(metadata, owner);
+        if (definition == null || !metadata.AliasesByTypeDef.TryGetValue(definition, out target)) return false;
+        kind = metadata.PhysicalTypeKinds[definition];
+        return true;
+    }
+
     NullableRepresentationFrame SourceHierarchyFrame(string name)
     {
         name = SourceHierarchyName(name);

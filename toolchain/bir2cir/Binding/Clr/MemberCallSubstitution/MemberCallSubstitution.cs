@@ -641,7 +641,14 @@ static partial class MemberCallSubstitution
     // element args (clrg:<bcl>[<args>], or [object x arity] when the token erased them). Null if not CLR-bound.
     internal static TypeNode ClrOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn)
     {
-        if (!refs.TryResolveClrOwner(ownerFqn.Name, out var bcl, out _)) return null;
+        if (!refs.TryResolveClrOwner(ownerFqn, out var bcl, out _)) return null;
+        if (ownerFqn.KotlinAssembly != null)
+        {
+            var representation = refs.SelectedKotlinType(ownerFqn);
+            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)) return ownerFqn;
+            return new TypeNode.Fqn(bcl, ownerFqn.Args is { Length: > 0 } args
+                ? representation.Frame?.OrdinaryArguments(args) ?? args : null);
+        }
         // A collapsing generic alias must keep its source identity until PhysicalHead selects the final classifier;
         // authoring its non-generic BCL head with source arguments would manufacture a nonexistent CLR construction.
         var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)

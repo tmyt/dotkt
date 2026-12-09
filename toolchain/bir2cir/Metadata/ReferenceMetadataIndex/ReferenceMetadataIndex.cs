@@ -891,8 +891,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // SCOPE: this filters both reflection-backed resolver axes. The ref.dll's DotKt sidecar indexes (TypeKinds/IsValueType,
     // owner arity, ctor param types) are NOT filtered by this set — in the #15 layout they are populated from the SAME
     // source that produced the local decl, so they agree; a genuinely divergent stale-dll is out of scope (source-wins
-    // is still the right precedence there, matching Roslyn CS0436). `@ClrTypeAlias`/`@ClrIntrinsic` maps are empty for a
-    // user lib, so TryResolveClrOwner never mis-binds a local user type.
+    // is still the right precedence there, matching Roslyn CS0436). Consumers of alias facts must use the typed owner
+    // lookup so a referenced alias cannot replace a same-named local declaration.
     IReadOnlySet<string> _localEmittedTypes = new HashSet<string>(StringComparer.Ordinal);
     IReadOnlyDictionary<string, string> _localCarrierBindings;
     public void SetLocalEmittedTypes(IReadOnlySet<string> fqns)
@@ -5430,9 +5430,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // @ClrTypeAlias owners are not CLR declaration owners: their calls must go through
     // MemberCallSubstitution (which also selects/renames the target member).  Late inherited
     // binding across this boundary would leave a Kotlin name on a BCL owner.
-    internal bool IsAliasedOwner(TypeNode.Fqn owner) => owner.Assembly == null &&
-        (owner.KotlinAssembly == null ? IsAliasedOwner(owner.Name)
-            : FindSelectedType(owner) is { } selected && SelectedKotlinType(selected).Alias != null);
+    internal bool IsAliasedOwner(TypeNode.Fqn owner) => TryResolveClrOwner(owner, out _, out _);
 
     bool IsAliasedOwner(string ownerToken)
     {

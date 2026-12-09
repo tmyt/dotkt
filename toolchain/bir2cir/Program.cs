@@ -411,6 +411,8 @@ sealed class Pipeline
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
         }
+        refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
+            .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal));
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);

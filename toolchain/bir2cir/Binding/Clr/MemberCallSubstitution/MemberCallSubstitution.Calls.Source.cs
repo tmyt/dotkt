@@ -162,7 +162,7 @@ static partial class MemberCallSubstitution
         var methodArity = node.TypeArgs.OrEmpty().Length;
         if (node.Instance != null && SelectedInheritedAliasIntrinsic(node.Instance, refs) is { } inheritedIntrinsic)
             return ExactIntrinsicCall(node, inheritedIntrinsic.Receiver, companionMember, companionArguments, true,
-                inheritedIntrinsic.Binding, refs, context, ownerToken);
+                inheritedIntrinsic.Binding, refs, context, owner);
         IReadOnlyList<TypeNode> declarationSignature = node.ArgTypes.OrDefault() ?? node.ShapeTypes.OrDefault() ?? node.Sig.OrDefault();
         if (declarationSignature?.Any(type => type == null) == true) declarationSignature = null;
         if (declarationSignature == null && companionArguments.Length == 0) declarationSignature = Array.Empty<TypeNode>();
@@ -175,7 +175,7 @@ static partial class MemberCallSubstitution
         ExactClrMemberBinding inheritedBinding = null;
         IBirExpression mappedReceiver = null;
         if (instance && hasCompanionBinding && refs.TryCompanionSemanticOwner(carrier, out var semanticOwner)
-            && refs.TryResolveClrOwner(semanticOwner.Name, out _, out _))
+            && refs.TryResolveClrOwner(semanticOwner, out _, out _))
         {
             mappedReceiver = CloneCallExpression(node.Receiver.OrDefault());
             ownerToken = semanticOwner.Name;
@@ -186,7 +186,7 @@ static partial class MemberCallSubstitution
             && UnsignedArraySignedElem.TryGetValue(ownerToken, out var signedElement))
             return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(signedElement)), E = CopyCallExpression(node.Receiver.OrDefault()) };
         // The inherited interface's exact slot, closed in the direct owner's frame, owns this call.
-        if (instance && !node.Super.HasValue && !refs.TryResolveClrOwner(ownerToken, out _, out _)
+        if (instance && !node.Super.HasValue && !refs.TryResolveClrOwner(owner, out _, out _)
             && node.Instance.Overrides.HasValue && !node.HasIdentity(out _, out _))
         {
             var renamed = node.Method.OrDefault();
@@ -198,9 +198,10 @@ static partial class MemberCallSubstitution
             {
                 if (candidate.Kind.OrDefault() != "method" || candidate.Owner.OrDefault() is not TypeNode.Fqn candidateOwner
                     || !candidate.Member.HasValue || !candidate.Arity.HasValue || candidate.Arity.Value != companionArguments.Length) continue;
-                var constructed = candidateOwner.Args == null ? candidateOwner : new TypeNode.Fqn(candidateOwner.Name,
-                    candidateOwner.Args.Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray());
-                if (!refs.TryResolveClrOwner(constructed.Name, out _, out var candidateKind) || candidateKind != "interface"
+                var constructed = candidateOwner with {
+                    Args = candidateOwner.Args?.Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray(),
+                };
+                if (!refs.TryResolveClrOwner(constructed, out _, out var candidateKind) || candidateKind != "interface"
                     || refs.OwnerArity(constructed.Name) != (constructed.Args?.Length ?? 0)
                     || !refs.TryExactMemberClrBinding(ReferenceMetadataIndex.BareOwnerFqn(constructed.Name),
                         candidate.Member.Value, methodArity, inheritedSignature, constructed.Args ?? Array.Empty<TypeNode>(), out var binding)
@@ -223,7 +224,7 @@ static partial class MemberCallSubstitution
                 if (IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
                     return null;
                 var chosen = distinct[0];
-                owner = new TypeNode.Fqn(chosen.Owner.Name, chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray());
+                owner = chosen.Owner with { Args = chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray() };
                 ownerToken = memberOwner = chosen.Owner.Name;
                 node.Method = chosen.Member;
                 inheritedBinding = chosen.Binding;
@@ -231,7 +232,7 @@ static partial class MemberCallSubstitution
                 if (inheritedSignature != null) node.Sig = inheritedSignature.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToArray();
             }
         }
-        if (instance && !refs.TryResolveClrOwner(ownerToken, out _, out _)
+        if (instance && !refs.TryResolveClrOwner(owner, out _, out _)
             && node.HasIdentity(out var localProperty, out var localKind))
         {
             var signature = node.Sig.OrDefault() ?? node.ArgTypes.OrDefault();
@@ -253,7 +254,7 @@ static partial class MemberCallSubstitution
             var propertyMember = node.Method.OrDefault();
             node.HasIdentity(out var property, out var kind);
             var directProperty = instance && !string.IsNullOrEmpty(propertyMember)
-                && refs.TryResolveClrOwner(ownerToken, out _, out _) && property != null
+                && refs.TryResolveClrOwner(owner, out _, out _) && property != null
                 && refs.TryExternalPropertyAccessor(memberOwner, property, kind, companionArguments.Length, methodArity,
                     declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out _, out _);
             if (instance && !directProperty && property != null && !string.IsNullOrEmpty(propertyMember))
@@ -293,7 +294,7 @@ static partial class MemberCallSubstitution
             }
         }
         if (instance && node.Method.OrDefault() == "iterator" && node.Args.HasValue && companionArguments.Length == 0
-            && !refs.TryResolveClrOwner(ownerToken, out _, out _))
+            && !refs.TryResolveClrOwner(owner, out _, out _))
         {
             var plan = SelectMissingCollectionIterator(node.Method.OrDefault(), companionArguments.Length,
                 ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Aliases, out var enumeratorOwner),
@@ -308,7 +309,7 @@ static partial class MemberCallSubstitution
             if (refs.IsRule3Member(owner.Name, node.Method.OrDefault()))
                 return Rule3HelperCall(node, refs, owner, node.Method.OrDefault(), companionArguments, true);
         }
-        if (!refs.TryResolveClrOwner(ownerToken, out var bcl, out var ownerKind))
+        if (!refs.TryResolveClrOwner(owner, out var bcl, out var ownerKind))
         {
             if (node.Prop.OrDefault() is ("get" or "set") and var propertyKind && node.Method.HasValue)
             {
@@ -368,10 +369,10 @@ static partial class MemberCallSubstitution
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn(primitive) }, Ret = new TypeNode.Fqn("System.Int32"),
                 Recv = CopyCallExpression(node.Receiver.OrDefault()), Args = CloneCallExpressions(arguments) };
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
-            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, ownerToken),
+            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
         if (hasExact && bindingExact.Intrinsic != null)
-            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, ownerToken),
+            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
         if (ownerKind != "interface" && node.HasIdentity(out var rule3Property, out var rule3Kind)
             && refs.TryRule3PropertyAccessor(ownerName, rule3Property, rule3Kind, out var helperAccessor))
@@ -380,13 +381,13 @@ static partial class MemberCallSubstitution
         if (ownerKind != "interface" && instance)
             foreach (var candidate in node.Overrides)
                 if (candidate.Owner.OrDefault() is TypeNode.Fqn ancestor && candidate.Member.HasValue
-                    && refs.TryResolveClrOwner(ancestor.Name, out _, out var ancestorKind) && ancestorKind != "interface")
+                    && refs.TryResolveClrOwner(ancestor, out _, out var ancestorKind) && ancestorKind != "interface")
                 {
                     var accessorKind = candidate.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
                     if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor.Name, candidate.Member.Value, accessorKind, out var inheritedAccessor))
-                        return Rule3HelperCall(node, refs, new TypeNode.Fqn(ancestor.Name), inheritedAccessor, arguments, true);
+                        return Rule3HelperCall(node, refs, ancestor with { Args = null }, inheritedAccessor, arguments, true);
                     if (accessorKind == null && refs.IsRule3Member(ancestor.Name, candidate.Member.Value))
-                        return Rule3HelperCall(node, refs, new TypeNode.Fqn(ancestor.Name), candidate.Member.Value, arguments, true);
+                        return Rule3HelperCall(node, refs, ancestor with { Args = null }, candidate.Member.Value, arguments, true);
                 }
         if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
         {
@@ -406,7 +407,7 @@ static partial class MemberCallSubstitution
                 + $"{ownerKind} owner '{ownerToken}' has no @ClrIntrinsic/@ClrProperty/rule-3 binding and is not a BCL member "
                 + "declared by that exact name. This is a routing MISS: fix the stdlib binding or the owner alias, "
                 + "do not let it fall to a silent runtime dynamic-dispatch NRE.");
-        return Constrainify(ClrCallNode(node, clrOwner, name, name, arguments, refs, instance), node, refs, context, ownerToken);
+        return Constrainify(ClrCallNode(node, clrOwner, name, name, arguments, refs, instance), node, refs, context, owner);
     }
 
     static TypeNode CopyCallType(TypeNode type) => BirGraphValue.CopyType(type);
@@ -458,13 +459,13 @@ static partial class MemberCallSubstitution
             : (CopyCallType(owner), refs.ResolveRefType(owner));
 
     static BirGraphValue Constrainify(BirGraphValue built, SourceCall source, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, string ownerToken)
+        CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
     {
         if (context == null || built is not BirNativeInstance call || !source.Receiver.HasValue) return built;
         var compare = call.Method.OrDefault() == "CompareTo";
         var receiver = context.Receiver(source.Receiver.Value, compare);
         if (receiver is not TypeNode.Tv variable
-            || !refs.TryResolveClrOwner(ownerToken, out var bcl, out var kind) || kind != "interface") return built;
+            || !refs.TryResolveClrOwner(sourceOwner, out var bcl, out var kind) || kind != "interface") return built;
         TypeNode[] arguments;
         if (compare) arguments = new[] { receiver };
         else
@@ -473,7 +474,7 @@ static partial class MemberCallSubstitution
             arguments = null;
             foreach (var bound in constraints)
                 if (bound is TypeNode.Fqn { Args: not null } named
-                    && refs.TryResolveClrOwner(named.Name, out _, out var boundKind) && boundKind == "interface")
+                    && refs.TryResolveClrOwner(named, out _, out var boundKind) && boundKind == "interface")
                 { arguments = named.Args; break; }
             if (arguments == null) return built;
         }
@@ -685,13 +686,13 @@ static partial class MemberCallSubstitution
 
     static BirGraphValue ExactIntrinsicCall(SourceCall node, TypeNode owner, string member, IBirExpression[] arguments,
         bool instance, ExactClrMemberBinding binding, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, string ownerToken)
+        CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
     {
         if (binding.CountStart < 0 && binding.CountEnd < 0)
             return Constrainify(ClrCallNode(node, owner, binding.Intrinsic, member, arguments, refs, instance,
-                binding.ByrefPositions), node, refs, context, ownerToken);
+                binding.ByrefPositions), node, refs, context, sourceOwner);
         if (binding.CountStart < 0 || binding.CountEnd <= binding.CountStart || binding.CountEnd >= arguments.Length)
-            throw new InvalidDataException($"invalid CLR count adapter on {ownerToken}.{member}: start={binding.CountStart}, "
+            throw new InvalidDataException($"invalid CLR count adapter on {sourceOwner.Name}.{member}: start={binding.CountStart}, "
                 + $"end={binding.CountEnd}, args={arguments.Length}");
         var bindings = new List<BirCallBinding>();
         BirBindingReference Bind(IBirExpression expression, TypeNode type, bool address = false)
@@ -728,9 +729,9 @@ static partial class MemberCallSubstitution
             : new SourceCall((BirCallInstance)node.Instance.DeepClone());
         if (instance) source.Receiver = receiver;
         var lowered = Constrainify(ClrCallNode(source, owner, binding.Intrinsic, member, adapted, refs, instance,
-            binding.ByrefPositions, exactTypes), node, refs, context, ownerToken);
+            binding.ByrefPositions, exactTypes), node, refs, context, sourceOwner);
         var (statements, replacements) = TypedCallEvalLowering.Materialise(bindings.ToArray(), new[] { lowered },
-            $"@ClrCountFromExclusiveEnd call {ownerToken}.{member}", _isValue);
+            $"@ClrCountFromExclusiveEnd call {sourceOwner.Name}.{member}", _isValue);
         var result = TypedCallEvalLowering.Substitute(lowered, replacements);
         AssertNoPlanVocabulary(result);
         if (statements.Length == 0) return result;

@@ -52,6 +52,7 @@ static partial class BirTypeLowering
         internal string Alias(TypeNode.Fqn owner) => owner switch {
             { Assembly: not null } => null,
             { KotlinAssembly: not null } => SelectedKotlinType(owner).Alias,
+            _ when References != null && References.TryGetLocalTypeAlias(owner, out var alias, out _) => alias,
             _ => Aliases.GetValueOrDefault(owner.Name),
         };
     }

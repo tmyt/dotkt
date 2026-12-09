@@ -108,6 +108,35 @@ static partial class MemberCallSubstitution
             Require(CompilerMetadataIntrinsicValue("dotkt.equalityStorage.Set", refs) is BirNewArray {
                 Elem.Value: TypeNode.Fqn { Name: "System.Type" } } && CompilerMetadataIntrinsicValue("ordinary", refs) == null,
                 "compiler metadata intrinsic did not use the authoritative declaration table");
+
+            const string namesake = "kotlin.text.StringBuilder";
+            var localOwner = new TypeNode.Fqn(namesake);
+            var declaration = new BirClassDefinition { Name = namesake, Kind = "class",
+                Ctors = new[] { new BirConstructor { DeclarationId = "local-ctor" } } };
+            var allocation = new BirNew { Type = localOwner, Args = Array.Empty<IBirExpression>(),
+                ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "local-ctor" };
+            var consumer = new BirFileDeclaration { FileClass = "Consumer", Types = new IBirTypeDeclaration[] { declaration },
+                Methods = new[] { new BirFunctionDeclaration {
+                    Body = new IBirStatement[] { new BirExpressionStatement { Expr = allocation } },
+                } } };
+            refs.SetLocalEmittedTypes(new HashSet<string>(StringComparer.Ordinal) { namesake });
+            AliasConstructorDelegationExpansion.Collect([consumer], refs, _isValue, carryForReference: false).Apply(consumer);
+            AliasHelperHoist.Apply(consumer, refs, null, new AliasDeclarationTransitions(), _ => { });
+            Require(ReferenceEquals(consumer.Types.Value.Single(), declaration)
+                && allocation.ConstructorDeclarationId.Value == "local-ctor" && TransformNew(allocation, refs) == null
+                && BirTypeLowering.LowerPhysicalType(localOwner, new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false) == localOwner,
+                "a referenced alias replaced the selected local declaration or constructor");
+
+            // Explicit producer scope outranks a namesake local classifier, but cannot use another row's alias.
+            const string selectedTypeDef = "Fixture.SelectedBuilder";
+            var importedOwner = localOwner with { KotlinAssembly = "default-demand" };
+            var imported = allocation with { Type = importedOwner };
+            metadata.PhysicalTypeBySemanticName[namesake] = selectedTypeDef;
+            metadata.PhysicalTypeKinds[selectedTypeDef] = "class";
+            Require(TransformNew(imported, refs) == null, "a scoped TypeDef without an alias used the global alias table");
+            metadata.AliasesByTypeDef[selectedTypeDef] = "System.Text.StringBuilder";
+            Require(TransformNew(imported, refs) is BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } },
+                "the explicitly selected alias was lost in the presence of a local namesake");
         }
         finally { _localFactories = previousFactories; _isValue = previousOracle; refs.Dispose(); }
         Console.WriteLine("[typed member factories] self-test OK (selected IDs, frames, mapped evaluation, storage and spread)");
