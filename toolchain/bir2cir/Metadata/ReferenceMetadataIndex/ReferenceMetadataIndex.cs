@@ -74,7 +74,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<string, List<(string Scope, string Owner, int[] Slots, string Declaration, string Invoke)>> _managedReferenceContracts = new(StringComparer.Ordinal);
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _existentialSemanticByPhysicalOwner = new();
-    readonly HashSet<string> _fileClassOwners = new(StringComparer.Ordinal);          // trusted Kotlin top-level declaration hosts
     readonly ScopedOwnerFacts<bool> _companionStaticByPhysicalOwner = new();
     readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
@@ -853,13 +852,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     IReadOnlyDictionary<string, string> _physicalTypeNamesSnapshot;
     readonly Dictionary<string, int> _innerCapturedCount = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _innerSemanticOwner = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _topLevelIntrinsics = new(StringComparer.Ordinal); // top-level fun name -> FQ static
-    readonly Dictionary<(string Name, SignatureKey Signature), string> _topLevelIntrinsicsBySig = new();
-    readonly HashSet<string> _ambiguousTopLevelIntrinsics = new(StringComparer.Ordinal); // names whose overloads bind to DIFFERENT statics (Math vs MathF)
-    readonly Dictionary<string, int[]> _topLevelIntrinsicByref = new(StringComparer.Ordinal); // top-level fun name -> byref param positions
-    readonly Dictionary<(string Name, SignatureKey Signature), string> _extMemberIntrinsics = new();
     readonly Dictionary<string, (string Getter, string Conv)> _inlineBacking = new(StringComparer.Ordinal);
-    readonly Dictionary<string, List<(string Owner, string RecvKey, TypeKey ParamKey)>> _topLevelStatics = new(StringComparer.Ordinal);
     readonly ReferenceExecutablePayloads _executablePayloads;
 
     // ---- .NET-interop resolution (A2 / #61): the LONG-LIVED metadata universe over the exact compile references.
@@ -1020,8 +1013,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     _managedReferenceContracts.Add(semantic, current = new());
                 current.AddRange(contracts.Select(contract => (asm.Name, contract.Owner, contract.Slots, contract.Declaration, contract.Invoke)));
             }
-            foreach (var owner in asm.DotKt.FileClassOwners)
-                _fileClassOwners.Add(StripGenericArity(DottedFqn(owner)));
             foreach (var kv in asm.DotKt.CompanionStaticByPhysicalOwner)
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
@@ -1188,18 +1179,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 _innerCapturedCount.TryAdd(kv.Key, kv.Value);
             foreach (var kv in asm.DotKt.InnerSemanticOwner)
                 _innerSemanticOwner.TryAdd(kv.Key, kv.Value);
-            foreach (var kv in asm.DotKt.TopLevelIntrinsics) _topLevelIntrinsics.TryAdd(kv.Key, kv.Value);
-            foreach (var kv in asm.DotKt.TopLevelIntrinsicsBySig) _topLevelIntrinsicsBySig.TryAdd(kv.Key, kv.Value);
-            foreach (var n in asm.DotKt.AmbiguousTopLevelIntrinsics) _ambiguousTopLevelIntrinsics.Add(n);
-            foreach (var kv in asm.DotKt.TopLevelIntrinsicByref) _topLevelIntrinsicByref.TryAdd(kv.Key, kv.Value);
-            foreach (var kv in asm.DotKt.ExtMemberIntrinsics) _extMemberIntrinsics.TryAdd(kv.Key, kv.Value);
             foreach (var kv in asm.DotKt.InlineBacking) _inlineBacking.TryAdd(kv.Key, kv.Value);
-            foreach (var kv in asm.DotKt.TopLevelStatics)
-            {
-                if (!_topLevelStatics.TryGetValue(kv.Key, out var lst))
-                    _topLevelStatics[kv.Key] = lst = new List<(string, string, TypeKey)>();
-                lst.AddRange(kv.Value);
-            }
         }
         // A flattened Kotlin identity cannot distinguish where nested CLR generic slots are owned. Current-format
         // external classifiers carry the exact TypeDef spelling, so exact physical indexes remain authoritative;
@@ -1612,17 +1592,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // CLR lookup consumes the structured owner verbatim, including nested arity and identifier whitespace.
     // Only semantic indexes use BareOwnerFqn; reflection lookup receives any supplemental arity separately.
     public static string ReflectedOwnerFqn(string fqnName) => fqnName;
-
-    // The top-level-extension receiver KEY of a call's first-sig-arg Fqn — the call-site mirror of the ref-side
-    // RecvKey(Type) (used to index/disambiguate TopLevelStatics by receiver type). A specialized primitive-array Fqn
-    // (`kotlin.IntArray`/`CharArray`/... + the unsigned specialized arrays) collapses to "[]" — the SAME canonicalization
-    // RecvKey(Type) applies to a real `int[]` (IsArray). kotc spells such a receiver as a bare `kotlin.IntArray` Fqn
-    // (BirTypeLowering decomposes it to a real array only later), so without this collapse a primitive-array receiver
-    // would key as "kotlin.IntArray" and never match the ref.dll's "[]" candidate — leaving `intArrayOf(..).toList()`
-    // owner-null AND its return type unresolved (#153). generic `Array<T>` already reaches "[]" (its sig is a TypeNode.Array).
-    // (TypeKey's structured Array(Int32) identity is a different key space — not conflated here.)
-    public static string RecvKeyOfFqn(string fqnName) =>
-        BirTypeLowering.PrimArrayElem.ContainsKey(fqnName) ? "[]" : BareOwnerFqn(fqnName);
 
     // Resolve a member-call/construction OWNER to its BCL type. True for a @ClrTypeAlias / class-@ClrIntrinsic owner
     // (or a foundational reference primitive). `kind` is the ref.dll type kind (class/struct/interface/enum).
@@ -3040,9 +3009,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool HasDotKtOwner(string ownerFqn) =>
         ownerFqn != null && _dotKtOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
 
-    public bool IsFileClassOwner(string ownerFqn) =>
-        ownerFqn != null && _fileClassOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
-
     // A late compiler synthesis can name a Kotlin companion member by its SEMANTIC owner after NetInteropBinding has
     // already run (SuspendColdLowering's Result factories are the current producer). Recover the exact singleton
     // carrier only from the validated trusted association; no suffix/name reconstruction is permitted.
@@ -4087,43 +4053,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public static SignatureKey SignatureKeyOf(IReadOnlyList<TypeNode> signature, bool relaxed = false) =>
         new(signature.Select(type => ParamKey(type, relaxed)));
 
-    // A top-level fun (file-class static, called as `callStatic owner=null`) bound by @ClrIntrinsic to a
-    // fully-qualified BCL static (e.g. clrTimestamp -> "System.Diagnostics.Stopwatch.GetTimestamp").
-    public bool TryTopLevelIntrinsic(string funName, out string fqStatic) =>
-        _topLevelIntrinsics.TryGetValue(funName, out fqStatic);
-
-    // Overload-disambiguated variant: a top-level @ClrIntrinsic name that binds to DIFFERENT BCL statics per overload
-    // — kotlin.math `sqrt`/`abs`/`pow`/... -> System.Math.* for Double/Int/Long but System.MathF.* for Float. Keyed by
-    // name plus the structural signature key resolves the EXACT intrinsic overload (and a non-intrinsic sibling,
-    // e.g. `Double.pow(Int)`, correctly misses and falls through to its real Kotlin body).
-    public bool TryTopLevelIntrinsicBySig(string funName, SignatureKey sigKey, out string fqStatic) =>
-        _topLevelIntrinsicsBySig.TryGetValue((funName, sigKey), out fqStatic);
-
-    // Whether a top-level intrinsic NAME binds to more than one distinct BCL static across its overloads (sqrt/abs/
-    // pow -> Math vs MathF). For such names the name-only fallback is UNSAFE (it would pick an arbitrary overload), so
-    // the caller must require an exact signature match; single-static names still fall back by name.
-    public bool IsAmbiguousTopLevelIntrinsic(string funName) => _ambiguousTopLevelIntrinsics.Contains(funName);
-
-    // Whether the ref.dll ALSO has a NON-intrinsic (real-Kotlin-body) top-level fun of this name. Such a name is
-    // unsafe for the NAME-ONLY intrinsic fallback even when every intrinsic overload agrees on one BCL static:
-    // `sort` binds all 8 primitive-array overloads to "System.Array.Sort" (so it is NOT "ambiguous"), but
-    // `MutableList<T>.sort()` / `Array<out T>.sort()` are real bodies — the name fallback rewrote the real-bodied
-    // call inside the compiled `sorted()` to an open-generic `Array.Sort` ("not fully instantiated" at runtime).
-    // With a real-bodied sibling present, only the sig-EXACT intrinsic match may substitute.
-    public bool HasNonIntrinsicTopLevel(string funName) => _topLevelStatics.ContainsKey(funName);
-
-    // The 0-based parameter positions a top-level @ClrIntrinsic fun's bound BCL static takes BY REFERENCE
-    // (@ClrRefArgument). Empty when none — the substituted call then wraps no argTypes.
-    public int[] TopLevelByrefPositions(string funName) =>
-        _topLevelIntrinsicByref.TryGetValue(funName, out var pos) ? pos : Array.Empty<int>();
-
-    // A NON-intrinsic top-level fun (real Kotlin body) resolved to the file-class it lives in, so an APP's
-    // `callStatic owner=null` gets an explicit owner ilemit reflects against the referenced runtime stdlib. When the
-    // name is defined in multiple file-classes (getOrElse in CollectionsKt/ArraysKt/MapsKt/...), the call's receiver
-    // type (recvKey = its first sig param's bare owner) disambiguates. A single candidate needs no receiver match.
-    public bool TryResolveTopLevelStatic(string funName, string recvKey, out string owner) =>
-        TryResolveTopLevelStatic(funName, recvKey, null, out owner);
-
     // Resolve the declaration signature of an already-attributed referenced static call while its frontend Kotlin
     // descriptor is still available. That descriptor can differ from the metadata declaration at an intentional
     // erasure seam (`generateSequence(seed: T?, next: (T)->T?)` reflects as `T, Func<T,object>`). Method generic arity
@@ -4454,89 +4383,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (declaration is TypeNode.Fn dfn && call is TypeNode.Fn cfn)
             return FunctionDeclarationDescribesCall(dfn, cfn, SemanticDeclarationDescribesCall);
         return false;
-    }
-
-    public bool TryResolveTopLevelStatic(string funName, string recvKey, TypeKey firstParamKey, out string owner)
-    {
-        owner = null;
-        if (!_topLevelStatics.TryGetValue(funName, out var cands) || cands.Count == 0) return false;
-        if (cands.Count == 1) { owner = cands[0].Owner; return true; }
-        // When the coarse recvKey collapsed an ARRAY receiver to "[]" it is lossy — IntArray/CharArray/... AND the
-        // unsigned specialized arrays AND the generic Array<T> all share "[]", so the plain recvKey loop below would pin
-        // the FIRST array overload (the signed generic `toList<T>(T[])`) for EVERY array call, miscompiling an unsigned
-        // `ubyteArrayOf(..).toList()` onto _ArraysKt's uninstantiated generic. The fine first-param ParamKey pins the
-        // exact file-class+overload (UByteArray -> Array(UInt8) -> UArraysKt). Only "[]" is lossy; a normal owner recvKey
-        // is already exact, so the extra discriminator applies only to the lossy array key. (#153)
-        if (recvKey == "[]" && firstParamKey != null)
-            foreach (var c in cands)
-                if (c.ParamKey == firstParamKey) { owner = c.Owner; return true; }
-        // The candidate RecvKey is the ref.dll's Kotlin receiver type (`kotlin.collections.List`); the call site's
-        // recvKey may already be that type's @ClrTypeAlias CLR form (`System.Collections.Generic.IReadOnlyList`), when
-        // kotc rendered the receiver local as its CLR alias (e.g. `val xs = listOf(...)` used only via an extension).
-        // Match through the alias so the overload disambiguates in either representation. (The forward alias map is
-        // unambiguous; a bare-Kotlin recvKey still matches the plain `c.RecvKey == recvKey` arm.)
-        foreach (var c in cands)
-            if (c.RecvKey == recvKey || (_ownerAlias.TryGetValue(c.RecvKey, out var aliased) && aliased == recvKey))
-            { owner = c.Owner; return true; }
-        // The receiver key didn't disambiguate the OVERLOAD, but if every candidate lives in the SAME file-class the
-        // OWNER is still unambiguous (e.g. both `runCatching(Func)` and `T.runCatching(Func)` are in kotlin.ResultKt).
-        // Emit the shared owner; ilemit's FindMethod then selects the exact overload by signature.
-        var owners = cands.Select(c => c.Owner).Distinct().ToList();
-        if (owners.Count == 1) { owner = owners[0]; return true; }
-        return false;
-    }
-
-    public bool TryResolveTopLevelProperty(string propertyName, string accessorKind, string preferredOwner,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        out string owner, out string physicalMethodName)
-    {
-        owner = null;
-        physicalMethodName = null;
-        if (propertyName == null || accessorKind is not ("get" or "set")) return false;
-        // A projected KLIB property carries its producer file class explicitly. That dispatch identity is stronger
-        // than a compilation-wide same-name search and must not be discarded merely because the call remains on the
-        // owner-null top-level substitution axis. When no owner was available, the exact source property/role and
-        // complete frontend-resolved signature still select from authoritative MethodSemantics associations.
-        var owners = preferredOwner == null
-            ? _membersByOwner.Where(pair => IsFileClassOwner(pair.Key))
-            : _membersByOwner.Where(pair =>
-                DottedFqn(BareOwnerFqn(pair.Key)) == DottedFqn(BareOwnerFqn(preferredOwner))
-                && IsFileClassOwner(pair.Key));
-        var candidates = owners
-            .SelectMany(pair => pair.Value.Where(member => member.IsStatic
-                && !member.IsPropertyBridge && member.SourcePropertyName == propertyName
-                && member.AccessorKind == accessorKind
-                && member.ParamCount == paramCount && member.MethodArity == methodArity
-                && AccessorSignatureMatches(member, accessorSignature, Array.Empty<TypeNode>()))
-                .Select(member => (Owner: pair.Key, Member: member)))
-            .ToList();
-        var identities = candidates.Select(candidate => (candidate.Owner, candidate.Member.Name))
-            .Distinct().ToList();
-        if (identities.Count != 1) return false;
-        owner = identities[0].Owner;
-        physicalMethodName = identities[0].Name;
-        return true;
-    }
-
-    // The declared RETURN type of a bound member (owner.name, matched by arg count then by name), from the ref.dll —
-    // used by StaticType (#59) to recover a call / field read whose BIR node carries NO `ret` (kotc emits `ret` only for
-    // a GENERIC call). null when the owner/member is unknown or its return type was not structurable (a delegate/gp).
-    // `firstParamKey` (the call's structural first-argument key) disambiguates a same-name/same-arity overload set that a coarse
-    // name+count match would resolve to the WRONG sibling: the primitive-array `IntArray.toList` (first param `int[]` ->
-    // Array(Int32), returning `List<Int>`) vs the generic `Array<out T>.toList` (first param Array(GenericParameter),
-    // returning `List<Tv>`) — both in ArraysKt. Picking the generic sibling's `List<Tv>` leaves the element unbound and
-    // erases it to `object`, so `println(intArrayOf(1,2).toList())` wrapped in clrCollToString<object> then rejects the
-    // `IReadOnlyList<int32>` stack (#153). PREFER the first-param-key match; fall back to the coarse first-match when no
-    // key is supplied or none matches (monotone — only previously-arbitrary picks change).
-    public TypeNode TryMemberReturn(string ownerFqn, string name, int argCount, TypeKey firstParamKey = null)
-    {
-        if (ownerFqn == null || !TryMembersByBirOwner(ownerFqn, out var list)) return null;
-        if (firstParamKey != null
-            && list.FirstOrDefault(b => b.Name == name && b.ParamCount == argCount && b.ReturnType != null
-                    && b.ParamTypeNodes is { Length: > 0 } && ReceiverParamKey(b.ParamTypeNodes[0]) == firstParamKey) is { } keyed)
-            return keyed.ReturnType;
-        return (list.FirstOrDefault(b => b.Name == name && b.ParamCount == argCount && b.ReturnType != null)
-                ?? list.FirstOrDefault(b => b.Name == name && b.ReturnType != null))?.ReturnType;
     }
 
     // Resolve the exact cross-module ABI boundary produced by
@@ -5155,24 +5001,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             fn.Recv == null ? null : Canonical(fn.Recv), fn.Clr, fn.Ctx?.Select(Canonical).ToArray()),
         _ => t,
     };
-
-    // The declared RETURN type of a top-level fun (a `callStatic owner=null`), resolved via its file-class owner then the
-    // member's return type. `recvKey` = the call's first sig-param bare owner (disambiguates overloads across file-classes);
-    // `argCount` = the sig's total param count (receiver + args), matching the ref.dll static's ParamCount. null if unresolved.
-    public TypeNode TryTopLevelReturn(string funName, string recvKey, int argCount, TypeKey firstParamKey = null) =>
-        TryResolveTopLevelStatic(funName, recvKey, firstParamKey, out var owner) ? TryMemberReturn(owner, funName, argCount, firstParamKey) : null;
-
-    // A bare-@ClrIntrinsic extension fun resolved by name + the receiver-type key (the call's first-arg type) + the
-    // FULL parameter count (receiver + args), so `set` on a MutableMap receiver -> set_Item (not StringBuilder's
-    // set_Chars) AND a same-name/same-receiver overload of a DIFFERENT arity does not collide: `substring(String,Int)`
-    // @ClrIntrinsic("Substring") must NOT capture the 3-param `substring(String,Int,Int)` real-body call (which would
-    // wrongly emit Substring(start,end) with end read as a LENGTH). The paramCount disambiguates them; the real-bodied
-    // overload misses here and falls through to its stdlib file-class attribution.
-    // EXACT-signature @ClrIntrinsic ext-member lookup: `sigKey` is the call's full ParamKey signature (receiver-first),
-    // so a same-name/same-arity NON-intrinsic overload (`substring(IntRange)` vs the bound `substring(Int)`) misses here
-    // and falls through to its real Kotlin body — never captured by a lossy name+count key (the #46 same-name collapse).
-    public bool TryExtMemberIntrinsic(string funName, SignatureKey sigKey, out string member) =>
-        _extMemberIntrinsics.TryGetValue((funName, sigKey), out member);
 
     // An @JvmInline value class's backing-field getter call (`x.get_data()`): the inline UNBOX. Returns the CLR conv
     // token for the field's declared type so the call collapses to `conv(recv)` (the erased primitive IS the value).
@@ -6335,7 +6163,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string> ExistentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> ExistentialPhysicalByDefinition = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> ManagedReferenceContracts = new(StringComparer.Ordinal);
-    public readonly HashSet<string> FileClassOwners = new(StringComparer.Ordinal);         // trusted file-facade roles
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
@@ -6368,28 +6195,10 @@ sealed class ReferenceDotKtMetadata
     // Writer-owned decoded templates, read-only after scan. Splice readers
     // receive independent graphs through ReferenceExecutablePayloads queries.
     public readonly Dictionary<string, BirInlinePayload> InlinePayloadsByDeclarationId = new(StringComparer.Ordinal);
-    // Top-level fun name -> its @ClrIntrinsic fully-qualified static target ("System.Diagnostics.Stopwatch.GetTimestamp").
-    // A top-level fun is a static method of a file facade; its call site is `callStatic owner=null`.
-    public readonly Dictionary<string, string> TopLevelIntrinsics = new(StringComparer.Ordinal);
-    public readonly Dictionary<(string Name, ReferenceMetadataReader.SignatureKey Signature), string> TopLevelIntrinsicsBySig = new();
-    public readonly HashSet<string> AmbiguousTopLevelIntrinsics = new(StringComparer.Ordinal);
-    // Top-level @ClrIntrinsic fun name -> the 0-based parameter positions its bound BCL static takes BY REFERENCE
-    // (@ClrRefArgument). The substituted clrStatic wraps these argTypes positions in ByRef nodes (tryParseInt32's `out result`,
-    // Interlocked's `ref location`, Math.DivRem's `out remainder`). Absent when the fun has no byref parameter.
-    public readonly Dictionary<string, int[]> TopLevelIntrinsicByref = new(StringComparer.Ordinal);
-    // Bare-@ClrIntrinsic extension fun, keyed "funName|recvKey" (recvKey = the receiver/first-param type) -> the BCL
-    // member name. Receiver-keyed because the bare name collides across receivers (set->set_Item vs set->set_Chars).
-    public readonly Dictionary<(string Name, ReferenceMetadataReader.SignatureKey Signature), string> ExtMemberIntrinsics = new();
     // @JvmInline value-class owner FQN -> (its single backing-field getter "get_data", the field's CLR conv token).
     // The class is ERASED to its primitive CLR form, so `get_data()` is the inline unbox: it collapses to the receiver
     // value conv'd to the field's declared type (a `conv`, never a `ldfld data` — the erased primitive has no field).
     public readonly Dictionary<string, (string Getter, string Conv)> InlineBacking = new(StringComparer.Ordinal);
-    // NON-intrinsic top-level funs (real Kotlin bodies in a file facade) -> their (file-class owner FQN, first-
-    // param recvKey). Keyed by fun name. Lets an APP build resolve a referenced `callStatic owner=null` to the file-
-    // class it actually lives in (getOrElse -> kotlin.collections._CollectionsKt), disambiguated by the call's receiver
-    // type when the name is defined across multiple file-classes (CollectionsKt vs ArraysKt vs MapsKt). NOT consulted in
-    // a stdlib self-build (the fun is local there; owner=null + FindStatic finds the sibling).
-    public readonly Dictionary<string, List<(string Owner, string RecvKey, ReferenceMetadataReader.TypeKey ParamKey)>> TopLevelStatics = new(StringComparer.Ordinal);
     // Executable defaults are indexed only by the declaration that owns them.
     public readonly Dictionary<string, Dictionary<int, IBirExpression>> KotlinDefaultsByDeclarationId = new(StringComparer.Ordinal);
 }
