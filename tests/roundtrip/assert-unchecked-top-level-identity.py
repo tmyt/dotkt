@@ -26,6 +26,9 @@ assert external["declarationId"] != source["read"]["declarationId"]
 for caller, selected in (("local", source["read"]), ("referenced", external)):
     declaration = next(node for node in objects(source[caller]["body"]) if node.get("k") == "var")
     assert declaration["init"]["declarationId"] == selected["declarationId"], declaration
+    if caller == "referenced":
+        owner = declaration["init"]["ownerType"]
+        assert owner["kotlinAssembly"] == "RoundtripProducer" and owner["name"] == producer["fileClass"], owner
     lowered = next(node for node in objects(physical[caller]["body"]) if node.get("k") == "var")
     assert lowered["type"].get("name") in ("object", "System.Object"), lowered
     calls = [node for node in objects(lowered["init"])

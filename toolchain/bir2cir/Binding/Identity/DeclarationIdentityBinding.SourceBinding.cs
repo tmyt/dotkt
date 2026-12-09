@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class DeclarationIdentityBinding
 {
-    internal static void ValidateImportedInstanceSelections(BirGraphValue root, string path)
+    internal static void ValidateImportedCallSelections(BirGraphValue root, string path)
     {
         Action<BirGraphValue> visit = null;
         visit = Visit;
@@ -14,14 +14,28 @@ static partial class DeclarationIdentityBinding
             // Inspect input before lowering can create physical calls that do not
             // correspond to a Kotlin frontend selection. Neither spelling nor the
             // projected receiver type can stand in for that selection.
-            if (node is BirCallInstance call
-                && call.OwnerType.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner
-                && !call.Prop.HasValue && !call.PropertyAccessor.HasValue
-                && !call.ClrAwaitBridge.HasValue && !call.AnySlot.HasValue
-                && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
-                && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue))
-                throw new InvalidOperationException($"bir2cir: {path}: imported Kotlin instance call '{owner.Name}.{call.Method.OrDefault()}' has no selected declaration");
+            switch (node)
+            {
+                case BirCallStatic call when !call.Prop.HasValue && !call.PropertyAccessor.HasValue
+                    && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                    && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                    && !call.LocalMethodDefinitionSlot.HasValue:
+                    if ((call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault()) is TypeNode.Fqn staticOwner
+                        && staticOwner.DeclarationAssembly != null)
+                        MissingSelection(staticOwner, call.Method.OrDefault());
+                    break;
+                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner
+                    && !call.Prop.HasValue && !call.PropertyAccessor.HasValue
+                    && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                    && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                    && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue):
+                    MissingSelection(owner, call.Method.OrDefault());
+                    break;
+            }
             node.VisitChildren(visit);
+
+            void MissingSelection(TypeNode.Fqn owner, string method) => throw new InvalidOperationException(
+                $"bir2cir: {path}: imported call '{owner.Name}.{method}' has no selected declaration");
         }
     }
 

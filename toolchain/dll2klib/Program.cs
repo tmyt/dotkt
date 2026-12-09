@@ -5139,7 +5139,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ApplySourceFunctionPriority(function, kotlinFlags, names);
             }
             ApplyPInvokeProjection(method, function, names);
-            function.FunctionAnnotation.Add(ClrExternalAnnotation(names, handle));
+            function.FunctionAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (declarationIdentity is { } identity)
                 function.FunctionAnnotation.Add(
                     KotlinDeclarationIdentityAnnotation(names, identity.Id, ""));

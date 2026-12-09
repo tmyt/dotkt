@@ -43,12 +43,20 @@ static partial class DeclarationIdentityBinding
         var root = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { method } };
         var imported = new BirCallInstance { Method = "unrelatedLabel", OwnerType = new TypeNode.Fqn("Producer") { KotlinAssembly = "ProducerLibrary" },
             Overrides = new[] { new BirOverride { DeclarationId = "ordinary" } } };
-        ValidateImportedInstanceSelections(imported, "test");
+        ValidateImportedCallSelections(imported, "test");
         imported.Overrides.Value[0].DeclarationId = default;
-        var rejected = false;
-        try { ValidateImportedInstanceSelections(imported, "test"); }
-        catch (InvalidOperationException) { rejected = true; }
-        Require(rejected, "an unkeyed override cannot replace the selected Kotlin declaration");
+        bool MissingSelectionRejected(BirGraphValue input)
+        {
+            try { ValidateImportedCallSelections(input, "test"); }
+            catch (InvalidOperationException) { return true; }
+            return false;
+        }
+        Require(MissingSelectionRejected(imported), "an unkeyed override cannot replace the selected Kotlin declaration");
+        var importedStatic = new BirCallStatic { Method = "unrelatedLabel",
+            OwnerType = new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }, NativeMethodKey = "selected" };
+        ValidateImportedCallSelections(importedStatic, "test");
+        importedStatic.NativeMethodKey = default;
+        Require(MissingSelectionRejected(importedStatic), "a scoped static method still needs an exact declaration");
         var methods = root.Methods.Value;
         var body = method.Body.Value;
         BindReferenced(root, refs, new HashSet<string>(), deferUnknown: true);

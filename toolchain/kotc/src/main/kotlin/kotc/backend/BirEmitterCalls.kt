@@ -2310,9 +2310,8 @@ internal fun BirEmitter.clrFlagsOperation(callee: org.jetbrains.kotlin.ir.declar
  *  `decl` is the callee function (or, for a top-level
  *  extension property accessor, the property itself — its file class holds the static accessor). */
 internal fun BirEmitter.calleeOwnerType(decl: org.jetbrains.kotlin.ir.declarations.IrDeclaration): TypeNode? {
-	val owner = (decl as? org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer)?.let { clrExternalOwner(it) }
-		?: if (decl.parent is IrFile) fileClassOf(decl) else null
-	return owner?.let { TypeNode.Fqn(it) }
+	return (decl as? org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer)?.let(::clrExternalOwnerType)
+		?: if (decl.parent is IrFile) TypeNode.Fqn(fileClassOf(decl)) else null
 }
 
 /** Method type arguments resolved by the frontend at this call site. */
