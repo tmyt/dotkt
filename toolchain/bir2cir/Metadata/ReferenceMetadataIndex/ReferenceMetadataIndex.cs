@@ -1278,9 +1278,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out string[] parameterNames)
     {
         parameterNames = null;
-        if (owner == null || nativeKey == null) return null;
-        var declaring = ClrMemberResolution.ResolveOwnerType(owner, this);
-        if (declaring == null) return null;
+        if (nativeKey == null) return null;
+        if (owner?.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Omitted native method argument has no selected declaring assembly for '{owner?.Name}.{method}'");
+        var declaring = ResolveSelectedType(owner);
         var declaration = ClrDeclarationMatching.MethodForNativeKey(this, declaring, method, methodArity, !isStatic, nativeKey);
         parameterNames = declaration.GetParameters()
             .Select(parameter => string.IsNullOrEmpty(parameter.Name) ? $"arg{parameter.Position}" : parameter.Name)
