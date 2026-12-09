@@ -25,8 +25,10 @@ static partial class SuspendColdLowering
         var methodParameter = new BirTypeParameter { Name = "M" };
         var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("Base"), Method = "work", SuspendCall = true,
             Recv = new BirThis(), Virtual = false, Super = true, DeclarationId = "selected-work", Sty = text, Ret = any,
-            Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") } },
-            Sig = new TypeNode[] { any }, CalleeParams = new TypeNode[] { text }, TypeArgs = new TypeNode[] { integer },
+            Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") },
+                new BirDefaultValue { Type = KotlinRuntimeTypeWitness.Type } }, NullableWitnessCount = 1,
+            Sig = new TypeNode[] { any, KotlinRuntimeTypeWitness.Type },
+            CalleeParams = new TypeNode[] { text }, TypeArgs = new TypeNode[] { integer },
             MemberMethodTypeParams = new[] { methodParameter }, _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true };
         var caller = Caller(selected);
         var owner = new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { caller } };
@@ -42,11 +44,13 @@ static partial class SuspendColdLowering
         Require(cold.DeclarationId.Value == "selected-work|cold" && cold.Super.Value && !cold.Virtual.Value
             && cold.ClrOwnerResolved.Value && cold._exactExistentialBridgeOwnerCall.Value,
             "selected declaration/nonvirtual exact bridge dispatch was not carried to its cold call");
-        Require(cold.Sig.Value.Length == 2 && cold.Sig.Value[0] == text && cold.CalleeParams.Value[0] == text
+        TypeNode[] coldSignature = [text, KotlinRuntimeTypeWitness.Type, ContAnyTn];
+        Require(cold.Args.Value.Length == coldSignature.Length
+            && cold.Sig.Value.SequenceEqual(coldSignature) && cold.CalleeParams.Value.SequenceEqual(coldSignature)
             && !ReferenceEquals(cold.Sig.Value, cold.CalleeParams.Value)
             && cold.MemberMethodTypeParams.Value[0].Name.Value == "M"
             && !ReferenceEquals(cold.MemberMethodTypeParams.Value[0], methodParameter),
-            "selected physical signature/frame snapshot lost completion or independent metadata");
+            "selected physical signature/frame snapshot lost witness, completion or independent metadata");
         var machine = (BirClassDefinition)output.Types.Single();
         Require(machine.Fields.Value.Single(field => field.Name.Value == "__aw$1").Type.Value == text,
             "awaited instantiated result type changed");

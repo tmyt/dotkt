@@ -734,26 +734,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
         // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
         // validator for this physical call shape.
-        var semanticMatches = binding.DeclarationSemanticParams?.Length == callSignature.Count
-            && binding.DeclarationSemanticParams.Select((type, index) =>
-                SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall);
-        // The source descriptor and this call's selected-declaration signature can
-        // sit on opposite sides of frame materialization. Project the preserved
-        // descriptor through its producer-owned frame, including function value
-        // slots; never make different variable indices into matching wildcards.
-        if (!semanticMatches && binding.DeclarationSemanticParams?.Length == callSignature.Count)
-            semanticMatches = MaterializedDeclarationDescribesCall(binding, callSignature);
         // Generated cold entries retain each parameter's trusted type carrier, including suspend
         // function shapes whose CLR value slot is object. Validate those authored facts too;
         // do not treat object as a wildcard for a function or search a sibling overload.
         // A call can already project its scalar slots while retaining function carriers.
         // Validate each position against that exact MethodDef's physical or semantic slot.
-        var parameterCarriersMatch = binding.KotlinParameterTypes?.Length == callSignature.Count
+        bool ParameterCarriersMatch() => binding.KotlinParameterTypes?.Length == callSignature.Count
             && binding.KotlinParameterTypes.Select((type, index) =>
                 SemanticDeclarationDescribesCall(type, callSignature[index])
                 || selectedSignature[index] != null && SelectedSlotMatches(index))
                 .All(matchesCall => matchesCall);
-        var signatureMatches = !requiresParameterValidation || semanticMatches || physicalMatches || parameterCarriersMatch;
+        // The source descriptor and this call's selected-declaration signature can
+        // sit on opposite sides of frame materialization. Project the preserved
+        // descriptor only when no exact physical or retained carrier proof applies.
+        bool SemanticMatches() => binding.DeclarationSemanticParams?.Length == callSignature.Count
+            && (binding.DeclarationSemanticParams.Select((type, index) =>
+                    SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall)
+                || MaterializedDeclarationDescribesCall(binding, callSignature));
+        var signatureMatches = !requiresParameterValidation || physicalMatches || ParameterCarriersMatch() || SemanticMatches();
         if (selectedSignature.Any(type => type == null) || !signatureMatches)
         {
             var semanticText = binding.DeclarationSemanticParams == null ? "absent"
@@ -3433,48 +3431,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         return true;
     }
-
-    // Recover the physical CLR signature hidden behind the restored existential surface. dll2klib correctly
-    // presents `G<*>` to the frontend, but calls in CIR must use the referenced DLL's actual existential slots.
-    // Require a unique declaration by staticness/name/generic-arity/parameter-count and require that at least one
-    // signature position names a provenance-verified existential owner.
-    public bool TryExistentialAbiMember(string ownerToken, string memberName, bool isStatic, int methodArity,
-        int paramCount, out TypeNode[] parameters, out TypeNode result)
-    {
-        parameters = null;
-        result = null;
-        if (ownerToken == null || memberName == null
-            || !TryMembersByBirOwner(ownerToken, out var members)) return false;
-        var candidates = members.Where(m => m.IsStatic == isStatic && m.Name == memberName
-            && m.MethodArity == methodArity && m.ParamCount == paramCount
-            && m.ParamTypeNodes != null && m.ReturnTypeNode != null).ToList();
-        if (candidates.Count != 1) return false;
-        var match = candidates[0];
-        if (!ContainsExistential(match.ReturnTypeNode)
-            && !match.ParamTypeNodes.Any(ContainsExistential)) return false;
-        parameters = match.ParamTypeNodes;
-        // This is a declaration ABI, so retain its owner/method generic frame. ReturnType is the best-effort static
-        // projection and deliberately drops generic arguments; using it here turns e.g. List<T> into a raw List.
-        result = match.ReturnTypeNode;
-        return true;
-    }
-
-    bool ContainsExistential(TypeNode type) => type switch
-    {
-        TypeNode.Star or TypeNode.Projection => true,
-        TypeNode.Fqn f => IsExistentialPhysicalOwner(f.Name)
-            || (f.Args?.Any(ContainsExistential) ?? false),
-        TypeNode.Nullable n => ContainsExistential(n.Of),
-        TypeNode.Oblivious o => ContainsExistential(o.Of),
-        TypeNode.Array a => ContainsExistential(a.Elem),
-        TypeNode.ByRef b => ContainsExistential(b.Of),
-        TypeNode.Ptr p => ContainsExistential(p.Of),
-        TypeNode.Mod m => ContainsExistential(m.M) || ContainsExistential(m.Of),
-        TypeNode.Fn fn => ContainsExistential(fn.Ret) || fn.Params.Any(ContainsExistential)
-            || (fn.Recv != null && ContainsExistential(fn.Recv))
-            || (fn.Ctx?.Any(ContainsExistential) ?? false),
-        _ => false,
-    };
 
     // The @ClrProperty accessor binding for owner.member: its READ/WRITE access flags + the .NET property name. Routes the
     // call EXPLICITLY to clrPropGet/clrPropSet (no get_/set_ string-prefix sniff). Overload-disambiguated by arg count.

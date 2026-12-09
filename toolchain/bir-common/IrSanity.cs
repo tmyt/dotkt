@@ -194,13 +194,9 @@ public static partial class IrSanity
     // type synthesized by bir2cir is not reached; measured over the calibration corpus that set is empty (every
     // sty/ret pair in it is inside a top-level declaration), but it is a hole, not a proof.
     //
-    // The whole corpus above is green under this — after the FOUR genuine violations calibration found, all fixed in
-    // the same change (ContinuationErasure, NullableGenericErasure, ReferenceExistentialAbiBinding,
-    // ConstructedMemberReturnSubstitution). Those four discharge §2.7 through `NodeType.DropStampIfStale`, which asks
-    // `StampAgrees` itself, so this check cannot fire on them by construction — DELIBERATELY: a pass that complies is
-    // the outcome, and the purpose of a chokepoint is the pass that has not been written yet. The cost of that choice
-    // is that weakening this relation silently weakens those four repairs too, which is the reason it lives here,
-    // stated once, rather than as a checker plus four restatements.
+    // Result rewrites that use `NodeType.DropStampIfStale` discharge §2.7 through
+    // `StampAgrees` itself. The chokepoint catches other writers that leave a
+    // stale stamp; weakening this relation also weakens those repairs.
 
     // The canonical token for a named type, collapsing the kotlin.* / CLR-shorthand / System.* spellings of one CLR
     // type (equivalence (b)). The alphabet is bir2cir's `BirTypeLowering.KotlinAllToClr` and ilemit's
