@@ -26,7 +26,7 @@ static partial class KotlinOverrideSlotBridge
         // The selected default body and the slot the bridge implements are different declarations.
         MemberRefNode ImportedBody(ReferencedMethodImpl slot, TypeNode[] arguments) =>
             ClrMemberReferences.MemberRefOf(context.References,context.LocalNames,slot.SourceDeclaration,
-                MemberRefNode.Kinds.Method,slot.SourceDeclaration.DeclaringType,arguments,exactSignature:true);
+                MemberRefNode.Kinds.Method,slot.SourceDeclaration.DeclaringType,arguments);
 
         void RepairMethod(BirInheritedDefaultMethod fact)
         {
@@ -170,7 +170,7 @@ static partial class KotlinOverrideSlotBridge
                                 if (slot == null || refs.DeclaredNativeSlotBody(provider,new(slotOwner,slot))
                                     is not { Method: { IsPublic: false, IsAbstract: false } body }) continue;
                                 var signature = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,slot,
-                                    MemberRefNode.Kinds.Method,edgeDefinition,slotArgs,exactSignature:true);
+                                    MemberRefNode.Kinds.Method,edgeDefinition,slotArgs);
                                 if (HasFinalSourceCollision(definition,declaration,slot.Name,arity,
                                     signature.ParameterTypes.Select(type=>SupertypeGraph.SubstOwnerTvs(type,slotArgs)).ToArray(),
                                     SupertypeGraph.SubstOwnerTvs(signature.ReturnType,slotArgs),context,includeNonVirtual:false))
@@ -182,7 +182,7 @@ static partial class KotlinOverrideSlotBridge
                     }
                     var arguments = spec.Args ?? [];
                     var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,method,MemberRefNode.Kinds.Method,
-                        native,arguments,exactSignature:true);
+                        native,arguments);
                     var slotParameters = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,arguments)).ToArray();
                     var slotReturn = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,arguments);
                     var exactDescriptor = SourceImplDescriptor(spec,method.Name,arity,slotParameters,slotReturn,null,false);
@@ -220,7 +220,7 @@ static partial class KotlinOverrideSlotBridge
                     if (selectedMethod == null) continue;
                     var arguments = spec.Args ?? [];
                     var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,selectedMethod,MemberRefNode.Kinds.Method,
-                        selectedMethod.DeclaringType,arguments,exactSignature:true);
+                        selectedMethod.DeclaringType,arguments);
                     var parameterTypes = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,arguments)).ToArray();
                     var returnType = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,arguments);
                     var callOwner = (TypeNode.Fqn)exact.DeclaringType;

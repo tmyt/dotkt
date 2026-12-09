@@ -78,6 +78,7 @@ sealed partial class Emitter
 
     // Link an emitted method with its stated owner application. The return
     // type is substituted into that application for operand emission.
+    // member-lookup-residual: explicit CLR local accessor linkage only, pending exact operand slots.
     MethodInfo LinkLocalMethod(DotKt.Bir.TypeNode owner, string name, out Type retType,
         DotKt.Bir.TypeNode[] sig = null, int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
     {
@@ -90,9 +91,11 @@ sealed partial class Emitter
         // constructed frame (`Owner<string>.set(string)`). Link that exact descriptor after substituting the owner's
         // arguments. This is token construction, not overload resolution: owner, name, arity, and parameter vector
         // are all CIR facts, and a non-unique match is refused.
+        // member-lookup-residual: constructed CLR local accessor linkage.
         var mb = constructed != null
             ? FindDeclaredMethodOnConstructedOwner(open, constructed, name, sig, methodArity, declarationReturn)
             : null;
+        // member-lookup-residual: open CLR local accessor linkage.
         mb ??= FindMethod(open, name, sig, methodArity, declarationReturn);
         if (constructed == null)
         {
@@ -131,6 +134,7 @@ sealed partial class Emitter
         catch (ArgumentException) { return AnchorInheritedOnBase(constructed, mb, out retType) ?? mb; }
     }
 
+    // member-lookup-residual: CLR local accessor link on a constructed owner only.
     MethodInfo FindDeclaredMethodOnConstructedOwner(string open, Type constructed, string name,
         DotKt.Bir.TypeNode[] sig, int methodArity, DotKt.Bir.TypeNode declarationReturn)
     {
@@ -557,23 +561,28 @@ sealed partial class Emitter
         _ => "object",
     };
 
-    string DefinitionSigCanon(DotKt.Bir.TypeNode t) => t switch
+    string DefinitionSigCanon(DotKt.Bir.TypeNode t) => DefinitionSigCanon(t, SignatureTypeDefinition);
+
+    string DefinitionSigCanon(DotKt.Bir.TypeNode t, Func<DotKt.Bir.TypeNode.Fqn, Type> resolve)
     {
-        DotKt.Bir.TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + DefinitionSigCanon(m.M) + ":" + DefinitionSigCanon(m.Of),
-        DotKt.Bir.TypeNode.Fqn f => NominalDefinitionSignature(
-            SignatureTypeDefinition(f), f.Args),
-        DotKt.Bir.TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
-        DotKt.Bir.TypeNode.Fn fn => DelegateDefinitionSignature(fn),
-        DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, DefinitionSigCanon),
-        DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + DefinitionSigCanon(pointer.Of),
-        DotKt.Bir.TypeNode.Nullable n => IsSignatureValueType(n.Of)
-            ? NominalDefinitionSignature(Bcl("System.Nullable`1"), [n.Of])
-            : DefinitionSigCanon(n.Of),
-        DotKt.Bir.TypeNode.Oblivious o => DefinitionSigCanon(o.Of),
-        DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + DefinitionSigCanon(a.Elem),
-        DotKt.Bir.TypeNode.ByRef b => "byref:" + DefinitionSigCanon(b.Of),
-        _ => "object",
-    };
+        string Canon(DotKt.Bir.TypeNode node) => node switch
+        {
+            DotKt.Bir.TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + Canon(m.M) + ":" + Canon(m.Of),
+            DotKt.Bir.TypeNode.Fqn f => NominalDefinitionSignature(resolve(f), f.Args, Canon),
+            DotKt.Bir.TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
+            DotKt.Bir.TypeNode.Fn fn => DelegateDefinitionSignature(fn, Canon),
+            DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, Canon),
+            DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + Canon(pointer.Of),
+            DotKt.Bir.TypeNode.Nullable n => (n.Of is DotKt.Bir.TypeNode.Fqn named ? IsValueType(resolve(named)) : IsSignatureValueType(n.Of))
+                ? NominalDefinitionSignature(Bcl("System.Nullable`1"), [n.Of], Canon)
+                : Canon(n.Of),
+            DotKt.Bir.TypeNode.Oblivious o => Canon(o.Of),
+            DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + Canon(a.Elem),
+            DotKt.Bir.TypeNode.ByRef b => "byref:" + Canon(b.Of),
+            _ => "object",
+        };
+        return Canon(t);
+    }
 
     // Resolve only the nominal leaves, by the same TypeDef mapping used to
     // emit the signature. Open variables belong to the encoded frame, not a
@@ -582,20 +591,20 @@ sealed partial class Emitter
         type.Assembly != null || type.Args == null ? MapType(type with { Args = null })
             : GenericDefinition(type.Name, type.Args.Length);
 
-    string NominalDefinitionSignature(Type definition, DotKt.Bir.TypeNode[] arguments)
+    static string NominalDefinitionSignature(Type definition, DotKt.Bir.TypeNode[] arguments, Func<DotKt.Bir.TypeNode, string> encode)
     {
         static string Part(string value) => $"{value.Length}:{value}";
         var identity = "def:" + Part(definition.Assembly.FullName) + Part(definition.FullName);
         return arguments is { Length: > 0 }
-            ? identity + "[" + string.Join(",", arguments.Select(DefinitionSigCanon)) + "]" : identity;
+            ? identity + "[" + string.Join(",", arguments.Select(encode)) + "]" : identity;
     }
 
-    string DelegateDefinitionSignature(DotKt.Bir.TypeNode.Fn function)
+    string DelegateDefinitionSignature(DotKt.Bir.TypeNode.Fn function, Func<DotKt.Bir.TypeNode, string> encode)
     {
         var family = function.Clr ?? throw new NotSupportedException("CIR function type is missing its CLR delegate family");
         var arguments = function.DelegateParams;
         if (family is "System.Func" or "DotKt.Runtime.CompilerServices.KFunc") arguments = arguments.Append(function.Ret).ToArray();
-        return NominalDefinitionSignature(DelegateDefinition(family, arguments.Length), arguments);
+        return NominalDefinitionSignature(DelegateDefinition(family, arguments.Length), arguments, encode);
     }
 
     static string FunctionPointerKey(DotKt.Bir.TypeNode.FnPtr signature, Func<DotKt.Bir.TypeNode, string> encode) =>
@@ -640,6 +649,7 @@ sealed partial class Emitter
         _ => t,
     };
 
+    // member-lookup-residual: CLR local accessor link on an open owner only.
     MethodInfo FindMethod(string typeName, string name, DotKt.Bir.TypeNode[] sig = null, int methodArity = 0,
         DotKt.Bir.TypeNode declarationReturn = null)
     {
@@ -675,22 +685,6 @@ sealed partial class Emitter
             if (im != null) return im;
         }
         throw new NotSupportedException($"ilemit: no local declaration for {typeName}.{name}; an external target requires its own resolved memberRef");
-    }
-
-    // Resolve an owner-less static call/delegate target ONLY through its producer-carried file-class identity.
-    // A missing/misspelled hint is a malformed CIR contract: never fall back to a module-wide first name match,
-    // which can silently bind a same-simple-name top-level function from another file/package (#204).
-    MethodInfo FindCalleeOwnedStatic(DotKt.Bir.TypeNode ownerNode, string kind, string name, DotKt.Bir.TypeNode[] sig = null,
-        int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
-    {
-        if (ownerNode == null || SlotName(ownerNode) is not string owner || owner.Length == 0)
-            throw new NotSupportedException($"{kind} target '{name}' is missing required calleeOwner");
-        // `calleeOwner` is a CIR TypeSpec, not just a declaration name. Preserve a carried construction such as
-        // `Owner<!0>` when a lifted local function has been restored to its nearest CLR type. Collapsing through
-        // SlotName/FindMethod resolves the member on the open `Owner`1` definition; the later generic-static fallback
-        // then canonicalizes it to `Owner<object>`, losing the caller's enclosing T and producing invalid IL.
-        // The local linker anchors the MethodBuilder directly on the exact owner construction.
-        return LinkLocalMethod(ownerNode, name, out _, sig, methodArity, declarationReturn);
     }
 
     bool MatchesDeclarationReturn(TypeInfo owner, MethodBuilder method, DotKt.Bir.TypeNode declarationReturn) =>

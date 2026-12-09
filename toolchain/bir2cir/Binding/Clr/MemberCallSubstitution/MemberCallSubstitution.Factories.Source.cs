@@ -126,8 +126,7 @@ static partial class MemberCallSubstitution
             var type = signature[index];
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
             if (type is not TypeNode.Fqn { Name: SharedSyntheticSynthesis.CharSeq or "kotlin.CharSequence" }) continue;
-            arguments[index] = new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.LibraryKt"), Method = "toString",
-                Sig = new TypeNode[] { new TypeNode.Fqn("object") }, Args = new[] { arguments[index] } };
+            arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
             signature[index] = new TypeNode.Fqn("kotlin.String");
         }
     }

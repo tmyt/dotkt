@@ -424,11 +424,43 @@ static partial class ForeignStarProjectionBinding
     static BirExpressionStatement SourceStatement(IBirExpression value) => new() { Expr = Expr(value) };
     static BirValueBlock SourceBlock(IEnumerable<IBirStatement> statements, IBirExpression result)
         => new() { Stmts = statements.ToArray(), Result = Expr(result) };
-    static BirCallStatic SourceCall(string method, IReadOnlyList<TypeNode> signature, TypeNode result,
-        params IBirExpression[] arguments) => new() {
-            Owner = new TypeNode.Fqn(RuntimeOwner), Method = method,
-            Sig = signature.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(result), Args = arguments,
-        };
+    internal static BirCallStatic SourceCall(string method, IReadOnlyList<TypeNode> signature, TypeNode result,
+        params IBirExpression[] arguments)
+    {
+        // The reference twin declares Kotlin reflection aliases; the shipped
+        // helper uses their BCL counterparts. Keep the source expression type
+        // independent of those two declaration signatures.
+        var returnsVoid = result is TypeNode.Fqn { Name: "kotlin.Unit" or "System.Void" or "void" };
+        var bodyResult = returnsVoid ? new TypeNode.Fqn("void") : result;
+        var sourceSignature = signature.Select(BirGraphValue.CopyType).ToArray();
+        return LocalRuntimeStaticCalls.KotlinCall(RuntimeOwner, method,
+            new TypeNode.Fn(false, ReflectionHelperSlot(bodyResult, reference: true),
+                sourceSignature.Select(type => ReflectionHelperSlot(type, reference: true)).ToArray()),
+            ReflectionHelperSlot(bodyResult, reference: false),
+            sourceSignature.Select(type => ReflectionHelperSlot(type, reference: false)).ToArray(), arguments)
+                with { Sig = sourceSignature, Ret = BirGraphValue.CopyType(result) };
+    }
+
+    static TypeNode ReflectionHelperSlot(TypeNode type, bool reference) => type switch {
+        TypeNode.Nullable n => ReflectionHelperSlot(n.Of, reference),
+        TypeNode.Array a => a with { Elem = ReflectionHelperSlot(a.Elem, reference) },
+        // This result is a TypeDef of the helper's own stdlib, not a Kotlin
+        // source-scoped reference in the shipped CLR signature.
+        TypeNode.Fqn { Name: InvocationOutcome } => new TypeNode.Fqn(InvocationOutcome) {
+            ProducerRelative = reference ? null : true,
+        },
+        TypeNode.Fqn f when reference && f.Args == null => f.Name switch {
+            "System.Type" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType"),
+            "System.Reflection.MethodInfo" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionMethod"),
+            "System.Reflection.FieldInfo" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionField"),
+            "System.Reflection.ConstructorInfo" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionConstructor"),
+            "System.Int32" or "int" => Int,
+            "System.Boolean" or "bool" => Bool,
+            "System.Object" or "object" => Any,
+            _ => f,
+        },
+        _ => reference ? type : BirTypeLowering.CanonicalExpressionResult(type),
+    };
 
     static IBirExpression SourceDelegateResult(IBirExpression value, TypeNode semanticResult, TypeNode.Fn target,
         HashSet<BirClosureDefinition> synthesized)

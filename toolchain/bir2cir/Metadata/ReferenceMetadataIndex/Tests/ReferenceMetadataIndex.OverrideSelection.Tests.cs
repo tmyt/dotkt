@@ -22,8 +22,7 @@ sealed partial class ReferenceMetadataIndex
         index._ownerAlias.Add(fieldOwner.FullName, "System.Object");
         // KeyedCollection<TKey,TItem> uses its second slot for Collection<TItem>.
         var method = ClrMemberReferences.MemberRefOf(index, null, methodOwner.GetMethod("get_Item"),
-            MemberRefNode.Kinds.Method, receiver, [new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32")],
-            exactSignature: true);
+            MemberRefNode.Kinds.Method, receiver, [new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32")]);
         var field = ClrMemberReferences.FieldRefOf(index, null, fieldOwner.GetField("MinValue"), fieldOwner, null);
         if (method.Assembly != collection.Assembly.GetName().Name || method.DeclaringType is not TypeNode.Fqn {
                 Name: "System.Collections.ObjectModel.Collection`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }

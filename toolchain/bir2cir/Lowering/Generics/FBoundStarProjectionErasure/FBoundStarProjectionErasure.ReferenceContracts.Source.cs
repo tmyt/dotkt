@@ -37,6 +37,7 @@ static partial class FBoundStarProjectionErasure
             parameter.RewriteOwnTypeFieldsInPlace((_, _, type) => ReindexSourceReferenceVariables(type, mapping));
         var name = owner.ErasedName + "$ref$" + Convert.ToHexString(Encoding.UTF8.GetBytes(slot.Name.OrDefault()));
         var allocated = context.Demand.AllocateTypeName(name);
+        var invoker = ReferenceInvokerSource(allocated, indices.Length, slot);
         var definition = new BirInterfaceDefinition {
             Name = allocated, Kind = "interface", Generated = true, TypeParams = parameters,
             ManagedReferenceContract = new BirManagedReferenceContract {
@@ -44,7 +45,7 @@ static partial class FBoundStarProjectionErasure
                 Invoke = "$ref$invoke", Slots = indices.ToArray(),
             },
             Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
-            Methods = new[] { slot, ReferenceInvokerSource(allocated, indices.Length, slot) },
+            Methods = new[] { slot, invoker },
             Properties = Array.Empty<BirPropertyDeclaration>(), Attrs = Array.Empty<BirAttribute>(),
         };
         var source = context.Definition(owner);
@@ -56,7 +57,10 @@ static partial class FBoundStarProjectionErasure
         context.Bindings.GetSource(slot);
         var implemented = new TypeNode.Fqn(allocated, indices.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         source.Interfaces = source.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(implemented)).ToArray();
-        return new(implemented, slot, "$ref$invoke") { SlotBinding = context.Bindings.GetCapturedSource(slot) };
+        return new(implemented, slot, invoker.Name.Value) {
+            SlotBinding = context.Bindings.GetCapturedSource(slot),
+            LocalInvoker = RuntimeMethodDefinitions.IdentityOf(invoker),
+        };
     }
 
     // A constraint on the contract's B may be proved by A in the constructing
@@ -152,6 +156,7 @@ static partial class FBoundStarProjectionErasure
                 E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "$receiver" }),
             }),
             Method = slot.Name, Sig = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
             Ret = BirGraphValue.CopyType(slot.Ret.Value), Args = arguments.ToArray(),
             _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true,
         };

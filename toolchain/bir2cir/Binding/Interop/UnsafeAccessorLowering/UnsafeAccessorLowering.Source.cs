@@ -32,7 +32,8 @@ static partial class UnsafeAccessorLowering
     }
 
     sealed record SourceAccessor(string EntryName, string HolderName, TypeNode[] Signature,
-        int OwnerTypeParamCount, int MethodTypeParamCount, string Identity = null);
+        int OwnerTypeParamCount, int MethodTypeParamCount, string Identity = null,
+        MethodDefinitionIdentity LocalDefinition = null);
 
     sealed class SourceAccessContext
     {

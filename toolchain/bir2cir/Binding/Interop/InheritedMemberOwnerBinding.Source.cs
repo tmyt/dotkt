@@ -61,6 +61,50 @@ static partial class InheritedMemberOwnerBinding
         _ => null,
     };
 
+    // Bind surviving abstract obligations before representation projects their
+    // selected override applications. The source and physical applications
+    // may have different argument vectors; neither is a search key for the other.
+    internal static void BindAbstractObligations(IReadOnlyList<BirFileDeclaration> roots)
+    {
+        var owners = new Dictionary<string, (int Arity, BirFunctionDeclaration[] Obligations)>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        foreach (var type in root.Types.OrEmpty())
+            if (SourceShape(type) is { Name: { } name } shape)
+                owners[name] = (shape.TypeParamCount, type.Methods.OrEmpty().Where(method =>
+                    method.FakeOverride.OrDefault() && method.Abstract.OrDefault() &&
+                    method.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue)).ToArray());
+        foreach (var root in roots) Visit(root);
+
+        void Visit(BirGraphValue node)
+        {
+            if (node is null or IBirExecutablePayload) return;
+            if (node is BirCallInstance { DeclarationId.IsPresent: false, MemberRef.IsPresent: false,
+                    LocalMethodDefinition: null, Overrides.HasValue: true } call && !call.Super.OrDefault()
+                && call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } owner
+                && owners.TryGetValue(owner.Name, out var target) && target.Obligations.Length != 0
+                && (owner.Args?.Length ?? 0) == target.Arity)
+            {
+                var args = owner.Args ?? [];
+                var selected = Applications(call.Overrides.Value, args);
+                if (selected.Count != 0)
+                {
+                    var matches = target.Obligations.Where(method =>
+                        selected.SetEquals(Applications(method.Overrides.Value, args))).Take(2).ToArray();
+                    if (matches is [var method])
+                    {
+                        call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(method);
+                        call.Virtual = true;
+                    }
+                }
+            }
+            node.VisitChildren(Visit);
+        }
+
+        static HashSet<(string Id, TypeNode Owner)> Applications(IEnumerable<BirOverride> edges, TypeNode[] arguments)
+            => edges.Where(edge => edge.DeclarationId.HasValue && edge.Owner.HasValue)
+                .Select(edge => (edge.DeclarationId.Value, SubstOwnerTvs(edge.Owner.Value, arguments))).ToHashSet();
+    }
+
     static bool HasSourceMethods(BirGraphValue node) => node switch {
         BirClassDefinition type => type.Methods.HasValue, BirInterfaceDefinition type => type.Methods.HasValue,
         BirEnumDefinition type => type.Methods.HasValue, _ => false,

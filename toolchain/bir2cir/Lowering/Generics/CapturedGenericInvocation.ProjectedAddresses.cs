@@ -161,6 +161,7 @@ static partial class CapturedGenericInvocation
                 Sig = selectedSignature, CalleeRet = nativeResult, Ret = forwardResult } :
             new BirCallStatic { Owner = adapterOwner, Method = lexical.Method.Name, Sig = selectedSignature,
                 CalleeRet = nativeResult, Ret = forwardResult };
+        if (lexical != null) forward.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(lexical.Method);
         var actualArgs = forwarded.Skip(site.Instance ? 1 : 0).ToArray();
         var concreteArgs = Frame(ownerParameters.Length, authored.Length);
         if (access != null)
@@ -170,7 +171,8 @@ static partial class CapturedGenericInvocation
             // the actual receiver, not the object enclosing the Kotlin call.
             var host = (TypeNode.Fqn)(access.OwnerType.OrDefault() ?? access.Owner.Value);
             forward = new BirCallStatic { Owner = host with { Args = adapterOwner.Args },
-                Method = access.Method, Sig = access.Sig, CalleeRet = nativeResult, Ret = forwardResult };
+                Method = access.Method, Sig = access.Sig, CalleeRet = nativeResult, Ret = forwardResult,
+                MemberRef = access.MemberRef, LocalMethodDefinition = access.LocalMethodDefinition };
             actualArgs = site.Instance ? forwarded.ToArray() :
                 new IBirExpression[] { new BirDefaultValue { Type = adapterOwner } }.Concat(actualArgs).ToArray();
         }
@@ -188,6 +190,7 @@ static partial class CapturedGenericInvocation
             TypeParams = consumed ? resultUse.InvokeFrame : [], Ret = ret, Body = body, Attrs = Array.Empty<BirAttribute>(),
             Params = parameters.Select((p,i) => new BirParameter { Name = "p"+i, Type = p }).ToArray(),
         };
+        var contractInvoke = Method(signature, contractResult, true, []);
         generated.Add(new BirInterfaceDefinition {
             Name = contractName, Kind = "interface", Generated = true, Vis = "internal",
             NestedIn = consumed ? resultUse.LexicalOwner : default(OptionalField<string>),
@@ -197,7 +200,7 @@ static partial class CapturedGenericInvocation
                 Variance = !consumed && contractResult is TypeNode.Tv { Scope: "type" } slot && slot.I == i
                     ? "out" : default(OptionalField<string>) }).ToArray(),
             Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
-            Methods = new[]{ Method(signature, contractResult, true, []) }, Attrs = Array.Empty<BirAttribute>(),
+            Methods = new[]{ contractInvoke }, Attrs = Array.Empty<BirAttribute>(),
         });
         var invocation = consumed ? consume((IBirExpression)forward, environment.ToArray()) : (IBirExpression)forward;
         IBirStatement[] body = unit ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(invocation) }, new BirReturn()]
@@ -231,7 +234,8 @@ static partial class CapturedGenericInvocation
                 scalarNulls == null ? Null() : NewArray(Int, scalarNulls.Select(i => (IBirExpression)Number(i))) } };
         var closedResult = consumed ? result : SupertypeGraph.SubstOwnerTvs(contractResult, contractArgs.ToArray());
         var invoke = new BirCallInstance { OwnerType = callerContract, Method = "Invoke", Virtual = true, Recv = Cast(callerContract, create),
-            Sig = signature.ToArray(), Ret = closedResult, CalleeRet = contractResult, Args = operands.ToArray() };
+            Sig = signature.ToArray(), Ret = closedResult, CalleeRet = contractResult, Args = operands.ToArray(),
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(contractInvoke) };
         invoke.SourceClrBoundary = hasIndexedRef;
         if (consumed && resultUse.InvokeArguments is { Length: > 0 } frame) invoke.TypeArgs = frame;
         ForeignStarProjectionBinding.RequireRuntimeFallback();

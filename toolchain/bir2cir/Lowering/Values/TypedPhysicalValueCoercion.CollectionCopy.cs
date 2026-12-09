@@ -6,6 +6,7 @@ static partial class TypedPhysicalValueCoercion
 {
     static readonly TypeNode.Fqn RawEnumerable = new("System.Collections.IEnumerable");
     static readonly TypeNode.Fqn RawEnumerator = new("System.Collections.IEnumerator");
+    const string CollectionCopyRuntime = "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt";
 
     sealed partial class Index
     {
@@ -27,15 +28,9 @@ static partial class TypedPhysicalValueCoercion
             // payload independent of ordinary T; foreign cursors stay typed.
             var temporary = ArrayNames.Next("$collectionCopy$");
             BirLocal Read() => new() { Name = temporary, Sty = RawEnumerable };
-            var runtimeOwner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt");
-            const string methodName = "collectionCopySource";
-            var prepared = new BirCallStatic { Owner = runtimeOwner, Method = methodName,
-                Sig = new[] { Object, Object }, Ret = Object,
-                Args = new IBirExpression[] { Read(), new BirClassReference { Type = target } } };
-            if (!LocalCollectionCopyRuntime)
-                prepared.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method",
-                    DeclaringType = runtimeOwner, Name = methodName, GenericArity = 0, CallingConvention = "static",
-                    ParameterTypes = new[] { Object, Object }, ReturnType = Object };
+            var prepared = LocalRuntimeStaticCalls.Call(CollectionCopyRuntime, "collectionCopySource", Object,
+                [Object, Object], References?.OwnsStdlibRuntimeDeclaration(CollectionCopyRuntime) != true,
+                Read(), new BirClassReference { Type = target });
             var converted = new BirGenericStatic { Type = new TypeNode.Fqn(owner), Method = "Cast", TypeArgs = target.Args,
                 MemberRef = collectionElementView,
                 Args = new IBirExpression[] { new BirCast { Type = RawEnumerable, E = prepared } }, Ret = target };

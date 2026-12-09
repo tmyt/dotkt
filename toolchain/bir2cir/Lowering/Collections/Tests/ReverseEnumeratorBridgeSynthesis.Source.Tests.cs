@@ -85,11 +85,14 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var iteratorCall = (BirCallInstance)construction.Args.Value.Single();
         Need(construction.LocalCtorIndex.Value == 0 && construction.Type.Value == Constructed(AdapterName, ownerU)
             && construction.ArgTypes.Value.Single() == carrier && iteratorCall.Method.Value == "physicalIterator"
+            && iteratorCall.LocalMethodDefinition != null
+            && ReferenceEquals(iteratorCall.LocalMethodDefinition, selectedIterator.LocalMethodDefinition)
             && iteratorCall.Ret.Value == carrier && iteratorCall.OwnerType.Value is TypeNode.Fqn { Args.Length: 2 },
             "iterator's unrelated first generic argument replaced its selected element or declared physical call return");
         var rawCall = (BirCallInstance)((BirReturn)raw.Body.Value.Single()).Value.Value;
         Need(rawCall.OwnerType.Value == new TypeNode.Fqn("Bag", new TypeNode[] { ownerT, ownerU })
             && rawCall.Method.Value == AliasGetEnumeratorName
+            && generic.LocalMethodDefinition != null && ReferenceEquals(rawCall.LocalMethodDefinition, generic.LocalMethodDefinition)
             && ((BirCallInstance)((BirNew)((BirReturn)fromDefault.Methods.Value[0].Body.Value.Single()).Value.Value).Args.Value.Single())
                 .OwnerType.Value == Constructed("IteratorDefault", text),
             "complete captured+own self frame or exact selected default-provider owner was lost");
@@ -113,11 +116,13 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var branch = ((BirIf)adapter.Methods.Value[0].Body.Value[0]).Branches.Value.Single();
         Need(branch.Cond.Value is BirCallInstance hasNext && hasNext.Method.Value == "physicalHasNext"
             && hasNext.OwnerType.Value == carrier
+            && hasNext.LocalMethodDefinition != null && ReferenceEquals(hasNext.LocalMethodDefinition, localCarrier.Methods.Value[0].LocalMethodDefinition)
             && branch.Body.Value[0] is BirSetField { Value.Value: BirCallStatic { Method.Value: "kotlinFunctionObject",
                 Args.Value: [BirCallInstance next] } } && next.Method.Value == "physicalNext"
-            && next.OwnerType.Value == carrier && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent,
+            && next.OwnerType.Value == carrier && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent
+            && next.LocalMethodDefinition != null && ReferenceEquals(next.LocalMethodDefinition, localCarrier.Methods.Value[1].LocalMethodDefinition),
             "iterator protocol bypassed its selected physical slot/result or bound MemberRef before the genuine binder");
-        var independent = AdapterSource("IndependentAdapter", protocol.Value);
+        var independent = AdapterSource("IndependentAdapter", protocol.Value, externalFunctionRuntime: true);
         Need(!ReferenceEquals(independent, adapter) && !ReferenceEquals(independent.Fields.Value[0], adapter.Fields.Value[0])
             && !roots.SelectMany(root => root.Types.OrEmpty()).Any(type => ReferenceEquals(type, independent)),
             "AdapterSource reused an attached declaration/template instead of returning fresh unattached output");
@@ -149,6 +154,24 @@ static partial class ReverseEnumeratorBridgeSynthesis
         Need(ReserveSlots(definitions["AbstractBag"], definitions, refs, declarations) == null
             && ReserveSlots(definitions["AmbiguousBag"], definitions, refs, declarations) == null,
             "abstract suppression or unrelated-default ambiguity diverged from early slot reservation");
+        var genericDefault = Iterator("genericIterator", ownerT);
+        var genericOwner = new BirInterfaceDefinition { Kind = "interface", Name = "GenericIteratorDefault",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { genericDefault } };
+        var cursorType = Constructed(KotlinIterator, text);
+        var selectedFace = Constructed(genericOwner.Name.Value, cursorType);
+        var repeated = NoProvider("RepeatedBag", Constructed(genericOwner.Name.Value, text), selectedFace);
+        repeated.Interfaces = repeated.Interfaces.OrEmpty().Append(new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity)).ToArray();
+        var repeatedRoot = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { genericOwner, repeated } };
+        var repeatedSlots = new Dictionary<string, SlotReservation>();
+        var repeatedGraph = SupertypeGraph.CollectSource(new[] { repeatedRoot });
+        Need(ReserveSlots(repeatedGraph["RepeatedBag"], repeatedGraph, refs,
+            repeatedRoot.Types.Value.ToDictionary(type => type.Name.Value), repeatedSlots)?.Element == text,
+            "a second construction displaced the iteration provider");
+        ApplyAll(new[] { repeatedRoot }, refs, (_, _, _) => {}, (_, _) => {}, protocol, repeatedSlots);
+        var selectedCall = (BirCallInstance)((BirNew)((BirReturn)repeated.Methods.Value[0].Body.Value.Single()).Value.Value).Args.Value.Single();
+        Need(selectedCall.OwnerType.Value == selectedFace
+            && ReferenceEquals(selectedCall.LocalMethodDefinition, genericDefault.LocalMethodDefinition),
+            "physical completion chose a different application of the selected declaring interface");
         var bottomMethod = Iterator("never", new TypeNode.Fqn("kotlin.Nothing"));
         var mixed = NoProvider("Mixed", Constructed(IEnumerableT, integer), Constructed("kotlin.collections.Iterable", text));
         mixed.Methods = new[] { bottomMethod };
@@ -158,10 +181,16 @@ static partial class ReverseEnumeratorBridgeSynthesis
         Need(ReserveSlots(SupertypeGraph.CollectSource(bottomRoots)["Mixed"], SupertypeGraph.CollectSource(bottomRoots),
             refs, bottomRoot.Types.Value.ToDictionary(t => t.Name.Value), slots)?.Element == text,
             "bottom override reserved the delegated native element instead of the Kotlin iterable element");
+        bottomMethod.Name = "relocated";
+        var namesake = Iterator("never", new TypeNode.Fqn("kotlin.Nothing"));
+        mixed.Methods = new[] { namesake, bottomMethod };
         bottomMethod.RetKotlinType = default;
         var noAdapter = ApplyAll(bottomRoots, refs, (_, _, _) => {}, (_, _) => {}, protocol, slots);
         Need(noAdapter.Count == 0 && bottomRoot.Types.Value.Length == 1
-            && mixed.Methods.Value[1].Body.Value.Single() is BirReturn { Value.Value: BirThrowExpression { Value.Value: BirCallInstance } },
+            && mixed.Methods.Value[2].Body.Value.Single() is BirReturn { Value.Value: BirThrowExpression { Value.Value: BirCallInstance call } }
+            && call.Method.Value == bottomMethod.Name.Value && call.LocalMethodDefinition != null
+            && ReferenceEquals(call.LocalMethodDefinition, bottomMethod.LocalMethodDefinition)
+            && namesake.LocalMethodDefinition == null,
             "bottom-only module emitted an adapter or lost the non-returning call during physical binding");
         Console.WriteLine("[owning reverse enumerator] shared selection, frames, ordered actual births, protocol MOVE and native adapter: OK");
     }

@@ -92,7 +92,6 @@ sealed partial class TypedCirProjection
         BirEnumValues node => ProjectCirEnumValues(node),
         BirBoundClrDelegate node => ProjectCirBoundClrDelegate(node),
         BirNewBoundDelegate node => ProjectCirBoundDelegate(node),
-        BirNewClosure node => ProjectCirClosure(node),
         BirClrStaticDelegate node => ProjectCirClrStaticDelegate(node),
         BirNewDelegate node => ProjectCirDelegate(node),
         BirNewSam node => ProjectCirSam(node),
@@ -661,9 +660,9 @@ sealed partial class TypedCirProjection
             Var = Require(value.Var),
             Range = ProjectExpression(Require(value.Range)),
             AccessOwner = Require(value.AccessOwner),
-            FirstM = Require(value.FirstM),
-            LastM = Require(value.LastM),
-            StepM = Require(value.StepM),
+            FirstSlot = Require(value.FirstSlot),
+            LastSlot = Require(value.LastSlot),
+            StepSlot = Require(value.StepSlot),
             Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
             LoopId = Require(value.LoopId),
         };
@@ -1103,6 +1102,7 @@ sealed partial class TypedCirProjection
         {
             Method = Require(value.Method),
             Owner = ProjectOptional(value.Owner, item => item, allowNull: true),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeOwner = ProjectOptional(value.CalleeOwner, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
@@ -1124,6 +1124,7 @@ sealed partial class TypedCirProjection
         {
             Method = Require(value.Method),
             OwnerType = Require(value.OwnerType),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
@@ -1146,6 +1147,7 @@ sealed partial class TypedCirProjection
             Method = Require(value.Method),
             Iface = Require(value.Iface),
             RecvType = Require(value.RecvType),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
@@ -1607,25 +1609,11 @@ sealed partial class TypedCirProjection
             Virtual = ProjectOptional(value.Virtual, item => item, allowNull: false),
             TypeArgs = ProjectOptional(value.TypeArgs, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             DelegateCtorRef = ProjectOptional(value.DelegateCtorRef, item => ProjectMemberReference(item), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-        };
-    }
-
-    internal CirClosure ProjectCirClosure(BirNewClosure value)
-    {
-        if (value.DotktDelegateSlot.IsPresent || value.SynthClass.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirNewClosure");
-        return new CirClosure
-        {
-            FuncType = Require(value.FuncType),
-            ClosureType = Require(value.ClosureType),
-            Method = Require(value.Method),
-            TypeArgs = ProjectOptional(value.TypeArgs, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-            Captures = Require(value.Captures).Select(item0 => ProjectExpression(item0)).ToArray(),
-            DelegateCtorRef = ProjectMemberReference(Require(value.DelegateCtorRef)),
         };
     }
 
@@ -1661,6 +1649,7 @@ sealed partial class TypedCirProjection
             TypeArgs = ProjectOptional(value.TypeArgs, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             DelegateCtorRef = ProjectMemberReference(Require(value.DelegateCtorRef)),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),

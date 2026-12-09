@@ -63,6 +63,8 @@ static partial class ComparableBridgeSynthesis
             && generated.Params.Value.Single().Type.Value.Equals(new TypeNode.Fqn("kotlin.Any")),
             "declaration identity, append order, explicit flags or erased slot changed");
         Require(forward.Method.Value == target.Name.Value && forward.Virtual.Value && forward.ClrOwnerResolved.Value
+            && forward.LocalMethodDefinition != null && ReferenceEquals(forward.LocalMethodDefinition, target.LocalMethodDefinition)
+            && unrelated.LocalMethodDefinition == null
             && forward.Recv.Value is BirThis && forward.OwnerType.Value.Equals(Self())
             && forward.Sig.Value.Single().Equals(Self()) && !forward.DeclarationId.IsPresent
             && forward.Sty.Value.Equals(target.Ret.Value) && !forward.Ret.IsPresent

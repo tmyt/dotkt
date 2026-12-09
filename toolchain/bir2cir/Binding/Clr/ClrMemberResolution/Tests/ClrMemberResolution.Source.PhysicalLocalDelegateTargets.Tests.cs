@@ -53,6 +53,7 @@ static partial class ClrMemberResolution
             var invoke = Method("invoke", ownerVariable, erased);
             invoke.Params.Value[0].FunctionSignatureType = functionParameter;
             var closure = new BirNewClosure { ClosureType = Named("Closure"), Method = "invoke", TypeArgs = new TypeNode[] { unit },
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
                 Captures = captures, FuncType = new TypeNode.Fn(false, none, new TypeNode[] { erased }, Clr: "System.Action") };
             var bound = new BirNewBoundDelegate { Method = "not-a-late-target", FuncType = unitFunction };
             var ordinary = new BirCallStatic { Method = "not-a-late-target", Owner = Named("Functions"), Sig = new TypeNode[] { text } };
@@ -62,7 +63,8 @@ static partial class ClrMemberResolution
             use.Body = body;
             var payload = new byte[] { 3, 1, 4 }; use.InlineBir = payload;
             var owner = new BirClassDefinition { Kind = "class", Name = "Owner", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { identity } };
-            var closureOwner = new BirClassDefinition { Kind = "class", Name = "Closure", TypeParams = new[] { new BirTypeParameter { Name = "C" } }, Methods = new[] { invoke } };
+            var closureOwner = new BirClassDefinition { Kind = "class", Name = "Closure", TypeParams = new[] { new BirTypeParameter { Name = "C" } },
+                Methods = new[] { invoke, Method("invoke", text, erased) } };
             var first = new BirFileDeclaration { FileClass = "Functions", Methods = new[] { declaredVoid, genericUnit, plain, functionSlot, use },
                 Types = new IBirTypeDeclaration[] { owner, closureOwner } };
             var second = new BirFileDeclaration { FileClass = "Functions", Methods = new[] { other } };
@@ -77,10 +79,12 @@ static partial class ClrMemberResolution
                 "present-null or already selected destination was overwritten");
             Need(indexed.Sig.Value.SequenceEqual(new TypeNode[] { ownerVariable, methodVariable })
                 && indexed.DeclarationId.Value == "selected" && merged.Sig.Value.SequenceEqual(new TypeNode[] { text })
+                && indexed.LocalMethodDefinition != null && ReferenceEquals(indexed.LocalMethodDefinition, identity.LocalMethodDefinition)
+                && merged.LocalMethodDefinition != null && ReferenceEquals(merged.LocalMethodDefinition, other.LocalMethodDefinition)
                 && discriminated.CalleeParams.Value.Single() == FunctionSignatureIdentity.SignatureType(functionSlot.Params.Value[0]),
                 "exact ID, current merged membership, open signature or function discriminator changed");
             Need(closure.FuncType.Value == BirTypeLowering.PhysicalDelegate(unit, new TypeNode[] { erased })
-                && closure.CalleeParams.Value.Single() == FunctionSignatureIdentity.SignatureType(invoke.Params.Value[0])
+                && ReferenceEquals(closure.LocalMethodDefinition, invoke.LocalMethodDefinition)
                 && closure.DotktDelegateSlot.Value == Named("System.Action", erased)
                 && ReferenceEquals(closure.Captures.Value, captures) && ReferenceEquals(captures[0], captured),
                 "closure construction typeArgs did not close the owner frame or captures became call arguments");
@@ -134,8 +138,18 @@ static partial class ClrMemberResolution
             Need(PhysicalReferencedDelegateSlot(scoped, [callerVariable], [text]) == expected,
                 "signature closing changed nominal scope, array rank or the frame of an inserted caller variable");
 
+            use.Body = new IBirStatement[] { Evaluate(closure with { LocalMethodDefinition = null }) };
+            try
+            {
+                ResolvePhysicalLocalDelegateTargets(new[] { first, second }, refs);
+                throw new Exception("A closure without a selected declaration bound by name");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("has no selected invoke declaration", StringComparison.Ordinal)) { }
+
             var duplicate = new BirNewDelegate { CalleeOwner = Named("Ambiguous"), Method = "same", Sig = Array.Empty<TypeNode>() };
-            var ambiguous = new BirFileDeclaration { FileClass = "Ambiguous", Methods = new[] { Method("same", none), Method("same", text),
+            var selected = Method("same", text);
+            var selectedSlot = RuntimeMethodDefinitions.IdentityOf(selected);
+            var ambiguous = new BirFileDeclaration { FileClass = "Ambiguous", Methods = new[] { Method("same", none), selected,
                 Method("use", none) with { Body = new IBirStatement[] { Evaluate(duplicate) } } } };
             try
             {
@@ -143,6 +157,13 @@ static partial class ClrMemberResolution
                 throw new Exception("Ambiguous current declaration target was accepted");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 exact local methods", StringComparison.Ordinal)) { }
+            duplicate.LocalMethodDefinition = selectedSlot;
+            ResolvePhysicalLocalDelegateTargets(new[] { ambiguous }, refs);
+            RuntimeMethodDefinitions.BindLocalSlots(new[] { ambiguous });
+            Need(duplicate.LocalMethodDefinitionSlot.HasValue
+                && duplicate.LocalMethodDefinitionSlot.Value == selected.LocalMethodDefinitionSlot.Value
+                && !ambiguous.Methods.Value[0].LocalMethodDefinitionSlot.IsPresent,
+                "preselected static delegate was resolved again against the same-name declaration");
             Console.WriteLine("[physical local delegate targets] current declarations, Unit/void, exact frames, slots and reference leaves: OK");
         }
     }

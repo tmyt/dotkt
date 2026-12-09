@@ -241,6 +241,11 @@ sealed partial class Emitter
         MemberInfo found = reference.Kind == MemberRefNode.Kinds.Field
             ? MatchField(owner, reference)
             : (MemberInfo)MatchMethodBase(owner, reference);
+        if (found is MethodBase declaration && HasOrderedSlots(reference) && !_orderedDeclarations.ContainsKey(declaration))
+        {
+            var native = NativeSignatures.ExactMethod(declaration);
+            _orderedDeclarations.Add(declaration, new(native.Return, native.Parameters));
+        }
         return found;
     }
 
@@ -315,9 +320,18 @@ sealed partial class Emitter
             ? (member.IsStatic ? MemberRefNode.VarargStatic : MemberRefNode.VarargInstance)
             : (member.IsStatic ? MemberRefNode.Static : MemberRefNode.Instance);
         if (!string.Equals(convention, reference.CallingConvention, StringComparison.Ordinal)) return false;
-        if (NativeSignatures.Method(member) is { } native)
-            return native.Parameters.SequenceEqual(reference.ParameterTypes ?? [])
-                && (member is ConstructorInfo || native.Return == reference.ReturnType);
+        // Ordered modifiers and function pointers require the exact MethodDef
+        // reader. Compare type spellings by their physical definition in both cases.
+        var exactModifiers = HasOrderedSlots(reference);
+        var exact = exactModifiers ? NativeSignatures.TryExactMethod(member) : NativeSignatures.Method(member);
+        if (exactModifiers && exact == null) return false;
+        if (exact is { } actual)
+        {
+            var requested = reference.ParameterTypes ?? [];
+            string Key(TypeNode type) => DefinitionSigCanon(type, ExternalSignatureTypeDefinition);
+            return actual.Parameters.Select(Key).SequenceEqual(requested.Select(Key))
+                && (member is ConstructorInfo || Key(actual.Return) == Key(reference.ReturnType));
+        }
         var parameters = member.GetParameters();
         var declared = reference.ParameterTypes ?? System.Array.Empty<TypeNode>();
         if (parameters.Length != declared.Length) return false;
@@ -334,6 +348,20 @@ sealed partial class Emitter
     }
 
     readonly NativeSignatureReader NativeSignatures;
+
+    Type ExternalSignatureTypeDefinition(TypeNode.Fqn type)
+    {
+        // A declaration in a reference cannot name the current output by
+        // an unscoped leaf. In particular primitive nodes from ECMA have
+        // no assembly qualifier; they cannot pick a local namesake.
+        var name = type.Name switch
+        {
+            "void" => "System.Void",
+            var nominalName => nominalName,
+        };
+        if (type.Args is { Length: > 0 } args && !name.Contains('`')) name += "`" + args.Length;
+        return type.Assembly is { } assembly ? _target.ResolveType(name, assembly) : _target.ResolveType(name);
+    }
 
     // Native signatures that reflection cannot express are decoded from the
     // actual MethodDef/FieldDef. Normalize their nominal leaves in the target

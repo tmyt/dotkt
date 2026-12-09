@@ -37,15 +37,17 @@ static class LateinitInitializationLoweringTests
         var call = (BirCallInstance)((BirReturn)method.Body.Value[1]).Value.Value;
         if (call.Method.Value != "dotkt<lateinitInitialized>1" || call.Virtual.Value || call.MemberVisibility.Value != "private"
             || call.OwnerType.Value is not TypeNode.Fqn { Args: { Length: 1 } } || type.Methods.Value.Length != 4
-            || type.Methods.Value[3].Vis.Value != "private" || !type.Methods.Value[3].Generated.Value)
+            || type.Methods.Value[3].Vis.Value != "private" || !type.Methods.Value[3].Generated.Value
+            || call.LocalMethodDefinition == null || call.LocalMethodDefinition != type.Methods.Value[3].LocalMethodDefinition)
             throw new InvalidOperationException("Typed lateinit query lost its exact private target or open owner frame");
         var staticField = new BirFieldDeclaration { Name = "top", Static = true, Type = new TypeNode.Fqn("kotlin.String"), LateinitDeclarationId = "top-id" };
         var staticQuery = new BirLateinitIsInitialized { LateinitDeclarationId = "top-id" };
         var staticMethod = new BirFunctionDeclaration { Name = "topState", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = staticQuery } } };
         var top = new BirFileDeclaration { FileClass = "Top", Fields = new[] { staticField }, Methods = new[] { staticMethod } };
         LateinitInitializationLowering.ApplyAll(new[] { top }, null);
-        if (((BirReturn)staticMethod.Body.Value[0]).Value.Value is not BirCallStatic { OwnerType.Value: TypeNode.Fqn { Name: "Top", Args: null } }
-            || top.Methods.Value.Length != 2 || !top.Methods.Value[1].Static.Value)
+        if (((BirReturn)staticMethod.Body.Value[0]).Value.Value is not BirCallStatic { OwnerType.Value: TypeNode.Fqn { Name: "Top", Args: null } } staticCall
+            || top.Methods.Value.Length != 2 || !top.Methods.Value[1].Static.Value || staticCall.LocalMethodDefinition == null
+            || staticCall.LocalMethodDefinition != top.Methods.Value[1].LocalMethodDefinition)
             throw new InvalidOperationException("Typed lateinit file storage lost its eagerly authored static query helper");
     }
 }

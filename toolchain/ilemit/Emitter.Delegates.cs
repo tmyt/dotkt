@@ -184,13 +184,13 @@ sealed partial class Emitter
             CallingConventions.Standard, constructorSlots.Select(p => p.Type).ToArray(),
             constructorSlots.Select(p => p.Required).ToArray(), constructorSlots.Select(p => p.Optional).ToArray());
         ctor.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
+        RecordConstructorSignature(ctor, constructor, constructorSlots);
         var invoke = ti.TB.DefineMethod(
             method.Name,
             AccessOf(method.Vis) | MethodAttributes.HideBySig | MethodAttributes.NewSlot | MethodAttributes.Virtual);
         invoke.SetSignature(result.Type, result.Required, result.Optional, parameters.Select(p => p.Type).ToArray(),
             parameters.Select(p => p.Required).ToArray(), parameters.Select(p => p.Optional).ToArray());
-        if (result.HasModifiers || parameters.Any(p => p.HasModifiers))
-            _declaredMethodSignatures[invoke] = new(result, parameters);
+        RecordMethodSignature(invoke, method, result, parameters);
         invoke.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
         _declaredDelegateCtors[ti.TB] = ctor;
         _declaredDelegateInvokes[ti.TB] = invoke;

@@ -151,6 +151,8 @@ static partial class SuspendColdLowering
             }
             // Appending the continuation changes the operands, not the method's
             // generic arguments or the witnesses already selected for them.
+            if (source.LocalMethodDefinition is { } selected)
+                ((BirGraphValue)result).LocalMethodDefinition = _module.ColdDefinitionOf(selected);
             if (source.MethodWitnessFacts.HasValue)
                 ((BirGraphValue)result).MethodWitnessFacts = source.MethodWitnessFacts.Value
                     .Select(witness => (BirMethodWitness)_module.Transitions.CloneIndependent(witness)).ToArray();

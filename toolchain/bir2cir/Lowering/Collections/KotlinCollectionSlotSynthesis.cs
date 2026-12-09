@@ -52,8 +52,8 @@ static partial class KotlinCollectionSlotSynthesis
     const string MutableCollection = "kotlin.collections.MutableCollection";
     const string MutableList = "kotlin.collections.MutableList";
     const string IteratorSlots = "DotKt.Runtime.CompilerServices.KotlinMutableIteratorSlots";
-    const string CollectionDefaultSlots = "DotKt.Runtime.CompilerServices.KotlinCollectionDefaultSlots";
-    const string ListDefaultSlots = "DotKt.Runtime.CompilerServices.KotlinListDefaultSlots";
+    internal const string CollectionDefaultSlots = "DotKt.Runtime.CompilerServices.KotlinCollectionDefaultSlots";
+    internal const string ListDefaultSlots = "DotKt.Runtime.CompilerServices.KotlinListDefaultSlots";
     const string CollectionSlots = "DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots";
     const string CollectionAddSlot = "DotKt.Runtime.CompilerServices.KotlinMutableCollectionAddSlot";
     const string ListSlots = "DotKt.Runtime.CompilerServices.KotlinMutableListSlots";

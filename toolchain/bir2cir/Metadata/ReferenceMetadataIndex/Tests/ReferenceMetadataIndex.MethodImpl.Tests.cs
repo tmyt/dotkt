@@ -61,7 +61,7 @@ sealed partial class ReferenceMetadataIndex
                     if (selected?.Name != "Bridge" || selected.Module.Assembly.GetName().Name != scope || alternate?.Name != "ShadowBridge")
                         throw new InvalidOperationException("MethodImpl lookup borrowed another module's body");
                     var reference = ClrMemberReferences.MemberRefOf(index, null, selected, "method", selected.DeclaringType,
-                        owner.Args, exactSignature: true);
+                        owner.Args);
                     if (reference.Assembly != scope || reference.ReturnType is not TypeNode.Fqn { Name: "System.Int32" }
                         || reference.ParameterTypes.Length != 0 || reference.GenericArity != 1)
                         throw new InvalidOperationException("Value-slot operand did not retain the selected MethodImpl body");

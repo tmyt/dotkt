@@ -364,10 +364,11 @@ sealed partial class ProjectedCallableEntries
         owner.Interfaces = owner.Interfaces.OrEmpty().Append(implemented).ToArray();
         var implementation = Bridge(implemented, invoke, Strengthen(anchors.Select(a => a.Bound).ToArray()));
         var pass = Enumerable.Range(0, caller.TypeParams.Value.Length).Select(i => (TypeNode)Var(i)).ToArray();
-        IBirStatement[] Through(TypeNode.Fqn view) => ForwardBody(view, new BirCast { Type = view, E = new BirThis(), Sty = view }, caller,
-            invoke with { Params = formals, Ret = ret }, pass);
-        caller.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : otherwise == null ? Through(viewed) :
-            [new BirIf { Branches = new[] { new BirBranch { Cond = new BirIsInstance { Type = viewed, E = new BirThis() }, Body = Through(viewed) } } }, ..otherwise];
+        IBirStatement[] Through(TypeNode.Fqn view, BirFunctionDeclaration slot) => ForwardBody(view,
+            new BirCast { Type = view, E = new BirThis(), Sty = view }, caller,
+            slot with { Params = formals, Ret = ret }, pass);
+        caller.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : otherwise == null ? Through(viewed, invoke) :
+            [new BirIf { Branches = new[] { new BirBranch { Cond = new BirIsInstance { Type = viewed, E = new BirThis() }, Body = Through(viewed, invoke) } } }, ..otherwise];
         if (upper >= 0)
         {
             // Two distinct operation definitions: V may itself be the
@@ -380,14 +381,15 @@ sealed partial class ProjectedCallableEntries
             upperOperation.Name = upperName;
             file.Types = file.Types.Value.Append(upperOperation).ToArray();
             owner.Interfaces = owner.Interfaces.Value.Append(viaOwner).ToArray();
-            var proved = Bridge(viaOwner, upperOperation.Methods.Value.Single(), Strengthen([own]));
+            var upperInvoke = upperOperation.Methods.Value.Single();
+            var proved = Bridge(viaOwner, upperInvoke, Strengthen([own]));
             proved.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(owner, proved, implementation, pass);
             if (own is TypeNode.Tv { Scope: "type" } v)
                 upperOperations.Add(upperName, (v.I, anchors[0].Position, anchors[0].Bound));
             if (!referenceBuild)
                 caller.Body = new IBirStatement[] { new BirIf { Branches = new[] { new BirBranch {
                     Cond = OptionalField<IBirExpression>.Of(new BirIsInstance { Type = viaUpper, E = new BirThis() }),
-                    Body = Through(viaUpper) } } } }.Concat(caller.Body.Value).ToArray();
+                    Body = Through(viaUpper, upperInvoke) } } } }.Concat(caller.Body.Value).ToArray();
         }
         return implementation;
     }

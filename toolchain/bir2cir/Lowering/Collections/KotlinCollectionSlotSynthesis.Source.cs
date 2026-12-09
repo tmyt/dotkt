@@ -209,6 +209,10 @@ static partial class KotlinCollectionSlotSynthesis
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.Owner), Virtual = true, ClrOwnerResolved = true,
             Recv = new BirThis(), Method = target.Method.ExplicitClrName.OrDefault() ?? target.Method.Name.OrDefault(),
             Sig = callSignature.ToArray(), Ret = BirGraphValue.CopyType(targetReturn), Args = callArguments.ToArray() };
+        // Source-read slots can select an abstract fake override: it has a
+        // real MethodDef on the projected interface, but no Kotlin body.
+        if (target.Method.Source is { } local && (!local.FakeOverride.OrDefault() || local.Abstract.OrDefault()))
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
         if (target.Method.RetKotlinType.OrDefault() is { } semanticReturn && NodeType.IsNothing(semanticReturn))
             call.Sty = BirGraphValue.CopyType(semanticReturn);
         if (target.Closed)
@@ -258,9 +262,8 @@ static partial class KotlinCollectionSlotSynthesis
     static IBirExpression SourceNullFits(TypeNode declared) => declared switch {
         TypeNode.Nullable or TypeNode.Oblivious => SourceBool(true),
         TypeNode.Projection projection => SourceNullFits(projection.Of),
-        TypeNode.Tv => new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"),
-            Method = "starProjectionTypeAcceptsNull", Sig = new TypeNode[] { new TypeNode.Fqn("System.Type") },
-            Ret = new TypeNode.Fqn("kotlin.Boolean"), Args = new IBirExpression[] { new BirClassReference { Type = BirGraphValue.CopyType(declared) } } },
+        TypeNode.Tv => ForeignStarProjectionBinding.SourceCall("starProjectionTypeAcceptsNull", [new TypeNode.Fqn("System.Type")],
+            new TypeNode.Fqn("kotlin.Boolean"), new BirClassReference { Type = BirGraphValue.CopyType(declared) }),
         _ => SourceBool(false),
     };
 

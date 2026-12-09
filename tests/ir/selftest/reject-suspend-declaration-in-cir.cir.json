@@ -15,13 +15,9 @@
         {
           "k": "return",
           "value": {
-            "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
-            "method": "suspendCoroutineUninterceptedOrReturn",
-            "sig": [],
-            "ret": { "t": "fqn", "name": "kotlin.Int" },
-            "args": []
+            "k": "const",
+            "type": { "t": "fqn", "name": "kotlin.Int" },
+            "value": { "a": "i32", "value": 0 }
           }
         }
       ]

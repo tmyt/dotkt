@@ -48,6 +48,7 @@ static class PerCallLinkProbe
         local.Remove("memberRef");
         local["owner"] = localOwner;
         local["sig"] = new JsonArray(stringType.DeepClone());
+        local["localMethodDefinitionSlot"] = 0;
         var localDeclaration = Method("Pick", new JsonObject {
             ["k"] = "const", ["type"] = intType.DeepClone(),
             ["value"] = new JsonObject { ["a"] = "i32", ["value"] = 33 },
@@ -55,6 +56,7 @@ static class PerCallLinkProbe
         localDeclaration["params"] = new JsonArray(new JsonObject {
             ["name"] = "value", ["type"] = stringType.DeepClone(),
         });
+        localDeclaration["localMethodDefinitionSlot"] = 0;
         var known = JsonNode.Parse(File.ReadAllText(template))!["wellKnownRefs"]!.DeepClone();
         var instanceOwner = Fqn(nameof(PerCallProbeOwner));
         var delegateType = Fqn("System.Func`1");
@@ -66,6 +68,7 @@ static class PerCallLinkProbe
                 ["k"] = "new", ["type"] = instanceOwner.DeepClone(), ["localCtorIndex"] = 0,
                 ["args"] = new JsonArray(), ["argTypes"] = new JsonArray(),
             },
+            ["localMethodDefinitionSlot"] = 1,
             ["delegateCtorRef"] = new JsonObject {
                 ["kind"] = "ctor", ["name"] = ".ctor", ["assembly"] = "System.Runtime",
                 ["declaringType"] = delegateType.DeepClone(), ["genericArity"] = 0, ["callingConvention"] = "instance",
@@ -79,6 +82,7 @@ static class PerCallLinkProbe
             ["k"] = "const", ["type"] = intType.DeepClone(), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = 34 },
         });
         localRead["static"] = false;
+        localRead["localMethodDefinitionSlot"] = 1;
         var root = new JsonObject {
             ["fileClass"] = "PerCallLink", ["fields"] = new JsonArray(),
             ["types"] = new JsonArray(new JsonObject {
@@ -117,7 +121,7 @@ static class PerCallLinkProbe
         text["owner"] = owner.DeepClone();
         text["owner"]!["assembly"] = assembly.GetName().Name;
         text["sig"] = new JsonArray(stringType.DeepClone());
-        RequireRejection("Unbound", "SelectedString", "requires its own resolved memberRef");
+        RequireRejection("Unbound", "SelectedString", "the selected callStatic method has no resolved member reference");
         Console.WriteLine("PASS  explicit per-call link authority for closed generic overloads");
 
         void RequireRejection(string name, string site, string reason)

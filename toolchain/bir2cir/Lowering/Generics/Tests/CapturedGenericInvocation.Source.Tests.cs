@@ -33,7 +33,8 @@ static partial class CapturedGenericInvocation
     internal static void SelfTestPhysicalInvocation()
     {
         SourceParameterWitnessSelfTest();
-        using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location], runtimeStdlibBuild: true);
+        references.SetLocalEmittedTypes(new HashSet<string> { RuntimeOwner });
         var variable = new TypeNode.Tv("method", 0);
         var parameter = new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { variable },
             ErasedInnerConstraints = new TypeNode[] { variable }, Variance = "out" };
@@ -58,9 +59,9 @@ static partial class CapturedGenericInvocation
             new BirFileDeclaration { FileClass = "First", Methods = new[] { Caller() }, Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Name = "Key", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
                 new BirClassDefinition { Name = "Local", Kind = "class", Methods = new[] { selected } },
-                new BirClassDefinition { Name = RuntimeOwner, Kind = "class", Methods = new[] { runtime } },
             } },
             new BirFileDeclaration { FileClass = "Second", Types = Array.Empty<IBirTypeDeclaration>(), Methods = new[] { Caller() } },
+            new BirFileDeclaration { FileClass = RuntimeOwner, Methods = new[] { runtime } },
         }, references);
         CaptureParameterWitnesses(roots);
         var selectedSource = roots[0].Types.Value[1].Methods.Value[0];
@@ -114,7 +115,9 @@ static partial class CapturedGenericInvocation
             "typed invocation must continue live owners, preserve module order and append fresh unmarked helpers");
         RuntimeMethodDefinitions.BindLocalSlots(physical);
         var secondHelper = physical[1].Types.Value.Single();
-        Require(replacement.Args.Value[0] is BirMethodDefinition definition && !definition.MemberRef.IsPresent
+        Require(replacement.LocalMethodDefinitionSlot.HasValue
+            && replacement.LocalMethodDefinitionSlot == physical[2].Methods.Value.Single().LocalMethodDefinitionSlot
+            && replacement.Args.Value[0] is BirMethodDefinition definition && !definition.MemberRef.IsPresent
             && definition.LocalMethodDefinitionSlot.Value == helper.Methods.Value[0].LocalMethodDefinitionSlot.Value
             && secondHelper.Methods.Value[0].LocalMethodDefinitionSlot.Value != definition.LocalMethodDefinitionSlot.Value,
             "captured helper operands must link to their exact declarations, not an identically named Invoke sibling");

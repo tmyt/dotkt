@@ -148,6 +148,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         DeclarationFamilyOf(MemberBinding binding) =>
         (binding.Owner, binding.DeclarationSourceName, binding.MethodArity, binding.IsStatic, binding.ParamCount);
 
+    internal string SelectedSourceMemberName(string id, string owner) =>
+        _declarationById.TryGetValue(id, out var binding) && binding.Owner == owner
+            ? binding.SourcePropertyName ?? binding.DeclarationSourceName ?? binding.SourceMethodName ?? binding.Name
+            : null;
+
     internal TypeNode[] DeclarationSourceParameters(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
@@ -238,7 +243,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal NativeSignatureReader.Signature NativeMethodSignature(MethodBase method) => _nativeSignatures.Method(method);
     internal NativeSignatureReader.Signature MetadataMethodSignature(MethodBase method) => _nativeSignatures.ExactMethod(method);
     internal NativeSignatureReader.Signature LinkMethodSignature(MethodBase method, bool required) =>
-        required ? _linkSignatures.ExactMethod(method) : _linkSignatures.Method(method);
+        required ? _linkMethodSignatures.ExactMethod(method) : _linkMethodSignatures.Method(method);
+    internal NativeSignatureReader.Signature TryExactLinkMethodSignature(MethodBase method) =>
+        _linkMethodSignatures.TryExactMethod(method);
     readonly Dictionary<Type, (Type Definition, System.Reflection.Metadata.EntityHandle Edge)[]> _metadataInterfaces = new();
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(Type root, TypeNode[] args, bool openShape = false)
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
@@ -392,6 +399,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal ConstructorInfo SelectConstructorDeclaration(IEnumerable<ConstructorInfo> constructors, string identity) =>
         SelectDeclarationTwin(constructors, ReadMethodDefinitionId, identity);
+
+    internal MethodInfo SelectMethodDeclaration(Type owner, string identity) =>
+        SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags), ReadMethodDefinitionId, identity);
 
     public bool TryDeclarationIdentity(
         string id,
@@ -845,6 +855,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly ReferenceMetadataUniverse _universe;
     NativeSignatureReader _nativeSignatures;
     readonly NativeSignatureReader _linkSignatures;
+    readonly NativeSignatureReader _linkMethodSignatures;
     readonly bool _metadataBuild;
     readonly bool _runtimeStdlibBuild;
 
@@ -895,6 +906,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool IsLocalEmittedType(string fqn) =>
         _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
 
+    // A same-named application file class is not the compiler runtime.
+    internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
+        (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
+    internal bool EmitsReferenceStdlib => _metadataBuild;
+
     // Foundational REFERENCE-type aliases known to bir2cir directly (the same principle as the foundational
     // kotlin.* -> CLR type map already hardcoded in this file). Listed here so member-call / construction
     // substitution works even before kotc preserves the class @ClrTypeAlias attribute on the ref.dll. Only the
@@ -931,12 +947,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _metadataBuild = metadataBuild;
         _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
-        _linkSignatures = new NativeSignatureReader(
-            nominal: (scope, name) => ResolveRefTypeIn(name, scope) is { } declaration
-                ? new TypeNode.Fqn(ExactPhysicalMetadataName(declaration)) {
-                    Assembly = LinkAssemblyName(declaration.Assembly.GetName().Name) }
-                : new TypeNode.Fqn(name) {
-                    Assembly = LinkAssemblyName(new AssemblyName(scope).Name) });
+        TypeNode.Fqn LinkedType(string scope, string name, bool projectSource)
+        {
+            if (ResolveRefTypeIn(name, scope) is not { } declaration)
+                return new TypeNode.Fqn(name) { Assembly = LinkAssemblyName(new AssemblyName(scope).Name) };
+            var physical = projectSource ? ClrDeclarationMatching.AliasResolve(this, declaration) : declaration;
+            return new TypeNode.Fqn(ExactPhysicalMetadataName(physical)) {
+                Assembly = LinkAssemblyName(physical.Assembly.GetName().Name),
+            };
+        }
+        _linkSignatures = new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: false));
+        // The runtime stdlib producer has a Kotlin reference image but not
+        // its own shipped image. Project its exact TypeDefs inside the decoded
+        // signature; the modifier positions and order still come from the blob.
+        _linkMethodSignatures = runtimeStdlibBuild && compileRefs.PhysicalStdlibPath == null
+            ? new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: true))
+            : _linkSignatures;
         _executablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>
             new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaults,
                 assembly.DotKt.KotlinDefaultsConflicted, assembly.DotKt.KotlinDefaultsByDeclarationId,
@@ -1736,15 +1762,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
     }
 
-    // Exact declared Kotlin-source method on a referenced owner, with its physical MethodDef name retained. A
-    // compiler-assigned/explicit CLR spelling can differ from the source member selected by Kotlin; callers that
-    // synthesize a call need both identities and must not reconstruct one from the other.
-    public IEnumerable<(string PhysicalName, TypeNode[] Parameters, TypeNode Return, TypeNode SemanticReturn, bool IsVirtual, bool IsAbstract)>
+    // An originating caller selects a source role on the exact TypeDef. Retain
+    // the row so rendering can link it without searching its physical spelling.
+    internal IEnumerable<MemberBinding>
         AccessibleDeclaredKotlinInstanceMethods(TypeNode.Fqn ownerSpec, string sourceMethodName, int methodArity)
     {
         if (ownerSpec == null || string.IsNullOrEmpty(sourceMethodName)) yield break;
-        if (!TryMembersByBirOwner(ownerSpec.Name, out var members)) yield break;
-        var args = ownerSpec.Args ?? Array.Empty<TypeNode>();
+        if (!TryMembersOnExactOwner(ownerSpec, out var members)) yield break;
         foreach (var member in members)
         {
             if (member.IsStatic || !member.IsPublic
@@ -1752,13 +1776,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 || member.MethodArity != methodArity
                 || member.ParamTypeNodes == null || member.ReturnTypeNode == null)
                 continue;
-            yield return (
-                member.Name,
-                member.ParamTypeNodes.Select(type => SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
-                SupertypeGraph.SubstOwnerTvs(member.ReturnTypeNode, args),
-                SupertypeGraph.SubstOwnerTvs(member.KotlinReturnType ?? member.ReturnTypeNode, args),
-                member.IsVirtual,
-                member.IsAbstract);
+            yield return member;
         }
     }
 
@@ -4007,7 +4025,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (physicalParameters.Length != parameters.Length || !physicalParameters.Select((p, i) =>
                 MatchesAccessorUse(Project(p.ParameterType), parameters[i])).All(matches => matches)) continue;
             var reference = ClrMemberReferences.MemberRefOf(this, _localEmittedTypes, method,
-                MemberRefNode.Kinds.Method, declaring.Definition, arguments, exactSignature: true);
+                MemberRefNode.Kinds.Method, declaring.Definition, arguments);
             var candidate = DescribeSelectedMethod(match, owner.Name) with {
                 IsFinal = match.IsFinal, KotlinParameters = match.KotlinParameterTypes,
                 NativeReference = reference, SignatureParameters = reference.ParameterTypes,

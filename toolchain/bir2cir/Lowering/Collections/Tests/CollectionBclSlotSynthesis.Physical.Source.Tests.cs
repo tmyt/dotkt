@@ -20,9 +20,16 @@ static partial class CollectionBclSlotSynthesis
         var owner = new BirClassDefinition { Name = "Tests.NativeCollectionSlots", Kind = "class", Interfaces = new TypeNode[] { list },
             Methods = original, DotktKotlinMutableCollectionContract = SourceTypeVector.Create(new TypeNode[] { list }) };
         var unused = new BirClassDefinition { Name = "Tests.UncapturedCollection", Kind = "class", Interfaces = new TypeNode[] { list } };
-        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, unused } };
+        BirFunctionDeclaration Slot(string name, string role) => new() { Name = name, DeclarationSourceName = role,
+            Params = new[] { new BirParameter { Name = "element", Type = new TypeNode.Fqn("System.Object") } },
+            Ret = new TypeNode.Fqn("System.Int32") };
+        var selected = Slot("renamed$index", "dotktIndexOf");
+        var namesake = Slot("dotktIndexOf", "otherIndex");
+        var provider = new BirInterfaceDefinition { Name = KotlinCollectionSlotSynthesis.ListDefaultSlots,
+            Kind = "interface", Methods = new[] { namesake, selected } };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, unused, provider } };
         var publications = new List<BirFunctionDeclaration>();
-        ApplyAll(new[] { file }, refs, type => type, (actualFile, actualOwner, appended) => {
+        ApplyAll(new[] { file }, refs, true, type => type, (actualFile, actualOwner, appended) => {
             Require(ReferenceEquals(actualFile, file) && ReferenceEquals(actualOwner, owner)
                 && actualOwner.Methods.Value.Skip(original.Length).SequenceEqual(appended, ReferenceEqualityComparer.Instance),
                 "publication must follow attachment and report precisely the actual new suffix");
@@ -43,7 +50,9 @@ static partial class CollectionBclSlotSynthesis
             "explicit native slot identity or exact physical signature changed");
         var query = (BirCallInstance)((BirReturn)publications[2].Body.Value.Single()).Value.Value;
         Require(query.OwnerType.Value is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinListDefaultSlots" }
-            && query.Method.Value == "dotktIndexOf" && query.Sig.Value is [TypeNode.Fqn { Name: "System.Object" }]
+            && query.Method.Value == selected.Name.Value
+            && query.LocalMethodDefinition != null && ReferenceEquals(query.LocalMethodDefinition, selected.LocalMethodDefinition)
+            && namesake.LocalMethodDefinition == null && query.Sig.Value is [TypeNode.Fqn { Name: "System.Object" }]
             && query.Args.Value is [BirCast { Type.HasValue: true, Type.Value: TypeNode.Fqn { Name: "System.Object" }, E.HasValue: true,
                 E.Value: BirLocal { Name.HasValue: true, Name.Value: "element" } }]
             && query.Virtual.Value && query.Ret.Value is TypeNode.Fqn { Name: "System.Int32" } && !query.Sty.IsPresent,

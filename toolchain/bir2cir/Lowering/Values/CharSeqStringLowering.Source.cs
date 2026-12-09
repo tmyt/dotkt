@@ -512,10 +512,10 @@ static partial class CharSeqStringLowering
         return SnapshotNullable(value);
     }
 
-    internal static BirCallStatic Snapshot(IBirExpression value) => new() {
-        Owner = SourceType("kotlin.LibraryKt"), Method = "toString", Sig = new[] { SourceType("object") },
-        Ret = StringTn, Args = new[] { value },
-    };
+    internal static BirCallStatic Snapshot(IBirExpression value) =>
+        LocalRuntimeStaticCalls.KotlinCall("kotlin.LibraryKt", "toString",
+            new TypeNode.Fn(false, StringTn, [SourceType("kotlin.Any")]),
+            SourceType("System.String"), [SourceType("System.Object")], value);
 
     static IBirExpression SnapshotNullable(IBirExpression value)
     {

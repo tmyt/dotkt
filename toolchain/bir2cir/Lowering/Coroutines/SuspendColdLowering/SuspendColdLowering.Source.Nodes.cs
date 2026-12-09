@@ -23,13 +23,12 @@ static partial class SuspendColdLowering
         static TypeNode NullableContAny() => BirGraphValue.CopyType(NullableContAnyTn);
         static TypeNode ContUnit() => BirGraphValue.CopyType(ContUnitTn);
         TypeNode ContStar() => BirGraphValue.CopyType(_module.ContinuationStar);
-        static BirCallStatic Suspended() => new() {
-            Owner = new TypeNode.Fqn(IntrinsicsKtFqn), Method = "COROUTINE_SUSPENDED", Prop = "get",
-            Args = Array.Empty<IBirExpression>(), Ret = AnyTn };
-        static BirCallStatic ThrowOnFailure() => new() {
-            Owner = new TypeNode.Fqn(ThrowOnFailureOwner), Method = "throwOnFailure",
-            Sig = new TypeNode[] { new TypeNode.Nullable(AnyTn) },
-            Args = new IBirExpression[] { Local(ResumeResultParameter) }, Ret = VoidTn };
+        static BirCallStatic Suspended() => LocalRuntimeStaticCalls.KotlinCall(IntrinsicsKtFqn, "get_COROUTINE_SUSPENDED",
+            new TypeNode.Fn(false, AnyTn, []), new TypeNode.Fqn("System.Object"), [])
+                with { PropertyName = "COROUTINE_SUSPENDED", PropertyAccessor = "get" };
+        static BirCallStatic ThrowOnFailure() => LocalRuntimeStaticCalls.KotlinCall(ThrowOnFailureOwner, "throwOnFailure",
+            new TypeNode.Fn(false, VoidTn, [AnyTn]), VoidTn, [new TypeNode.Fqn("System.Object")], Local(ResumeResultParameter))
+                with { Sig = new TypeNode[] { new TypeNode.Nullable(AnyTn) } };
 
         BirSetField SetField(string name, IBirExpression value)
         {

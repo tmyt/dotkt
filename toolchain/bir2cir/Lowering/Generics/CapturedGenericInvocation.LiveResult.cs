@@ -16,6 +16,7 @@ static partial class CapturedGenericInvocation
         internal BirGraphValue Replacement;
         TypeNode liftedResult;
         BirTypeParameter[] liftedFrame;
+        readonly MethodDefinitionIdentity helperDefinition = new();
         readonly HashSet<string> exactLocals = new(StringComparer.Ordinal) { location.Name.Value };
         TypeNode Element => ((TypeNode.ByRef)liftedResult).Of;
         internal TypeNode InInvoke(TypeNode type) => Map(type, v => new TypeNode.Tv("method",
@@ -53,9 +54,11 @@ static partial class CapturedGenericInvocation
                 var args = new IBirExpression[] { new BirLocal { Name = id, Sty = exact } }.Concat(env.Skip(receiver ? 1 : 0)).ToArray();
                 IBirExpression use = receiver
                     ? new BirCallInstance { OwnerType = host, Method = helper, Virtual = false, Recv = OptionalField<IBirExpression>.Of(env[0]),
-                        Ret = ret, CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args }
+                        Ret = ret, CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args,
+                        LocalMethodDefinition = helperDefinition }
                     : new BirCallStatic { Owner = host, Method = helper, Ret = ret,
-                        CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args };
+                        CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args,
+                        LocalMethodDefinition = helperDefinition };
                 return new BirValueBlock { Type = ret,
                     Stmts = new IBirStatement[] { new BirVariable { Name = id, Type = exact,
                         Init = OptionalField<IBirExpression>.Of(exact is TypeNode.ByRef ? Address(value) : value) } },
@@ -105,6 +108,7 @@ static partial class CapturedGenericInvocation
             var frame = enclosing.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone())
                 .Concat(liftedFrame).ToArray();
             var method = Method(helper, frame, Signature(), enclosing.Ret.Value, ranges.Helper, !receiver, "internal");
+            method.LocalMethodDefinition = helperDefinition;
             method.Params.Value[0].Name = location.Name;
             foreach (var (p, name) in method.Params.Value.Skip(1).Zip(free.Keys)) p.Name = name;
             return method;

@@ -85,8 +85,28 @@ static partial class ClosureSynthesis
         var duplicateResult = ApplyMaterialized(file, new[] { new MaterializedOccurrence(
             new BirGraphSlot(() => (BirGraphValue)duplicateStatement.Expr.Value,
                 value => duplicateStatement.Expr = OptionalField<IBirExpression>.Of((IBirExpression)value)), roots[0].Context) }, null);
-        if (duplicateResult.AppendedTypes.Count != 0 || duplicate.SynthClass.IsPresent)
-            throw new InvalidOperationException("Typed closure synthesis changed declaration-name deduplication");
+        var selected = RuntimeMethodDefinitions.IdentityOf(declaration.Methods.Value.Single());
+        if (duplicateResult.AppendedTypes.Count != 0 || duplicate.SynthClass.IsPresent
+            || !ReferenceEquals(outer.LocalMethodDefinition, selected) || !ReferenceEquals(duplicate.LocalMethodDefinition, selected))
+            throw new InvalidOperationException("Duplicate closure occurrence did not retain the admitted invoke declaration");
+
+        IBirExpression[] liveCaptures = [new BirLocal { Name = "effectfulCapture" }];
+        var link = new BirExpressionStatement { Expr = outer with { Captures = liveCaptures } };
+        var final = new BirFileDeclaration { Types = file.Types, Methods = new[] { new BirFunctionDeclaration {
+            Body = new IBirStatement[] { link },
+        } } };
+        LowerClosureConstructions(new[] { final });
+        if (link.Expr.Value is not BirNewBoundDelegate { Recv.Value: BirNew allocation } bound
+            || !ReferenceEquals(bound.LocalMethodDefinition, selected) || bound.Virtual.Value
+            || allocation.LocalCtorIndex.Value != 0 || !ReferenceEquals(allocation.Args.Value, liveCaptures)
+            || allocation.ArgTypes.Value.Single() != lexical
+            || bound.CalleeOwner.Value != allocation.Type.Value
+            || allocation.Type.Value is not TypeNode.Fqn { Args: [var first, var second] }
+            || first != lexical || second != lexical)
+            throw new InvalidOperationException("Final closure linkage did not preserve the selected target, frame and live captures");
+        if (invoke.Body.Value[0] is not BirExpressionStatement { Expr.Value: BirNewBoundDelegate innerLink }
+            || !ReferenceEquals(innerLink.LocalMethodDefinition, result.AppendedTypes[1].ClosureInvokeDefinition))
+            throw new InvalidOperationException("Preparing an outer closure dropped its nested closure's selected invoke");
 
         foreach (var materialized in new[] { false, true })
         {

@@ -1,12 +1,12 @@
 # A Unit lambda fills a slot whose Invoke RETURNS. No method pointer is delegate-compatible with such a slot, so
-# the construction becomes a newClosure over an adapter bir2cir authors, and the natural void delegate — with its
+# the construction binds the exact adapter bir2cir authors, and the natural void delegate — with its
 # own already-resolved constructor and Invoke — is the adapter's only capture. The provenance call returns
 # that same delegate; it must not allocate another adapter or substitute a different delegate target.
-?any(.[] | .. | objects; ir_matches({"k":"newClosure","closureType":{"t":"fqn","name":"dotkt$UnitDelegateAdapterProbeKt$UnitDelegateAdapter0"},"method":"invoke","captures":[{"k":"cast","type":{"t":"fn","clr":"System.Action"},"e":{"k":"callStatic","memberRef":{"assembly":"DotKt.Stdlib","name":"recordKotlinCallable"},"args":[{"k":"newDelegate","method":"lambda","delegateCtorRef":{"declaringType":{"name":"System.Action`1","args":[{"t":"fqn","name":"System.Int32"}]}}}]}}]}))
+?any(.[] | .. | objects; has("localMethodDefinitionSlot") and .calleeOwner == .recv.type and ir_matches({"k":"newBoundDelegate","calleeOwner":{"t":"fqn","name":"dotkt$UnitDelegateAdapterProbeKt$UnitDelegateAdapter0"},"recv":{"k":"new","localCtorIndex":0,"args":[{"k":"cast","type":{"t":"fn","clr":"System.Action"},"e":{"k":"callStatic","memberRef":{"assembly":"DotKt.Stdlib","name":"recordKotlinCallable"},"args":[{"k":"newDelegate","method":"lambda","delegateCtorRef":{"declaringType":{"name":"System.Action`1","args":[{"t":"fqn","name":"System.Int32"}]}}}]}}]}}))
 +"funcType":{"t":"fn","suspend":false,"ret":{"t":"fqn","name":"void"},"params":[{"t":"fqn","name":"System.Int32"}],"clr":"System.Action"}
 # The construction states the SLOT's delegate and the adapter instantiation, both closed over the call site's
 # natural Int32 parameter and destination object carrier parameter.
-?any(.[] | .. | objects; ir_matches({"funcType":{"t":"fqn","name":"System.Func","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}]},"typeArgs":[{"t":"fqn","name":"System.Int32"},{"t":"fqn","name":"object"}]}))
+?any(.[] | .. | objects; ir_matches({"k":"newBoundDelegate","funcType":{"t":"fqn","name":"System.Func","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}]},"calleeOwner":{"args":[{"t":"fqn","name":"System.Int32"},{"t":"fqn","name":"object"}]}}))
 # The adapter is generic in the natural and destination delegate parameters, with no positive constraint — and
 # carries the byref-like ANTI-constraint, because a delegate parameter may be a ref struct.
 +"name":"dotkt$UnitDelegateAdapterProbeKt$UnitDelegateAdapter0","kind":"class","generated":true,"base":null,"interfaces":[],"typeParams":[{"name":"T0","specialConstraints":["allowsRefStruct"]},{"name":"T1","specialConstraints":["allowsRefStruct"]}],"fields":[{"name":"d","type":{"t":"fn","suspend":false,"ret":{"t":"fqn","name":"void"},"params":[{"t":"tv","scope":"type","i":0}],"clr":"System.Action"}}]

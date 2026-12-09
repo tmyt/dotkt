@@ -44,7 +44,14 @@ class DefaultWithCollision : ISelectedDefault {
 
 class GenericInherited : Slot<String>()
 
-interface VarianceRelay<out T> : ISource<T>
+interface VarianceRelay<out T> : ISource<T> {
+    @kotlin.clr.ClrName("Produce")
+    fun nearby(): Int = -7
+}
+class StringRelay : VarianceRelay<String> {
+    override fun Produce(): String = "selected"
+}
+fun readProjectedRelay(receiver: VarianceRelay<*>): Any? = receiver.Produce()
 fun <T : ISource<String>> keepNativeSource(value: T): T = value
 fun <T : Witness<String>> listOfWitness(value: T): System.Collections.Generic.List<T> =
     System.Collections.Generic.List<T>().apply { Add(value) }
@@ -114,6 +121,8 @@ fun main() {
     check(Factory.Field == 7)
     val child: IValue = Inherited()
     check(child.Read() == 42)
+    val relay = StringRelay()
+    check(relay.nearby() == -7 && readProjectedRelay(relay) == "selected")
     val inheritedText: TextReader = InheritedText()
     check(inheritedText.ReadText("chosen") == "public:chosen")
     check(inheritedText.ReadValue("constructed") == "constructed")
