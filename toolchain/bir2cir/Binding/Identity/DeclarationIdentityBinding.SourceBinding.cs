@@ -4,6 +4,27 @@ using DotKt.Cir;
 
 static partial class DeclarationIdentityBinding
 {
+    internal static void ValidateImportedInstanceSelections(BirGraphValue root, string path)
+    {
+        Action<BirGraphValue> visit = null;
+        visit = Visit;
+        Visit(root);
+        void Visit(BirGraphValue node)
+        {
+            // Inspect input before lowering can create physical calls that do not
+            // correspond to a Kotlin frontend selection. Neither spelling nor the
+            // projected receiver type can stand in for that selection.
+            if (node is BirCallInstance call
+                && call.OwnerType.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner
+                && !call.Prop.HasValue && !call.PropertyAccessor.HasValue
+                && !call.ClrAwaitBridge.HasValue && !call.AnySlot.HasValue
+                && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue))
+                throw new InvalidOperationException($"bir2cir: {path}: imported Kotlin instance call '{owner.Name}.{call.Method.OrDefault()}' has no selected declaration");
+            node.VisitChildren(visit);
+        }
+    }
+
     enum ReferencedAction { Skip, StaticIntrinsicDelegate, MarkIntrinsic, MarkFactory, Bind }
     readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null, string Intrinsic = null);
 

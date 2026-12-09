@@ -46,6 +46,43 @@ static partial class MemberCallSubstitution
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
 
+    internal static (TypeNode Receiver, ExactClrMemberBinding Binding)? SelectedInheritedAliasIntrinsic(
+        BirCallInstance call, ReferenceMetadataIndex refs)
+    {
+        if (call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.Super.OrDefault()
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn owner
+            || owner.KotlinAssembly == null
+            || KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
+                call.Method.OrDefault(), call.Prop.OrDefault(), out _, out _)) return null;
+        var edges = call.Overrides.OrEmpty();
+        var explicitSelection = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
+        if (explicitSelection.Length != 0) edges = explicitSelection;
+        ExactClrMemberBinding selected = null;
+        foreach (var edge in edges)
+        {
+            if (edge.Kind.OrDefault() != "method"
+                || !refs.TryDeclarationClrBinding(edge.DeclarationId.OrDefault(), out var binding)
+                || binding.Intrinsic == null) continue;
+            if (selected == null) { selected = binding; continue; }
+            if (selected.Intrinsic != binding.Intrinsic || selected.CountStart != binding.CountStart
+                || selected.CountEnd != binding.CountEnd
+                || !(selected.ByrefPositions ?? []).SequenceEqual(binding.ByrefPositions ?? []))
+                throw new InvalidOperationException($"bir2cir: inherited call '{owner.Name}.{call.Method.OrDefault()}' has conflicting selected CLR bindings");
+        }
+        if (selected == null) return null;
+        var representation = refs.SelectedKotlinType(owner);
+        if (representation.Alias == null) return null;
+        var frame = representation.Frame;
+        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
+                is not { IsInterface: true }) return null;
+        // The edge owns the binding; the exact classifier of the caller's
+        // receiver separately owns its constructed CLR view.
+        var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
+            BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null));
+        return (receiver, selected);
+    }
+
     internal static bool IsSelectedAuthoredDeclaration(string selectedId, int methodArity,
         ReferenceMetadataIndex refs, IReadOnlySet<string> localDeclarationIds)
     {
@@ -123,6 +160,9 @@ static partial class MemberCallSubstitution
         var companionMember = node.Method.OrDefault();
         var companionArguments = node.Args.OrEmpty();
         var methodArity = node.TypeArgs.OrEmpty().Length;
+        if (node.Instance != null && SelectedInheritedAliasIntrinsic(node.Instance, refs) is { } inheritedIntrinsic)
+            return ExactIntrinsicCall(node, inheritedIntrinsic.Receiver, companionMember, companionArguments, true,
+                inheritedIntrinsic.Binding, refs, context, ownerToken);
         IReadOnlyList<TypeNode> declarationSignature = node.ArgTypes.OrDefault() ?? node.ShapeTypes.OrDefault() ?? node.Sig.OrDefault();
         if (declarationSignature?.Any(type => type == null) == true) declarationSignature = null;
         if (declarationSignature == null && companionArguments.Length == 0) declarationSignature = Array.Empty<TypeNode>();

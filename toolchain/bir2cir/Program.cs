@@ -374,7 +374,9 @@ sealed class Pipeline
         foreach (var input in inputs)
         {
             var path = Path.GetFullPath(input);
-            var source = DefaultBirCarrier.FreezeSourceDefaults(BirFileCodec.Read(path));
+            var inputSource = BirFileCodec.Read(path);
+            DeclarationIdentityBinding.ValidateImportedInstanceSelections(inputSource, path);
+            var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())
                     RoundtripMetadata.PublishTypeDefinitionIdentity(declaration, declaration.Name.Value, "stdlib-classifier");
