@@ -31,17 +31,18 @@ internal static class CharSequenceSupertypeInspector
         var importedReader = fragment.Class.Single(klass => Name(fragment, klass.FqName) == Package + ".TextReader");
         VerifyType(fragment, importedReader.TypeParameter.Single().UpperBound.Single(), nullableCharacter, false);
         foreach (var (typeName, edge, isBase) in new[] {
-            ("Text", Fqn(Package + ".Slot", character.DeepClone()), false),
-            ("NullableText", Fqn(Package + ".Slot", nullableCharacter), false),
-            ("NestedText", Fqn(Package + ".Slot", Fqn(Package + ".Slot", character.DeepClone())), false),
-            ("DerivedText", Fqn(Package + ".Base", character.DeepClone()), true),
-            ("MixedText", Fqn(Package + ".PairSlot", character.DeepClone(),
+            ("Text", LocalFqn("Slot", character.DeepClone()), false),
+            ("NullableText", LocalFqn("Slot", nullableCharacter), false),
+            ("NestedText", LocalFqn("Slot", LocalFqn("Slot", character.DeepClone())), false),
+            ("DerivedText", LocalFqn("Base", character.DeepClone()), true),
+            ("MixedText", LocalFqn("PairSlot", character.DeepClone(),
                 new JsonObject { ["t"] = "nullable", ["of"] = Fqn("kotlin.Int") }), false) })
         {
             var definition = Definition(typeName);
             var hierarchy = facts.TypeFacts(definition)?.Hierarchy ?? throw new InvalidDataException(typeName + ": missing type hierarchy");
             var source = isBase ? hierarchy.Base : hierarchy.Interfaces.Single();
-            Require(source is not null && JsonNode.DeepEquals(JsonNode.Parse(TypeNode.ToJson(source)), edge), typeName + ": source edge changed");
+            Require(source is not null && JsonNode.DeepEquals(JsonNode.Parse(TypeNode.ToJson(source)), edge),
+                typeName + ": source edge changed: " + (source is null ? "<missing>" : TypeNode.ToJson(source)));
             var klass = fragment.Class.Single(klass => Name(fragment, klass.FqName) == Package + "." + typeName);
             Require((klass.Flags & 14) == 6, typeName + ": public visibility changed");
             var projected = klass.Supertype.Single(type => type.HasClassName &&
@@ -90,6 +91,13 @@ internal static class CharSequenceSupertypeInspector
     {
         var type = new JsonObject { ["t"] = "fqn", ["name"] = name };
         if (arguments.Length > 0) type["args"] = new JsonArray(arguments);
+        return type;
+    }
+
+    static JsonObject LocalFqn(string name, params JsonNode[] arguments)
+    {
+        var type = Fqn(Package + "." + name, arguments);
+        type["producerRelative"] = true;
         return type;
     }
 

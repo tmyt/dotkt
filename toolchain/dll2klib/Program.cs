@@ -7478,6 +7478,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     private readonly Dictionary<KType, int[]> _semanticInnerTypes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<KType, NullableRepresentationFrame> _nullableTypeFrames = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, KType> _externalDelegateShapes = new(StringComparer.Ordinal);
+    private readonly Dictionary<MetadataReader, SignatureDecoder> _representationDecoders = new(ReferenceEqualityComparer.Instance);
     // The struct-ness oracle for the NRT byte walk, keyed by the PROJECTED name a KType carries. An ECMA signature
     // states value-ness at every occurrence (`ELEMENT_TYPE_VALUETYPE` vs `ELEMENT_TYPE_CLASS`, the `rawTypeKind` the
     // provider callbacks receive), so no cross-assembly resolution is needed: a name observed once as a value type is
@@ -7765,8 +7766,8 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             return semantic;
         }
         var typeFacts = SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle);
-        if (typeFacts?.Representation is { } representation)
-            return FromTypeNode(representation);
+        if (SourceTypeFromDefinition(reader, handle) is { } representation)
+            return representation;
         if (_delegateDefinitions.ContainsKey(name) && IsCanonicalLocalFunctionDelegate(name)
             && !def.GetGenericParameters().Any())
             return DecodeDelegate(handle);
@@ -7839,13 +7840,27 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return result;
     }
 
-    private KType? SourceTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle) =>
-        SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle)?.Representation is { } source
-            ? FromTypeNode(source) : null;
+    private KType? SourceTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, string? definitionPath = null)
+    {
+        if (SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle)?.Representation is not { } source)
+            return null;
+        if (ReferenceEquals(reader, _md)) return FromTypeNode(source);
+        // The source representation belongs to its selected TypeDef's
+        // module, even when a TypeRef to it occurs in another assembly.
+        if (!_representationDecoders.TryGetValue(reader, out var decoder))
+        {
+            var definition = _externalSignatureDecoders.Get(definitionPath
+                ?? throw new InvalidDataException("External representation requires its definition path"), reader);
+            decoder = new SignatureDecoder(definition.Reader, _names, definition.Attributes, definition.ArityNames,
+                _delegateCatalog, _companionCatalog, _innerCatalog, definition.Seeds, _externalSignatureDecoders, _publicTypeCatalog);
+            _representationDecoders.Add(reader, decoder);
+        }
+        return decoder.FromTypeNode(source);
+    }
 
     private KType? SourceTypeFromReference(MetadataReader reader, TypeReferenceHandle handle) =>
         _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true)
-            ? SourceTypeFromDefinition(definition.Reader, definition.Handle) : null;
+            ? SourceTypeFromDefinition(definition.Reader, definition.Handle, definition.DefinitionPath) : null;
 
     private void RememberExternalNullableFrame(MetadataReader reader, TypeReferenceHandle handle, KType type)
     {

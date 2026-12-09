@@ -36,8 +36,11 @@ static partial class RoundtripMetadata
                 slot.RewriteTypeFieldsInPlace(BindType);
             if (node is BirRoundtripDeclarationIdentity { DeclarationSemanticSignature.HasValue: true } identity)
                 identity.DeclarationSemanticSignature = identity.DeclarationSemanticSignature.Value.Rewrite(Bind);
-            if (node is IBirTypeDeclaration declaration && declaration.RoundtripTypeFacts is { Hierarchy: { } hierarchy } facts)
-                declaration.RoundtripTypeFacts = facts with { Hierarchy = hierarchy.RewriteTypes(BindType) };
+            if (node is IBirTypeDeclaration declaration && declaration.RoundtripTypeFacts is { } facts)
+                declaration.RoundtripTypeFacts = facts with {
+                    Hierarchy = facts.Hierarchy?.RewriteTypes(BindType),
+                    Representation = facts.Representation is { } representation ? BindType(representation) : null,
+                };
             if (node is BirFunctionDeclaration method)
             {
                 if (method.RoundtripMethodBounds.HasValue)

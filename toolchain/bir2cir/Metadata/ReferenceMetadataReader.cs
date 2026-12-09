@@ -1091,8 +1091,10 @@ static class ReferenceMetadataReader
             pair.Value.Signature is { } signature ? pair.Value with {
                 Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
             } : pair.Value);
-        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair =>
-            pair.Value.Hierarchy is { } hierarchy ? pair.Value with { Hierarchy = hierarchy.RewriteTypes(BindProducer) } : pair.Value);
+        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
+            Representation = BindProducer(pair.Value.Representation),
+        });
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
