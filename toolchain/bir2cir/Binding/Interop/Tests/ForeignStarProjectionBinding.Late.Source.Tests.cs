@@ -241,13 +241,22 @@ static partial class ForeignStarProjectionBinding
             foreach (var declaringScope in new[] { right, left })
             {
                 var selectedDefinition = RuntimeMethodDefinitions.SelectExternal(declarations[declaringScope], refs).MemberRef.Value;
-                var call = Call(new TypeNode.Fqn(payload) { Assembly = declaringScope }, selectedDefinition);
+                // A valid same-name signature from the other assembly must not replace the selected MethodDef.
+                var otherScope = declaringScope == left ? right : left;
+                var call = Call(new TypeNode.Fqn(payload) { Assembly = otherScope }, selectedDefinition);
                 need(RewriteSourceStaticHelper(call, refs) is BirCast { E.Value: BirCallStatic projected }
                     && projected.Args.Value[0] is BirMethodDefinition definition
                     && definition.MemberRef.Value.Equals(selectedDefinition)
                     && definition.MemberRef.Value.ParameterTypes[1] is TypeNode.Fqn { Assembly: { } assembly }
                     && assembly == declaringScope, "projected helper discarded its selected scoped declaration");
             }
+            var missingSelection = Call(new TypeNode.Fqn(payload) { Assembly = left },
+                RuntimeMethodDefinitions.SelectExternal(declarations[left], refs).MemberRef.Value);
+            missingSelection.MemberRef = default;
+            var rejected = false;
+            try { RewriteSourceStaticHelper(missingSelection, refs); }
+            catch (InvalidOperationException error) when (error.Message.Contains("no selected MethodDef")) { rejected = true; }
+            need(rejected, "a projected helper was accepted without its selected MethodDef");
             var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
             const string receiverLocal = "scopedProjectedReceiver";
             _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
