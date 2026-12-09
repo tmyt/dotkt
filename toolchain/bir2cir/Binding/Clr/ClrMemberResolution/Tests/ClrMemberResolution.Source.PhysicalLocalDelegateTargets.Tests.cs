@@ -28,9 +28,9 @@ static partial class ClrMemberResolution
             var declaredVoid = Method("declaredUnit", none);
             var genericUnit = Method("generic", methodVariable);
             genericUnit.TypeParams = new[] { new BirTypeParameter { Name = "R" } };
-            var fromVoid = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "declaredUnit",
+            var fromVoid = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "declaredUnit", LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declaredVoid),
                 Sig = Array.Empty<TypeNode>(), FuncType = unitFunction };
-            var fromGeneric = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "generic",
+            var fromGeneric = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "generic", LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(genericUnit),
                 Sig = Array.Empty<TypeNode>(), TypeArgs = new TypeNode[] { unit }, FuncType = action };
             var nullDestination = fromVoid with { DotktDelegateSlot = OptionalField<TypeNode>.Null };
             var exactDestination = fromVoid with { DotktDelegateSlot = Named("System.Func", text) };
@@ -39,17 +39,17 @@ static partial class ClrMemberResolution
             var identity = Method("currentName", text, ownerVariable, methodVariable);
             identity.DeclarationId = "selected";
             identity.TypeParams = new[] { new BirTypeParameter { Name = "M" } };
-            var indexed = new BirNewDelegate { CalleeOwner = Named("Owner", text), Method = "oldName", DeclarationId = "selected",
+            var indexed = new BirNewDelegate { CalleeOwner = Named("Owner", text), Method = "oldName", DeclarationId = "selected", LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(identity),
                 TypeArgs = new TypeNode[] { integer }, Sig = new TypeNode[] { erased, erased },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, integer }, Clr: "System.Func") };
             var plain = Method("choose", text, integer);
             var other = Method("choose", text, text);
-            var merged = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "choose", Sig = new TypeNode[] { text },
+            var merged = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "choose", LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(other), Sig = new TypeNode[] { text },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text }, Clr: "System.Func") };
             var functionParameter = new TypeNode.Fn(false, integer, new TypeNode[] { integer }, Clr: "System.Func");
             var functionSlot = Method("functionSlot", text, erased);
             functionSlot.Params.Value[0].FunctionSignatureType = functionParameter;
-            var discriminated = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "functionSlot", Sig = new TypeNode[] { erased },
+            var discriminated = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "functionSlot", LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(functionSlot), Sig = new TypeNode[] { erased },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { erased }, Clr: "System.Func") };
 
             var captured = new BirLocal { Name = "capture" };
@@ -150,6 +150,14 @@ static partial class ClrMemberResolution
             }
             catch (InvalidOperationException error) when (error.Message.Contains("has no selected invoke declaration", StringComparison.Ordinal)) { }
 
+            use.Body = new IBirStatement[] { Evaluate(fromVoid with { LocalMethodDefinition = null }) };
+            try
+            {
+                ResolvePhysicalLocalDelegateTargets(new[] { first, second }, refs);
+                throw new Exception("A uniquely matching name selected a static delegate without a MethodDef");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("has no selected MethodDef", StringComparison.Ordinal)) { }
+
             var duplicate = new BirNewDelegate { CalleeOwner = Named("Ambiguous"), Method = "same", Sig = Array.Empty<TypeNode>() };
             var selected = Method("same", text);
             var selectedSlot = RuntimeMethodDefinitions.IdentityOf(selected);
@@ -160,7 +168,7 @@ static partial class ClrMemberResolution
                 ResolvePhysicalLocalDelegateTargets(new[] { ambiguous }, refs);
                 throw new Exception("Ambiguous current declaration target was accepted");
             }
-            catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 exact local methods", StringComparison.Ordinal)) { }
+            catch (InvalidOperationException error) when (error.Message.Contains("has no selected MethodDef", StringComparison.Ordinal)) { }
             duplicate.LocalMethodDefinition = selectedSlot;
             ResolvePhysicalLocalDelegateTargets(new[] { ambiguous }, refs);
             RuntimeMethodDefinitions.BindLocalSlots(new[] { ambiguous });
