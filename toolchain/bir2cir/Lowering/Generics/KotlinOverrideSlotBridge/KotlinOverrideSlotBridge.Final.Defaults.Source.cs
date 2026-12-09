@@ -269,7 +269,7 @@ static partial class KotlinOverrideSlotBridge
     internal static BirMethodImpl ImportedMethodImplDescriptor(ReferencedMethodImpl slot, TypeNode.Fqn owner,
         TypeNode[] parameters, TypeNode result, BirTypeParameter[] typeParameters) =>
         SourceImplDescriptor(owner, slot.DeclarationMember, slot.MethodArity, parameters, result, typeParameters, false)
-            with { SelectedNativeInterface = slot.Declaration };
+            with { SelectedReferenceMethod = slot.Declaration };
 
     static SelectedMethodHeader FinalMethodHeader(string name,TypeNode[] parameters,TypeNode result,int arity,BirTypeParameter[] typeParameters=null)
         => new() {
@@ -336,7 +336,7 @@ static partial class KotlinOverrideSlotBridge
                 slotParameters,slotReturn,slotTypeParameters,false);
             if (descriptor.MemberRef.HasValue) projected.MemberRef=(BirMemberReference)descriptor.MemberRef.Value.DeepClone();
             projected.LocalOverrideTarget = descriptor.LocalOverrideTarget;
-            projected.SelectedNativeInterface=descriptor.SelectedNativeInterface;
+            projected.SelectedReferenceMethod=descriptor.SelectedReferenceMethod;
             context.Attach(declaration,bridge,projected,true);
         }
     }

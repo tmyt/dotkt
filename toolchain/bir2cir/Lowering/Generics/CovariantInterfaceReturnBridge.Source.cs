@@ -282,20 +282,22 @@ static partial class CovariantInterfaceReturnBridge
                         descriptorOwner, selectedMethod, explicitOnly: true)
                     && !KotlinOverrideSlotBridge.ReachesFromDeclaredPhysicalInterface(KotlinOverrideSlotBridge.DeclaredFaces(cls, owner.Carrier), descriptorOwner,
                         hierarchy.Value, refs, isValue, null)) continue;
+                var slotSignature = refs.EmittedMethodSignature(selectedMethod).Parameters
+                    .Select(type => SupertypeGraph.SubstOwnerTvs(type, descriptorOwner.Args ?? [])).ToArray();
                 var key = SourceBridgeKey(implementation, arity,
                     KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declarationParameters, physicalArguments),
-                    slotParameters, slotReturn, valueReturn, refs, isValue);
+                    slotSignature, slotReturn, valueReturn, refs, isValue);
                 if (!bridges.TryGetValue(key, out var bridge))
                 {
-                    bridge = BuildSourceBridge(owner, implementation, slotParameters, slotReturn, logicalResult,
+                    bridge = BuildSourceBridge(owner, implementation, slotSignature, slotReturn, logicalResult,
                         $"dotkt$covar${SafeName(implementation.Name.Value)}${ordinal++}", valueReturn);
                     bridges[key] = bridge;
                     PublishSourceBridge(owner, bridge, onMaterialized);
                     AssociateSourceProperty(owner, bridge, implementation, accessor == null ? null : sourceMember, accessor, slotParameters, slotReturn);
                 }
-                var descriptor = SourceDescriptor(descriptorOwner, descriptorMember, arity, slotParameters, slotReturn,
+                var descriptor = SourceDescriptor(descriptorOwner, descriptorMember, arity, slotSignature, slotReturn,
                     KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(declarationParameters, physicalArguments), valueReturn);
-                descriptor.SelectedNativeInterface = selectedMethod;
+                descriptor.SelectedReferenceMethod = selectedMethod;
                 KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
                 RecordSourceListGetter(owner, implementation, bridge, SourceListGet(edge), metadataBuild);
                 bridged.Add(new(implementation, DescriptorKey(descriptorOwner, descriptorMember, arity, slotParameters, slotReturn, refs, isValue)));
@@ -347,7 +349,8 @@ static partial class CovariantInterfaceReturnBridge
         var bridge = new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = true,
             Abstract = false, ObjectOverride = false, Vis = "private", Generated = true, Params = bridgeParameters,
             Ret = BirGraphValue.CopyType(result), Body = new IBirStatement[] { new BirReturn { Value = call } },
-            Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true, OverrideAdapterGroup = new object(),
+            Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
+            OverrideAdapterGroup = new KotlinOverrideSlotBridge.OverrideAdapterOrigin(implementation.DeclarationId.OrDefault()),
             ClrInterfaceImpls = Array.Empty<BirMethodImpl>() };
         if (valueReturn) bridge.DotktValueReturn = true;
         if (owner.Kind == "interface") bridge.ClrInterfaceSlotBridge = true;

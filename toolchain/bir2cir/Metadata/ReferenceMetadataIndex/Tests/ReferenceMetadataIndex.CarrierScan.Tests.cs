@@ -789,6 +789,26 @@ sealed partial class ReferenceMetadataIndex
                 || method.Name != "ReadImplementation"
                 || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
                 throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
+            var slotDirectory = directory.CreateSubdirectory("virtual");
+            string EmitSlot(string assembly, string name, bool shipped)
+            {
+                var path = Path.Combine(slotDirectory.FullName, assembly + ".dll");
+                File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [], marked: true,
+                    generated: true, fields: [], physicalMethod: (name, "selected-override"),
+                    modifiedArrayReturn: shipped, authoredVirtualMethod: true));
+                return path;
+            }
+            using (var slots = Build([typeof(object).Assembly.Location,
+                EmitSlot("DotKt.Private.Stdlib", "Read", false), EmitSlot("DotKt.Stdlib", "ReadImplementation", true)]))
+            {
+                var declaring = slots.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
+                var target = ClrMemberReferences.MemberRefOf(slots, null, declaring.GetMethod("Read"),
+                    MemberRefNode.Kinds.Method, declaring, null);
+                if (!slots.TryDeclarationSignatureSlot("selected-override", out var slot, requireOverridable: true)
+                    || slot.Owner != declaring.FullName || slot.Return != target.ReturnType
+                    || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
+                    throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");
+            }
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
             using var scoped = Build([typeof(object).Assembly.Location, reference, runtime, unrelated]);
             TypeNode.Fqn scope = new("CarrierScanSubject");
@@ -979,7 +999,7 @@ sealed partial class ReferenceMetadataIndex
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
-        string subjectClassConstraint = null)
+        string subjectClassConstraint = null, bool authoredVirtualMethod = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1038,8 +1058,9 @@ sealed partial class ReferenceMetadataIndex
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
         var contractInterface = typeMetadata?.ContractInterface == true;
         var suspendProbe = member?.SuspendProbe == true;
+        var virtualMethod = suspendProbe || authoredVirtualMethod;
         var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
-            (contractInterface ? TypeAttributes.Interface : suspendProbe ? 0 : TypeAttributes.Sealed),
+            (contractInterface ? TypeAttributes.Interface : virtualMethod ? 0 : TypeAttributes.Sealed),
             subjectNamespace == null ? default : Text(subjectNamespace),
             Text(contractInterface || suspendProbe || genericSubject ? subjectName + "`1" : subjectName), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
@@ -1067,9 +1088,9 @@ sealed partial class ReferenceMetadataIndex
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
-        BlobHandle IdentityBody(string identity)
+        BlobHandle IdentityBody(string identity, bool physicalOnly = true)
         {
-            var bytes = DeclarationIdentityCodec.Encode(new(identity, PhysicalOnly: true));
+            var bytes = DeclarationIdentityCodec.Encode(new(identity, PhysicalOnly: physicalOnly));
             return AttributeBody(blob => {
                 blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
             });
@@ -1085,16 +1106,17 @@ sealed partial class ReferenceMetadataIndex
             }
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
-                | (suspendProbe ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
+                | (virtualMethod ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
             Text(physicalMethod?.Name ?? "Read"), contractInterface
                 ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
-                : suspendProbe ? Signature(0x20, 0, 0x1c)
-                : modifiedArrayReturn ? Signature(0, 0, 0x1d, 0x20, checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
-                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), suspendProbe ? -1 : Body(encoder => {
+                : modifiedArrayReturn ? Signature(virtualMethod ? (byte)0x20 : (byte)0, 0, 0x1d, 0x20,
+                    checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
+                : virtualMethod ? Signature(0x20, 0, 0x1c)
+                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), virtualMethod ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
         if (physicalMethod is { } methodIdentity)
-            metadata.AddCustomAttribute(read, carrierCtor, IdentityBody(methodIdentity.Identity));
+            metadata.AddCustomAttribute(read, carrierCtor, IdentityBody(methodIdentity.Identity, physicalOnly: !authoredVirtualMethod));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);

@@ -45,6 +45,14 @@ static partial class ClrMemberResolution
         var open = ResolveOwnerType(ownerSpec, refs: bindingReferences)
             ?? throw new InvalidOperationException(
                 $"bir2cir: external base MethodImpl owner '{ownerSpec.Name}' does not resolve in the compile-reference universe");
+        if (descriptor.SelectedReferenceMethod is { } exact)
+        {
+            if (!exact.IsVirtual || exact.DeclaringType.IsInterface || exact.GetGenericArguments().Length != arity
+                || !ExternalMethodImplSlotMatches(localTypes, bindingReferences, exact, open, ownerSpec.Args, parameters, ret))
+                throw new InvalidOperationException($"bir2cir: external base MethodImpl '{ownerSpec.Name}.{name}' disagrees with its selected declaration");
+            Bind(exact);
+            return;
+        }
         // The bridge descriptor names the constructed supertype through which Kotlin reached the slot.  The actual
         // CLR declaration may live on any of that type's base classes.  Reflection's inherited method set preserves
         // that distinction, and MemberRefOf projects the winner's actual declaring type through `open`; restricting
@@ -65,11 +73,15 @@ static partial class ClrMemberResolution
         var description = $"external base MethodImpl={ownerSpec.Name}.{name}({DescArgs(parameters)}):{ret}";
         if (matches.Count == 0) throw ClrDeclarationMatching.NoMatch(description, candidates);
         if (matches.Count > 1) throw ClrDeclarationMatching.Malformed(description, matches);
-        var winner = matches[0];
-        var reference = ClrMemberReferences.MemberRefOf(bindingReferences, localTypes, winner, MemberRefNode.Kinds.Method, open,
-            ownerSpec.Args ?? Array.Empty<TypeNode>());
-        descriptor.MemberRef = BirMemberReference.FromPhysical(reference with { Name = name });
-        descriptor.ReferenceMember = default;
+        Bind(matches[0]);
+
+        void Bind(MethodInfo winner)
+        {
+            var reference = ClrMemberReferences.MemberRefOf(bindingReferences, localTypes, winner, MemberRefNode.Kinds.Method, open,
+                ownerSpec.Args ?? Array.Empty<TypeNode>());
+            descriptor.MemberRef = BirMemberReference.FromPhysical(reference with { Name = name });
+            descriptor.ReferenceMember = default;
+        }
     }
 
     static bool ExternalMethodImplSlotMatches(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, MethodInfo candidate, Type open, TypeNode[] ownerArgs,

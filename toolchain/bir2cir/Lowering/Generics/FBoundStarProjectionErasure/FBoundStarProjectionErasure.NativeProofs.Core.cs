@@ -131,7 +131,7 @@ static partial class FBoundStarProjectionErasure
         {
             if (identity == null) return new Dictionary<int, List<TypeNode>>();
             if (!foreignMethods.TryGetValue(identity, out var constraints))
-                foreignMethods[identity] = constraints = ReadRows(references.PhysicalMethodTypeParametersInPhysicalFrame(identity), false,
+                foreignMethods[identity] = constraints = ReadRows(references.PhysicalMethodTypeParametersInPhysicalFrame(identity, scopedConstraints: true), false,
                     references.NullableMethodFrame(identity), physicalDeclaration: true);
             return constraints;
         }

@@ -109,7 +109,7 @@ static partial class ClrMemberResolution
         var owners = new List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);
         foreach (var group in descriptors.GroupBy(entry => (Owner: SupertypeGraph.TypeKey(entry.Owner),
-            Selected: entry.Descriptor.SelectedNativeInterface != null)))
+            Selected: entry.Descriptor.SelectedReferenceMethod != null)))
         {
             var iface = group.First().Owner;
             // An application's canonical runtime template is not an emitted local
@@ -140,7 +140,7 @@ static partial class ClrMemberResolution
                         reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
                         SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), selectedOwner);
                 }
-                var named = descriptor.SelectedNativeInterface is { } exact
+                var named = descriptor.SelectedReferenceMethod is { } exact
                     ? new List<InterfaceCandidate> { Candidate(exact,
                         NativeInterfaceDeclarationReference(refs, bindingLocalTypes, exact, iface, metadataBuild),
                         refs.MetadataInterfaceRoot(exact.DeclaringType, arguments)) }
@@ -162,7 +162,7 @@ static partial class ClrMemberResolution
                         Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
                     candidates = candidates.Where(candidate => {
                         var declared = candidate.Method.GetGenericArguments().Select(gp =>
-                            descriptor.SelectedNativeInterface == null && refs.HasDotKtOwner(iface.Name)
+                            descriptor.SelectedReferenceMethod == null && refs.HasDotKtOwner(iface.Name)
                             ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp) : refs.SelectedNativeTypeParameter(gp)).ToArray();
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
                             refs.WitnessConstraintKey) == shape;

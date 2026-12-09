@@ -38,6 +38,16 @@ verify_scoped_constructors() (
         | length == 3 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
         and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1,1]' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "projected constructors lost their selected CLR overload or assembly"
+    jq -e 'def selectedSlots: map(.memberRef | select(.name == "pick" or .name == "pick$dotkt_suspend"));
+        def checkSlots: length == 4 and (group_by(.name) | map(length)) == [2,2]
+            and ([.[] | [.name,.parameterTypes]] | unique | length) == 4
+            and all(.[]; .assembly == "ScopedConstructorProducer"
+                and ([.parameterTypes[] | .. | objects | select(.t == "fqn" and (.name | contains("$Signature$")))]
+                     | length > 0 and all(.[]; .assembly == "ScopedConstructorProducer")));
+        .types[] | select(.name == "SuspendImplementation") | .methods
+        | ([.[].clrInterfaceImpls[]?] | selectedSlots | checkSlots)
+          and ([.[].clrBaseImpls[]?] | selectedSlots | checkSlots)' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "suspend overrides lost their selected CLR slots or signature markers"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
         --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/consumer-cir/"*.cir.json

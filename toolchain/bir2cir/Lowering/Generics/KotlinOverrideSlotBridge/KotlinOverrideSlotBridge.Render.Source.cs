@@ -4,6 +4,13 @@ using DotKt.Cir;
 
 static partial class KotlinOverrideSlotBridge
 {
+    // Task and cold materializations share this adapter's original body selection.
+    // Distinct adapter groups retain reference identity even when they forward to the same body.
+    internal sealed class OverrideAdapterOrigin(string declaration)
+    {
+        internal string SourceDeclaration { get; } = SourceDeclarationId(declaration);
+    }
+
     static TypeNode.Fqn NativeCursorResult(TypeNode original, TypeNode actual, TypeNode required,
         ValueTypeOracle isValue, ReferenceMetadataIndex refs)
     {
@@ -126,7 +133,8 @@ static partial class KotlinOverrideSlotBridge
         var method = new BirFunctionDeclaration {
             Name = name, Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false,
             Vis = "private", Params = bridgeParameters, Ret = BirGraphValue.CopyType(result), Body = new[] { statement },
-            Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true, OverrideAdapterGroup = new object(),
+            Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true,
+            OverrideAdapterGroup = new OverrideAdapterOrigin(call.DeclarationId.OrDefault()),
             ClrInterfaceImpls = Array.Empty<BirMethodImpl>(), ClrBaseImpls = Array.Empty<BirMethodImpl>(),
         };
         // A final physical bridge implements the selected signature. Keep both the

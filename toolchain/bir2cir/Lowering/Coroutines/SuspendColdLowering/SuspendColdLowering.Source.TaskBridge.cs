@@ -174,7 +174,7 @@ static partial class SuspendColdLowering
         {
             var args = _params.Select(parameter => (IBirExpression)Local(parameter.Name))
                 .Append(new BirCast { Type = ContAny(), E = Local(RootContinuationLocal) }).ToArray();
-            var signature = _params.Select(parameter => BirGraphValue.CopyType(parameter.Type)).Append(ContAny()).ToArray();
+            var signature = _params.Select(parameter => BirGraphValue.CopyType(parameter.DeclarationType)).Append(ContAny()).ToArray();
             var typeArguments = _typeParams.Count > 0
                 ? OptionalField<TypeNode[]>.Of(Enumerable.Range(0, _typeParams.Count).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray())
                 : default;

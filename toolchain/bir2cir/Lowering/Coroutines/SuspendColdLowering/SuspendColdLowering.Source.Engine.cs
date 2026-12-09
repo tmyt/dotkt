@@ -34,7 +34,7 @@ static partial class SuspendColdLowering
                     Console.Error.WriteLine($"bir2cir: WARNING suspend-lowering: suspend lambda '{_smType}' is not segmentable "
                         + $"({reason}) — emitting a call-time-throw SuspendLambda state machine. The lambda COMPILES; invoking it throws NotSupportedException.");
                     foreach (var (name, type) in _captures) FieldStorage(name, type, RoleCapture, true, null);
-                    foreach (var parameter in _params) FieldStorage(parameter.Name, parameter.Type, RoleParam, true, null);
+                    foreach (var parameter in _params) FieldStorage(parameter.Name, parameter.ValueType, RoleParam, true, null);
                     var stub = new List<IBirStatement> { new BirExpressionStatement { Expr = ThrowOnFailure() } };
                     stub.AddRange(UnsupportedThrowBody($"{_smType}: {reason} — this suspend lambda is not supported by bir2cir's cold-lowering."));
                     types.Add(SmTypeLambda(stub.ToArray()));
@@ -148,7 +148,7 @@ static partial class SuspendColdLowering
         TypeNode VarType(BirVariable variable) => variable.Type.OrDefault() ?? throw new NotSupportedException(
             $"bir2cir: {PositionPrefix}suspend-lowering: in `{DiagOwner}`, the local `{variable.Name.OrDefault()}` is declared with no type, "
             + "so the slot that holds it across a suspension would be untyped — an earlier lowering dropped the type.");
-        TypeNode RequiredParamType(SourceParameter parameter) => parameter.Type ?? throw new NotSupportedException(
+        TypeNode RequiredParamType(SourceParameter parameter) => parameter.ValueType ?? throw new NotSupportedException(
             $"bir2cir: {PositionPrefix}suspend-lowering: in `{DiagOwner}`, parameter `{parameter.Name}` carries no static type — an earlier lowering dropped it.");
         BirVariable LocalVar(BirVariable variable, IBirExpression value)
         {

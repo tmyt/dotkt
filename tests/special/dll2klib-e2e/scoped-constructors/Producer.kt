@@ -13,3 +13,26 @@ class Holder<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {
     constructor(marker: Int) { chosen = "$marker" }
     override fun toString(): String = chosen
 }
+
+interface SuspendParent<T> {
+    suspend fun <R : Any> pick(value: T, extra: Iterable<R>): Any
+    suspend fun <R : Any> pick(value: T, extra: Sequence<R>): Any
+}
+
+interface SuspendChild<T> : SuspendParent<T>
+
+open class SuspendBase<T> {
+    open suspend fun <R : Any> pick(value: T, extra: Iterable<R>): Any = extra.first()
+    open suspend fun <R : Any> pick(value: T, extra: Sequence<R>): Any = extra.first()
+}
+
+open class SuspendDerived<T> : SuspendBase<T>()
+
+interface SuspendDefaultContract { suspend fun answer(): Int }
+
+open class SuspendResult(val value: String)
+
+interface CovariantSuspendContract {
+    suspend fun compute(extra: Iterable<Int>): SuspendResult
+    suspend fun compute(extra: Sequence<Int>): SuspendResult
+}

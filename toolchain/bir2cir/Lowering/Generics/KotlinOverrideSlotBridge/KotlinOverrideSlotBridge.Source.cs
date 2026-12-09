@@ -81,11 +81,12 @@ static partial class KotlinOverrideSlotBridge
                 var declaredIdentity = SupertypeGraph.SubstOwnerTvs(
                     FunctionSignatureIdentity.DeclarationType(bodyIdentity), ownArgs);
                 // The frontend has already selected this override. Equal value slots can be forwarded
-                // unchanged, regardless of whether the discriminator contains a function at its head or
-                // under a nullable/container type. Different modifiers still need an exact bridge row.
+                // unchanged. Compare the modifier TypeDefs in the reference universe: the selected PE
+                // signature may name a scoped type while the body carries its lowered Kotlin function shape.
+                // Different modifiers still need an exact bridge row.
                 if (fit[i] == Fit.Same
-                    && !ClrMemberResolution.SameInterfaceSlotType(
-                        PhysicalSlotType(slotIdentity.M), PhysicalSlotType(declaredIdentity)))
+                    && ClrMemberResolution.MethodImplComparisonType(PhysicalSlotType(slotIdentity.M), refs)
+                        != ClrMemberResolution.MethodImplComparisonType(PhysicalSlotType(declaredIdentity), refs))
                     fit[i] = Fit.Bridge;
             }
             else if (fit[i] == Fit.Same

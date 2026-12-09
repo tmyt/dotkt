@@ -79,8 +79,7 @@ static class ClrMemberReferences
         // The SHIPPED declaration when the member's assembly has a separate one; otherwise the member itself.
         // Both the name and signature belong to that MethodDef. The declaring head, its instantiation and
         // the physical assembly are already decided from the resolved member.
-        var twin = references.PhysicalTwinOf(member);
-        var shipped = twin ?? member;
+        var shipped = references.EmittedMethodOf(member);
         var ctor = member as ConstructorInfo;
         if (ctor == null && member is not MethodInfo)
             throw new InvalidOperationException($"bir2cir: cannot reference '{member}' — neither a method nor a constructor");
