@@ -180,10 +180,19 @@ static partial class CirDeclarationProjection
             var projectedEvent = (ICirExpression)new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectNode(typedOperation);
             using var physicalEvent = JsonDocument.Parse(JsonSerializer.Serialize(projectedEvent, AttributeJson.Options));
             var value = physicalEvent.RootElement;
+            var member = value.GetProperty("memberRef");
+            var parameter = member.GetProperty("parameterTypes").EnumerateArray().Single();
+            var handlerView = value.GetProperty("handler");
             if (value.GetProperty("accessor").GetString() != accessor
                 || value.GetProperty("dispatch").GetString() != "call"
                 || value.GetProperty("handlerExact").GetBoolean() != true
-                || value.GetProperty("memberRef").GetProperty("name").GetString() != accessor)
+                || member.GetProperty("kind").GetString() != "eventAccessor"
+                || member.GetProperty("name").GetString() != accessor
+                || parameter.GetProperty("name").GetString() != "System.EventHandler"
+                || handlerView.GetProperty("k").GetString() != "cast"
+                || handlerView.GetProperty("type").GetProperty("name").GetString() != "System.EventHandler"
+                || handlerView.GetProperty("e").GetProperty("k").GetString() != "local"
+                || handlerView.GetProperty("e").GetProperty("name").GetString() != "handler")
                 throw new InvalidOperationException("Event projection lost its exact physical accessor or handler");
             foreach (var fact in new[] { "event", "eventDeclarationId", "nativeDeclaringOwner", "nativeMethodKey",
                 "delegateType", DeclarationIdentityBinding.Key, "memberVisibility" })

@@ -2557,6 +2557,11 @@ internal sealed partial class AssemblyScanner : IDisposable
         var declaredEventNames = declaredEvents
             .Select(item => _md.GetString(item.Event.Name))
             .ToHashSet(StringComparer.Ordinal);
+        var declaredInstanceEventShapes = declaredEvents
+            .Where(item => (_md.GetMethodDefinition(item.AccessorHandle).Attributes & MethodAttributes.Static) == 0)
+            .Select(item => _md.GetString(item.Event.Name) + ":" +
+                TypeKey(signatures.DecodeEntity(item.Event.Type, typeContext, platform: false)))
+            .ToHashSet(StringComparer.Ordinal);
         var inheritedEvents = surfacedImplementations
             .Where(item => item.AccessorKind is 3 or 4)
             .GroupBy(item => item.AssociationKey!, StringComparer.Ordinal);
@@ -2565,8 +2570,21 @@ internal sealed partial class AssemblyScanner : IDisposable
             var inherited = eventGroup.First();
             var eventName = inherited.PropertyName!;
             var groupIsExplicit = eventGroup.Any(item => item.IsExplicit);
-            var inheritedVisibleMember = !propertyNames.Contains(eventName)
-                ? InheritedVisibleClassMember(def, eventName, names, signatures, typeContext)
+            var reader = inherited.Reader;
+            var declaration = reader.GetMethodDefinition(inherited.Declaration);
+            var context = InheritedContext(reader, inherited.Declaration, declaration);
+            var signature = declaration.DecodeProjectedSignature(inherited.Signatures, context);
+            if (signature.ParameterTypes.Length != 1) continue;
+            var parameterHandle = declaration.GetParameters().FirstOrDefault(handle =>
+                reader.GetParameter(handle).SequenceNumber == 1);
+            var physicalHandler = SubstituteTypeParameters(
+                signature.ParameterTypes[0], inherited.InterfaceArguments);
+            // Accessor parameters can have a platform outer type; the Event
+            // row's handler has a rigid outer type.
+            var handlerType = inherited.Signatures.AsNonNull(physicalHandler);
+            var shape = eventName + ":" + TypeKey(handlerType);
+            var inheritedVisibleMember = !propertyNames.Contains(eventName) && !declaredEventNames.Contains(eventName)
+                ? InheritedVisibleClassMember(def, eventName, names, signatures, typeContext, handlerType)
                 : null;
             var inheritedField = inheritedVisibleMember?.PropertyAnnotation
                 .Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrField")) == true;
@@ -2579,15 +2597,23 @@ internal sealed partial class AssemblyScanner : IDisposable
                 propertyNames.Add(eventName);
                 fieldNames.Add(eventName);
             }
-            var reader = inherited.Reader;
-            var declaration = reader.GetMethodDefinition(inherited.Declaration);
-            var context = InheritedContext(reader, inherited.Declaration, declaration);
-            var signature = declaration.DecodeProjectedSignature(inherited.Signatures, context);
-            if (signature.ParameterTypes.Length != 1) continue;
-            var parameterHandle = declaration.GetParameters().FirstOrDefault(handle =>
-                reader.GetParameter(handle).SequenceNumber == 1);
-            var physicalHandler = SubstituteTypeParameters(
-                signature.ParameterTypes[0], inherited.InterfaceArguments);
+            if (hiddenCompletion)
+            {
+                // A matching visible event already supplies the Kotlin slot shape.
+                // Publishing a second fake property can let its copied carrier
+                // replace the selected class declaration during FIR-to-IR.
+                explicitEventShapes.Add(shape);
+                if (declaredInstanceEventShapes.Contains(shape)) continue;
+                if (inheritedVisibleMember is { } visible &&
+                    visible.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrEventDeclaration")))
+                {
+                    visible.Flags = Flags.AsOpen(visible.Flags);
+                    result.Property.Add(visible);
+                    propertyNames.Add(eventName);
+                    declaredInstanceEventShapes.Add(shape);
+                    continue;
+                }
+            }
             var handler = ProjectInheritedType(
                 reader,
                 parameterHandle,
@@ -2620,9 +2646,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, reader, accessors, inherited.NativeOwner));
             if (hiddenCompletion)
             {
-                // An accessor parameter is decoded as a platform type, whereas an Event row's
-                // handler is decoded with a rigid outer type. The CLR slot identity is the same.
-                explicitEventShapes.Add(eventName + ":" + TypeKey(inherited.Signatures.AsNonNull(physicalHandler)));
                 projectedEvent.PropertyAnnotation.Add(ExplicitSlotAnnotations(names));
                 projectedEvent.Flags |= 1;
             }
@@ -2686,6 +2709,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name = names.String(_md.GetString(ev.Name)),
                 ReturnType = eventType,
                 Flags = CallableVisibility(accessorHandle, Flags.Property(
+                    (accessor.Attributes & MethodAttributes.Static) == 0 &&
                     explicitEventShapes.Contains(_md.GetString(ev.Name) + ":" + TypeKey(physicalHandler))
                         ? eventAttributes | MethodAttributes.Virtual
                         : eventAttributes,
@@ -3227,7 +3251,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         string name,
         NameTable names,
         SignatureDecoder signatures,
-        GenericContext context)
+        GenericContext context,
+        KType? eventHandler = null)
     {
         var surfaceOwner = context.Type;
         var reader = _md;
@@ -3328,6 +3353,35 @@ internal sealed partial class AssemblyScanner : IDisposable
                 };
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
                 AttachFieldKey(projected, names, surfaceOwner, reader, fieldHandle);
+                return projected;
+            }
+            if (eventHandler is null) continue;
+            foreach (var eventHandle in definition.GetEvents())
+            {
+                var declaration = reader.GetEventDefinition(eventHandle);
+                if (reader.GetString(declaration.Name) != name) continue;
+                var accessors = declaration.GetAccessors();
+                var accessor = accessors.Adder.IsNil ? accessors.Remover : accessors.Adder;
+                if (accessor.IsNil) continue;
+                var method = reader.GetMethodDefinition(accessor);
+                if (!IsPublicOrProtected(method.Attributes) || (method.Attributes & MethodAttributes.Static) != 0) continue;
+                var handler = decoder.DecodeEntity(declaration.Type, context, platform: false);
+                if (TypeKey(SubstituteTypeParameters(handler, arguments)) != TypeKey(eventHandler)) continue;
+                if (decoder.Attributes.IsDotKtAssembly)
+                    handler = ProjectInheritedType(reader, method.GetParameters().FirstOrDefault(handle =>
+                        reader.GetParameter(handle).SequenceNumber == 1), handler, accessor, decoder);
+                var eventType = decoder.NamedType("kotlin.clr.ClrEvent");
+                eventType.Argument.Add(new KType.Types.Argument {
+                    Projection = KType.Types.Argument.Types.Projection.Inv,
+                    Type = SubstituteTypeParameters(handler, arguments),
+                });
+                var projected = new Property {
+                    Name = names.String(name), ReturnType = eventType,
+                    Flags = CallableVisibility(decoder.Attributes, accessor,
+                        Flags.Property(method.Attributes, canWrite: false, isStatic: false)),
+                };
+                projected.PropertyAnnotation.Add(EventDeclarationAnnotation(names, reader, accessors, nativeOwner,
+                    allowRaise: decoder.Attributes.IsDotKtAssembly));
                 return projected;
             }
         }

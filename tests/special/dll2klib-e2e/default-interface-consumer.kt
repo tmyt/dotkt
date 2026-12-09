@@ -28,6 +28,7 @@ import Probe.IPublicReabstractEvent
 import Probe.IPublicReabstractEventBase
 import Probe.IPublicExplicitEventSlot
 import Probe.IPublicExplicitShapeSlot
+import Probe.InheritedPublicAndExplicitEventCarrier
 import Probe.NullabilityDefaultCarrier
 import Probe.Contracts.IExternalDefaultSlot
 import Probe.Contracts.IExternalExplicitEventSlot
@@ -60,6 +61,8 @@ class ExplicitEventK : ExplicitEventCarrier()
 class ExternalExplicitEventK : ExternalExplicitEventCarrier()
 
 class PublicAndExplicitEventK : PublicAndExplicitEventCarrier()
+
+class InheritedPublicAndExplicitEventK : InheritedPublicAndExplicitEventCarrier()
 
 class ExplicitShapeK : ExplicitShapeCarrier()
 
@@ -111,8 +114,22 @@ fun main() {
     (reabstractEvent as IPublicReabstractEventBase).RequiredChanged.subscribe { observed += it }
     explicitEvent.Raise(4)
     externalExplicitEvent.Raise(5)
+    check(observed == 59)
     publicAndExplicitEvent.RaisePublic(2)
+    check(observed == 61)
     publicAndExplicitEvent.RaiseExplicit(3)
+    check(observed == 91)
+    val inheritedEvent = InheritedPublicAndExplicitEventK()
+    var inheritedTrace = ""
+    val publicToken = inheritedEvent.Changed.subscribe { inheritedTrace += "p$it" }
+    val explicitToken = (inheritedEvent as IPublicExplicitEventSlot).Changed.subscribe { inheritedTrace += "e$it" }
+    inheritedEvent.RaisePublic(2)
+    inheritedEvent.RaiseExplicit(3)
+    publicToken.close()
+    explicitToken.close()
+    inheritedEvent.RaisePublic(4)
+    inheritedEvent.RaiseExplicit(5)
+    check(inheritedTrace == "p2e3")
     reabstractEvent.RequiredChanged.invoke(5)
     val directNullable: String? = explicitShape.Normalize(null)
     val omittedNullable: String? = explicitShape.Normalize()
