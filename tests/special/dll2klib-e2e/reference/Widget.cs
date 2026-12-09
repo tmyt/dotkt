@@ -273,6 +273,25 @@ public class PublicAndExplicitEventCarrier : IPublicExplicitEventSlot
     public void RaiseExplicit(int value) => _explicitChanged?.Invoke(value);
 }
 
+public class PublicEventParent<T>
+{
+    public event System.Action<T>? Changed;
+    public void RaisePublic(T value) => Changed?.Invoke(value);
+}
+
+public class InheritedPublicAndExplicitEventCarrier : PublicEventParent<int>, IPublicExplicitEventSlot
+{
+    private System.Action<int>? _explicitChanged;
+
+    event System.Action<int>? IPublicExplicitEventSlot.Changed
+    {
+        add => _explicitChanged += value;
+        remove => _explicitChanged -= value;
+    }
+
+    public void RaiseExplicit(int value) => _explicitChanged?.Invoke(value);
+}
+
 public interface IPublicExplicitShapeSlot
 {
     string? Normalize(string? value = null);

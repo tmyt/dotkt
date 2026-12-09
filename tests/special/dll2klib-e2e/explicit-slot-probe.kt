@@ -36,6 +36,7 @@ import Probe.PublicAndExplicitPropertyCarrier
 import Probe.PublicAndExplicitIndexerCarrier
 import Probe.PublicAndExplicitEventCarrier
 import Probe.StructuralEnumeration.StructuralSourceWithOtherFaces
+import kotlin.clr.ClrEvent
 import kotlin.clr.clrEvent
 
 inline fun firstStructuralValue(source: StructuralSourceWithOtherFaces, transform: (Int) -> Int): Int =
@@ -131,6 +132,18 @@ class KotlinUnlistedEvent : ExplicitEventReimplementationBase() {
     override val Updated by clrEvent()
 }
 
+interface EventPropertySlots {
+    val First: ClrEvent<System.Action>
+    val Second: ClrEvent<System.Action>
+}
+
+class EventPropertySlotSource : EventPropertySlots {
+    override val First: ClrEvent<System.Action> by clrEvent()
+    override val Second: ClrEvent<System.Action> by clrEvent()
+
+    fun fireFirst() { First() }
+}
+
 private class DerivedProperty : PropertySlots.Base() { override val Value: Int get() = 2 }
 
 private fun checkPropertyDispatch(base: PropertySlots.Base, face: PropertySlots.I) {
@@ -187,8 +200,11 @@ fun main() {
     event.Updated.invoke(3)
     val unlistedEvent = KotlinUnlistedEvent()
     (unlistedEvent as IReimplementedEventSlot).Updated.subscribe { observed += it * 1000 }
+    val beforeUnlistedRaise = observed
     unlistedEvent.Updated.invoke(4)
+    check(observed == beforeUnlistedRaise)
     unlistedEvent.RaiseBase(5)
+    check(observed == beforeUnlistedRaise + 5000)
     check((carrier as ILeftExplicitSlot).Pick() == 1)
     check((carrier as IRightExplicitSlot).Pick() == 2)
     check((constructed as IConstructedExplicitSlot<Int>).Read() == 21)

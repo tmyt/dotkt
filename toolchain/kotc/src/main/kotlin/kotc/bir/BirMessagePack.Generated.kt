@@ -92,6 +92,7 @@ internal object BirMessagePack {
             is BirNewClosure -> writeBirNewClosure(value, packer, depth)
             is BirNewDelegate -> writeBirNewDelegate(value, packer, depth)
             is BirNewSuspendLambda -> writeBirNewSuspendLambda(value, packer, depth)
+            is BirNativeEventBinding -> writeBirNativeEventBinding(value, packer, depth)
             is BirEventGet -> writeBirEventGet(value, packer, depth)
             is BirEventRaise -> writeBirEventRaise(value, packer, depth)
             is BirLambdaParameter -> writeBirLambdaParameter(value, packer, depth)
@@ -683,7 +684,7 @@ internal object BirMessagePack {
 
     private fun writeBirOverride(value: BirOverride, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("member")
@@ -703,6 +704,14 @@ internal object BirMessagePack {
         value.selectedPublicDeclaration?.let { child ->
             packer.packString("selectedPublicDeclaration")
             packer.packBoolean(child)
+        }
+        value.nativeClassEventOverride?.let { child ->
+            packer.packString("nativeClassEventOverride")
+            packer.packBoolean(child)
+        }
+        value.nativeEvent?.let { child ->
+            packer.packString("nativeEvent")
+            writeBirNativeEventBinding(child, packer, depth + 1)
         }
     }
 
@@ -2526,7 +2535,7 @@ internal object BirMessagePack {
 
     private fun writeBirClrEventBacking(value: BirClrEventBacking, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(6 + (if (value.classOverrideOwner == null) 0 else 1) + (if (value.policyField == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.classOverrideEventDeclarationId == null) 0 else 1) + (if (value.classOverrideOwner == null) 0 else 1) + (if (value.policyField == null) 0 else 1))
         packer.packString("k")
         MessagePackText.write(packer, "clrEventBacking")
         packer.packString("name")
@@ -2535,10 +2544,16 @@ internal object BirMessagePack {
         packer.packBoolean(value.isStatic)
         packer.packString("propertyAssociation")
         MessagePackText.write(packer, value.propertyAssociation)
+        packer.packString("eventDeclarationId")
+        MessagePackText.write(packer, value.eventDeclarationId)
         packer.packString("handlerType")
         writeType(value.handlerType, packer, depth + 1)
         packer.packString("modality")
         MessagePackText.write(packer, value.modality)
+        value.classOverrideEventDeclarationId?.let { child ->
+            packer.packString("classOverrideEventDeclarationId")
+            MessagePackText.write(packer, child)
+        }
         value.classOverrideOwner?.let { child ->
             packer.packString("classOverrideOwner")
             writeType(child, packer, depth + 1)
@@ -2551,15 +2566,25 @@ internal object BirMessagePack {
 
     private fun writeBirClrEventForwarder(value: BirClrEventForwarder, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4)
+        packer.packMapHeader(5 + (if (value.targetEventDeclarationId == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("propertyAssociation")
         MessagePackText.write(packer, value.propertyAssociation)
+        packer.packString("eventDeclarationId")
+        MessagePackText.write(packer, value.eventDeclarationId)
+        value.targetEventDeclarationId?.let { child ->
+            packer.packString("targetEventDeclarationId")
+            MessagePackText.write(packer, child)
+        }
         packer.packString("ownerType")
         writeType(value.ownerType, packer, depth + 1)
         packer.packString("recv")
         write(value.recv, packer, depth + 1)
+        value.nativeEvent?.let { child ->
+            packer.packString("nativeEvent")
+            writeBirNativeEventBinding(child, packer, depth + 1)
+        }
     }
 
     private fun writeBirClrEventAccessor(value: BirClrEventAccessor, packer: MessagePacker, depth: Int) {
@@ -2569,8 +2594,8 @@ internal object BirMessagePack {
         packer.packString("clrEventAccessor")
         packer.packString("kind")
         MessagePackText.write(packer, value.kind)
-        packer.packString("event")
-        MessagePackText.write(packer, value.event)
+        packer.packString("eventDeclarationId")
+        MessagePackText.write(packer, value.eventDeclarationId)
     }
 
     private fun writeBirNewSam(value: BirNewSam, packer: MessagePacker, depth: Int) {
@@ -2799,11 +2824,36 @@ internal object BirMessagePack {
         }
     }
 
+    private fun writeBirNativeEventBinding(value: BirNativeEventBinding, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2 + (if (value.raiseKey == null) 0 else 1) + (if (value.declaringOwner == null) 0 else 1))
+        packer.packString("addKey")
+        MessagePackText.write(packer, value.addKey)
+        packer.packString("removeKey")
+        MessagePackText.write(packer, value.removeKey)
+        value.raiseKey?.let { child ->
+            packer.packString("raiseKey")
+            MessagePackText.write(packer, child)
+        }
+        value.declaringOwner?.let { child ->
+            packer.packString("declaringOwner")
+            MessagePackText.write(packer, child)
+        }
+    }
+
     private fun writeBirEventGet(value: BirEventGet, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.recv == BirField.Absent) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.eventDeclarationId == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.companionCall == null) 0 else 1) + (if (value.recv == BirField.Absent) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1))
         packer.packString("k")
         packer.packString("clrEventGet")
+        value.eventDeclarationId?.let { child ->
+            packer.packString("eventDeclarationId")
+            MessagePackText.write(packer, child)
+        }
+        value.nativeEvent?.let { child ->
+            packer.packString("nativeEvent")
+            writeBirNativeEventBinding(child, packer, depth + 1)
+        }
         value.companionCall?.let { child ->
             packer.packString("companionCall")
             packer.packBoolean(child)
@@ -2849,13 +2899,21 @@ internal object BirMessagePack {
 
     private fun writeBirEventRaise(value: BirEventRaise, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(5 + (if (value.recv == null) 0 else 1) + (if (value.args == null) 0 else 1) + (if (value.packedArgs == null) 0 else 1))
+        packer.packMapHeader(5 + (if (value.eventDeclarationId == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.recv == null) 0 else 1) + (if (value.args == null) 0 else 1) + (if (value.packedArgs == null) 0 else 1))
         packer.packString("k")
         packer.packString("clrEventRaise")
         packer.packString("type")
         writeType(value.type, packer, depth + 1)
         packer.packString("event")
         MessagePackText.write(packer, value.event)
+        value.eventDeclarationId?.let { child ->
+            packer.packString("eventDeclarationId")
+            MessagePackText.write(packer, child)
+        }
+        value.nativeEvent?.let { child ->
+            packer.packString("nativeEvent")
+            writeBirNativeEventBinding(child, packer, depth + 1)
+        }
         packer.packString("static")
         packer.packBoolean(value.isStatic)
         packer.packString("super")
