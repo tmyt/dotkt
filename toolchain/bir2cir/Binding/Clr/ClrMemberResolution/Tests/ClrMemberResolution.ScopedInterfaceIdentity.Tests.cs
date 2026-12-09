@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -21,6 +22,7 @@ static partial class ClrMemberResolution
             File.WriteAllBytes(join, ScopedJoinImage());
             var core = typeof(object).Assembly.Location;
             var forwarder = Assembly.Load("System.Runtime").Location;
+            ProjectedInterfaceTwinSelfTest(folder, core, forwarder);
             using var refs = ReferenceMetadataIndex.Build([core, forwarder, a, b, join]);
             var firstValue = new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueA" };
             var secondValue = new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueB" };
@@ -198,6 +200,56 @@ static partial class ClrMemberResolution
             }
         }
         finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    static void ProjectedInterfaceTwinSelfTest(string folder, string core, string forwarder)
+    {
+        const string compile = "DotKt.Private.Stdlib", shipped = "DotKt.Stdlib";
+        const string parentName = "TwinParent`1", childName = "TwinChild`1", elementName = "TwinElement", baseName = "TwinBase";
+        const TypeAttributes face = TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract;
+        string Emit(string name)
+        {
+            var image = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            var module = image.DefineDynamicModule(name);
+            var element = module.DefineType(elementName, TypeAttributes.Public).CreateType();
+            var parent = module.DefineType(parentName, face);
+            parent.DefineGenericParameters("T");
+            parent.DefineMethod("Get", MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                element, Type.EmptyTypes);
+            var child = module.DefineType(childName, face);
+            child.AddInterfaceImplementation(parent.CreateType().MakeGenericType(child.DefineGenericParameters("T")[0]));
+            var implementation = module.DefineType(baseName, TypeAttributes.Public | TypeAttributes.Abstract);
+            implementation.AddInterfaceImplementation(child.CreateType().MakeGenericType(element));
+            implementation.CreateType();
+            var path = Path.Combine(folder, name + ".dll");
+            image.Save(path);
+            return path;
+        }
+        using var refs = ReferenceMetadataIndex.Build([core, forwarder, Emit(compile), Emit(shipped)]);
+        var runtimeParent = refs.ResolvePhysicalMemberOwner(new TypeNode.Fqn(parentName), shipped);
+        var getter = runtimeParent.GetMethod("Get");
+        var runtimeElement = new TypeNode.Fqn(elementName) { Assembly = shipped };
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, getter, MemberRefNode.Kinds.Method, runtimeParent, [runtimeElement]);
+        if (!refs.IsSelectedMethodImplOperand(BirMemberReference.FromPhysical(reference), getter))
+            throw new InvalidOperationException("A shipped MethodImpl operand did not match its own declaration");
+
+        var compileChild = refs.ResolveRefTypeIn(childName, compile);
+        var childView = refs.MetadataInterfaceRoot(compileChild, [runtimeElement with { Assembly = compile }]);
+        var parentView = refs.MetadataInterfaceOwners(childView).Single(owner => owner.Definition.Name == parentName);
+        var direct = new TypeNode.Fqn(childName, [runtimeElement]) { Assembly = shipped };
+        var definitions = new Dictionary<(string, int), IBirTypeDeclaration>();
+        var derived = new BirClassDefinition { Interfaces = new TypeNode[] { direct } };
+        DeclareReimplementedInterfaces(derived, [(childView.Owner, compileChild, childView),
+            (parentView.Owner, parentView.Definition, parentView)], definitions, refs, (_, _) =>
+                throw new InvalidOperationException("An already-implemented interface needed an inherited edge"));
+        if (!derived.Interfaces.Value.SequenceEqual(new TypeNode[] { direct }))
+            throw new InvalidOperationException("An inherited interface was redeclared through the reference twin");
+
+        var inherited = new BirClassDefinition { Base = new TypeNode.Fqn(baseName) { Assembly = shipped } };
+        var edge = new TypeNode.Fqn("InheritedEdge");
+        DeclareReimplementedInterfaces(inherited, [(parentView.Owner, parentView.Definition, parentView)], definitions, refs, (_, _) => edge);
+        if (inherited.Interfaces.OrDefault() is not [TypeNode.Fqn inheritedEdge] || inheritedEdge != edge)
+            throw new InvalidOperationException("A twin interface supplied by a base class was reintroduced directly");
     }
 
     static byte[] ScopedValueImage(string name)
