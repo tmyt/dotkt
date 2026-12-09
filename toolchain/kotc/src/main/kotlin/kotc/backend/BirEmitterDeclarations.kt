@@ -2602,7 +2602,7 @@ internal fun BirEmitter.typeParamsJson(
  *    - `Context` and `Regular` -> ordinary positional value parameters, in `IrFunction.parameters` order (so every
  *      context parameter precedes every regular one, matching fir2ir's ordering).
  *  So the emitted physical sequence of ANY function is `[__self?] + contexts + regulars`, and the declaration's `params`,
- *  the call's `args`, the `sig`/`paramSig` overload key and the `@KotlinDefault` index all count that ONE sequence. A
+ *  the call's `args`, its signature, and the `@KotlinDefault` index all count that ONE sequence. A
  *  `Regular`-only filter is correct ONLY for a fact that is genuinely about regular parameters (can carry a default,
  *  `vararg`, `noinline`, the `main` entry-point shape) — never for building a parameter, argument, signature or index
  *  vector, where dropping a context parameter on one side and not the other is what makes a call miscompile. */
