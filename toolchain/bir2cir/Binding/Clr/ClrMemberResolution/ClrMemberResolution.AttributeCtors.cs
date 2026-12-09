@@ -38,8 +38,16 @@ static partial class ClrMemberResolution
 
     static void ResolveAppliedAttribute(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirAttribute attr)
     {
-        if (attr.MemberRef.IsPresent) return;
         if (attr.Attr.OrDefault() is not TypeNode.Fqn attrFqn) return;
+        // Keep the frontend origin until this binding decision. Once the
+        // constructor is materialized, CIR needs only its physical operand.
+        var imported = attr.AttrClr.OrDefault();
+        if (imported)
+        {
+            attr.AttrClr = default;
+            attr.AttrExternal = true;
+        }
+        if (attr.MemberRef.IsPresent) return;
         // Only the existing marker meta-annotations are published from the
         // frontend stdlib surface. Their selected owner, not this retention
         // policy, determines the constructor's declaring assembly.
@@ -47,21 +55,23 @@ static partial class ClrMemberResolution
             && attrFqn.KotlinAssembly != null
             && attrFqn.Name is "kotlin.annotation.Target" or "kotlin.RequiresOptIn";
         if (!attr.AttrExternal.OrDefault() && !stdlibMeta) return;
-        var assembly = attr.AttrAssembly.OrDefault();
-        var arguments = attr.ArgTypes.OrEmpty();
-        if (ResolveAppliedAttributeCtor(bindingLocalTypes, bindingReferences, attrFqn, assembly, arguments,
-            attr.ConstructorDeclarationId.OrDefault(), attr.ConstructorNativeKey.OrDefault(), out var constructor) is { } selected)
-        {
-            attr.AttrExternal = true;
-            attr.MemberRef = BirMemberReference.FromPhysical(selected);
-            attr.ConstructorDeclarationId = default;
-            attr.ConstructorNativeKey = default;
-            BindAnnotationTypeOperands(attr, constructor);
-            var emitted = bindingReferences.PhysicalTwinOf(constructor) ?? constructor;
-            bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
-        }
-        else if (stdlibMeta)
-            throw new InvalidOperationException($"{attrFqn.Name} constructor not found in '{attrFqn.DeclarationAssembly}'");
+        var id = attr.ConstructorDeclarationId.OrDefault();
+        var nativeKey = attr.ConstructorNativeKey.OrDefault();
+        var sourceSelection = imported || stdlibMeta || id != null || nativeKey != null;
+        var constructor = sourceSelection
+            ? SelectedAppliedAttributeConstructor(bindingReferences, attrFqn, id, nativeKey)
+            : BindSynthesizedAttributeConstructor(bindingReferences, attrFqn, attr.AttrAssembly.OrDefault(), attr.ArgTypes.OrEmpty());
+        if (constructor == null) return;
+
+        var selected = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
+            MemberRefNode.Kinds.Ctor, constructor.DeclaringType, attrFqn.Args);
+        attr.AttrExternal = true;
+        attr.MemberRef = BirMemberReference.FromPhysical(selected);
+        attr.ConstructorDeclarationId = default;
+        attr.ConstructorNativeKey = default;
+        BindAnnotationTypeOperands(attr, constructor);
+        var emitted = bindingReferences.PhysicalTwinOf(constructor) ?? constructor;
+        bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
     }
 
     private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor)
@@ -132,32 +142,25 @@ static partial class ClrMemberResolution
         return reference with { Assembly = contract, ParameterTypes = reference.ParameterTypes.Select(InContract).ToArray() };
     }
 
-    static MemberRefNode ResolveAppliedAttributeCtor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
-        TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments,
-        string declarationId, string nativeKey, out ConstructorInfo constructor)
+    static ConstructorInfo SelectedAppliedAttributeConstructor(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string declarationId, string nativeKey)
     {
-        if (declarationId != null && nativeKey != null)
-            throw new InvalidOperationException($"Attribute '{attrFqn.Name}' has two constructor identities");
-        // The exact declaring scope when one is stated: a compiler-synthesized attribute can share its FQN with
-        // a private lookalike, which is why that key exists at all.
-        constructor = null;
-        var open = attrFqn.DeclarationAssembly != null ? bindingReferences.ResolveSelectedType(attrFqn) : assembly != null
-            ? bindingReferences.ResolveRefTypeIn(attrFqn.Name, assembly)
-            : ResolveOwnerType(attrFqn, refs: bindingReferences);
-        if (open == null)
-        {
-            if (declarationId != null || nativeKey != null)
-                throw new InvalidOperationException($"Selected attribute constructor owner '{attrFqn.Name}' is absent");
-            return null;
-        }
-        if (declarationId != null || nativeKey != null)
-        {
-            constructor = declarationId != null
-                ? bindingReferences.SelectConstructorDeclaration(open.GetConstructors(BindingFlags.Public | BindingFlags.Instance), declarationId)
-                : bindingReferences.SelectedNativeConstructor(open, nativeKey);
-            return ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
-                MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
-        }
+        if ((declarationId == null) == (nativeKey == null))
+            throw new InvalidOperationException($"Selected attribute '{owner.Name}' must have exactly one constructor identity");
+        if (owner.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Selected attribute '{owner.Name}' has no declaring assembly");
+        var open = refs.ResolveSelectedType(owner);
+        return declarationId != null
+            ? refs.SelectConstructorDeclaration(open.GetConstructors(BindingFlags.Public | BindingFlags.Instance), declarationId)
+            : refs.SelectedNativeConstructor(open, nativeKey);
+    }
+
+    static ConstructorInfo BindSynthesizedAttributeConstructor(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string assembly, IReadOnlyList<TypeNode> arguments)
+    {
+        var open = owner.DeclarationAssembly != null ? refs.ResolveSelectedType(owner) : assembly != null
+            ? refs.ResolveRefTypeIn(owner.Name, assembly) : ResolveOwnerType(owner, refs: refs);
+        if (open == null) return null;
         // An attribute's declared argument vector admits BOTH spellings CIR allows for a primitive — the
         // metadata-reader shorthand (`int`) and the BCL FQN (`System.Int32`) — because it is written by
         // whichever pass authored the attribute. Canonicalize before matching, or the same constructor is
@@ -168,8 +171,6 @@ static partial class ClrMemberResolution
             .Where(c => c.GetParameters().Length == argNodes.Count).ToList();
         // A synthesized attribute with no selected constructor can still be omitted if its initial binding
         // cannot be established. An inconsistent source selection does not reach this path.
-        constructor = ClrDeclarationMatching.TryPickUniqueCtor(bindingReferences, ctors, argNodes, attrFqn.Args);
-        return constructor == null ? null : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
-            MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
+        return ClrDeclarationMatching.TryPickUniqueCtor(refs, ctors, argNodes, owner.Args);
     }
 }

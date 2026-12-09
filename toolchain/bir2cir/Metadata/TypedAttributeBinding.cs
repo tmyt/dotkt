@@ -16,6 +16,7 @@ static partial class TypedAttributeBinding
 
             attribute.Attr = new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute");
             attribute.AttrAssembly = "System.Runtime";
+            attribute.AttrClr = default;
             attribute.AttrExternal = true;
             attribute.ConstructorDeclarationId = default;
             attribute.ConstructorNativeKey = default;
@@ -32,7 +33,6 @@ static partial class TypedAttributeBinding
 
     internal static void Apply(IReadOnlySet<string> localTypes, BirFileDeclaration root, ReferenceMetadataIndex references, string file)
     {
-        AttrExternalNormalize.Apply(root);
         ClrMemberResolution.ResolveAttributeCtors(localTypes, root, references, file);
         Visit(root, attribute => {
             if (attribute.Attr.OrDefault() is not TypeNode.Fqn { KotlinAssembly: not null } owner) return;
