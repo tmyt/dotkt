@@ -66,7 +66,7 @@ verify_scoped_constructors() (
         > "$out/mismatched-attribute.log" 2>&1; then
         die "a namesake annotation constructor identity must not be replaced by argument-shape binding"
     fi
-    rg -F "Physical declaration identity '$namesake_ctor' selects 0 runtime declarations" "$out/mismatched-attribute.log" >/dev/null \
+    grep -Fq "Physical declaration identity '$namesake_ctor' selects 0 runtime declarations" "$out/mismatched-attribute.log" \
         || die "mismatched annotation did not reach the selected-constructor boundary"
     jq -e '.types[] | select(.name == "EventImplementation")
         | [.methods[].clrBaseImpls[]?.memberRef]
