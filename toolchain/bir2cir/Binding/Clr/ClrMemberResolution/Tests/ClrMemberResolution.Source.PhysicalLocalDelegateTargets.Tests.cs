@@ -12,7 +12,7 @@ static partial class ClrMemberResolution
         static TypeNode.Fqn Named(string name, params TypeNode[] arguments) => new(name, arguments.Length == 0 ? null : arguments);
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         TypeNode.Fqn Core(string metadataName, params TypeNode[] arguments) =>
-            ReferenceMetadataIndex.ClrDefinitionType(refs.CoreCollectionType(metadataName)) with {
+            ReferenceMetadataIndex.ClrDefinitionType(typeof(object).Assembly.GetType(metadataName, throwOnError: true)) with {
                 Args = arguments.Length == 0 ? null : arguments,
             };
         {
