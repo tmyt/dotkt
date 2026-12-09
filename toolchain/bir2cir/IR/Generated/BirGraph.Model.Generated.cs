@@ -12,7 +12,7 @@ internal sealed record EventPropertySourceFacts : BirGraphValue
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> Association { get; set; }
-    public OptionalField<string> Event { get; set; }
+    public OptionalField<string> EventAdderId { get; set; }
     public OptionalField<bool> Inherited { get; set; }
     public OptionalField<string> SourceAssociation { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
@@ -38,7 +38,7 @@ internal sealed record EventPropertySourceFacts : BirGraphValue
         if (Name.HasValue) { visit((string)Name.Value); }
         if (Kind.HasValue) { visit((string)Kind.Value); }
         if (Association.HasValue) { visit((string)Association.Value); }
-        if (Event.HasValue) { visit((string)Event.Value); }
+        if (EventAdderId.HasValue) { visit((string)EventAdderId.Value); }
         if (SourceAssociation.HasValue) { visit((string)SourceAssociation.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
@@ -105,7 +105,7 @@ internal sealed record EventPropertySourceFacts : BirGraphValue
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Kind, value.Kind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Association, value.Association, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(Event, value.Event, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(EventAdderId, value.EventAdderId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Inherited, value.Inherited, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(SourceAssociation, value.SourceAssociation, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
@@ -114,7 +114,7 @@ internal sealed record EventPropertySourceFacts : BirGraphValue
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "kind", Kind, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "association", Association, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "event", Event, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "eventAdderId", EventAdderId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "inherited", Inherited, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "sourceAssociation", SourceAssociation, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
@@ -125,7 +125,7 @@ internal sealed record EventPropertySourceFacts : BirGraphValue
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (Kind.IsPresent) result["kind"] = Kind.IsNull ? null : JsonValue.Create(Kind.Value);
         if (Association.IsPresent) result["association"] = Association.IsNull ? null : JsonValue.Create(Association.Value);
-        if (Event.IsPresent) result["event"] = Event.IsNull ? null : JsonValue.Create(Event.Value);
+        if (EventAdderId.IsPresent) result["eventAdderId"] = EventAdderId.IsNull ? null : JsonValue.Create(EventAdderId.Value);
         if (Inherited.IsPresent) result["inherited"] = Inherited.IsNull ? null : JsonValue.Create(Inherited.Value);
         if (SourceAssociation.IsPresent) result["sourceAssociation"] = SourceAssociation.IsNull ? null : JsonValue.Create(SourceAssociation.Value);
         projected?.Invoke(this, result);

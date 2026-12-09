@@ -76,7 +76,7 @@
       "type": "object", "x-dotkt-model": { "name": "EventPropertySourceFacts", "domain": "birLoweringValues" },
       "properties": {
         "name": { "type": ["string", "null"] }, "kind": { "enum": ["get"] },
-        "association": { "type": ["string", "null"] }, "event": { "type": ["string", "null"] },
+        "association": { "type": ["string", "null"] }, "eventAdderId": { "type": "string" },
         "inherited": { "type": "boolean" }, "sourceAssociation": { "type": "string" }
       }, "required": ["name", "kind", "association"], "additionalProperties": false
     },

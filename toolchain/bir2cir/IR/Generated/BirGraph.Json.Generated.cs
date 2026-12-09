@@ -38,7 +38,7 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "event":
+                case "eventAdderId":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
@@ -59,7 +59,7 @@ internal static partial class BirGraphJson
             Name = field0,
             Kind = field1,
             Association = field2,
-            Event = field3,
+            EventAdderId = field3,
             Inherited = field4,
             SourceAssociation = field5,
         };

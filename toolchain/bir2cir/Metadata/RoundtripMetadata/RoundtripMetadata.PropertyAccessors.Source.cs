@@ -6,7 +6,7 @@ static partial class RoundtripMetadata
 {
     static MemberPropertyAccessor AccessorMetadata(EventPropertySourceFacts facts) =>
         facts == null ? null : new(facts.Name.Value, facts.Kind.Value, facts.Association.Value,
-            facts.SourceAssociation.OrDefault(), facts.Event.OrDefault(), facts.Inherited.OrDefault());
+            facts.SourceAssociation.OrDefault(), facts.EventAdderId.OrDefault(), facts.Inherited.OrDefault());
 
     // This index is over the final declarations to be emitted, after naming
     // and binding. It does not allocate another property or declaration ID.

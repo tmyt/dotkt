@@ -2649,16 +2649,17 @@ internal sealed partial class AssemblyScanner : IDisposable
             foreach (var entry in sourceEnum.Entries)
                 result.EnumEntry.Add(new EnumEntry { Name = names.String(entry.Name) });
 
+        var propertyEventAdders = accessorPairs.Where(pair => !pair.Getter.IsNil)
+            .Select(pair => KotlinPropertyAccessorCarrier(pair.Getter)?.EventAdderId)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var (ev, accessorHandle) in declaredEvents)
         {
-            // One Kotlin declaration can own both a native Event row and an ordinary property getter slot.
-            // The trusted accessor carrier states that relation; never infer it from equal physical names.
-            if (accessorPairs.Any(pair => !pair.Getter.IsNil &&
-                KotlinPropertyAccessorCarrier(pair.Getter)?.Event == _md.GetString(ev.Name)))
-                continue;
+            var eventAccessors = ev.GetAccessors();
+            // One Kotlin declaration can own both the event and a separate getter slot.
+            if (PublishedEventAdderId(eventAccessors.Adder) is { } adderId && propertyEventAdders.Contains(adderId)) continue;
             var accessor = _md.GetMethodDefinition(accessorHandle);
             var eventAttributes = accessor.Attributes;
-            var eventAccessors = ev.GetAccessors();
             if ((!eventAccessors.Adder.IsNil &&
                     (_md.GetMethodDefinition(eventAccessors.Adder).Attributes & MethodAttributes.Abstract) != 0) ||
                 (!eventAccessors.Remover.IsNil &&
@@ -5552,7 +5553,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var hasCompanionReceiver = _attrs.Member(representativeHandle)?.CompanionExtension is not null;
             var contextStart = hasReceiver ? 1 : 0;
             var carrier = KotlinPropertyAccessorCarrier(representativeHandle);
-            var hasEventAssociation = carrier?.Event is not null || carrier?.Inherited == true;
+            var hasEventAssociation = carrier?.EventAdderId is not null || carrier?.Inherited == true;
             if (!hasReceiver && !hasCompanionReceiver && propertyPhysical.Count == 0 && !hasEventAssociation ||
                 propertyPhysical.Skip(contextStart).Any(x =>
                     _attrs.SlotRole(x.Handle) != DeclarationSlotRole.ContextParameter))
@@ -5705,15 +5706,18 @@ internal sealed partial class AssemblyScanner : IDisposable
         return result;
     }
 
-    private (string Name, int Kind, string? Association, string? SourceAssociation, string? Event, bool Inherited)? KotlinPropertyAccessorCarrier(
+    private (string Name, int Kind, string? Association, string? SourceAssociation, string? EventAdderId, bool Inherited)? KotlinPropertyAccessorCarrier(
         MethodDefinitionHandle methodHandle) => KotlinPropertyAccessorCarrier(_attrs, methodHandle);
 
-    private static (string Name, int Kind, string? Association, string? SourceAssociation, string? Event, bool Inherited)? KotlinPropertyAccessorCarrier(
+    private static (string Name, int Kind, string? Association, string? SourceAssociation, string? EventAdderId, bool Inherited)? KotlinPropertyAccessorCarrier(
         MetadataAttributes attributes, MethodDefinitionHandle methodHandle) =>
         attributes.Member(methodHandle)?.Accessor is { } accessor
             ? (accessor.Name!, accessor.Kind == "get" ? 1 : 2, accessor.Association,
-                accessor.SourceAssociation, accessor.Event, accessor.Inherited)
+                accessor.SourceAssociation, accessor.EventAdderId, accessor.Inherited)
             : null;
+
+    private string? PublishedEventAdderId(MethodDefinitionHandle adder) =>
+        !adder.IsNil && _attrs.DeclarationIdentity(adder) is { PhysicalOnly: true } identity ? identity.Id : null;
 
     private string KotlinPropertySourceName(PropertyDefinition property, PropertyAccessors accessors) =>
         KotlinPropertySourceName(_md, _attrs, property, accessors);
@@ -5824,13 +5828,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         ApplyAccessorFlags(property, getterHandle, setterHandle);
         void AddEventAssociation(Property projected)
         {
-            if (getterHandle.IsNil || KotlinPropertyAccessorCarrier(getterHandle)?.Event is not string nativeEvent) return;
-            var eventHandle = _md.GetTypeDefinition(owner).GetEvents().SingleOrDefault(handle =>
-                _md.GetString(_md.GetEventDefinition(handle).Name) == nativeEvent);
-            if (eventHandle.IsNil)
-                throw new InvalidDataException("Kotlin property accessor names a missing native event");
+            if (getterHandle.IsNil || KotlinPropertyAccessorCarrier(getterHandle)?.EventAdderId is not { } adderId) return;
+            var eventAccessors = _md.GetTypeDefinition(owner).GetEvents()
+                .Select(handle => _md.GetEventDefinition(handle).GetAccessors())
+                .Single(accessors => PublishedEventAdderId(accessors.Adder) == adderId);
             projected.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md,
-                _md.GetEventDefinition(eventHandle).GetAccessors(), allowRaise: _attrs.IsDotKtAssembly));
+                eventAccessors, allowRaise: _attrs.IsDotKtAssembly));
         }
         AddEventAssociation(property);
         var getterIdentity = getterHandle.IsNil ? null : KotlinDeclarationIdentityCarrier(getterHandle)?.Id;

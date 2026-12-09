@@ -17,7 +17,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "kind": break;
                 case "association": break;
-                case "event": break;
+                case "eventAdderId": break;
                 case "inherited": break;
                 case "sourceAssociation": break;
                 default: throw new FormatException($"Unprojected {field.Key} on EventPropertySourceFacts at {source.GetPath()}");
@@ -27,7 +27,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             Association = Field<string>(fields, "association", value => value!.GetValue<string>()),
-            Event = Field<string>(fields, "event", value => value!.GetValue<string>()),
+            EventAdderId = Field<string>(fields, "eventAdderId", value => value!.GetValue<string>()),
             Inherited = Field<bool>(fields, "inherited", value => value!.GetValue<bool>()),
             SourceAssociation = Field<string>(fields, "sourceAssociation", value => value!.GetValue<string>()),
         };

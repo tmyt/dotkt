@@ -37,7 +37,7 @@ static partial class ClrEventImplBinding
     {
         static OptionalField<string> Present(OptionalField<string> field) => field.HasValue ? field : OptionalField<string>.Null;
         OptionalField<BirFunctionDeclaration[]> Methods(OptionalField<BirFunctionDeclaration[]> methods,
-            IEnumerable<(OptionalField<string> Name, OptionalField<string> Association)> events)
+            IEnumerable<(OptionalField<string> Id, OptionalField<string> Association)> events)
         {
             if (!methods.HasValue) return methods;
             return methods.Value.Select(method => {
@@ -54,7 +54,8 @@ static partial class ClrEventImplBinding
                             if (method.PropertyAssociation.Value == declaration.Association.OrDefault())
                                 carrier = new EventPropertySourceFacts {
                                     Name = Present(method.PropertyName), Kind = "get",
-                                    Association = Present(declaration.Association), Event = Present(declaration.Name),
+                                    Association = Present(declaration.Association),
+                                    EventAdderId = EventAccessorIdentity(declaration.Id.Value, "add"),
                                 };
                 }
                 var parameters = method.Params;
@@ -68,8 +69,8 @@ static partial class ClrEventImplBinding
         var none = Array.Empty<(OptionalField<string>, OptionalField<string>)>();
         IBirTypeDeclaration Owner(IBirTypeDeclaration declaration) => declaration switch {
             BirClassDefinition owner => owner with { Methods = Methods(owner.Methods,
-                owner.ClrEvents.OrEmpty().Select(value => (value.Name, value.PropertyAssociation))
-                    .Concat(owner.ClrEventForwarders.OrEmpty().Select(value => (value.Name, value.PropertyAssociation)))) },
+                owner.ClrEvents.OrEmpty().Select(value => (value.EventDeclarationId, value.PropertyAssociation))
+                    .Concat(owner.ClrEventForwarders.OrEmpty().Select(value => (value.EventDeclarationId, value.PropertyAssociation)))) },
             BirInterfaceDefinition owner => owner with { Methods = Methods(owner.Methods, none) },
             BirEnumDefinition owner => owner with { Methods = Methods(owner.Methods, none) },
             _ => throw new InvalidOperationException("Unaccounted event-source owner: " + declaration.GetType().Name),
@@ -94,8 +95,8 @@ static partial class ClrEventImplBinding
         var methods = new[] { Getter("Changed.日本", "decl"), Getter("Forwarded", "forward"),
             Getter("Inherited", "base"), Accessor("add", default), Accessor("remove", earlier), Accessor("raise", default) };
         var owner = new BirClassDefinition { Kind = "class", Name = "probe.Owner", Methods = methods,
-            ClrEvents = new[] { new BirClrEventBacking { Name = "Changed", PropertyAssociation = "decl" } },
-            ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "Forwarded", PropertyAssociation = "forward" } },
+            ClrEvents = new[] { new BirClrEventBacking { Name = "Changed", EventDeclarationId = "declared-id", PropertyAssociation = "decl" } },
+            ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "Forwarded", EventDeclarationId = "forwarded-id", PropertyAssociation = "forward" } },
         };
         var input = new BirFileDeclaration { Methods = new[] { methods[2] }, Types = new IBirTypeDeclaration[] {
             owner, new BirInterfaceDefinition { Kind = "interface", Methods = new[] { methods[2] } },
@@ -107,9 +108,9 @@ static partial class ClrEventImplBinding
         var forwarded = rewritten[1].KotlinPropertyAccessorCarrier.Value;
         var inherited = rewritten[2].KotlinPropertyAccessorCarrier.Value;
         if (declared.Name.Value != "Changed.日本" || declared.Association.Value != "decl"
-            || declared.Event.Value != "Changed" || declared.Inherited.IsPresent
-            || forwarded.Event.Value != "Forwarded" || forwarded.Association.Value != "forward"
-            || !inherited.Inherited.Value || inherited.Event.IsPresent
+            || declared.EventAdderId.Value != EventAccessorIdentity("declared-id", "add") || declared.Inherited.IsPresent
+            || forwarded.EventAdderId.Value != EventAccessorIdentity("forwarded-id", "add") || forwarded.Association.Value != "forward"
+            || !inherited.Inherited.Value || inherited.EventAdderId.IsPresent
             || rewritten.Any(method => method.EventProperty.IsPresent)
             || rewritten[3].Params.Value[0].KotlinType.Value != handler
             || rewritten[4].Params.Value[0].KotlinType.Value != earlier
@@ -124,12 +125,12 @@ static partial class ClrEventImplBinding
                 throw new InvalidOperationException("Typed event source capture missed a declaration owner");
         // An explicit selected declaration supersedes inherited bookkeeping.
         var overriding = owner with { ClrEventForwarders = new[] {
-            new BirClrEventForwarder { Name = "Selected", PropertyAssociation = "decl" },
+            new BirClrEventForwarder { Name = "Selected", EventDeclarationId = "selected-id", PropertyAssociation = "decl" },
         } };
         var selected = ((BirClassDefinition)PreserveSourceFacts(new[] { input with {
             Types = new IBirTypeDeclaration[] { overriding },
         } }).Single().Types.Value[0]).Methods.Value[0].KotlinPropertyAccessorCarrier.Value;
-        if (selected.Event.Value != "Selected" || selected.Inherited.IsPresent)
+        if (selected.EventAdderId.Value != EventAccessorIdentity("selected-id", "add") || selected.Inherited.IsPresent)
             throw new InvalidOperationException("Typed event source capture changed declaration precedence");
         var nullFacts = new EventPropertySourceFacts { Name = OptionalField<string>.Null,
             Kind = "get", Association = OptionalField<string>.Null, Inherited = true };
@@ -139,7 +140,7 @@ static partial class ClrEventImplBinding
         if (!reader.Read()) throw new InvalidOperationException();
         var roundtrip = BirGraphJson.ReadEventPropertySourceFacts(ref reader);
         if (reader.Read() || !roundtrip.Name.IsNull || !roundtrip.Association.IsNull
-            || roundtrip.Event.IsPresent || !roundtrip.Inherited.Value
+            || roundtrip.EventAdderId.IsPresent || !roundtrip.Inherited.Value
             || !JsonNode.DeepEquals(nullFacts.ToDom(), roundtrip.ToDom()))
             throw new InvalidOperationException("Typed event facts changed absent/null metadata at the codec boundary");
         Console.WriteLine("[event source facts] self-test OK (declared/forwarded/inherited association, source frame, first writer, typed leaf codec)");
