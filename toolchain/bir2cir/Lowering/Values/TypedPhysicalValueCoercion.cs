@@ -60,7 +60,6 @@ static partial class TypedPhysicalValueCoercion
         };
     }
 
-    sealed record MethodShape(string Owner, string Name, int Arity, TypeNode[] Parameters, TypeNode Return);
     readonly record struct TypeShape(string Name,
         BirFieldDeclaration[] Fields, BirConstructor[] Constructors, BirFunctionDeclaration[] Methods);
 
@@ -73,7 +72,7 @@ static partial class TypedPhysicalValueCoercion
 
     sealed partial class Index
     {
-        readonly Dictionary<string, List<MethodShape>> methods = new(StringComparer.Ordinal);
+        readonly Dictionary<MethodDefinitionIdentity, TypeNode> methodReturns = new();
         readonly Dictionary<FieldDefinitionIdentity, TypeNode> fields = new();
         readonly Dictionary<string, TypeNode[]> closureConstructors = new(StringComparer.Ordinal);
         readonly HashSet<string> nonGenericClasses = new(StringComparer.Ordinal);
@@ -118,7 +117,7 @@ static partial class TypedPhysicalValueCoercion
             types = SupertypeGraph.CollectSource(roots);
             foreach (var root in roots)
             {
-                AddMembers(root.FileClass.OrDefault(), root.Fields.OrEmpty(), root.Methods.OrEmpty());
+                if (root.FileClass.HasValue) AddMembers(root.Fields.OrEmpty(), root.Methods.OrEmpty());
                 foreach (var declaration in root.Types.OrEmpty())
                 {
                     var type = Shape(declaration);
@@ -130,29 +129,22 @@ static partial class TypedPhysicalValueCoercion
                     if (hierarchy.Kind is "class" or "interface")
                         foreach (var implemented in hierarchy.Interfaces.Where(t => t.Args == null))
                             declaredCarriers.Add((type.Name, implemented.Name));
-                    AddMembers(type.Name, type.Fields, type.Methods);
+                    AddMembers(type.Fields, type.Methods);
                 }
             }
         }
 
-        void AddMembers(string owner, BirFieldDeclaration[] declarations, BirFunctionDeclaration[] functions)
+        void AddMembers(BirFieldDeclaration[] declarations, BirFunctionDeclaration[] functions)
         {
-            if (owner == null) return;
             foreach (var field in declarations)
                 if (field.LocalFieldDefinition is { } selected && field.Type.HasValue) fields[selected] = field.Type.Value;
             foreach (var method in functions)
             {
-                if (!method.Name.HasValue || !method.Ret.HasValue || !method.Params.HasValue) continue;
-                var parameters = method.Params.Value.Select(p => p.Type.OrDefault()).ToArray();
-                if (parameters.Any(p => p == null)) continue;
-                var shape = new MethodShape(owner, method.Name.Value, method.TypeParams.OrEmpty().Length, parameters, method.Ret.Value);
-                var key = Key(owner, method.Name.Value);
-                if (!methods.TryGetValue(key, out var bucket)) methods[key] = bucket = new();
-                bucket.Add(shape);
+                if (method.LocalMethodDefinition is { } selected && method.Ret.HasValue)
+                    methodReturns.Add(selected, method.Ret.Value);
             }
         }
 
-        static string Key(string owner, string name) => owner + "\0" + name;
         internal TypeNode Field(BirGraphValue use) => use.LocalFieldDefinition is { } selected
             ? fields.GetValueOrDefault(selected) : null;
         internal bool ExactReferenceOwner(TypeNode.Fqn owner) => IsReferenceOwner(owner)
@@ -217,19 +209,8 @@ static partial class TypedPhysicalValueCoercion
             var arguments = expression.TypeArgs.OrDefault() ?? owner.Args;
             return parameters.Select(p => Close(p, arguments, null)).ToArray();
         }
-        internal MethodShape Method(BirGraphValue call)
-        {
-            var owner = CallOwner(call);
-            var name = MethodName(call);
-            if (owner == null || name == null || !methods.TryGetValue(Key(owner.Name, name), out var candidates)) return null;
-            var arguments = MethodArgs(call);
-            var wanted = Signature(call);
-            var matches = candidates.Where(c => c.Arity == arguments.Length
-                && (wanted == null || c.Parameters.Length == wanted.Length
-                    && (c.Parameters.SequenceEqual(wanted)
-                        || c.Parameters.Select((p, i) => Close(p, owner.Args, arguments) == wanted[i]).All(x => x)))).ToArray();
-            return matches.Length == 1 ? matches[0] : null;
-        }
+        internal TypeNode MethodReturn(BirGraphValue use) => use.LocalMethodDefinition is { } selected
+            ? methodReturns.GetValueOrDefault(selected) : null;
     }
 
     sealed class Scope
@@ -1597,8 +1578,8 @@ static partial class TypedPhysicalValueCoercion
             && node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance
                 or BirGenericStatic or BirGenericInstance or BirPropertyGet or BirFieldGet or BirStaticFieldGet or BirClrStaticField or BirLateinitGet)
             return Close(member.ReturnType.OrDefault(), OwnerArgs(member), MethodArgs(node));
-        if (node is BirCallStatic or BirCallInstance or BirConstrainedCall && index.Method(node) is { } method)
-            return Close(method.Return, CallOwner(node)?.Args, MethodArgs(node));
+        if (node is BirCallStatic or BirCallInstance or BirConstrainedCall && index.MethodReturn(node) is { } result)
+            return Close(result, CallOwner(node)?.Args, MethodArgs(node));
         if (node is BirFieldGet or BirStaticFieldGet or BirLateinitGet)
         {
             var owner = FieldOwner(node, scope, index);
@@ -1687,10 +1668,6 @@ static partial class TypedPhysicalValueCoercion
         var ownerArgs = member != null ? OwnerArgs(member) : CallOwner(node)?.Args;
         return parameters.Select(type => Close(type, ownerArgs, MethodArgs(node))).ToArray();
     }
-    static string MethodName(BirGraphValue node) => node switch {
-        BirCallStatic value => value.Method.OrDefault(), BirCallInstance value => value.Method.OrDefault(),
-        BirConstrainedCall value => value.Method.OrDefault(), _ => null,
-    };
     static TypeNode.Fqn CallOwner(BirGraphValue node) => (node switch {
         BirCallStatic value => value.OwnerType.OrDefault() ?? value.Owner.OrDefault() ?? value.CalleeOwner.OrDefault(),
         BirCallInstance value => value.OwnerType.OrDefault(), BirConstrainedCall value => value.Iface.OrDefault(),

@@ -53,8 +53,7 @@ sealed partial class Emitter
                     RejectFieldSlotOnAccessor(s.LocalFieldDefinitionSlot);
                     var stype = ClrRef(s.OwnerType);
                     var setter = LinkClrMethod(stype, s.Accessor.Value,
-                        new ClrMethodTarget(s.MemberRef.OrDefault(), s.LocalAccessor.OrDefault(),
-                            s.AccessorOwner.IsPresent ? s.AccessorOwner : s.Type, CallSignature(s.CalleeParams, s.Sig)), instance: true);
+                        s.MemberRef.OrDefault(), instance: true);
                     if (IsValueType(stype)) EmitAddr(s.Recv); else EmitExpr(s.Recv);
                     EmitStoreCoerced(s.Value, SetterValueType(setter));
                     EmitClrDispatch(setter, RequireDispatch(s.Dispatch, stype, "setField"), stype);

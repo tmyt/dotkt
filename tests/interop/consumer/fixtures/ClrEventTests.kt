@@ -61,6 +61,16 @@ private class NominalEventCarrier {
     val Changed: ClrEvent<PostCb> by clrEvent()
 }
 
+open class GenericNotificationBase<T> : INotifyPropertyChanged {
+    override val PropertyChanged: ClrEvent<PropertyChangedEventHandler> by clrEvent()
+    fun fire() = PropertyChanged(this, PropertyChangedEventArgs("name"))
+}
+
+open class GenericNotificationSource<T> : GenericNotificationBase<T>()
+
+fun <T, Source : GenericNotificationSource<T>> notificationView(source: Source): INotifyPropertyChanged =
+    object : INotifyPropertyChanged by source {}
+
 class ClrEventTests {
     // The full §7 conformance: raise carries the property name, unchanged value doesn't raise, unsubscribe stops raises.
     @TestAttribute
@@ -87,12 +97,21 @@ class ClrEventTests {
     fun localImplementationUsesInterfaceDelegate() {
         val vm = ViewModelBase()
         var fired = 0
-        val subscription = vm.PropertyChanged.subscribe { _, _ -> fired++ }
+        val handler = PropertyChangedEventHandler { _, _ -> fired++ }
+        val subscription = vm.PropertyChanged.subscribe(handler)
         vm.PropertyChanged.invoke(vm, PropertyChangedEventArgs("direct"))
         assertEquals(1, fired)
         subscription.close()
         vm.PropertyChanged.invoke(vm, PropertyChangedEventArgs("after-close"))
         assertEquals(1, fired)
+
+        val source = GenericNotificationSource<String>()
+        val delegated = notificationView<String, GenericNotificationSource<String>>(source)
+        val delegatedSubscription = delegated.PropertyChanged.subscribe(handler)
+        source.fire()
+        delegatedSubscription.close()
+        source.fire()
+        assertEquals(2, fired)
 
         val nominal = NominalEventCarrier()
         var nominalValue = ""
@@ -172,4 +191,5 @@ class ClrEventTests {
         val nullableSubscription = nullableCarrier.Changed.subscribe { _ -> }
         nullableSubscription.close()
     }
+
 }

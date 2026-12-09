@@ -141,9 +141,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
         // These fields had no constrainedCall projection in the old strict
         // owning seam either. Never silently discard an unconsumed fact.
         var unmapped = node switch {
-            BirPropertyGet get => get.Volatile.IsPresent || get.LocalAccessor.IsPresent || get.AccessorOwner.IsPresent
+            BirPropertyGet get => get.Volatile.IsPresent || get.AccessorOwner.IsPresent
                 || get.ClrOwnerResolved.IsPresent || get.PropertyName.IsPresent || get.PropertyAccessor.IsPresent,
-            BirPropertySet set => set.Volatile.IsPresent || set.LocalAccessor.IsPresent || set.AccessorOwner.IsPresent
+            BirPropertySet set => set.Volatile.IsPresent || set.AccessorOwner.IsPresent
                 || set.ClrOwnerResolved.IsPresent || set.PropertyName.IsPresent || set.PropertyAccessor.IsPresent,
             _ => false,
         };

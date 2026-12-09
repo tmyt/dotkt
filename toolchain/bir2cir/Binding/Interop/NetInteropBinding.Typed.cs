@@ -22,7 +22,6 @@ static partial class NetInteropBinding
                     Type = accessor.OwnerType, Static = false, Name = accessor.Name, Member = "accessor",
                     Accessor = accessor.MemberRef.Value.Name, Dispatch = accessor.Dispatch, Recv = accessor.Recv,
                     MemberRef = accessor.MemberRef, AccessorOwner = accessor.AccessorOwner, Volatile = accessor.Volatile,
-                    LocalAccessor = accessor.LocalAccessor,
                     Sig = accessor.Sig, CalleeParams = accessor.CalleeParams,
                     ResolvedMemberParams = accessor.ResolvedMemberParams, Ret = accessor.Ret, Sty = accessor.Sty,
                     ResolvedMemberReturn = accessor.ResolvedMemberReturn.HasValue ? accessor.ResolvedMemberReturn

@@ -73,12 +73,12 @@ static partial class FBoundStarProjectionErasure
                 ErasedInnerConstraints = new TypeNode[] { logical } } }, state);
             Require(constraintCall.OwnerType.Value == logical, "transitive declaration-owned erased bound did not close the selected member owner");
 
-            var localEvent = new BirEventAdd { LocalAccessor = true, AccessorOwner = logical, Accessor = "add",
+            var localEvent = new BirCallInstance { OwnerType = logical, Method = "add",
                 DeclarationId = "add-box", Sig = new TypeNode[] { any }, Recv = receiver,
-                Handler = new BirLocal { Name = "handler" } };
-            BindLocalEventAccessorSource(localEvent, state);
-            Require(ReferenceEquals(localEvent.Recv.Value, receiver) && localEvent.AccessorOwner.Value == carrier
-                && localEvent.DeclarationId.Value == ExistentialSlotIdentity("add-box", "BodyBox"),
+                Args = new IBirExpression[] { new BirLocal { Name = "handler" } }, Ret = new TypeNode.Fqn("kotlin.Unit") };
+            var loweredEvent = (BirCallInstance)BindInheritedStarMemberSource(localEvent, state, alignResult: false);
+            Require(ReferenceEquals(loweredEvent.Recv.Value, receiver) && loweredEvent.OwnerType.Value == carrier
+                && loweredEvent.DeclarationId.Value == ExistentialSlotIdentity("add-box", "BodyBox"),
                 "selected local event edge lost its identity or its live receiver");
 
             var arraySemantic = new TypeNode.Fqn("BodyBox", new TypeNode[] { any });

@@ -146,14 +146,12 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var property = new BirPropertyGet { Type = contract, Name = "value", Recv = Receiver() };
         var fieldReceiver = Receiver();
         var field = new BirFieldGet { OwnerType = contract, Name = "value", Recv = fieldReceiver };
-        var eventReceiver = Receiver();
-        var eventCall = new BirEventAdd { Type = contract, AccessorOwner = contract, Dispatch = "constrained", Recv = eventReceiver };
         var foreignReceiver = Receiver();
         var foreignCall = new BirCallInstance { OwnerType = foreign, Method = "Add", Recv = foreignReceiver,
             Args = Array.Empty<IBirExpression>(), Prop = OptionalField<string>.Null };
         var body = new IBirStatement[] { new BirExpressionStatement { Expr = erased }, new BirExpressionStatement { Expr = constrained },
             new BirExpressionStatement { Expr = property }, new BirExpressionStatement { Expr = field },
-            new BirExpressionStatement { Expr = eventCall }, new BirExpressionStatement { Expr = foreignCall } };
+            new BirExpressionStatement { Expr = foreignCall } };
         var method = new BirFunctionDeclaration { Name = "erased", Params = new[] { new BirParameter { Name = "item", Type = variable } },
             TypeParams = new[] { new BirTypeParameter { Name = "T", ErasedInnerConstraints = new TypeNode[] { contract, foreign } } }, Body = body };
         var file = new BirFileDeclaration { FileClass = "Erased", Methods = new[] { method } };
@@ -165,11 +163,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
             && ReferenceEquals(restoredReceiver, constrainedReceiver) && restored.Ret.IsNull
             && property._erasedConstraintDispatch.Value
             && field.Recv.Value is BirCast { E.Value: var movedField } && ReferenceEquals(movedField, fieldReceiver)
-            && eventCall.Recv.Value is BirCast { E.Value: var movedEvent } && ReferenceEquals(movedEvent, eventReceiver)
-            && eventCall.Dispatch.Value == "callvirt"
-            && ((BirExpressionStatement)body[5]).Expr.Value is BirNativeInstance projected
+            && ((BirExpressionStatement)body[4]).Expr.Value is BirNativeInstance projected
             && TypeNodeDataEquality.Equal(projected.Type.Value, foreign) && projected.Prop.IsNull
-            && ReferenceEquals(projected.Recv.Value, foreignReceiver), "erased casts/property/event/foreign dispatch or operand ownership changed");
+            && ReferenceEquals(projected.Recv.Value, foreignReceiver), "erased casts/property/foreign dispatch or operand ownership changed");
 
         // The allocated carrier is selected only when the SAME current frame
         // actually declares that physical obligation; a map alone is not proof.

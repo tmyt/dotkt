@@ -340,10 +340,6 @@ sealed partial class Emitter
         else _il.Emit(OpCodes.Ldelem, elem); // user struct / enum / Nullable<> -> token form (verifiable)
     }
 
-    static Type Subst(Type t, Type[] typeArgs) =>
-        t != null && t.IsGenericParameter && t.DeclaringMethod == null && t.GenericParameterPosition < typeArgs.Length
-            ? typeArgs[t.GenericParameterPosition] : t;
-
     // Emit call args, boxing each value arg passed to a reference/object param (param types known explicitly).
     // CIR must already contain the complete physical argument vector. Default realization belongs to bir2cir.
     void EmitArgsTyped(ICirExpression[] args, Type[] pt, MethodInfo mb = null)

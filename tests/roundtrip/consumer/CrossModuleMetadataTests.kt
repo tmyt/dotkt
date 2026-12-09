@@ -169,6 +169,7 @@ import starprojection.collisionHost
 import starprojection.nullableCollisionHost
 import starprojection.deliverStarContinuationFailure
 import starprojection.isConcreteStarKey
+import starprojection.StoredStarOwner
 import starprojection.ReferencedStarBase
 import starprojection.ReferencedInnerLeaf
 import starprojection.referencedInnerLeaf
@@ -589,6 +590,7 @@ class GenericMetadataRoundtripTests {
     fun boundedStarProjectionRoundTrips() {
         val key: StarKey<*> = starOwner().key
         ClassicAssert.IsTrue(isConcreteStarKey(key))
+        ClassicAssert.IsTrue(StoredStarOwner(key).key === key)
 
         // The producer declares FirstUseBox<T> and returns FirstUseBox<String>, but contains no FirstUseBox<*> use.
         // The existential view is a declaration ABI, not a producer-use artifact: this consuming module is the first

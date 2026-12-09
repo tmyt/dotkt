@@ -8949,7 +8949,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
     public OptionalField<string> Member { get; set; }
     public OptionalField<string> Accessor { get; set; }
     public OptionalField<string> Dispatch { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -9294,7 +9293,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Accessor, value.Accessor, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Dispatch, value.Dispatch, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -9328,7 +9326,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         WriteOptional(writer, "member", Member, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "accessor", Accessor, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "dispatch", Dispatch, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -9364,7 +9361,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         if (Member.IsPresent) result["member"] = Member.IsNull ? null : JsonValue.Create(Member.Value);
         if (Accessor.IsPresent) result["accessor"] = Accessor.IsNull ? null : JsonValue.Create(Accessor.Value);
         if (Dispatch.IsPresent) result["dispatch"] = Dispatch.IsNull ? null : JsonValue.Create(Dispatch.Value);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -9680,7 +9676,6 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
     public OptionalField<string> Member { get; set; }
     public OptionalField<string> Accessor { get; set; }
     public OptionalField<string> Dispatch { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
@@ -9988,7 +9983,6 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Accessor, value.Accessor, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Dispatch, value.Dispatch, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -10016,7 +10010,6 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
         WriteOptional(writer, "member", Member, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "accessor", Accessor, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "dispatch", Dispatch, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -10046,7 +10039,6 @@ internal sealed record BirFieldSetExpression : BirGraphNode, IBirExpression, IBi
         if (Member.IsPresent) result["member"] = Member.IsNull ? null : JsonValue.Create(Member.Value);
         if (Accessor.IsPresent) result["accessor"] = Accessor.IsNull ? null : JsonValue.Create(Accessor.Value);
         if (Dispatch.IsPresent) result["dispatch"] = Dispatch.IsNull ? null : JsonValue.Create(Dispatch.Value);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -27753,7 +27745,6 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
     public OptionalField<string> Member { get; set; }
     public OptionalField<string> Accessor { get; set; }
     public OptionalField<string> Dispatch { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
@@ -28044,7 +28035,6 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Accessor, value.Accessor, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Dispatch, value.Dispatch, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -28071,7 +28061,6 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         WriteOptional(writer, "member", Member, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "accessor", Accessor, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "dispatch", Dispatch, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -28100,7 +28089,6 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         if (Member.IsPresent) result["member"] = Member.IsNull ? null : JsonValue.Create(Member.Value);
         if (Accessor.IsPresent) result["accessor"] = Accessor.IsNull ? null : JsonValue.Create(Accessor.Value);
         if (Dispatch.IsPresent) result["dispatch"] = Dispatch.IsNull ? null : JsonValue.Create(Dispatch.Value);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -33735,7 +33723,6 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
     public OptionalField<IBirExpression> Handler { get; set; }
     public OptionalField<bool> HandlerExact { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -33988,7 +33975,6 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
             && EqualField(Handler, value.Handler, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(HandlerExact, value.HandlerExact, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -34011,7 +33997,6 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
         WriteOptional(writer, "handler", Handler, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "handlerExact", HandlerExact, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -34036,7 +34021,6 @@ internal sealed record BirEventAdd : BirGraphNode, IBirExpression, IBirAttribute
         if (Handler.IsPresent) result["handler"] = Handler.IsNull ? null : ((BirGraphValue)Handler.Value).ToDom(projected);
         if (HandlerExact.IsPresent) result["handlerExact"] = HandlerExact.IsNull ? null : JsonValue.Create(HandlerExact.Value);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -34063,7 +34047,6 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
     public OptionalField<IBirExpression> Handler { get; set; }
     public OptionalField<bool> HandlerExact { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -34316,7 +34299,6 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
             && EqualField(Handler, value.Handler, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(HandlerExact, value.HandlerExact, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -34339,7 +34321,6 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
         WriteOptional(writer, "handler", Handler, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "handlerExact", HandlerExact, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -34364,7 +34345,6 @@ internal sealed record BirEventRemove : BirGraphNode, IBirExpression, IBirAttrib
         if (Handler.IsPresent) result["handler"] = Handler.IsNull ? null : ((BirGraphValue)Handler.Value).ToDom(projected);
         if (HandlerExact.IsPresent) result["handlerExact"] = HandlerExact.IsNull ? null : JsonValue.Create(HandlerExact.Value);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -34391,7 +34371,6 @@ internal sealed record BirNativeInstance : BirGraphNode, IBirExpression, IBirAtt
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -34742,7 +34721,6 @@ internal sealed record BirNativeInstance : BirGraphNode, IBirExpression, IBirAtt
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -34772,7 +34750,6 @@ internal sealed record BirNativeInstance : BirGraphNode, IBirExpression, IBirAtt
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -34804,7 +34781,6 @@ internal sealed record BirNativeInstance : BirGraphNode, IBirExpression, IBirAtt
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -34836,7 +34812,6 @@ internal sealed record BirNativeStatic : BirGraphNode, IBirExpression, IBirAttri
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -35182,7 +35157,6 @@ internal sealed record BirNativeStatic : BirGraphNode, IBirExpression, IBirAttri
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -35208,7 +35182,6 @@ internal sealed record BirNativeStatic : BirGraphNode, IBirExpression, IBirAttri
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -35236,7 +35209,6 @@ internal sealed record BirNativeStatic : BirGraphNode, IBirExpression, IBirAttri
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -35268,7 +35240,6 @@ internal sealed record BirPropertyGet : BirGraphNode, IBirExpression, IBirAttrib
     public OptionalField<IBirExpression> Recv { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<bool> Volatile { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -35574,7 +35545,6 @@ internal sealed record BirPropertyGet : BirGraphNode, IBirExpression, IBirAttrib
             && EqualField(Recv, value.Recv, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -35604,7 +35574,6 @@ internal sealed record BirPropertyGet : BirGraphNode, IBirExpression, IBirAttrib
         WriteOptional(writer, "recv", Recv, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -35636,7 +35605,6 @@ internal sealed record BirPropertyGet : BirGraphNode, IBirExpression, IBirAttrib
         if (Recv.IsPresent) result["recv"] = Recv.IsNull ? null : ((BirGraphValue)Recv.Value).ToDom(projected);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -35671,7 +35639,6 @@ internal sealed record BirPropertySet : BirGraphNode, IBirExpression, IBirAttrib
     public OptionalField<IBirExpression> Value { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<bool> Volatile { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
@@ -35975,7 +35942,6 @@ internal sealed record BirPropertySet : BirGraphNode, IBirExpression, IBirAttrib
             && EqualField(Value, value.Value, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -36005,7 +35971,6 @@ internal sealed record BirPropertySet : BirGraphNode, IBirExpression, IBirAttrib
         WriteOptional(writer, "value", Value, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -36037,7 +36002,6 @@ internal sealed record BirPropertySet : BirGraphNode, IBirExpression, IBirAttrib
         if (Value.IsPresent) result["value"] = Value.IsNull ? null : ((BirGraphValue)Value.Value).ToDom(projected);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -36423,7 +36387,6 @@ internal sealed record BirBoundClrDelegate : BirGraphNode, IBirExpression, IBirA
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
     public OptionalField<BirMemberReference> DelegateCtorRef { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
@@ -36731,7 +36694,6 @@ internal sealed record BirBoundClrDelegate : BirGraphNode, IBirExpression, IBirA
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(DelegateCtorRef, value.DelegateCtorRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -36753,7 +36715,6 @@ internal sealed record BirBoundClrDelegate : BirGraphNode, IBirExpression, IBirA
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "delegateCtorRef", DelegateCtorRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -36777,7 +36738,6 @@ internal sealed record BirBoundClrDelegate : BirGraphNode, IBirExpression, IBirA
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (DelegateCtorRef.IsPresent) result["delegateCtorRef"] = DelegateCtorRef.IsNull ? null : ((BirGraphValue)DelegateCtorRef.Value).ToDom(projected);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -36801,7 +36761,6 @@ internal sealed record BirClrStaticDelegate : BirGraphNode, IBirExpression, IBir
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
     public OptionalField<BirMemberReference> DelegateCtorRef { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
-    public OptionalField<bool> LocalAccessor { get; set; }
     public OptionalField<TypeNode> AccessorOwner { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
@@ -37109,7 +37068,6 @@ internal sealed record BirClrStaticDelegate : BirGraphNode, IBirExpression, IBir
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(DelegateCtorRef, value.DelegateCtorRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(LocalAccessor, value.LocalAccessor, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AccessorOwner, value.AccessorOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -37129,7 +37087,6 @@ internal sealed record BirClrStaticDelegate : BirGraphNode, IBirExpression, IBir
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "delegateCtorRef", DelegateCtorRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "localAccessor", LocalAccessor, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "accessorOwner", AccessorOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -37151,7 +37108,6 @@ internal sealed record BirClrStaticDelegate : BirGraphNode, IBirExpression, IBir
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (DelegateCtorRef.IsPresent) result["delegateCtorRef"] = DelegateCtorRef.IsNull ? null : ((BirGraphValue)DelegateCtorRef.Value).ToDom(projected);
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
-        if (LocalAccessor.IsPresent) result["localAccessor"] = LocalAccessor.IsNull ? null : JsonValue.Create(LocalAccessor.Value);
         if (AccessorOwner.IsPresent) result["accessorOwner"] = AccessorOwner.IsNull ? null : TypeNode.Write(AccessorOwner.Value);
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());

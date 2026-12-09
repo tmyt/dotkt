@@ -7,9 +7,8 @@ using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using DotKt.Cir;
 
-// MethodDef identity includes generic arity, parameter types and return type. A null Return is a partial
-// call-side alias, retained only while it identifies a single declaration.
-readonly record struct MethodSigKey(string Name, int GenericArity, string Parameters, string Return = null)
+// Exact signature used only to reject duplicate MethodDefs when declaring them.
+readonly record struct MethodSigKey(string Name, int GenericArity, string Parameters, string Return)
 {
     public override string ToString() =>
         GenericArity == 0
@@ -30,16 +29,10 @@ sealed class TypeInfo
     public Type ClrBase;   // set when the base is a REFERENCED .NET type; resolved by reflection, not in _types
     public readonly Dictionary<CirField, FieldBuilder> DeclaredFields = new(ReferenceEqualityComparer.Instance);
     public readonly Dictionary<CirEnumEntry, FieldBuilder> DeclaredEnumEntries = new(ReferenceEqualityComparer.Instance);
-    public readonly Dictionary<string, MethodBuilder> Methods = new();
     // Bodies and attributes attach to the same CIR occurrence that declared the MethodDef.
     public readonly Dictionary<CirMethod, MethodBuilder> DeclaredMethods = new(ReferenceEqualityComparer.Instance);
-    // Partial call-side aliases are removed when multiple declarations would share them.
-    public readonly Dictionary<MethodSigKey, MethodBuilder> MethodsBySig = new();
-    public readonly HashSet<MethodSigKey> AmbiguousMethodAliases = new();
-    public readonly Dictionary<MethodBuilder, string> MethodDeclarationReturns = new();
-    // How many members share each NAME. `Methods` cannot say (it is last-wins), and the difference decides whether a
-    // name-only lookup is safe: with one member there is no overload to mis-select, with several the descriptor is
-    // the only thing that picks the right one.
+    public readonly HashSet<MethodSigKey> MethodSignatures = new();
+    // Used only when allocating the executable entry wrapper's name.
     public readonly Dictionary<string, int> MethodNameCounts = new();
     public ConstructorBuilder Ctor;       // primary ctor (Ctors[0]) — convenience for the common single-ctor path
     public CirConstructor CtorDef;

@@ -17,7 +17,6 @@ static partial class FBoundStarProjectionErasure
         node = BindProjectedArrayReadSource(node, state);
         node = BindProjectedArrayGenericCallSource(node, state);
         BindCarrierArgumentMergeSource(node, state);
-        node = BindCarrierPropertyResultSource(node, state);
         node = BindDeclarationCarrierResultSource(node, state);
         return BindInheritedStarMemberSource(node, state);
     }
@@ -54,31 +53,6 @@ static partial class FBoundStarProjectionErasure
         if (matches.Count == 1) call.Owner = matches.Values.Single();
     }
 
-    static void BindLocalEventAccessorSource(BirGraphValue node, SourceRewriteState state)
-    {
-        var call = node switch {
-            BirEventAdd value when value.LocalAccessor.OrDefault() => new BirCallInstance {
-                OwnerType = value.AccessorOwner, DeclarationId = value.DeclarationId, Method = value.Accessor,
-                Sig = value.Sig, Recv = value.Recv, Args = new[] { value.Handler.OrDefault() }, Ret = new TypeNode.Fqn("kotlin.Unit") },
-            BirEventRemove value when value.LocalAccessor.OrDefault() => new BirCallInstance {
-                OwnerType = value.AccessorOwner, DeclarationId = value.DeclarationId, Method = value.Accessor,
-                Sig = value.Sig, Recv = value.Recv, Args = new[] { value.Handler.OrDefault() }, Ret = new TypeNode.Fqn("kotlin.Unit") },
-            _ => null,
-        };
-        if (call == null) return;
-        var selected = (BirCallInstance)BindInheritedStarMemberSource(call, state, alignResult: false);
-        // This is the already-selected event edge, not an invocation to insert.
-        // The event continues owning its original receiver and handler.
-        if (node is BirEventAdd add) {
-            add.AccessorOwner = selected.OwnerType; add.Accessor = selected.Method;
-            add.Sig = selected.Sig; add.DeclarationId = selected.DeclarationId;
-        } else {
-            var remove = (BirEventRemove)node;
-            remove.AccessorOwner = selected.OwnerType; remove.Accessor = selected.Method;
-            remove.Sig = selected.Sig; remove.DeclarationId = selected.DeclarationId;
-        }
-    }
-
     static BirGraphValue BindDeclarationCarrierResultSource(BirGraphValue node, SourceRewriteState state)
     {
         if (node is not (BirCallStatic or BirCallInstance) || node.DeclarationIdentityFact.OrDefault() is not string identity
@@ -93,20 +67,6 @@ static partial class FBoundStarProjectionErasure
         var semantic = node.ResultTypeStamp;
         return IsExistentialPhysicalCarrier(result, state.Owners, state.References) && semantic != null && result != semantic
             ? state.AlignExistential((IBirExpression)node, result, semantic) : node;
-    }
-
-    static BirGraphValue BindCarrierPropertyResultSource(BirGraphValue node, SourceRewriteState state)
-    {
-        if (node is not BirCallInstance call || !new SourceMemberUse(call).Property(out var property, out var accessor)
-            || accessor != "get" || call.OwnerType.OrDefault() is not TypeNode.Fqn owner
-            || state.Demand.Preparation.Bindings.SourceDefinitions.ContainsKey(owner.Name) || !state.References.HasDotKtOwner(owner.Name)
-            || !call.Sig.HasValue || !state.References.TrySelectedSourceMethodDeclaration(owner.Name, property, 0,
-                call.Sig.Value, call.ResultTypeStamp, owner.Args ?? Array.Empty<TypeNode>(), Array.Empty<BirTypeParameter>(),
-                Array.Empty<TypeNode>(), out var selected, accessor)) return node;
-        var result = SubstituteDeclarationTypeArguments(selected.PhysicalReturn, owner.Args ?? Array.Empty<TypeNode>(), Array.Empty<TypeNode>());
-        var semantic = call.ResultTypeStamp;
-        return IsExistentialPhysicalCarrier(result, state.Owners, state.References) && semantic != null && !result.Equals(semantic)
-            ? state.AlignExistential(call, result, semantic) : node;
     }
 
     static void BindCarrierArgumentMergeSource(BirGraphValue node, SourceRewriteState state)

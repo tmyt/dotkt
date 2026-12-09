@@ -9,14 +9,21 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrEventAdd",
-            "type": { "t": "fqn", "name": "LocalEventOwner" },
+            "type": { "t": "fqn", "name": "System.AppDomain", "assembly": "System.Runtime" },
             "static": false,
             "recv": { "k": "this" },
             "handler": { "k": "local", "name": "handler" },
-            "accessor": "add_pulse",
-            "accessorOwner": { "t": "fqn", "name": "LocalEventOwner" },
-            "sig": [ { "t": "fqn", "name": "System.Action" } ],
-            "localAccessor": true,
+            "accessor": "add_ProcessExit",
+            "memberRef": {
+              "kind": "eventAccessor",
+              "assembly": "System.Runtime",
+              "declaringType": { "t": "fqn", "name": "System.AppDomain" },
+              "name": "add_ProcessExit",
+              "genericArity": 0,
+              "returnType": { "t": "fqn", "name": "void" },
+              "callingConvention": "instance",
+              "parameterTypes": [ { "t": "fqn", "name": "System.EventHandler", "assembly": "System.Runtime" } ]
+            },
             "dispatch": "callvirt"
           }
         }
