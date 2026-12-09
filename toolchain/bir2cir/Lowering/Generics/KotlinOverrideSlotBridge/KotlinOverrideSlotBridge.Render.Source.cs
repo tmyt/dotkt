@@ -92,6 +92,10 @@ static partial class KotlinOverrideSlotBridge
         }
         if ((declarationId ?? implementation.DeclarationId.OrDefault()) is { } identity) call.DeclarationId = identity;
         var suspend = implementation.Mods.OrDefault()?.Suspend.OrDefault() == true;
+        // The bridge already knows the local declaration, even if suspend
+        // lowering still has to map it to its cold entry.
+        if (nativeReference == null && implementation.Source is { } local && !local.FakeOverride.OrDefault())
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
         if (suspend) call.SuspendCall = true;
         var arity = implementation.TypeParams.OrEmpty().Length;
         if (arity > 0)

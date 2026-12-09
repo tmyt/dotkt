@@ -73,7 +73,7 @@ static partial class MemberCallSubstitution
         {
             physicalHelper = refs.SelectedPhysicalAliasHelper(sourceIdentity);
             reference = ClrMemberReferences.MemberRefOf(refs, null, physicalHelper, MemberRefNode.Kinds.Method,
-                physicalHelper.DeclaringType, null, exactSignature: true);
+                physicalHelper.DeclaringType, null);
             helper = ((TypeNode.Fqn)reference.DeclaringType) with { Assembly = reference.Assembly };
             member = reference.Name;
         }

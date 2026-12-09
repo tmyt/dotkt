@@ -8,7 +8,7 @@ static class LateinitInitializationLowering
 {
     sealed record Storage(string Owner, BirGraphValue Declaration, BirFieldDeclaration Field, TypeNode ValueType)
     {
-        public string QueryMethod;
+        public BirFunctionDeclaration QueryMethod;
         public bool Static => Field.Static.OrDefault();
     }
 
@@ -47,23 +47,26 @@ static class LateinitInitializationLowering
                 && method.DeclarationId.OrDefault() is string declarationId && identities.TryGetValue(declarationId, out var declarationStorage))
             {
                 method.Lateinit = true;
-                RoundtripMetadata.StampLateinitState(method, declarationStorage.Owner, declarationStorage.QueryMethod, declarationStorage.Static);
+                RoundtripMetadata.StampLateinitState(method, declarationStorage.Owner, declarationStorage.QueryMethod.Name.Value, declarationStorage.Static);
             }
             if (node is BirLateinitIsInitialized query)
             {
                 var id = query.LateinitDeclarationId.OrDefault();
                 var target = identities.TryGetValue(id, out var local)
-                    ? new LateinitStateTarget(local.Owner, local.QueryMethod, local.Static) : refs.LateinitStateForDeclaration(id);
+                    ? new LateinitStateTarget(local.Owner, local.QueryMethod.Name.Value, local.Static) : refs.LateinitStateForDeclaration(id);
                 var owner = new TypeNode.Fqn(target.Owner, target.Static ? null : (query.OwnerType.OrDefault() as TypeNode.Fqn)?.Args);
                 var boolean = new TypeNode.Fqn("kotlin.Boolean");
+                var definition = local == null ? null : RuntimeMethodDefinitions.IdentityOf(local.QueryMethod);
                 return target.Static ? new BirCallStatic {
                     OwnerType = owner, Method = target.Method, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean,
+                    LocalMethodDefinition = definition,
                 } : new BirCallInstance {
                     OwnerType = owner, Method = target.Method, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean, Recv = query.Recv, Virtual = false,
+                    LocalMethodDefinition = definition,
                 };
             }
             if (node.LocalFieldDefinition is not { } selected || !fields.TryGetValue(selected, out var storage)) return node;
@@ -98,18 +101,18 @@ static class LateinitInitializationLowering
             Recv = receiver.HasValue ? receiver : OptionalField<IBirExpression>.Null,
         }, storage.Field);
 
-    static string EnsureQueryMethod(Storage storage)
+    static void EnsureQueryMethod(Storage storage)
     {
-        if (storage.QueryMethod != null) return storage.QueryMethod;
         var existing = storage.Declaration is BirFileDeclaration file ? file.Methods.OrEmpty() : ((IBirTypeDeclaration)storage.Declaration).Methods.OrEmpty();
         var names = existing.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var ordinal = 0;
-        while (!names.Add(storage.QueryMethod = "dotkt<lateinitInitialized>" + ordinal++)) { }
+        string name;
+        while (!names.Add(name = "dotkt<lateinitInitialized>" + ordinal++)) { }
         var parameters = storage.Declaration is IBirTypeDeclaration type ? type.TypeParams.OrEmpty() : Array.Empty<BirTypeParameter>();
         var arguments = parameters.Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
         var read = RawRead(storage, new TypeNode.Fqn(storage.Owner, arguments.Length == 0 ? null : arguments), OptionalField<IBirExpression>.Of(new BirThis()));
         var helper = new BirFunctionDeclaration {
-            Name = storage.QueryMethod, Static = storage.Static, Vis = "private", Generated = true,
+            Name = name, Static = storage.Static, Vis = "private", Generated = true,
             Override = false, Virtual = false, Abstract = false, ObjectOverride = false,
             Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Boolean"),
             Body = new IBirStatement[] { new BirReturn { Value = new BirBinaryOperation {
@@ -120,6 +123,6 @@ static class LateinitInitializationLowering
         var methods = existing.Append(helper).ToArray();
         if (storage.Declaration is BirFileDeclaration root) root.Methods = methods;
         else ((IBirTypeDeclaration)storage.Declaration).Methods = methods;
-        return storage.QueryMethod;
+        storage.QueryMethod = helper;
     }
 }

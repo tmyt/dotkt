@@ -8,8 +8,6 @@ static partial class CovariantInterfaceReturnBridge
     const string ListGetMatches = "dotktListUsesSourceGet", ListGetValue = "dotktListGetValue";
     static readonly TypeNode ListGetObject = new TypeNode.Fqn("System.Object"),
         ListGetInt = new TypeNode.Fqn("System.Int32"), ListGetBool = new TypeNode.Fqn("System.Boolean");
-    sealed record PhysicalListGetter(TypeNode.Fqn Face, string Member,
-        BirFunctionDeclaration Target, TypeNode[] Parameters, TypeNode Result);
     sealed record SourceListGetter(BirFunctionDeclaration Target);
     sealed record SourceListProvider(TypeNode.Fqn Owner, BirFunctionDeclaration Matches);
 
@@ -97,6 +95,7 @@ static partial class CovariantInterfaceReturnBridge
                 ? refs.CompilerInterfaceBaseTarget(referencedBase, ListGetContract, ListGetMatches) : null;
             IBirExpression baseCall = parent != null ? new BirCallInstance {
                 OwnerType = parent.Owner, Method = parent.Matches.Name, DeclarationId = parent.Matches.DeclarationId,
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(parent.Matches),
                 Recv = new BirThis(), Virtual = false, Super = true,
                 Sig = new TypeNode[] { matchesInput }, Ret = matchesResult,
                 Args = new IBirExpression[] { new BirLocal { Name = "face" } },
@@ -122,21 +121,21 @@ static partial class CovariantInterfaceReturnBridge
                         || descriptor.Params.OrEmpty().Length != 1 || !descriptor.Ret.HasValue
                         || ReferenceMetadataReader.StripGenericArity(face.Name) is not
                             ("System.Collections.Generic.IReadOnlyList" or "System.Collections.Generic.IList")) continue;
-                    var getter = new PhysicalListGetter(face, descriptor.Member.Value, selected.Target,
-                        descriptor.Params.Value, descriptor.Ret.Value);
                     var field = Fresh("dotkt$listGetMatch", owner.Declaration.Fields.OrEmpty().Select(f => f.Name.OrDefault()));
                     var cache = new BirFieldDeclaration {
                         Name = field, Type = ListGetInt, Vis = "private", Static = false,
                     };
                     owner.Declaration.Fields = owner.Declaration.Fields.OrEmpty().Append(cache).ToArray();
                     BirFieldGet State() => LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = self, Recv = new BirThis(), Name = field }, cache);
-                    var function = new TypeNode.Fqn("System.Func`2", new[] { getter.Parameters[0], getter.Result });
+                    var function = new TypeNode.Fqn("System.Func`2", new[] { descriptor.Params.Value[0], descriptor.Ret.Value });
                     var constructor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(physicalLocalTypes, refs, function));
                     BirNewBoundDelegate Capture(bool actual) => new() {
-                        OwnerType = actual ? getter.Face : self, CalleeOwner = actual ? getter.Face : self,
-                        Recv = new BirThis(), Method = actual ? getter.Member : getter.Target.Name.Value,
-                        Sig = actual ? getter.Parameters : SourceParameterTypes(getter.Target),
+                        OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
+                        Recv = new BirThis(), Method = actual ? descriptor.Member.Value : selected.Target.Name.Value,
+                        Sig = actual ? descriptor.Params.Value : SourceParameterTypes(selected.Target),
                         FuncType = function, DelegateCtorRef = (BirMemberReference)constructor.DeepClone(), Virtual = actual,
+                        LocalMethodDefinition = actual ? null : RuntimeMethodDefinitions.IdentityOf(selected.Target),
+                        MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(descriptor, physicalLocalTypes, refs) : default,
                         // Both sides name native-ABI getters, not Kotlin function values.
                         // A callback return adapter would change the target being compared.
                         SourceClrBoundary = true,
@@ -148,7 +147,7 @@ static partial class CovariantInterfaceReturnBridge
                         // This body is born after source equality/type projection;
                         // compare the exact native type tokens with physical ceq.
                         Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Name = "face" },
-                            Rhs = new BirClassReference { Type = getter.Face } },
+                            Rhs = new BirClassReference { Type = face } },
                         Body = new IBirStatement[] {
                             new BirIf { Branches = new[] { new BirBranch {
                                 Cond = new BirBinaryOperation { Op = "==", Lhs = State(), Rhs = Number(0) },
@@ -170,6 +169,7 @@ static partial class CovariantInterfaceReturnBridge
                 Type = getResult, Value = new BirLiteral.NullLiteral(),
             } : new BirCallInstance {
                 OwnerType = sourceSelf, Method = implementation.Name, DeclarationId = implementation.DeclarationId,
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(implementation),
                 Recv = new BirThis(), Virtual = true, ClrOwnerResolved = true, _exactExistentialBridgeOwnerCall = true,
                 Sig = implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                 Ret = implementation.Ret, DynRet = implementation.Ret,

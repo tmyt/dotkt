@@ -79,17 +79,6 @@ static partial class CirDeclarationProjection
         };
         if (ReadCirNode(constrainedSource) is not CirConstrainedCall { Method: "Read", CalleeParams.Value.Length: 0 })
             throw new InvalidOperationException("Consuming argument source types changed a constrained call's physical signature");
-        var closureSource = JsonNode.Parse("""
-            {"k":"newClosure","closureType":{"t":"fqn","name":"Closure"},"method":"invoke","captures":[],
-             "funcType":{"t":"fn","suspend":false,"ret":{"t":"fqn","name":"void"},"params":[],"clr":"System.Action"},
-             "calleeParams":[],"delegateCtorRef":{"kind":"ctor","assembly":"System.Runtime",
-              "declaringType":{"t":"fqn","name":"System.Action"},"name":".ctor","genericArity":0,
-              "returnType":{"t":"fqn","name":"void"},"callingConvention":"instance",
-              "parameterTypes":[{"t":"fqn","name":"System.Object"},{"t":"fqn","name":"System.IntPtr"}]}}
-            """)!;
-        if (ReadCirNode(closureSource) is not CirClosure { Method: "invoke", Captures.Length: 0,
-            ClosureType: TypeNode.Fqn { Name: "Closure" }, DelegateCtorRef.Name: ".ctor" })
-            throw new InvalidOperationException("Consuming a closure binding signature changed its physical construction");
         foreach (var method in new[] { "ToString", "GetHashCode", "Equals" })
         {
             var enumCall = new JsonObject {

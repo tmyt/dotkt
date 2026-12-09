@@ -6,7 +6,8 @@ using DotKt.Cir;
 sealed class KotlinIteratorPhysicalProtocol
 {
     const string Iterator = "kotlin.collections.Iterator";
-    sealed record Slot(string Name, TypeNode[] Signature, TypeNode Return, string ReferencedId = null);
+    sealed record Slot(string Name, TypeNode[] Signature, TypeNode Return, string ReferencedId = null,
+        MethodDefinitionIdentity LocalDefinition = null);
 
     readonly Slot _hasNext, _next;
     internal TypeNode.Fqn Carrier { get; }
@@ -35,7 +36,8 @@ sealed class KotlinIteratorPhysicalProtocol
                 && !method.Static.OrDefault() && method.Params.OrEmpty().Length == 0 && method.TypeParams.OrEmpty().Length == 0);
             var identity = FBoundStarProjectionErasure.ExistentialSlotIdentity(source.DeclarationId.Value, declaration.Name.Value);
             var slot = carrier.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == identity);
-            return new(slot.Name.Value, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value);
+            return new(slot.Name.Value, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value,
+                LocalDefinition: RuntimeMethodDefinitions.IdentityOf(slot));
         }
         return new(new TypeNode.Fqn(carrier.Name.Value), Select("hasNext"), Select("next"));
     }
@@ -64,7 +66,7 @@ sealed class KotlinIteratorPhysicalProtocol
             OwnerType = BirGraphValue.CopyType(Carrier), Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(receiver), Method = slot.Name,
             Sig = slot.Signature.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(slot.Return),
-            Args = Array.Empty<IBirExpression>(),
+            Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = slot.LocalDefinition,
         };
         if (slot.ReferencedId != null) call.DeclarationId = slot.ReferencedId;
         return slot.Return.Equals(result) ? call : new BirCast {

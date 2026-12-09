@@ -77,7 +77,7 @@ static partial class ClrMemberResolution
         // Use the selected declaring view, not the receiver's first view of this open interface.
         // Both the call and MemberRef must use the selected linked MethodDef's signature.
         var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method,
-            declaringOwner, owner.Args, exactSignature: true, useSelectedDeclaringView: true);
+            declaringOwner, owner.Args, useSelectedDeclaringView: true);
         return plan with { Signature = linked.ParameterTypes, Reference = linked, Declaration = declaration,
             DelegateOwnerArguments = (linked.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>() };
     }

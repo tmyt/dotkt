@@ -45,7 +45,7 @@
 #
 #   Layer ownership (the void-to-value delegate adaptation) — a Kotlin `Unit` lambda lowers to a void-returning
 #   delegate, and no method pointer is delegate-compatible with a slot whose `Invoke` returns. bir2cir authors the
-#   adapter that produces the value; `unit-delegate-adapter` pins its whole physical shape — the newClosure over it,
+#   adapter that produces the value; `unit-delegate-adapter` pins the exact delegate binding and allocation,
 #   the untouched natural construction as its capture, the adapter's constraint-free parameter-generic frame, and the
 #   complete `kotlin.Unit.INSTANCE` field identity in its body — because the emitted metadata looks the same whether
 #   CIR stated the adapter or an emitter synthesized one, which is exactly the confusion the rule ends.

@@ -48,9 +48,12 @@ static partial class SharedSyntheticSynthesis
         };
         var storage = new List<CellStorage>();
         Apply(file, refs, storage);
+        var read = new BirCallInstance { OwnerType = new TypeNode.Fqn(CharSeq), Method = "non-authoritative-spelling",
+            DeclarationId = CharSequenceSlotId("get") };
         var sibling = new BirFileDeclaration {
             FileClass = "Sibling",
-            Methods = new[] { new BirFunctionDeclaration { Ret = new TypeNode.Fqn(CharSeq) } },
+            Methods = new[] { new BirFunctionDeclaration { Ret = new TypeNode.Fqn(CharSeq),
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = read } } } },
         };
         MaterializeCharSequence([file, sibling], publishSharedDefinitions: false);
         Require(ReferenceEquals(file.Methods.Value[0], method) && ReferenceEquals(file.Types.Value[0], original)
@@ -77,6 +80,9 @@ static partial class SharedSyntheticSynthesis
             && !method._syntheticTypeArgs.IsPresent,
             "synthesis mutated registry descriptors or retained transient shared-frame facts");
         var charSequence = (BirInterfaceDefinition)file.Types.Value[2];
+        Require(!read.DeclarationId.IsPresent && read.LocalMethodDefinition != null
+            && ReferenceEquals(read.LocalMethodDefinition, charSequence.Methods.Value[1].LocalMethodDefinition),
+            "canonical slot selection did not reach the actual local MethodDef");
         Require(charSequence.Name.Value == CharSeq && charSequence.Generated.Value && charSequence.Base.IsNull
             && !charSequence.Interfaces.IsPresent && !charSequence.TypeParams.IsPresent
             && charSequence.KotlinType.Value is TypeNode.Fqn { Name: "kotlin.CharSequence" }

@@ -28,9 +28,7 @@ static partial class TypedPhysicalValueCoercion
             IsNativeReference = isNativeReference ?? (_ => false),
             ReferencedCarrier = referencedCarrier, References = references, LocalCarriers = localCarriers,
             DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
-            LocalFunctionRuntime = roots.Any(root => root.FileClass.OrDefault() == FunctionValueRepresentation.FunctionRuntime),
-            LocalArrayRuntime = roots.Any(root => root.FileClass.OrDefault() == ArrayRuntime),
-            LocalCollectionCopyRuntime = roots.Any(root => root.FileClass.OrDefault() == "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt"),
+            LocalFunctionRuntime = references?.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime) == true,
         };
         if (localCarriers != null)
             foreach (var (owner, carrier) in localCarriers) index.CarrierClasses[carrier] = owner;
@@ -90,8 +88,6 @@ static partial class TypedPhysicalValueCoercion
         internal Func<TypeNode.Fqn, TypeNode.Fqn, bool> ReferencedCarrier;
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
-        internal bool LocalArrayRuntime;
-        internal bool LocalCollectionCopyRuntime;
         internal ReferenceMetadataIndex References;
         BirMemberReference isValueType;
         internal BirNativeInstance IsValueType(TypeNode variable) =>
@@ -535,14 +531,9 @@ static partial class TypedPhysicalValueCoercion
                 && callSite.Method.OrDefault() == "kotlinFunctionSlot" && callSite.Args.OrDefault() is [_, BirClassReference witness]
                 && witness.Type.OrDefault() == slot) return null;
             var original = from is TypeNode.Fn ? RuntimeFunctionCall(value, null, index) : value;
-            var owner = new TypeNode.Fqn(FunctionValueRepresentation.FunctionRuntime);
             TypeNode[] signature = [Object, new TypeNode.Fqn("System.Type")];
-            var call = new BirCallStatic { Owner = owner, Method = "kotlinFunctionSlot", Sig = signature, Ret = Object,
-                Args = new IBirExpression[] { Cast(original, Object), new BirClassReference { Type = slot } } };
-            if (!index.LocalFunctionRuntime) call.MemberRef = new BirMemberReference { Kind = "method",
-                Assembly = "DotKt.Stdlib", DeclaringType = owner, Name = "kotlinFunctionSlot", GenericArity = 0,
-                CallingConvention = "static", ParameterTypes = signature, ReturnType = Object };
-            return call;
+            return LocalRuntimeStaticCalls.Call(FunctionValueRepresentation.FunctionRuntime, "kotlinFunctionSlot",
+                Object, signature, !index.LocalFunctionRuntime, Cast(original, Object), new BirClassReference { Type = slot });
         }
         if (to is TypeNode.Fn { Suspend: false } function && from is TypeNode.Fqn or TypeNode.Tv)
             return RuntimeFunctionCall(value, function.DelegateParams.Count(), index);
@@ -652,20 +643,19 @@ static partial class TypedPhysicalValueCoercion
         prologue.InsertRange(0, prefix);
     }
 
-    const string ArrayRuntime = TypedGenericArrayStorageLowering.RuntimeOwner;
     static readonly TypeNode NativeVector = new TypeNode.Fqn("System.Array");
     static readonly TypeNode NativeIndex = new TypeNode.Fqn("System.Int32");
 
-    static BirCallStatic ArrayRuntimeCall(string method, TypeNode result, TypeNode[] signature, Index index,
+    static BirCallStatic ArrayRuntimeCall(string method, TypeNode result, TypeNode[] signature,
         params IBirExpression[] operands)
     {
-        return TypedGenericArrayStorageLowering.Runtime(method, result, signature, !index.LocalArrayRuntime, operands);
+        return TypedGenericArrayStorageLowering.Runtime(method, result, signature, operands);
     }
 
-    static BirCast AllocateWithWitness(IBirExpression witness, TypeNode.Array target, IBirExpression size, Index index)
+    static BirCast AllocateWithWitness(IBirExpression witness, TypeNode.Array target, IBirExpression size)
     {
         var token = new TypeNode.Fqn("System.Type");
-        return Cast(ArrayRuntimeCall("allocateProjectedArray", NativeVector, [token, token, NativeIndex], index,
+        return Cast(ArrayRuntimeCall("allocateProjectedArray", NativeVector, [token, token, NativeIndex],
             witness, new BirClassReference { Type = target.Elem }, size), target);
     }
 
@@ -676,12 +666,12 @@ static partial class TypedPhysicalValueCoercion
         BirVariable Var(string hint, TypeNode type, IBirExpression value) => new() {
             Name = index.ArrayNames.Next(hint), Type = type, Init = Field(value) };
         BirLocal Read(BirVariable slot) => new() { Name = slot.Name, Sty = slot.Type };
-        BirCast Register(IBirExpression size) => witness != null ? AllocateWithWitness(witness, target, size, index) :
+        BirCast Register(IBirExpression size) => witness != null ? AllocateWithWitness(witness, target, size) :
             Cast(ArrayRuntimeCall("registerProjectedArray", NativeVector,
-            [NativeVector], index, new BirNewArraySized { Elem = target.Elem, Size = Field(size) }), target);
+            [NativeVector], new BirNewArraySized { Elem = target.Elem, Size = Field(size) }), target);
         BirExpressionStatement Store(BirVariable slot, IBirExpression pos, IBirExpression value) => new() {
             Expr = ArrayRuntimeCall("writeProjectedArray", Void, [NativeVector, NativeIndex, Object],
-                index, Read(slot), pos, Cast(Graph(value), Object)) };
+                Read(slot), pos, Cast(Graph(value), Object)) };
 
         if (allocation is BirNewArraySized sized) return Register(sized.Size.Value);
         if (allocation is BirNewArray literal)
@@ -714,17 +704,17 @@ static partial class TypedPhysicalValueCoercion
         var flag = new TypeNode.Fqn("System.Boolean");
         var vector = new TypeNode.Array(spread.Elem.Value);
         var builder = new BirVariable { Name = index.ArrayNames.Next("$spread$"), Type = Object,
-            Init = Field(ArrayRuntimeCall("newProjectedSpread", Object, [], index)) };
+            Init = Field(ArrayRuntimeCall("newProjectedSpread", Object, [])) };
         BirLocal Local() => new() { Name = builder.Name, Sty = Object };
         var statements = new List<IBirStatement> { builder };
         foreach (var part in spread.Parts.OrEmpty())
             statements.Add(new BirExpressionStatement { Expr = ArrayRuntimeCall("appendProjectedSpread", Void,
-                [Object, Object, flag], index, Local(), Cast(Graph(part.E.Value), Object),
+                [Object, Object, flag], Local(), Cast(Graph(part.E.Value), Object),
                 new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(part.Spread.OrDefault()) }) });
-        var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], index, Local());
-        IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length, index)
+        var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], Local());
+        IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length)
             : new BirNewArraySized { Elem = vector.Elem, Size = Field(length) };
-        var packed = ArrayRuntimeCall("finishProjectedSpread", NativeVector, [Object, NativeVector], index, Local(), allocation);
+        var packed = ArrayRuntimeCall("finishProjectedSpread", NativeVector, [Object, NativeVector], Local(), allocation);
         return new BirValueBlock { Type = vector, Stmts = statements.ToArray(), Result = Field(Cast(packed, vector)) };
     }
 
@@ -831,20 +821,20 @@ static partial class TypedPhysicalValueCoercion
             {
                 var plain = index.PlainLocalClass(element);
                 IBirExpression ReadAt(IBirExpression vector, IBirExpression position) => plain
-                    ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.ArrayNames, !index.LocalArrayRuntime)
-                    : TypedGenericArrayStorageLowering.Read(vector, position, element, !index.LocalArrayRuntime);
+                    ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.ArrayNames)
+                    : TypedGenericArrayStorageLowering.Read(vector, position, element);
                 switch (node)
                 {
                     case BirArrayGet read: return Graph(ReadAt(array, read.Index.Value));
                     case BirArraySet write: return plain
                         ? TypedGenericArrayStorageLowering.PlainClassAccess(array, write.Index.Value, write.Value.Value,
-                            element, index.ArrayNames, !index.LocalArrayRuntime)
-                        : TypedGenericArrayStorageLowering.Store(write, !index.LocalArrayRuntime);
+                            element, index.ArrayNames)
+                        : TypedGenericArrayStorageLowering.Store(write);
                     case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, index.ArrayNames, ReadAt);
                 }
             }
             var rewritten = TypedGenericArrayStorageLowering.LowerOperation(node, index.References,
-                index.ArrayNames, ExprType(Graph(array), scope, index), external: !index.LocalArrayRuntime);
+                index.ArrayNames, ExprType(Graph(array), scope, index));
             if (!ReferenceEquals(rewritten, node)) return Rewrite(rewritten, scope, index, resultUsed);
         }
         if (node.LocationOperandFacts.OrDefault() is { } positions)
@@ -930,7 +920,7 @@ static partial class TypedPhysicalValueCoercion
         {
             if (index.DelegateAdapters.PublishesResult(node)) return result;
             var raw = Cast(ArrayRuntimeCall(node is BirNewClosure ? "recordKotlinClosure" : "recordKotlinCallable",
-                Object, [Object], index, Expression(result)), callable);
+                Object, [Object], Expression(result)), callable);
             if (!node.SourceClrBoundary && !(node.ClosedCallbackResult is {} scalar && index.References.IsValueType(scalar)) &&
                 ClrMemberResolution.PhysicalFunctionShape(index.References, callable) is {} fn &&
                 MayHoldArray(fn.Ret, index))
@@ -964,7 +954,7 @@ static partial class TypedPhysicalValueCoercion
                 MayHoldArray(Close(target.ReturnType.Value, OwnerArgs(target), []), index) &&
                 target.DeclaringType.OrDefault() is TypeNode.Fqn slot)
                 invoke.Recv = Field(Cast(ArrayRuntimeCall("kotlinCallbackEntry", Object, [Object, new TypeNode.Fqn("System.Type")],
-                    index, invoke.Recv.Value, new BirClassReference { Type = slot }), view));
+                    invoke.Recv.Value, new BirClassReference { Type = slot }), view));
             var signature = target.ParameterTypes.Value.Select(t => Close(t, OwnerArgs(target), [])).ToArray();
             var preamble = StageNativeArrayOperands(invoke, target, invoke.Args.Value, signature, scope, index, foreign: true,
                 conditionalDelegate: !invoke.SourceClrBoundary);
@@ -1114,16 +1104,16 @@ static partial class TypedPhysicalValueCoercion
                 for (int i = 0; i < exports.Count; i++)
                     if (exports[i] is not BirLocal) exports[i] = Retain(exports[i], Object);
             var batch = new TypeNode.Array(Object);
-            var publish = vectors.Count != 0 ? ArrayRuntimeCall("exposeProjectedArguments", Void, [batch, batch, new TypeNode.Array(NativeIndex)], index,
+            var publish = vectors.Count != 0 ? ArrayRuntimeCall("exposeProjectedArguments", Void, [batch, batch, new TypeNode.Array(NativeIndex)],
                     new BirNewArray { Elem = Object, Elems = exports.ToArray() },
                     new BirNewArray { Elem = Object, Elems = vectors.ToArray() },
                     new BirNewArray { Elem = NativeIndex, Elems = indices.ToArray() })
-                : exports.Count == 1 && !dynamicValue ? ArrayRuntimeCall("exposeProjectedArray", NativeVector, [NativeVector], index, exports[0])
-                : exports.Count == 1 ? ArrayRuntimeCall("exposeProjectedValue", Void, [Object], index, exports[0])
-                : ArrayRuntimeCall("exposeProjectedArrays", Void, [batch], index, new BirNewArray { Elem = Object, Elems = exports.ToArray() });
+                : exports.Count == 1 && !dynamicValue ? ArrayRuntimeCall("exposeProjectedArray", NativeVector, [NativeVector], exports[0])
+                : exports.Count == 1 ? ArrayRuntimeCall("exposeProjectedValue", Void, [Object], exports[0])
+                : ArrayRuntimeCall("exposeProjectedArrays", Void, [batch], new BirNewArray { Elem = Object, Elems = exports.ToArray() });
             IBirStatement publication = new BirExpressionStatement { Expr = publish };
             if (conditionalDelegate) publication = new BirIf { Branches = new[] {new BirBranch {
-                Cond = ArrayRuntimeCall("callablePublishesArrays", new TypeNode.Fqn("System.Boolean"), [Object], index,
+                Cond = ArrayRuntimeCall("callablePublishesArrays", new TypeNode.Fqn("System.Boolean"), [Object],
                     Expression(Graph(((BirDelegateInvoke)call).Recv.Value).DeepClone())),
                 Body = new[] { publication } }} };
             if (virtualBoundary != null && exports.Count != 0)
@@ -1132,7 +1122,7 @@ static partial class TypedPhysicalValueCoercion
                 IBirExpression check = null;
                 foreach (var value in exports.AsEnumerable().Reverse())
                 {
-                    var mayPublish = ArrayRuntimeCall("mayNeedArrayPublication", boolean, [Object], index, Expression(Graph(value).DeepClone()));
+                    var mayPublish = ArrayRuntimeCall("mayNeedArrayPublication", boolean, [Object], Expression(Graph(value).DeepClone()));
                     check = check == null ? mayPublish : new BirConditional { Type = boolean, Cond = mayPublish,
                         Then = new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(true) }, Else = Field(check) };
                 }
@@ -1144,7 +1134,7 @@ static partial class TypedPhysicalValueCoercion
                 // whole-value publication depends on the selected implementation.
                 publication = new BirIf { Branches = vectors.Count == 0 ? [native] : new[] { native,
                     new BirBranch { Else = true, Body = new IBirStatement[] { new BirExpressionStatement {
-                        Expr = ArrayRuntimeCall("exposeProjectedArguments", Void, [batch, batch, new TypeNode.Array(NativeIndex)], index,
+                        Expr = ArrayRuntimeCall("exposeProjectedArguments", Void, [batch, batch, new TypeNode.Array(NativeIndex)],
                             new BirNewArray { Elem = Object, Elems = Array.Empty<IBirExpression>() },
                             new BirNewArray { Elem = Object, Elems = vectors.Select(v => Expression(Graph(v).DeepClone())).ToArray() },
                             new BirNewArray { Elem = NativeIndex, Elems = indices.Select(v => Expression(Graph(v).DeepClone())).ToArray() }) } } } } };
@@ -1306,13 +1296,13 @@ static partial class TypedPhysicalValueCoercion
             var converted = C(value, target, selected);
             if (!native || !converted.HasValue) return converted;
             if (target is TypeNode.Array)
-                return Field(Cast(ArrayRuntimeCall("exposeProjectedArray", NativeVector, [NativeVector], index, converted.Value), target));
+                return Field(Cast(ArrayRuntimeCall("exposeProjectedArray", NativeVector, [NativeVector], converted.Value), target));
             // An object- or interface-typed slot can hold the same vector.
             // Inspect it dynamically but retain the value and its declared type.
             var slot = new BirVariable { Name = index.ArrayNames.Next("$nativeResult$"), Type = target, Init = converted };
             var local = new BirLocal { Name = slot.Name, Sty = target };
             return Field(new BirValueBlock { Type = target, Stmts = new IBirStatement[] { slot, new BirExpressionStatement {
-                Expr = ArrayRuntimeCall("exposeProjectedValue", Void, [Object], index,
+                Expr = ArrayRuntimeCall("exposeProjectedValue", Void, [Object],
                     target is TypeNode.Tv ? Cast(local.DeepClone(), Object) : (BirLocal)local.DeepClone()) } }, Result = local });
         }
         OptionalField<IBirExpression> FieldWrite(OptionalField<IBirExpression> value)

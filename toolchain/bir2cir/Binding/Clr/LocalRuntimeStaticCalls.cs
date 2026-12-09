@@ -1,0 +1,117 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+internal sealed record LocalRuntimeStaticSlot(TypeNode.Fqn Owner, string Name, TypeNode[] Parameters, TypeNode Return,
+    bool RequireLocal, TypeNode.Fn ReferenceSignature = null, int GenericArity = 0);
+
+static partial class LocalRuntimeStaticCalls
+{
+    internal static BirCallStatic Call(string declaringType, string name, TypeNode result, TypeNode[] signature,
+        bool? external, params IBirExpression[] operands)
+    {
+        var owner = new TypeNode.Fqn(declaringType);
+        var call = new BirCallStatic { Owner = owner, Method = name, Sig = signature, Ret = result, Args = operands };
+        call.RuntimeStaticSlot = new(owner, name, signature.ToArray(), result, RequireLocal: external == false);
+        if (external == true) SetExternal(call);
+        return call;
+    }
+
+    // The reference stdlib can emit a Kotlin declaration shape that differs
+    // from the shipped method's CLR signature. Both name the same helper role.
+    internal static BirCallStatic KotlinCall(string declaringType, string name, TypeNode.Fn referenceSignature,
+        TypeNode result, TypeNode[] signature, params IBirExpression[] operands)
+    {
+        var call = Call(declaringType, name, result, signature, null, operands);
+        call.Sig = referenceSignature.Params;
+        call.Ret = referenceSignature.Ret;
+        call.RuntimeStaticSlot = call.RuntimeStaticSlot with { ReferenceSignature = referenceSignature };
+        return call;
+    }
+
+    internal static BirCallStatic KotlinGenericCall(string declaringType, string name, TypeNode.Fn referenceSignature,
+        TypeNode.Fn physicalSignature, TypeNode[] typeArguments, TypeNode result, params IBirExpression[] operands)
+    {
+        var call = KotlinCall(declaringType, name, referenceSignature, physicalSignature.Ret, physicalSignature.Params, operands);
+        call.TypeArgs = typeArguments;
+        call.Ret = result;
+        call.RuntimeStaticSlot = call.RuntimeStaticSlot with { GenericArity = typeArguments.Length };
+        return call;
+    }
+
+    static void SetExternal(BirCallStatic call)
+    {
+        var slot = RequireUnbound(call);
+        call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
+            Name = slot.Name, GenericArity = slot.GenericArity, CallingConvention = "static",
+            ParameterTypes = slot.Parameters.Select(type => BindSignatureScope(type, "DotKt.Stdlib")).ToArray(),
+            ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") };
+        call.RuntimeStaticSlot = null;
+    }
+
+    static TypeNode BindSignatureScope(TypeNode type, string assembly) =>
+        SourceDeclarationSignature.RewriteType(type, classifier => classifier.ProducerRelative == true
+            ? classifier with { ProducerRelative = null, Assembly = assembly }
+            : classifier);
+
+    static LocalRuntimeStaticSlot RequireUnbound(BirCallStatic call)
+    {
+        var slot = call.RuntimeStaticSlot;
+        if (call.MemberRef.IsPresent || call.LocalMethodDefinition != null || call.DeclarationId.IsPresent ||
+            call.TypeArgs.OrEmpty().Length != slot.GenericArity || call.Owner.OrDefault() != slot.Owner || call.Method.OrDefault() != slot.Name)
+            throw new InvalidOperationException($"bir2cir: conflicting authority for runtime method '{slot.Owner.Name}.{slot.Name}'");
+        return slot;
+    }
+
+    internal static void BindReferenceIfExternal(BirCallStatic call, ReferenceMetadataIndex references)
+    {
+        if (call.RuntimeStaticSlot is { RequireLocal: false } slot
+            && references?.OwnsStdlibRuntimeDeclaration(slot.Owner.Name) != true) SetExternal(call);
+    }
+
+    // An outgoing executable payload must name the shipped library even when
+    // the producer's live graph will use an emitted local MethodDef.
+    internal static void PublishReferences(BirInlinePayload outgoing) =>
+        outgoing.Visit(node => { if (node is BirCallStatic { RuntimeStaticSlot: not null } call) SetExternal(call); });
+
+    // This is the initial binding of an explicit open runtime signature on its
+    // stated file class, not overload resolution on an unlinked call operand.
+    internal static void Bind(IEnumerable<BirFileDeclaration> roots, IReadOnlyList<BirCallStatic> calls,
+        ReferenceMetadataIndex references, Action<string, BirFunctionDeclaration, MethodDefinitionIdentity> admit)
+    {
+        var files = roots.Where(file => file.FileClass.HasValue)
+            .ToLookup(file => file.FileClass.Value, StringComparer.Ordinal);
+        var targets = new Dictionary<(string Owner, string Name, int Arity, TypeNode.Fn Signature), MethodDefinitionIdentity>();
+        TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, references);
+        foreach (var call in calls)
+        {
+            var slot = RequireUnbound(call);
+            BindReferenceIfExternal(call, references);
+            if (call.MemberRef.HasValue) continue;
+            if (references?.OwnsStdlibRuntimeDeclaration(slot.Owner.Name) == false)
+                throw new InvalidOperationException($"bir2cir: local runtime method '{slot.Owner.Name}.{slot.Name}' is not owned by this build");
+
+            var signature = references?.EmitsReferenceStdlib == true && slot.ReferenceSignature is { } reference
+                ? reference : new TypeNode.Fn(false, slot.Return, slot.Parameters);
+            var binding = (TypeNode.Fn)BindSignatureScope(signature, null);
+            var key = (slot.Owner.Name, slot.Name, slot.GenericArity, binding);
+            if (!targets.TryGetValue(key, out var definition))
+            {
+                var parameters = binding.Params.Select(Key).ToArray();
+                var result = Key(binding.Ret);
+                var matches = files[slot.Owner.Name].SelectMany(file => file.Methods.OrEmpty())
+                    .Where(method => method.Name.OrDefault() == slot.Name && method.Static.OrDefault()
+                        && method.TypeParams.OrEmpty().Length == slot.GenericArity && method.Ret.HasValue && Key(method.Ret.Value) == result
+                        && method.Params.OrEmpty().Select(p => Key(FunctionSignatureIdentity.SignatureType(p)))
+                            .SequenceEqual(parameters)).ToArray();
+                if (matches.Length != 1)
+                    throw new InvalidOperationException($"bir2cir: runtime slot '{slot.Owner.Name}.{slot.Name}' resolves to {matches.Length} declarations");
+                definition = RuntimeMethodDefinitions.IdentityOf(matches[0]);
+                admit(slot.Owner.Name, matches[0], definition);
+                targets.Add(key, definition);
+            }
+            call.LocalMethodDefinition = definition;
+            call.RuntimeStaticSlot = null;
+        }
+    }
+}

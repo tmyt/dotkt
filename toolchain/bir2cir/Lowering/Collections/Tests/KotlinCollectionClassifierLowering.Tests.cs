@@ -29,7 +29,7 @@ static partial class KotlinCollectionClassifierLowering
         };
         var method = new BirFunctionDeclaration { Name = "probe", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = body };
         var root = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "dotkt$collectionClassifier$value$0" } }, Methods = new[] { method } };
-        Apply(root, refs);
+        Apply(root, refs, externalRuntime: true);
         Check(ReferenceEquals(method.Body.Value, body) && ordinary.ReifiedTypeOperand.Value == false && !plain.ReifiedTypeOperand.IsPresent
             && ReferenceEquals(((BirExpressionStatement)body[0]).Expr.Value, ordinary) && ReferenceEquals(((BirExpressionStatement)body[1]).Expr.Value, array),
             "ordinary generic and array operations must retain their later ownership while unrelated markers are consumed");
@@ -37,6 +37,8 @@ static partial class KotlinCollectionClassifierLowering
         var lastStorage = (BirCallStatic)candidate.Args.Value[0];
         var firstStorage = (BirCallStatic)lastStorage.Args.Value[0];
         Check(candidate.Method.Value == CastCandidate && candidate.Args.Value.Length == 11 && candidate.Sig.Value.Length == 11
+            && candidate.MemberRef.Value.Assembly.Value == "DotKt.Stdlib"
+            && candidate.MemberRef.Value.ParameterTypes.Value.SequenceEqual(candidate.Sig.Value)
             && ((TypeNode.Fqn)((BirClassReference)lastStorage.Args.Value[2]).Type.Value).Name == "Storage.Second"
             && ((TypeNode.Fqn)((BirClassReference)firstStorage.Args.Value[2]).Type.Value).Name == "Storage.First"
             && firstStorage.Args.Value[0] is BirCallStatic { Method.Value: "castEffect" }
@@ -56,7 +58,7 @@ static partial class KotlinCollectionClassifierLowering
             && nodes.Where(ClassifierOperation.Admits).All(node => !new ClassifierOperation(node).Flags.IsPresent),
             "collection guards must evaluate effects once and consume flags while carrying complete helper descriptors");
         var originalCandidate = cast.E.Value;
-        Apply(root, refs);
+        Apply(root, refs, externalRuntime: true);
         Check(ReferenceEquals(cast.E.Value, originalCandidate), "an already materialized cast candidate must not be wrapped again");
         Console.WriteLine("[collection classifiers] self-test OK (typed membership, boxed safe casts, storage order, opaque targets, once evaluation)");
     }

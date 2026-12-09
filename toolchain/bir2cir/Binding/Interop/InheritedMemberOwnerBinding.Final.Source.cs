@@ -61,9 +61,9 @@ static partial class InheritedMemberOwnerBinding
                 && ReferenceEquals(type.Methods, definition.Methods.Value))
                 enclosing = new(name, type.TypeParamCount == 0 ? null : Enumerable.Range(0, type.TypeParamCount)
                     .Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-            if (!HasSelectedPhysicalOwner(node) && PhysicalCall(node) is { } call)
+            if (node.LocalMethodDefinition == null && !HasSelectedPhysicalOwner(node) && PhysicalCall(node) is { } call)
             {
-                BindPhysical(call, types, declarations, refs, enclosing);
+                BindPhysical(node, call, types, declarations, refs, enclosing);
                 if (call.Owner != PhysicalCall(node)?.Owner)
                     ConstructedMemberReturnSubstitution.ApplyCall(node);
             }
@@ -122,7 +122,7 @@ static partial class InheritedMemberOwnerBinding
         return stamp as TypeNode.Fqn;
     }
 
-    static void BindPhysical(PhysicalUse call, Dictionary<string, PhysicalTypeDef> types,
+    static void BindPhysical(BirGraphValue node, PhysicalUse call, Dictionary<string, PhysicalTypeDef> types,
         IReadOnlyDictionary<string, PhysicalDeclaration> declarations, ReferenceMetadataIndex refs, TypeNode.Fqn enclosing)
     {
         PhysicalTypeDef LocalType(TypeNode.Fqn type) =>
@@ -143,29 +143,25 @@ static partial class InheritedMemberOwnerBinding
             if (selectedOwner != null)
             {
                 var owners = ConstructedOwners(owner, selectedOwner, types, refs);
+                var selectedDeclaration = !local || !selected.Method.FakeOverride.OrDefault();
                 if (owners.Count == 1)
                 {
                     owner = owners[0]; call.SetOwner(owner);
-                    if (!local)
+                    if (selectedDeclaration)
                     {
-                        // The selected reference declaration and its reached application are authoritative.
-                        // A nearer CLR interface slot can share the spelling but cannot own this call.
-                        MarkVirtual(owner);
-                        return;
-                    }
-                    if (selected.Method.Params.HasValue)
-                    {
-                        sig = selected.Method.Params.Value.Select(parameter => parameter.Type.OrDefault()
-                            ?? throw new InvalidOperationException($"Local declaration '{id}' has an untyped parameter")).ToArray();
-                        call.SetSignature(sig);
+                        if (local) BindLocal(selected.Method);
+                        else SelectedDispatch(refs.SelectedReferenceMethod(id)?.IsVirtual == true);
                     }
                 }
+                // An unresolved application may be completed by the later binder.
+                // It does not authorize choosing a replacement declaration here.
+                if (selectedDeclaration) return;
             }
         }
+        if (sig != null && FindPhysicalDeclaration(LocalType(owner), call, sig, owner.Args) is { } own)
+        { BindLocal(own); return; }
         MarkVirtual(owner);
         if (sig == null) return;
-        if (PhysicalDeclarationSignature(LocalType(owner), call, sig, owner.Args) is { } own)
-        { call.SetSignature(own); return; }
         // Class-super is a nonvirtual implementation lookup along classes ONLY.
         // Interface obligations must not intercept it; interface-super is exact.
         if (call.Super && !IsInterface(owner, types, refs))
@@ -174,9 +170,11 @@ static partial class InheritedMemberOwnerBinding
             foreach (var baseOwner in BaseClassChain(owner, types, refs))
             {
                 var definition = LocalType(baseOwner);
-                var local = PhysicalDeclarationSignature(definition, call, sig, baseOwner.Args);
+                var local = FindPhysicalDeclaration(definition, call, sig, baseOwner.Args);
                 if (local == null && (definition != null || !ReferencedExact(baseOwner))) continue;
-                call.SetOwner(baseOwner); if (local != null) call.SetSignature(local); return;
+                owner = baseOwner; call.SetOwner(owner);
+                if (local != null) BindLocal(local);
+                return;
             }
             return;
         }
@@ -200,19 +198,34 @@ static partial class InheritedMemberOwnerBinding
         var matches = ReachableTypes(owner, types, refs).Where(row => !row.Type.Equals(owner))
             .Where(row => overrideOwners.Length == 0
                 || overrideOwners.Any(selected => SameOwnerDeclaration(row.Type, selected, types, refs)))
-            .Where(row => PhysicalDeclarationSignature(LocalType(row.Type), call, sig, row.Type.Args) != null
-                || LocalType(row.Type) == null && ReferencedExact(row.Type)).ToArray();
+            .Select(row => (row.Type, row.Depth, Local: FindPhysicalDeclaration(LocalType(row.Type), call, sig, row.Type.Args)))
+            .Where(row => row.Local != null || LocalType(row.Type) == null && ReferencedExact(row.Type)).ToArray();
         if (matches.Length == 0) return;
         // Override facts are a closure: only collisions at the nearest depth
         // are ambiguous, not the same declaration reached through ancestors.
         var depth = matches.Min(row => row.Depth);
-        var nearest = matches.Where(row => row.Depth == depth).Select(row => row.Type).Distinct().ToArray();
+        var nearest = matches.Where(row => row.Depth == depth).DistinctBy(row => row.Type).ToArray();
         if (nearest.Length != 1) return;
-        call.SetOwner(nearest[0]);
-        if (PhysicalDeclarationSignature(LocalType(nearest[0]), call, sig, nearest[0].Args) is { } signature)
-            call.SetSignature(signature);
-        if (IsInterface(nearest[0], types, refs)) call.SetVirtual(true);
-        else MarkVirtual(nearest[0]);
+        owner = nearest[0].Type; call.SetOwner(owner);
+        if (nearest[0].Local is { } declaration) BindLocal(declaration);
+        else if (IsInterface(owner, types, refs)) call.SetVirtual(true);
+        else MarkVirtual(owner);
+
+        void BindLocal(BirFunctionDeclaration declaration)
+        {
+            node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declaration);
+            if (declaration.Params.HasValue)
+                call.SetSignature(declaration.Params.Value.Select(parameter => parameter.Type.OrDefault()
+                    ?? throw new InvalidOperationException($"Local declaration '{declaration.Name.OrDefault()}' has an untyped parameter")).ToArray());
+            SelectedDispatch(declaration.Virtual.OrDefault());
+        }
+
+        void SelectedDispatch(bool virtualDeclaration)
+        {
+            if (call.Super) call.SetVirtual(false);
+            else if (call.ParameterCount >= 0 && (virtualDeclaration || IsInterface(owner, types, refs)))
+                call.SetVirtual(true);
+        }
 
         void MarkVirtual(TypeNode.Fqn target)
         {
@@ -238,7 +251,7 @@ static partial class InheritedMemberOwnerBinding
             && property == call.PropertyName && accessor == call.PropertyAccessor
         : method.Name.OrDefault() == call.Method && !KotlinPropertyAccessors.TryIdentity(method, out _, out _);
 
-    static TypeNode[] PhysicalDeclarationSignature(PhysicalTypeDef def, PhysicalUse call, TypeNode[] sig, TypeNode[] ownerArgs)
+    static BirFunctionDeclaration FindPhysicalDeclaration(PhysicalTypeDef def, PhysicalUse call, TypeNode[] sig, TypeNode[] ownerArgs)
     {
         if (def?.Methods == null) return null;
         ownerArgs ??= def.TypeParamCount == 0 ? Array.Empty<TypeNode>() : null;
@@ -248,7 +261,7 @@ static partial class InheritedMemberOwnerBinding
             && method.TypeParams.OrEmpty().Length == call.Arity && method.Params.HasValue
             && method.Params.Value.Length == sig.Length
             && method.Params.Value.Select((parameter, index) => PhysicalParameterMatches(parameter.Type.OrDefault(), sig[index], ownerArgs)).All(match => match)).ToArray();
-        return matches.Length == 1 ? matches[0].Params.Value.Select(parameter => parameter.Type.OrDefault()).ToArray() : null;
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     static bool PhysicalParameterMatches(TypeNode declared, TypeNode use, TypeNode[] ownerArgs)

@@ -98,7 +98,7 @@ static partial class ClrMemberResolution
             "final descriptor pass missed field/constructor forests or replaced an actual operand");
         Need(ReferenceEquals(native.ArgTypes.Value, nativeSignature) && ReferenceEquals(native.ResolvedMemberParams.Value, nativeSignature)
             && ReferenceEquals(native.Args.Value, nativeArguments) && ReferenceEquals(closure.FuncType.Value, closureType)
-            && !closure.CalleeParams.IsPresent,
+            && !closure.DelegateCtorRef.IsPresent,
             "plain-call normalization crossed into native selection or physical closure invocation policy");
         Need(ReferenceEquals(owner.Fields.Value, fields) && ReferenceEquals(owner.Ctors.Value, constructors)
             && ReferenceEquals(owner.Methods.Value, methods) && ReferenceEquals(constructor.PreStmts.Value, preStatements)

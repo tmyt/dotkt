@@ -65,7 +65,8 @@ static partial class KotlinOverrideSlotBridge
         var forwarded = calls.Single();
         if (!forwarded.SuspendCall.OrDefault() || !forwarded.Virtual.OrDefault() || !forwarded.ClrOwnerResolved.OrDefault()
             || forwarded.DeclarationId.Value != "source-read" || forwarded.Ret.Value != unit
-            || forwarded.Sty.Value != unit || forwarded.DynRet.Value != unit || forwarded.CalleeParams.Value.Length != 0)
+            || forwarded.Sty.Value != unit || forwarded.DynRet.Value != unit || forwarded.CalleeParams.Value.Length != 0
+            || !ReferenceEquals(forwarded.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(implementation)))
             throw new InvalidOperationException("Suspend source forwarder lost its exact selected call or complete result facts");
 
         var covariance = descriptors.Select(descriptor => new CovariantInterfaceReturnBridge.SourceBridgedSlot(implementation,

@@ -22,6 +22,7 @@ static partial class FBoundStarProjectionErasure
             replacement.Owner = BirGraphValue.CopyType(owner);
             replacement.CalleeOwner = BirGraphValue.CopyType(owner);
             replacement.Method = contract.Invoke;
+            replacement.LocalMethodDefinition = contract.LocalInvoker;
             replacement.Args = values;
             replacement.Sig = signature;
             replacement.CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray();
@@ -37,6 +38,7 @@ static partial class FBoundStarProjectionErasure
                 _exactBridgeCast = true,
             });
             bound.Method = contract.Slot.Name;
+            bound.LocalMethodDefinition = contract.LocalInvoker == null ? null : RuntimeMethodDefinitions.IdentityOf(contract.Slot);
             bound.Sig = contract.Slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
             bound.CalleeParams = bound.Sig.Value.Select(BirGraphValue.CopyType).ToArray();
             bound.Virtual = true;

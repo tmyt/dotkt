@@ -88,6 +88,7 @@ static partial class PropertyReferenceFunctionLowering
             var adapter = new BirClassDefinition {
                 Name = name, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,
                 Interfaces = Array.Empty<TypeNode>(), Fields = new[] { field }, Ctors = new[] { ctor }, Methods = new[] { invoke },
+                ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
             };
             if (plan.Actuals.Length != 0)
                 adapter.TypeParams = plan.Actuals.Select((_, i) => new BirTypeParameter {
@@ -102,6 +103,7 @@ static partial class PropertyReferenceFunctionLowering
             var closure = new BirNewClosure {
                 ClosureType = plan.Actuals.Length == 0 ? self : new TypeNode.Fqn(name, plan.Actuals.Select(BirGraphValue.CopyType).ToArray()),
                 Captures = new[] { (IBirExpression)captured }, Method = "invoke", FuncType = BirGraphValue.CopyType(target),
+                LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             };
             if (plan.Actuals.Length != 0) closure.TypeArgs = plan.Actuals.Select(BirGraphValue.CopyType).ToArray();
             return closure;

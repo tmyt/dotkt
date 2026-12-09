@@ -114,17 +114,25 @@ static partial class FaithfulHints
     sealed record HelperSpecification(string Owner, string Method, TypeNode[] Signature, TypeNode[] TypeArguments = null);
     static TypeNode Any() => new TypeNode.Fqn("kotlin.Any");
     static TypeNode AnyNullable() => new TypeNode.Nullable(Any());
-    static HelperSpecification FloatHelper(string method)
-    {
-        TypeNode floating = new TypeNode.Fqn(method.Contains("Float", StringComparison.Ordinal) ? "kotlin.Float" : "kotlin.Double");
-        return new(Numbers, method, new[] { floating, floating });
-    }
     static HelperSpecification DescriptionRenderer() => new("DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt",
         "kotlinValueDescription", new[] { AnyNullable(), AnyNullable(), new TypeNode.Fqn("kotlin.Int") });
 
     // Double/Float total-order helpers on kotlin.NumbersKt (NO type-args). `method` = clrDoubleCompare/clrFloatCompare
     // (compareTo) or clrDoubleEquals/clrFloatEquals (boxed `==` / explicit `.equals`).
     internal static BirCallStatic FloatCall(string method, IBirExpression a, IBirExpression b)
-        => Helper(FloatHelper(method), new[] { a, b });
+    {
+        var (source, physical, comparison) = method switch {
+            "clrDoubleCompare" => ("kotlin.Double", "System.Double", true),
+            "clrFloatCompare" => ("kotlin.Float", "System.Single", true),
+            "clrDoubleEquals" => ("kotlin.Double", "System.Double", false),
+            "clrFloatEquals" => ("kotlin.Float", "System.Single", false),
+            _ => throw new ArgumentOutOfRangeException(nameof(method)),
+        };
+        var input = new TypeNode.Fqn(source);
+        var nativeInput = new TypeNode.Fqn(physical);
+        var signature = new TypeNode.Fn(false, new TypeNode.Fqn(comparison ? "kotlin.Int" : "kotlin.Boolean"), [input, input]);
+        return LocalRuntimeStaticCalls.KotlinCall(Numbers, method, signature,
+            new TypeNode.Fqn(comparison ? "System.Int32" : "System.Boolean"), [nativeInput, nativeInput], a, b);
+    }
 
 }

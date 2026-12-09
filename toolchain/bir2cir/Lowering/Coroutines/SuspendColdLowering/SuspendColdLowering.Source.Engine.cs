@@ -20,10 +20,10 @@ static partial class SuspendColdLowering
                 methods.Add(cold);
                 if (WantsBridge)
                 {
-                    var task = BuildBridge();
+                    var task = BuildBridge(cold);
                     PublishInheritedSuspendEntries(task, cold);
                     methods.Add(task);
-                    methods.AddRange(TaskViews());
+                    methods.AddRange(TaskViews(cold));
                 }
                 return Finish();
             }
@@ -42,8 +42,7 @@ static partial class SuspendColdLowering
                 }
                 Console.Error.WriteLine($"bir2cir: WARNING suspend-lowering: '{(_ownerClass ?? _fileClass)}.{_name}' is not segmentable "
                     + $"({reason}) — emitting a call-time-throw cold entry. The suspend fun COMPILES; invoking it throws NotSupportedException.");
-                methods.Add(ColdEntryStub(reason));
-                AddNamedWrappers();
+                AddColdEntry(ColdEntryStub(reason));
                 return Finish();
             }
 
@@ -65,7 +64,7 @@ static partial class SuspendColdLowering
             _needSuspendGuard = hasSuspension && HasSuspendingFinally(body);
             if (!_isLambda && !hasSuspension)
             {
-                methods.Add(ColdEntryDirect(body)); AddNamedWrappers(); return Finish();
+                AddColdEntry(ColdEntryDirect(body)); return Finish();
             }
             if (!hasSuspension) _label = MaxLabelId(body) + 1000;
             var mutableBody = body.ToList();
@@ -97,13 +96,14 @@ static partial class SuspendColdLowering
             invokeBody = SourceScopeBinding.SplitRangesAtLabels(invokeBody, _dispatch.Select(route => route.label).ToHashSet(), IsSourceOtherFrame);
             AssertLocalsResolved(invokeBody);
             if (_isLambda) types.Add(SmTypeLambda(invokeBody));
-            else { types.Add(SmType(invokeBody)); methods.Add(ColdEntrySm()); AddNamedWrappers(); }
+            else { types.Add(SmType(invokeBody)); AddColdEntry(ColdEntrySm()); }
             return Finish();
 
-            void AddNamedWrappers()
+            void AddColdEntry(BirFunctionDeclaration cold)
             {
-                if (IsEntryPoint) methods.Add(DrainMain());
-                if (WantsBridge) { methods.Add(BuildBridge()); methods.AddRange(TaskViews()); }
+                methods.Add(cold);
+                if (IsEntryPoint) methods.Add(DrainMain(cold));
+                if (WantsBridge) { methods.Add(BuildBridge(cold)); methods.AddRange(TaskViews(cold)); }
             }
             SourceBuildResult Finish() => new(methods, types, NeedsRootContinuation, _methodProjections);
         }

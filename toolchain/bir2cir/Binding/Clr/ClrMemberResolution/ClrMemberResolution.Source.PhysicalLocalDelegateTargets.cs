@@ -14,12 +14,29 @@ static partial class ClrMemberResolution
         refs = refs ?? throw new ArgumentNullException(nameof(refs));
         var owners = SourceLocalDelegateOwners(roots);
         var localTypes = owners.Keys.ToHashSet(StringComparer.Ordinal);
+        var selectedMethods = owners.SelectMany(owner => owner.Value.Select(method => (Owner: owner.Key, Method: method)))
+            .Where(entry => entry.Method.LocalMethodDefinition != null).ToLookup(entry => entry.Method.LocalMethodDefinition);
         void Bind(BirGraphValue node)
         {
-            var closure = node as BirNewClosure;
-            var direct = node as BirNewDelegate;
-            if (closure == null && direct == null) return;
-            if (direct?.MemberRef.OrDefault() is BirMemberReference reference)
+            if (node is BirNewClosure closure)
+            {
+                var selected = closure.LocalMethodDefinition
+                    ?? throw new InvalidOperationException($"bir2cir: closure '{closure.ClosureType.OrDefault()}' has no selected invoke declaration");
+                var entry = selectedMethods[selected].SingleOrDefault();
+                if (entry.Method == null || closure.ClosureType.OrDefault() is not TypeNode.Fqn closureOwner
+                    || !IsLocalOwner(closureOwner) || closureOwner.Name != entry.Owner)
+                    throw new InvalidOperationException("bir2cir: closure application disagrees with its selected invoke declaration");
+                if (closure.FuncType.OrDefault() is TypeNode.Fn { Suspend: false } target && entry.Method.Ret.HasValue)
+                {
+                    var ownerArguments = closure.TypeArgs.OrEmpty();
+                    TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArguments, []);
+                    Reconcile(closure, BirTypeLowering.PhysicalDelegate(Close(entry.Method.Ret.Value),
+                        entry.Method.Params.Value.Select(parameter => Close(parameter.Type.Value)).ToArray()), target);
+                }
+                return;
+            }
+            if (node is not BirNewDelegate direct) return;
+            if (direct.MemberRef.OrDefault() is BirMemberReference reference)
             {
                 // The reference is already selected; close its exact physical
                 // slots without consulting declarations on a same-named type.
@@ -36,37 +53,40 @@ static partial class ClrMemberResolution
                 }
                 return;
             }
-            var ownerType = closure?.ClosureType.OrDefault() ?? direct?.CalleeOwner.OrDefault();
-            if (ownerType is not TypeNode.Fqn owner || !IsLocalOwner(owner)
-                || !owners.TryGetValue(owner.Name, out var methods)) return;
-            var name = closure?.Method.OrDefault() ?? direct?.Method.OrDefault();
-            if (name == null) return;
-            var wanted = closure != null ? (closure.FuncType.OrDefault() as TypeNode.Fn)?.DelegateParams : direct.Sig.OrDefault();
-            if (wanted == null || wanted.Any(type => type == null)) return;
-            var suppliedArguments = closure != null ? closure.TypeArgs.OrEmpty() : direct.TypeArgs.OrEmpty();
-            if (suppliedArguments.Any(type => type == null)) return;
-            var methodArgs = closure != null ? Array.Empty<TypeNode>() : suppliedArguments;
-            var ownerArgs = closure != null ? suppliedArguments : owner.Args ?? Array.Empty<TypeNode>();
-            var matches = SelectLocalDelegateTargets(SourceLocalDelegateCandidates(methods), name,
-                direct?.DeclarationId.OrDefault(), wanted, ownerArgs, methodArgs,
-                functionSignature: false, closure: closure != null);
-            if (matches.Length != 1)
-                throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{name}' resolves to {matches.Length} exact local methods");
-            var chosen = matches[0];
-            var declaration = methods[chosen.Index];
-            if (declaration.Params.Value.Any(parameter => parameter.FunctionSignatureType.HasValue))
+            var owner = direct.CalleeOwner.OrDefault() as TypeNode.Fqn;
+            var methodArgs = direct.TypeArgs.OrEmpty();
+            var ownerArgs = owner?.Args ?? Array.Empty<TypeNode>();
+            BirFunctionDeclaration declaration;
+            TypeNode[] parameters;
+            if (direct.LocalMethodDefinition is { } selectedLocal)
             {
-                var signature = declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-                if (direct != null) direct.CalleeParams = signature;
-                else closure.CalleeParams = signature;
+                var entry = selectedMethods[selectedLocal].SingleOrDefault();
+                if (entry.Method == null || owner == null || !IsLocalOwner(owner) || owner.Name != entry.Owner)
+                    throw new InvalidOperationException("bir2cir: static delegate application disagrees with its selected MethodDef");
+                declaration = entry.Method;
+                parameters = declaration.Params.Value.Select(parameter => parameter.Type.Value).ToArray();
             }
-            if (direct != null) direct.Sig = chosen.Parameters.Select(BirGraphValue.CopyType).ToArray();
-            var desired = closure != null ? closure.FuncType.OrDefault() : direct.FuncType.OrDefault();
-            if (desired is TypeNode.Fn { Suspend: false } target && declaration.Ret.HasValue)
+            else
+            {
+                if (owner == null || !IsLocalOwner(owner) || !owners.TryGetValue(owner.Name, out var methods)
+                    || direct.Method.OrDefault() is not { } name || direct.Sig.OrDefault() is not { } wanted
+                    || wanted.Any(type => type == null) || methodArgs.Any(type => type == null)) return;
+                var matches = SelectLocalDelegateTargets(SourceLocalDelegateCandidates(methods), name,
+                    direct.DeclarationId.OrDefault(), wanted, ownerArgs, methodArgs, functionSignature: false);
+                if (matches.Length != 1)
+                    throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{name}' resolves to {matches.Length} exact local methods");
+                declaration = methods[matches[0].Index];
+                parameters = matches[0].Parameters;
+                direct.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declaration);
+            }
+            if (declaration.Params.Value.Any(parameter => parameter.FunctionSignatureType.HasValue))
+                direct.CalleeParams = declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+            direct.Sig = parameters.Select(BirGraphValue.CopyType).ToArray();
+            if (direct.FuncType.OrDefault() is TypeNode.Fn { Suspend: false } wantedDelegate && declaration.Ret.HasValue)
             {
                 TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArgs, methodArgs);
-                var natural = BirTypeLowering.PhysicalDelegate(Close(declaration.Ret.Value), chosen.Parameters.Select(Close).ToArray());
-                Reconcile(node, natural, target);
+                var natural = BirTypeLowering.PhysicalDelegate(Close(declaration.Ret.Value), parameters.Select(Close).ToArray());
+                Reconcile(node, natural, wantedDelegate);
             }
             // Neither maintained construction has an args field. Captures are
             // not ordinary call arguments and must not acquire that slot policy.
@@ -80,7 +100,7 @@ static partial class ClrMemberResolution
         }
         void Walk(BirGraphValue node)
         {
-            if (node is IBirExecutablePayload) return;
+            if (node is null or IBirExecutablePayload) return;
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.FrozenSourceFact) Walk(slot.Value);
             });

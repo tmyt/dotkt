@@ -109,7 +109,7 @@ static class ProjectedNativeIterator
                         method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.Member, slot.MethodKey))
                     ?? throw new InvalidOperationException($"Missing selected CLR iterator declaration '{owner.Name}.{slot.Member}'");
                 var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
-                    definition, ownerArgs, exactSignature: true);
+                    definition, ownerArgs);
                 return new Slot(method, ClrMemberResolution.ExactDeclaringOwner(reference), reference,
                     SupertypeGraph.SubstOwnerTvs(reference.ReturnType, ownerArgs));
             }
@@ -287,7 +287,7 @@ static class ProjectedNativeIterator
             .Single(m => m.Name == "GetEnumerator" && !m.IsGenericMethod && m.GetParameters().Length == 0);
         var arguments = cursor.Args ?? [];
         var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
-            face, arguments, exactSignature: true);
+            face, arguments);
         var exactFace = ClrMemberResolution.ExactDeclaringOwner(reference);
         if (!refs.NativeInterfaceMapsTo(owner, method, exactFace, factory.Definition, factory.Owner))
             return factory;

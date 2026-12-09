@@ -258,19 +258,24 @@ sealed partial class Emitter
             }
             case CirForRange s:
             {
-                // for (i in <range value>): counter-loop i over <first>..<last> step <step>. The range type + getter
-                // names come from the NODE (accessOwner/firstM/lastM/stepM), so this Emitter holds NO hardcoded
-                // kotlin.ranges knowledge -- it resolves the accessors generically on whatever type the CIR layer names.
+                // The three local MethodDefs and their owner application were selected before emission.
                 var rngT = EmitExpr(s.Range);
                 var rngLocal = _il.DeclareLocal(rngT); _il.Emit(OpCodes.Stloc, rngLocal);
-                var accessOwner = SlotName(s.AccessOwner);
-                if (!_types.TryGetValue(accessOwner, out var prog))
-                    throw new NotSupportedException($"forRange: {accessOwner} not emitted in this assembly");
-                var i = _il.DeclareLocal(Bcl("System.Int32")); _locals[s.Var] = i;
-                var last = _il.DeclareLocal(Bcl("System.Int32")); var step = _il.DeclareLocal(Bcl("System.Int32"));
-                _il.Emit(OpCodes.Ldloc, rngLocal); EmitMethod(_il, OpCodes.Callvirt, prog.Methods[s.FirstM]); _il.Emit(OpCodes.Stloc, i);
-                _il.Emit(OpCodes.Ldloc, rngLocal); EmitMethod(_il, OpCodes.Callvirt, prog.Methods[s.LastM]); _il.Emit(OpCodes.Stloc, last);
-                _il.Emit(OpCodes.Ldloc, rngLocal); EmitMethod(_il, OpCodes.Callvirt, prog.Methods[s.StepM]); _il.Emit(OpCodes.Stloc, step);
+                var counterType = Bcl("System.Int32");
+                var i = _il.DeclareLocal(counterType); _locals[s.Var] = i;
+                var last = _il.DeclareLocal(counterType); var step = _il.DeclareLocal(counterType);
+                void Load(int slot, LocalBuilder destination)
+                {
+                    var getter = LinkSelectedLocalMethod(slot, default, s.AccessOwner, 0, isStatic: false, "forRange");
+                    if (ParametersOf(getter).Length != 0 || ReturnTypeOf(getter) != counterType)
+                        throw new InvalidOperationException("ilemit: forRange accessor must take no arguments and return Int32");
+                    _il.Emit(OpCodes.Ldloc, rngLocal);
+                    EmitMethod(_il, OpCodes.Callvirt, getter);
+                    _il.Emit(OpCodes.Stloc, destination);
+                }
+                Load(s.FirstSlot, i);
+                Load(s.LastSlot, last);
+                Load(s.StepSlot, step);
                 var start = _il.DefineLabel(); var cont = _il.DefineForwardLabel(); var end = _il.DefineForwardLabel();
                 var neg = _il.DefineForwardLabel(); var bodyL = _il.DefineForwardLabel();
                 _loops.Add((s.LoopId, cont, end));

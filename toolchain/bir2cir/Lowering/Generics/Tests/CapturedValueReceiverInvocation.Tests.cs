@@ -46,6 +46,8 @@ static partial class CapturedValueReceiverInvocation
             && statements[2].Init.Value is BirCast { E.Value: BirCallStatic }
             && factory.Args.Value[0] is BirLocal { Name.Value: "capture$values" }
             && actual.Result.Value is BirCallInstance { Virtual.Value: true } call
+            && ReferenceEquals(call.LocalMethodDefinition, plan.Contract.Methods.Value[0].LocalMethodDefinition)
+            && call.LocalMethodDefinition != null
             && call.Args.Value[0] is BirLocal { Name.Value: "capture$address" },
             "original address must be captured before argument effects and stateless factory invocation");
         var snapshot = (BirValueBlock)Invoke(plan, new BirCallStatic { Method = "valueReceiver", Ret = receiver, Args = Array.Empty<IBirExpression>() },

@@ -17,6 +17,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var declarations = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var type in roots.SelectMany(root => root.Types.OrEmpty()))
             if (type.Name.HasValue) declarations[type.Name.Value] = type;
+        var localNames = declarations.Keys.ToHashSet(StringComparer.Ordinal);
         BirFileDeclaration adapterHost = null;
         foreach (var root in roots)
             foreach (var type in root.Types.OrEmpty())
@@ -43,6 +44,17 @@ static partial class ReverseEnumeratorBridgeSynthesis
                     Recv = E(new BirThis()), Method = iterator.Name, Sig = Array.Empty<TypeNode>(),
                     Ret = BirGraphValue.CopyType(iterator.Return), Args = Array.Empty<IBirExpression>(),
                 };
+                if (iterator.Local is { } selected)
+                    iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
+                else
+                {
+                    var declaration = refs.SelectedReferenceMethod(iterator.Reference);
+                    var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localNames,
+                        declaration, declaration.DeclaringType, iterator.Owner.Args ?? []);
+                    iteratorCall.MemberRef = BirMemberReference.FromPhysical(reference);
+                    iteratorCall.Method = reference.Name;
+                    iteratorCall.DotktDeclarationIdentityBound = true;
+                }
                 IBirExpression result;
                 if (NodeType.IsNothing(iterator.SemanticReturn))
                 {
@@ -72,13 +84,14 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 generic.ClrInterfaceImpls = new[] { SourceDescriptor(Constructed(IEnumerableT, element),
                     GetEnumeratorName, Constructed(IEnumeratorT, element)) };
                 var nonGeneric = RawForwarder(SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), genericName,
-                    Constructed(IEnumeratorT, element));
+                    Constructed(IEnumeratorT, element), RuntimeMethodDefinitions.IdentityOf(generic));
                 var appended = new[] { generic, nonGeneric };
                 type.Methods = type.Methods.Value.Concat(appended).ToArray();
                 publishMethods(root, type, appended);
             }
         if (adapterHost == null) return Array.Empty<BirClassDefinition>();
-        var adapter = AdapterSource(AdapterName, iteratorProtocol.Value);
+        var externalFunctionRuntime = !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime);
+        var adapter = AdapterSource(AdapterName, iteratorProtocol.Value, externalFunctionRuntime);
         adapterHost.Types = adapterHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
         publishTypes(adapterHost, new IBirTypeDeclaration[] { adapter });
         return new[] { adapter };
@@ -86,7 +99,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     // Fresh authored output only: no source declaration is represented by this
     // template. Callers attach the actual returned record before publication.
-    internal static BirClassDefinition AdapterSource(string name, KotlinIteratorPhysicalProtocol protocol)
+    internal static BirClassDefinition AdapterSource(string name, KotlinIteratorPhysicalProtocol protocol, bool externalFunctionRuntime)
     {
         var targetElement = Tv0;
         var wrapped = protocol.Carrier;
@@ -105,7 +118,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var moveNext = SourceMethod("MoveNext", "public", boolean, new IBirStatement[] {
             new BirIf { Branches = new[] { new BirBranch {
                 Cond = E(Wrapped("hasNext", boolean)), Body = new IBirStatement[] {
-                    Write(currentField, FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null)),
+                    Write(currentField, FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null,
+                        bindExternal: externalFunctionRuntime)),
                     SourceReturn(new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(true) }),
                 },
             } } },
@@ -161,10 +175,12 @@ static partial class ReverseEnumeratorBridgeSynthesis
         };
     }
 
-    static BirFunctionDeclaration RawForwarder(TypeNode owner, string member, TypeNode result) =>
+    static BirFunctionDeclaration RawForwarder(TypeNode owner, string member, TypeNode result,
+        MethodDefinitionIdentity local = null) =>
         RawBridge(new BirCallInstance {
             OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Recv = E(new BirThis()),
             Method = member, Sig = Array.Empty<TypeNode>(), Ret = BirGraphValue.CopyType(result), Args = Array.Empty<IBirExpression>(),
+            LocalMethodDefinition = local,
         });
 
     static BirFunctionDeclaration RawBridge(IBirExpression result)

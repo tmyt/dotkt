@@ -389,6 +389,7 @@ sealed partial class Emitter
             var sig = target.Signature
                 ?? throw new InvalidOperationException(
                     $"ilemit: local accessor {type?.FullName}.{name} carries no exact signature");
+            // member-lookup-residual: explicit CLR local accessor signature linkage, not an ordinary method call.
             return LinkLocalMethod(target.LocalOwner.Value, name, out _, sig, 0);
         }
         throw new InvalidOperationException(
@@ -597,26 +598,19 @@ sealed partial class Emitter
         return Bcl("System.Void");
     }
 
-    // Resolve a newClosure node's ctor + invoke, INSTANTIATING the closure generic when it is a generic definition.
-    // A capturing closure over an enclosing type param (`{ seed }` in `generateSequence<T>`) is a GENERIC class;
-    // left as its open definition the `newobj Closure`1::.ctor(!0)` operand is OPEN -> a TypeLoadException at run.
-    // Close it with the node's explicit `typeArgs`. Shared by the main newClosure emit and delegate-arg binding.
-    (ConstructorInfo Ctor, MethodInfo Invoke) ResolveClosure(CirClosure e)
+    MethodInfo LinkSelectedLocalMethod(OptionalField<int> slot, OptionalField<MemberRefNode> reference,
+        TypeNode declaringType, int methodArity, bool isStatic, string operation)
     {
-        var ct = _types[SlotName(e.ClosureType)];
-        ConstructorInfo ctor = ct.Ctor;
-        MethodInfo invoke = ct.Methods[e.Method];
-        Type constructed = null;
-        if (e.TypeArgs.IsPresent && e.TypeArgs.Value.Length > 0)
-            constructed = ConstructedType(ct.TB, e.TypeArgs.Value.Select(MapType).ToArray());
-        else if (ct.TB.IsGenericTypeDefinition)
-            throw new InvalidOperationException("generic CIR closure has no explicit type arguments");
-        if (constructed != null)
-        {
-            ctor = AnchorConstructor(constructed, ct.Ctor);
-            invoke = AnchorMethod(constructed, invoke);
-        }
-        return (ctor, invoke);
+        if (reference.IsPresent || !slot.HasValue || !_localMethodDefinitions.TryGetValue(slot.Value, out var selected))
+            throw new InvalidOperationException($"ilemit: invalid selected local MethodDef on {operation}");
+        var method = selected.Builder;
+        if (declaringType is not TypeNode.Fqn owner || method.IsStatic != isStatic
+            || (method.GetGenericArguments()?.Length ?? 0) != methodArity
+            || !ReferenceEquals(EmittedMemberOwner(owner), selected.Owner)
+            || (owner.Args?.Length ?? 0) != (selected.Owner.TB.GetGenericArguments()?.Length ?? 0))
+            throw new InvalidOperationException($"ilemit: {operation} application disagrees with its selected local MethodDef");
+        var (_, application) = ParseOwnerT(owner);
+        return application == null ? method : AnchorMethod(application, method);
     }
 
     // §4.2/§4.3 (#187) — the body of a SYNTHESIZED field-like .NET event accessor. bir2cir (ClrEventImplBinding) resolved

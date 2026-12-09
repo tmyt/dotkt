@@ -69,10 +69,13 @@ static partial class BottomCollectionNativeViews
                 TypeNode.Fqn { Name: "System.Nullable" or "System.Nullable`1", Args.Length: 1 } nullable => nullable.Args[0],
                 _ => throw new InvalidOperationException("A source-storage view requires a closed nullable native element"),
             };
-        var owner = refs.ResolveRefType(Runtime);
-        var method = owner.GetMethods().Single(method => method.Name == helper);
+        var method = refs.SelectedStdlibPublishedMethod(Runtime, ExportId(helper))
+            ?? throw new InvalidOperationException($"bir2cir: no selected collection-view export for '{helper}'");
         var result = sourceStorage ? ((TypeNode.Fqn)Unwrap(target)) with { Args = [Obj] } : target;
-        var selected = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, method, "method", owner, null));
+        var reference = ClrMemberResolution.MemberRefOf(null, refs, method, "method", method.DeclaringType, null);
+        if (!IsRuntimeExport(reference))
+            throw new InvalidOperationException($"bir2cir: collection-view export '{helper}' is not owned by the compiler stdlib");
+        var selected = BirMemberReference.FromPhysical(reference);
         return new BirGenericStatic { Type = new TypeNode.Fqn(Runtime), Method = helper,
             TypeArgs = new[] { element }, Ret = result, Args = new[] { value },
             ExportedCollectionView = sourceStorage ? null : target,

@@ -142,6 +142,20 @@ static partial class DeclarationIdentityBinding
             "local binding copied an operand or lost property/unsafe selected identity");
         foreach (var expression in expressions)
             Require(!((BirGraphValue)expression).DeclarationIdentityFact.IsPresent, "a selected local use retained its ID");
+        var definition = selected.LocalMethodDefinition;
+        Require(definition != null && new BirGraphValue[] { stat, instance, constrained, unbound, bound }
+            .All(use => ReferenceEquals(use.LocalMethodDefinition, definition) && ReferenceEquals(use.DeepClone().LocalMethodDefinition, definition)),
+            "the source ID was consumed without transferring the selected MethodDef");
+        var projected = RuntimeMethodDefinitions.CloneForNewDefinitions(selected, out var copies);
+        Require(!ReferenceEquals(RuntimeMethodDefinitions.IdentityOf(projected), definition),
+            "an additional physical MethodDef was born with the original declaration's identity");
+        var relocatedCall = (BirCallInstance)instance.DeepClone();
+        relocatedCall.OwnerType = RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedCall, "ownerType",
+            Named("Owner"), Named("ProjectedOwner"), copies);
+        Require(ReferenceEquals(relocatedCall.LocalMethodDefinition, projected.LocalMethodDefinition)
+            && ReferenceEquals(instance.LocalMethodDefinition, definition)
+            && relocatedCall.OwnerType.Value == Named("ProjectedOwner"),
+            "projecting the owner must transport the selected MethodDef to its copy, without changing the original use");
         foreach (var (name, result, signature, parameters) in new[] {
             (stat.Method, stat.CalleeRet, stat.Sig, stat.CalleeParams),
             (instance.Method, instance.CalleeRet, instance.Sig, instance.CalleeParams),

@@ -60,7 +60,11 @@ static partial class SharedSyntheticSynthesis
         DropSyntheticTypeArgs(file);
     }
 
-    internal static void MaterializeCharSequence(IReadOnlyList<BirFileDeclaration> files, bool publishSharedDefinitions)
+    internal static string CharSequenceSlotId(string slot)
+        => DeclarationIdentityBinding.PhysicalOnlyId(CharSeq, "canonical-slot:" + slot);
+
+    internal static void MaterializeCharSequence(IReadOnlyList<BirFileDeclaration> files, bool publishSharedDefinitions,
+        ReferenceMetadataIndex references = null)
     {
         // There is one canonical TypeDef per image regardless of how many source
         // files use it. Do not leave the emitter to collapse duplicate templates.
@@ -68,7 +72,29 @@ static partial class SharedSyntheticSynthesis
         if (owner == null) return;
         if (files.SelectMany(file => file.Types.OrEmpty()).Any(type => type.Name.OrDefault() == CharSeq))
             throw new InvalidOperationException("bir2cir: the canonical CharSequence declaration is already present");
-        owner.Types = owner.Types.OrEmpty().Append(BuildCharSequence(publishSharedDefinitions)).ToArray();
+        var definition = BuildCharSequence(publishSharedDefinitions);
+        owner.Types = owner.Types.OrEmpty().Append(definition).ToArray();
+        var localSlots = definition.Methods.Value.ToDictionary(method => CharSequenceSlotId(method.Name.Value), StringComparer.Ordinal);
+        var referencedOwner = publishSharedDefinitions ? null : references?.PhysicalTypeNamed(CharSeq);
+        var bound = new Dictionary<string, MemberRefNode>(StringComparer.Ordinal);
+        foreach (var file in files) file.Visit(node => {
+            if (node is not BirCallInstance call || call.DeclarationId.OrDefault() is not { } id
+                || !localSlots.TryGetValue(id, out var slot)) return;
+            if (referencedOwner != null)
+            {
+                if (!bound.TryGetValue(id, out var reference))
+                {
+                    var method = references.SelectMethodDeclaration(referencedOwner, id);
+                    reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, referencedOwner, []);
+                    bound.Add(id, reference);
+                }
+                call.MemberRef = BirMemberReference.FromPhysical(reference);
+            }
+            else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
+            // The source spelling is still used by String-specific rewriting.
+            // The retained interface path is already selected by the token.
+            call.DeclarationId = default;
+        });
     }
 
     readonly record struct TvKey(string Scope, int Index);
@@ -197,8 +223,7 @@ static partial class SharedSyntheticSynthesis
             // these synthesized slots to the Kotlin declaration table.
             RoundtripMetadata.PublishTypeDefinitionIdentity(definition, CharSeq, "canonical-interface");
             foreach (var method in definition.Methods.Value)
-                RoundtripMetadata.PublishPhysicalMethodDefinition(method,
-                    DeclarationIdentityBinding.PhysicalOnlyId(CharSeq, "canonical-slot:" + method.Name.Value));
+                RoundtripMetadata.PublishPhysicalMethodDefinition(method, CharSequenceSlotId(method.Name.Value));
         }
         return definition;
     }

@@ -10,12 +10,16 @@ using Scope = CallableWitnessScope;
 sealed partial class ProjectedCallableEntries
 {
     sealed record Entry(string Name, ProjectedMethodPlan Plan, BirTypeParameter[] Original,
-        NullableRepresentationFrame Representations, TypeNode[] Signature);
+        NullableRepresentationFrame Representations, TypeNode[] Signature)
+    {
+        internal MethodDefinitionIdentity LocalDefinition { get; init; }
+    }
     sealed record Body(IBirTypeDeclaration Owner, BirFunctionDeclaration Method, Entry Entry);
     readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     readonly Dictionary<string, (IBirTypeDeclaration Owner, BirFunctionDeclaration Method)> originalSlots = new(StringComparer.Ordinal);
     readonly Dictionary<BirFunctionDeclaration, ProjectedMethodPlan> declarationPlans = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Entry> emittedEntries = new(StringComparer.Ordinal);
+    readonly Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> ownerCopies = new(StringComparer.Ordinal);
     readonly Dictionary<string, (ReferencedDeclarationSlot Signature, BirFunctionDeclaration Method)> localSlots = new(StringComparer.Ordinal);
     readonly HashSet<string> exactFacades = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirFunctionDeclaration> constrainedSlots = new(StringComparer.Ordinal);
@@ -82,11 +86,12 @@ sealed partial class ProjectedCallableEntries
                 for (var i = 0; result.Any(f => f.Name.OrDefault() == name); i++) name = m.Name.Value + "Projected" + i;
                 // Method UnsafeAccessors (instance and static) prefix the target owner.
                 var plan = target.Plan with { AddressOperands = target.Plan.AddressOperands.Select(i => i + 1).ToArray() };
-                var entry = target with { Name = name, Plan = plan, Signature = AddressSignature(plan, m) };
+                var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(m);
+                var entry = target with { Name = name, Plan = plan, Signature = AddressSignature(plan, m),
+                    LocalDefinition = RuntimeMethodDefinitions.IdentityOf(copy) };
                 var id = EntryId(binding.Accessor);
                 entries.Add(binding.Accessor, entry);
                 emittedEntries.Add(id, entry);
-                var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(m);
                 copy.Name = name;
                 copy.TypeParams = entry.Plan.CloneParameters();
                 entry.Plan.ApplyAddressFormals(copy.Params.OrEmpty());
@@ -307,10 +312,18 @@ sealed partial class ProjectedCallableEntries
         var projection = contract == null ? null : Find(coldId);
         var physicalId = projection == null ? coldId : EntryId(coldId);
         ReferencedDeclarationSlot cold = null;
-        if (projection != null) cold = localSlots.GetValueOrDefault(coldId).Signature;
+        MethodDefinitionIdentity localDefinition = null;
+        if (projection != null)
+        {
+            cold = localSlots.GetValueOrDefault(coldId).Signature;
+            localDefinition = projection.LocalDefinition;
+        }
         else if (originalSlots.TryGetValue(coldId, out var original))
+        {
             cold = new(original.Owner.Name.Value, original.Method.Name.Value, original.Method.TypeParams.OrEmpty().Length,
                 original.Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), original.Method.Ret.Value, true, false);
+            localDefinition = RuntimeMethodDefinitions.IdentityOf(original.Method);
+        }
         bool local = cold != null;
         if (!local && !references.TryDeclarationSignatureSlot(physicalId, out cold))
             throw new InvalidOperationException("Projected suspend interface declaration lacks its cold slot");
@@ -321,6 +334,7 @@ sealed partial class ProjectedCallableEntries
         c.OwnerType = instance; c.Recv = new BirThis(); c.Method = cold.Name; c.Virtual = true;
         c.TypeArgs = actual; c.Sig = cold.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, instance.Args ?? [])).ToArray();
         c.CalleeParams = cold.Parameters; c.CalleeRet = cold.Return;
+        c.LocalMethodDefinition = localDefinition;
         c.MemberRef = selected == null ? default(OptionalField<BirMemberReference>) :
             BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, instance.Args));
         c.Args = bridge.Params.Value.Select(p => (IBirExpression)new BirLocal { Name = p.Name }).Append(continuation).ToArray();
@@ -612,7 +626,11 @@ sealed partial class ProjectedCallableEntries
             // The downstream entry must consult the same ordinary/nullable/storage
             // frame as local calls. A mirrored slot has no semantic frame of its own.
             plan = plan with { RepresentationDeclaration = contractSource.ColdRepresentation?.Id ?? m.ImplicitExistentialImplementationId ?? m.MaterialFrameOrigin };
-            var entry = new Entry(name, plan, parameters, methodFrame, AddressSignature(plan, m));
+            var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(m);
+            // The projected owner may copy this declaration before selecting
+            // any of its uses. Publish its definition as part of its birth.
+            var entry = new Entry(name, plan, parameters, methodFrame, AddressSignature(plan, m)) {
+                LocalDefinition = RuntimeMethodDefinitions.IdentityOf(copy) };
             if (contractSource.SelectedGenericOverrides is { Count: > 0 } && entry.Representations is { } representations)
                 foreach (var sourceIndex in representations.StorageIndices)
                 {
@@ -632,7 +650,6 @@ sealed partial class ProjectedCallableEntries
             }
             entries.Add(id, entry);
             emittedEntries.Add(EntryId(id), entry);
-            var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(m);
             copy.Name = name;
             copy.Generated = true;
             copy.TypeParams = entry.Plan.CloneParameters();
@@ -796,6 +813,7 @@ sealed partial class ProjectedCallableEntries
             Sig = implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
             Args = exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray() };
         if (member != null) call.MemberRef = member;
+        else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(implementation);
         var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(implementation.Ret.Value, ownerType.Args ?? [], arguments);
         var adapted = adaptResult ? StringCharSequenceBridge.AdaptPhysicalSlotReturn(call, result, exact.Ret.Value) : null;
         if (adapted != null) call.Ret = result;
@@ -836,15 +854,20 @@ sealed partial class ProjectedCallableEntries
                 if (entry != null && method.ColdEntryMachine is { } machine)
                 {
                     var scope = methodScope;
-                    TypeNode.Fqn target = null;
+                    ProjectedLexicalApplication target = null;
                     TypeNode.Fqn CloseMachine(TypeNode.Fqn f)
                     {
-                        if (f.Name != machine.Name || f.Args is not { } args) return f;
-                        return target ??= ProjectLexicalType(f, args, ownerScope, scope, allocate, generated) ?? f;
+                        if (f.DeclarationAssembly != null || f.Name != machine.Name || f.Args is not { } args) return f;
+                        target ??= ProjectLexicalType(f, args, ownerScope, scope, allocate, generated);
+                        return target?.Application ?? f;
                     }
                     foreach (var statement in method.Body.OrEmpty())
-                        ((BirGraphValue)statement).Visit(n => n.RewriteOwnTypeFieldsInPlace((_, role, t) =>
-                            role == BirGenericFrameRole.Lexical ? SourceDeclarationSignature.RewriteType(t, CloseMachine) : t));
+                        ((BirGraphValue)statement).Visit(n => n.RewriteOwnTypeFieldsInPlace((field, role, t) => {
+                            if (role != BirGenericFrameRole.Lexical) return t;
+                            var rewritten = SourceDeclarationSignature.RewriteType(t, CloseMachine);
+                            return target == null ? rewritten :
+                                RuntimeMethodDefinitions.RelocateExecutableOwner(n, field, t, rewritten, target.Methods);
+                        }));
                 }
             }
             bool material = methodScope.NativePlan?.NativeIndices.Length > 0 || capturedNative != null;
@@ -1149,14 +1172,18 @@ sealed partial class ProjectedCallableEntries
             method.Representations?.NullableIndices.Count is not > 0 && method.NativePlan?.NativeIndices.Length is not > 0 &&
             owner.CapturedNullable == null && owner.CapturedNative == null) return;
         var target = node is BirNewClosure c ? c.ClosureType.OrDefault() : ((BirNewSam)node).SamType.OrDefault();
-        if (target is not TypeNode.Fqn named || node.ApplicationTypeArguments.OrDefault() is not { } args) return;
+        if (target is not TypeNode.Fqn { DeclarationAssembly: null } named || node.ApplicationTypeArguments.OrDefault() is not { } args) return;
         if (ProjectLexicalType(named, args, owner, method, allocate, generated) is not { } projected) return;
-        node.ApplicationTypeArguments = projected.Args;
-        if (node is BirNewClosure lambda) lambda.ClosureType = new TypeNode.Fqn(projected.Name);
-        else ((BirNewSam)node).SamType = new TypeNode.Fqn(projected.Name);
+        node.ApplicationTypeArguments = projected.Application.Args;
+        var destination = new TypeNode.Fqn(projected.Application.Name);
+        if (node is BirNewClosure lambda)
+            lambda.ClosureType = RuntimeMethodDefinitions.RelocateExecutableOwner(lambda, "closureType", named, destination, projected.Methods);
+        else ((BirNewSam)node).SamType = destination;
     }
 
-    TypeNode.Fqn ProjectLexicalType(TypeNode.Fqn named, TypeNode[] args, Scope owner, Scope method,
+    sealed record ProjectedLexicalApplication(TypeNode.Fqn Application, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> Methods);
+
+    ProjectedLexicalApplication ProjectLexicalType(TypeNode.Fqn named, TypeNode[] args, Scope owner, Scope method,
         Func<string,string> allocate, List<IBirTypeDeclaration> generated)
     {
         BirClassDefinition Definition(string name) => classes.GetValueOrDefault(name)
@@ -1180,7 +1207,7 @@ sealed partial class ProjectedCallableEntries
         var split = frame.Interfaces.Where(s => s.OwnerIndex >= prefix && Proof(args[s.OwnerIndex],
             SupertypeGraph.SubstOwnerTvs(s.Bound, args), owner, method) != null).ToArray();
         if (split.Length == 0 && lost == null && material.Length == 0) return null;
-        var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(original);
+        var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(original, out var copiedMethods);
         copy.Name = allocate("closure");
         copy.RoundtripTypeHeaderPending = default;
         copy.RoundtripSupertypesPre = default;
@@ -1213,12 +1240,16 @@ sealed partial class ProjectedCallableEntries
             if (Scope.Storage(args[i], owner, method) is { } witness && Array.IndexOf(args, witness) is var j && j >= 0)
                 (storage ??= new())[i] = new TypeNode.Tv("type", j);
         var width = full.Length - parameters.Length;
-        FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, width, full, Definition, allocate, children);
-        copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) =>
-            n is BirMemberReference && field != "declaringType" ? type :
-            SourceDeclarationSignature.RewriteType(type, f => f.Name == named.Name && f.Args?.Length == args.Length
+        FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, copiedMethods, width, full, Definition, allocate, children,
+            RegisterOwnerCopy);
+        copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) => {
+            if (n is BirMemberReference && field != "declaringType") return type;
+            var rewritten = SourceDeclarationSignature.RewriteType(type, f => f.DeclarationAssembly == null
+                && f.Name == named.Name && f.Args?.Length == args.Length
                 ? new TypeNode.Fqn(copy.Name.Value, f.Args.Concat(Enumerable.Range(args.Length, width)
-                    .Select(i => (TypeNode)new TypeNode.Tv("type", i))).ToArray()) : f)));
+                    .Select(i => (TypeNode)new TypeNode.Tv("type", i))).ToArray()) : f);
+            return RuntimeMethodDefinitions.RelocateExecutableOwner(n, field, type, rewritten, copiedMethods);
+        }));
         children.Add(copy);
         LocalFieldDefinitions.BindProjectedCopies(children);
         foreach (var closure in children.OfType<BirClassDefinition>())
@@ -1229,7 +1260,35 @@ sealed partial class ProjectedCallableEntries
             if (helpers.Count != 0) closure.Methods = closure.Methods.OrEmpty().Concat(helpers).ToArray();
             generated.Add(closure);
         }
-        return new TypeNode.Fqn(copy.Name.Value, arguments);
+        return new(new TypeNode.Fqn(copy.Name.Value, arguments), copiedMethods);
+    }
+
+    // A later witness selection can change which entry is called after the
+    // owner has already been copied. Keep the declaration correspondence, not
+    // just the rewritten TypeSpec. Compose successive copies by exact token.
+    internal void RegisterOwnerCopy(string source, string destination,
+        IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> direct)
+    {
+        foreach (var method in direct.Values) RuntimeMethodDefinitions.IdentityOf(method);
+        if (!ownerCopies.TryGetValue(source, out var previous))
+        {
+            ownerCopies.Add(destination, direct);
+            return;
+        }
+        var inherited = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>(direct);
+        foreach (var (root, method) in previous)
+            if (direct.TryGetValue(RuntimeMethodDefinitions.IdentityOf(method), out var copy))
+                inherited.TryAdd(root, copy);
+        ownerCopies.Add(destination, inherited);
+    }
+
+    MethodDefinitionIdentity LocalEntryOnOwner(Entry entry, TypeNode owner)
+    {
+        var definition = entry.LocalDefinition ?? throw new InvalidOperationException("Selected projected local MethodDef is absent");
+        if (owner is not TypeNode.Fqn { DeclarationAssembly: null } local || !ownerCopies.TryGetValue(local.Name, out var copies))
+            return definition;
+        return copies.TryGetValue(definition, out var copied) ? RuntimeMethodDefinitions.IdentityOf(copied)
+            : throw new InvalidOperationException($"Projected local owner '{local.Name}' has no copy of the selected callable entry");
     }
 
     bool Bind(BirGraphValue node, Scope ownerScope, Scope methodScope, bool locationBody = false)
@@ -1340,6 +1399,7 @@ sealed partial class ProjectedCallableEntries
         var reference = selected == null ? default(OptionalField<BirMemberReference>) :
             OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
                 references, null, selected, selected.DeclaringType, ownerArgs)));
+        node.LocalMethodDefinition = reference.HasValue ? null : LocalEntryOnOwner(target, ownerType);
         switch (node) {
             case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.MemberRef = reference; break;
             case BirCallInstance c: c.Method = target.Name; if (reference.HasValue) c.MemberRef = reference; break;

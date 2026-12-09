@@ -19,6 +19,10 @@ def objects(node):
         for value in node:
             yield from objects(value)
 
+def closure_bindings(body):
+    return (node for node in objects(body)
+            if node.get("k") == "newBoundDelegate" and node.get("recv", {}).get("k") == "new"
+            and "localMethodDefinitionSlot" in node and node["recv"].get("type") == node.get("calleeOwner"))
 
 if len(sys.argv) != 3:
     raise SystemExit("usage: assert-projected-covariant-array-cir.py <GenericsTests.cir.json> <metadata-inspector.dll>")
@@ -134,7 +138,7 @@ if unsafe.get("ret") != array(unsafe_carrier):
     raise SystemExit(f"unsafe variance was emitted as CLR covariance: {unsafe.get('ret')!r}")
 
 initialized = method("initializedProjectedProducerArray")
-closures = [node for node in objects(initialized.get("body", [])) if node.get("k") == "newClosure"]
+closures = list(closure_bindings(initialized.get("body", [])))
 if len(closures) != 1 or closures[0].get("funcType", {}).get("ret") != producer_carrier:
     raise SystemExit(f"capturing Array(size) initializer did not adopt Producer$star: {closures!r}")
 
@@ -250,12 +254,11 @@ regular_reader = next(item for item in type_def("VariantLexicalOwner").get("meth
                       if item.get("name") == "regularReader")
 # The returned delegate can wrap the source lambda. Only the source lambda
 # captures the lexical receiver; the publication adapter captures the delegate.
-regular_closures = [node for node in objects(regular_reader.get("body", []))
-                    if node.get("k") == "newClosure"
-                    and any(capture.get("k") == "this" for capture in node.get("captures", []))]
+regular_closures = [node for node in closure_bindings(regular_reader.get("body", []))
+                    if any(capture.get("k") == "this" for capture in node["recv"].get("args", []))]
 if len(regular_closures) != 1:
     raise SystemExit(f"variant lexical regular reader produced {len(regular_closures)} receiver-capturing closures")
-regular_closure = type_def(regular_closures[0].get("closureType", {}).get("name"))
+regular_closure = type_def(regular_closures[0]["calleeOwner"]["name"])
 regular_outer_fields = [field for field in regular_closure.get("fields", []) if field.get("name") == "__outer"]
 if len(regular_outer_fields) != 1 or regular_outer_fields[0].get("type") != owner_tv:
     raise SystemExit(f"ordinary lambda lost its exact lexical receiver field: {regular_outer_fields!r}")
@@ -283,12 +286,11 @@ if len(factory_calls) != 1:
 
 generated_collision = method("userNamedGeneratedLexicalVariance")
 # Inspect the source lambda, not its outer Unit-to-object delegate adapter.
-closures = [node for node in objects(generated_collision.get("body", []))
-            if node.get("k") == "newClosure"
-            and node.get("funcType", {}).get("clr") == "System.Action"]
+closures = [node for node in closure_bindings(generated_collision.get("body", []))
+            if node.get("funcType", {}).get("clr") == "System.Action"]
 if len(closures) != 1:
     raise SystemExit(f"generated lexical-name collision fixture produced {len(closures)} closures")
-collision_closure = type_def(closures[0].get("closureType", {}).get("name"))
+collision_closure = type_def(closures[0]["calleeOwner"]["name"])
 collision_locals = [node.get("type") for node in objects(collision_closure.get("methods", []))
                     if node.get("k") == "var"]
 if covariant_carrier not in collision_locals:

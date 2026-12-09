@@ -49,6 +49,7 @@ sealed partial class Emitter
                         if (!MatchBody(body, parameters, result))
                             throw new InvalidOperationException($"ilemit: interface MethodImpl body '{type.TB}.{name}' does not match {reference.Describe()}");
                         declaration = (MethodInfo)Sanction(AnchorOnUseSite(definition, reference));
+                        owner = referencedOwner;
                     }
                     else
                     {
@@ -65,7 +66,7 @@ sealed partial class Emitter
                         throw new InvalidOperationException($"ilemit: distinct bodies implement the same interface MethodImpl {definition} on '{type.TB}'");
                     }
                     applications.Add((closed, body));
-                    WireMethodOverride(type.TB, body, declaration);
+                    WireMethodOverride(type.TB, body, declaration, owner);
                 }
             }
             finally { _curMethodParams = null; }
@@ -103,7 +104,8 @@ sealed partial class Emitter
     bool MatchModifiers(Type[] left, Type[] right) => left.Length == right.Length
         && left.Zip(right, SlotParamMatches).All(equal => equal);
     bool MatchSlot(DeclaredSignatureSlot left, DeclaredSignatureSlot right) => SlotParamMatches(left.Type, right.Type)
-        && MatchModifiers(left.Required, right.Required) && MatchModifiers(left.Optional, right.Optional);
+        && MatchModifiers(left.Required, right.Required) && MatchModifiers(left.Optional, right.Optional)
+        && (left.ModifierOrder ?? []).SequenceEqual(right.ModifierOrder ?? []);
     bool MatchSlots(DeclaredSignatureSlot[] left, DeclaredSignatureSlot[] right) => left.Length == right.Length
         && left.Zip(right, MatchSlot).All(equal => equal);
 }

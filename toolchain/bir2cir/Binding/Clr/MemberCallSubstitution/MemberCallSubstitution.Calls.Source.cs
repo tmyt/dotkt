@@ -635,8 +635,7 @@ static partial class MemberCallSubstitution
             if ((UnwrapNullableOblivious(types[index]) as TypeNode.Fqn)?.Name is { } name
                 && name.Contains("dotkt$CharSequence", StringComparison.Ordinal) && values[index] != null)
             {
-                values[index] = new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.LibraryKt"), Method = "toString",
-                    Sig = new TypeNode[] { ObjType }, Args = new[] { CloneCallExpression(values[index]) } };
+                values[index] = CharSeqStringLowering.Snapshot(CloneCallExpression(values[index]));
                 types[index] = new TypeNode.Fqn("kotlin.String");
             }
     }
