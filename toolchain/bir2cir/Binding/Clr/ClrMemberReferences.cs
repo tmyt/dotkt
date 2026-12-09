@@ -183,7 +183,7 @@ static class ClrMemberReferences
     // The convention bit. A vararg member is RECORDED rather than refused: the frontend accepted the program,
     // so a backend that aborts here would be rejecting source over a fact it could simply state. Whether such
     // a signature can be emitted is the emitter's question, asked where it can be answered.
-    static string ConventionOf(MethodBase member) =>
+    internal static string ConventionOf(MethodBase member) =>
         (member.CallingConvention & CallingConventions.VarArgs) != 0
             ? (member.IsStatic ? MemberRefNode.VarargStatic : MemberRefNode.VarargInstance)
             : (member.IsStatic ? MemberRefNode.Static : MemberRefNode.Instance);

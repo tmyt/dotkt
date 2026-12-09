@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 using static ReferenceMetadataReader;
 
 sealed partial class ReferenceMetadataIndex
@@ -69,6 +70,20 @@ sealed partial class ReferenceMetadataIndex
         return reference.ParameterTypes.HasValue && reference.ReturnType.HasValue
             && signature.ReturnType.Equals(Link(reference.ReturnType.Value))
             && signature.ParameterTypes.SequenceEqual(reference.ParameterTypes.Value.Select(Link));
+    }
+
+    internal bool IsSelectedMethodImplOperand(BirMemberReference reference, MethodInfo declaration)
+    {
+        if (reference.Kind.OrDefault() is not (MemberRefNode.Kinds.Method or MemberRefNode.Kinds.PropertyAccessor or MemberRefNode.Kinds.EventAccessor)
+            || !reference.GenericArity.HasValue
+            || reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+            || reference.Assembly.OrDefault() is not { } scope
+            || ResolvePhysicalMemberOwner(owner, scope) is not { } definition) return false;
+        bool Matches(MethodInfo method) => method.DeclaringType == definition && method.Name == reference.Name.OrDefault()
+            && method.GetGenericArguments().Length == reference.GenericArity.Value
+            && ClrMemberReferences.ConventionOf(method) == reference.CallingConvention.OrDefault()
+            && IsSelectedNativeSlotSignature(reference, method);
+        return Matches(declaration) || PhysicalTwinOf(declaration) is { } twin && Matches(twin);
     }
 
     // Match the declaration of a real MethodImpl row, before examining its body.

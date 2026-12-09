@@ -273,10 +273,18 @@ static partial class ClrMemberResolution
                 Include(baseOwner.Owner, result, baseOwner.Definition, required, baseOwner);
         }
         foreach (var face in direct.OfType<TypeNode.Fqn>()) Include(face, declared);
+        // An existing direct InterfaceImpl already supplies this exact
+        // emitted TypeSpec, even if the selected MethodDef's hierarchy was
+        // read from its reference twin. Keep metadata origins for ancestry
+        // traversal, but compare direct rows in the linked image's vocabulary.
+        TypeNode LinkedTypeSpec(TypeNode.Fqn face) => PhysicalSlotIdentityKey(face, refs,
+            preserveUnresolvedName: true, linkScopes: true, linkedDefinition: true);
+        var directRows = direct.OfType<TypeNode.Fqn>().Select(LinkedTypeSpec).ToHashSet();
         // A required child already covers every ancestor it declares. Compute
         // coverage before adding rows so MethodDef order cannot affect the result.
         var pending = owners.DistinctBy(x => Key(x.External, x.Spec, x.Selected))
-            .Where(x => !declared.Contains(Key(x.External, x.Spec, x.Selected))).ToArray();
+            .Where(x => !directRows.Contains(LinkedTypeSpec(x.Spec))
+                && !declared.Contains(Key(x.External, x.Spec, x.Selected))).ToArray();
         foreach (var (face, external, selected) in pending)
         {
             var closure = new HashSet<InterfaceCoverageKey>();

@@ -3,6 +3,12 @@ using DotKt.Bir.Lowering;
 
 sealed partial class ProjectedCallableEntries
 {
+    interface ReferencedPair<A, B>
+    {
+        string Read(A value);
+        string Read(B value);
+    }
+
     internal static void SelectedSlotRetirementSelfTest()
     {
         var text = new TypeNode.Fqn("System.String");
@@ -39,5 +45,25 @@ sealed partial class ProjectedCallableEntries
         if (!ReferenceEquals(derived.Methods.Value.Single(), bridge)
             || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { sibling, other }))
             throw new InvalidOperationException("Replacing a MethodImpl lost a different slot with the same closed signature");
+
+        var methods = typeof(ReferencedPair<,>).GetMethods().ToDictionary(
+            method => method.GetParameters()[0].ParameterType.GenericParameterPosition);
+        var external = new TypeNode.Fqn(typeof(ReferencedPair<,>).FullName, [text, text]) {
+            Assembly = typeof(ReferencedPair<,>).Assembly.GetName().Name,
+        };
+        BirMethodImpl ReferencedRow(int position) => new() {
+            Owner = external, Member = "Read", Arity = 0, Params = new TypeNode[] { text }, Ret = text,
+            SelectedReferenceMethod = methods[position],
+        };
+        var referencedFirst = ReferencedRow(0);
+        var referencedSecond = ReferencedRow(1);
+        bridge.ClrInterfaceImpls = new[] { referencedSecond, referencedFirst };
+        derived.Methods = new[] { bridge };
+        entries.RetireSlotForwarder(derived, external,
+            new ReferencedDeclarationSlot(external.Name, "Read", 0, [firstParameter], text, true, false), "external-read-first",
+            selectedReference: methods[0]);
+        if (!ReferenceEquals(derived.Methods.Value.SingleOrDefault(), bridge)
+            || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { referencedSecond }))
+            throw new InvalidOperationException("Replacing a selected external MethodImpl removed its same-signature sibling");
     }
 }
