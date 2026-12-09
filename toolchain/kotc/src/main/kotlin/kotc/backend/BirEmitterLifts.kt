@@ -1086,10 +1086,12 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 			val targetOwner = target.parent as IrClass
 			val receiverType = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
-			val selectedOwner = if (projectedMethodKey != null) externalMemberDeclarationOwner(target, receiverType)
-			else (kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
+			val recordedOwner = kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
 				sourcePathOf(node), node.endOffset, fn.name.asString(),
-			) ?: correspondingSupertypeInstantiation(receiverType, targetOwner, allowCapturedArguments = true))
+			)
+			val selectedOwner = if (projectedMethodKey != null)
+				externalMemberDeclarationOwner(target, recordedOwner ?: receiverType)
+			else (recordedOwner ?: correspondingSupertypeInstantiation(receiverType, targetOwner, allowCapturedArguments = true))
 				?.let { birType(it) } ?: error("No selected reference owner for ${target.name} on $receiverType")
 			val parameters = listOf(BirParameter("__self", selfT)) +
 				regs.zip(liftedFuncType.params.drop(1)).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
@@ -1611,6 +1613,9 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		BirFieldDeclaration("__recv", birType(it.type), sourceFieldId = allocateSourceStorageId())
 	}
 	val propertyStorageId = sourceFieldId(prop.backingField)
+	val recordedOwner = if (unbound && declClass != null) kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
+		sourcePathOf(node), node.endOffset, name,
+	) else null
 	fun recvExprIn(): BirExpression = when {
 		receiverStorage != null -> BirFieldGet(captureOwner, BirThis(), receiverStorage.name,
 			sourceFieldId = receiverStorage.sourceFieldId)
@@ -1630,9 +1635,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		bound && semanticCompanionType != null -> semanticCompanionType
 		bound && companionCaptureClass != null -> ownerSpec(companionCaptureClass, boundRecv!!.type)
 		bound && declClass != null -> ownerSpec(declClass, boundRecv!!.type)
-		unbound && declClass != null -> kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
-			sourcePathOf(node), node.endOffset, name,
-		)?.let(::birType) ?: recvTypeNode ?: OBJ
+		unbound && declClass != null -> recordedOwner?.let(::birType) ?: recvTypeNode ?: OBJ
 		else -> OBJ
 	}
 	// A top-level EXTENSION property: its getter/setter is a static `<name>` accessor (a `prop:get`/`prop:set` marker
@@ -1687,7 +1690,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		} ?: fn
 		val key = nativeDeclarationKey(declaration, "methodKey")
 		val selectedOwner = if (key != null) {
-			val receiverType = boundRecv?.type ?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+			// A lookup-only frontend relation is not a declared supertype.
+			// Its selected application is retained separately from the callable's receiver type.
+			val receiverType = recordedOwner ?: boundRecv?.type
+				?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
 				?: error("Selected external property reference has no receiver type")
 			externalMemberDeclarationOwner(declaration, receiverType)
 		} else memberOwner

@@ -41,6 +41,11 @@ native = [node for node in nodes(methods["sourceArrayNativeLength"]["body"])
           if node.get("k") == "callInstance" and node.get("method") == "Length"]
 assert len(native) == 1 and native[0]["ownerType"] == native_array, native
 assert native[0]["recv"]["type"] == native_array, native
+key = native[0]["nativeMethodKey"]
+lifted = [node for node in nodes(probe["types"])
+          if node.get("k") == "callInstance" and node.get("method") == "Length"
+          and node.get("recv", {}).get("name") == "receiver"]
+assert lifted and all(node["ownerType"] == native_array and node["nativeMethodKey"] == key for node in lifted), lifted
 bound = [node for node in nodes(methods["sourceArrayBound"]["body"]) if node.get("method") == "boundedArray"]
 assert len(bound) == 1 and bound[0]["typeArgs"] == [fqn("kotlin.CharArray")], bound
 assert bound[0]["memberMethodTypeParams"][0]["constraints"] == [native_array], bound
