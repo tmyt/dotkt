@@ -1,12 +1,12 @@
 # Source from the prepared dll2klib e2e harness.
 verify_scoped_return_carrier() (
-    local out="$1" classpath="$2" dll2klib="$3"
-    local fixture="$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier"
+    local out="$1" classpath="$2" dll2klib="$3" inspector="$4"
+    local fixture="${BASH_SOURCE[0]%/*}"
     local frameworks producer refs
     frameworks="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
     producer="$out/ScopedReturnProducer.dll"
     mkdir -p "$out"
-    DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" -no-stdlib \
+    DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
     dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnProducer --compile-refs "$frameworks" --runtime-refs "$STDLIB_RT_DLL" \
@@ -14,6 +14,8 @@ verify_scoped_return_carrier() (
 
     printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$producer" > "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
+    dotnet "$inspector" --klib-class-supertypes "$out/klib/ScopedReturnProducer.klib" \
+        scoped.returncarrier.NullableList kotlin.collections.List
     # Kotlin sees both classifier declarations before it selects either label.
     DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$classpath$KLIB_CP_SEP$out/klib/ScopedReturnProducer.klib" -d "$out/consumer-bir"
@@ -37,7 +39,10 @@ verify_scoped_return_carrier() (
             and .[0].ret.assembly == "ScopedReturnProducer")
         and ([.[] | .. | objects | select(.memberRef.name? == "read") | .memberRef]
             | length == 2 and all(.[]; .assembly == "ScopedReturnProducer"
-            and .declaringType.name == "scoped.returncarrier.Container+Entry$star"))' \
+            and .declaringType.name == "scoped.returncarrier.Container+Entry$star"))
+        and ([.[] | .. | objects | select(.memberRef.name? == "companionLabel") | .memberRef]
+            | length == 1 and .[0].assembly == "ScopedReturnProducer"
+            and .[0].declaringType.name == "scoped.returncarrier.Container+$Companion")' \
         "$out/consumer-cir/"*.cir.json >/dev/null \
         || die "an imported getter lost its selected return carrier"
 

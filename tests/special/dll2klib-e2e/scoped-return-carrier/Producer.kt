@@ -16,6 +16,10 @@ class Provider(private val stored: Token<*>) {
 fun token(): Token<*> = Expected
 
 class Container {
+    companion object {
+        fun companionLabel(): String = "producer companion"
+    }
+
     class Entry<T>(private val data: T) {
         fun read(): T = data
     }
@@ -29,3 +33,7 @@ open class Parent<T>(val item: T)
 class Derived : Parent<Container.Entry<String?>>(Container.Entry("inherited"))
 
 fun derived() = Derived()
+
+fun companionSlot() = Parent(Container.Companion)
+
+interface NullableList : List<Int?>

@@ -1,5 +1,7 @@
 package scoped.returncarrier
 
+import producerText
+
 interface Token<T : Element> {
     fun label(): String
 }
@@ -9,12 +11,16 @@ private object Local : Token<Item> {
 }
 
 class Container {
+    companion object {
+        fun companionLabel(): String = "local companion"
+    }
+
     class Entry<T>(private val data: T) {
         fun read(): T = data
     }
 }
 
-fun main() {
+suspend fun main() {
     val local: Token<*> = Local
     check(local.label() == "local")
     val selected = token()
@@ -25,4 +31,7 @@ fun main() {
     check(entries[0].read() == "producer")
     check(readEntries(entries) == "producer")
     check(derived().item.read() == "inherited")
+    check(Container.companionLabel() == "local companion")
+    check(companionSlot().item.companionLabel() == "producer companion")
+    check(producerText().number == 37)
 }

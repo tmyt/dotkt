@@ -157,21 +157,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
 
-    internal TypeNode DeclarationSourceReturn(string id)
-    {
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)
-            || binding.DeclaringReference is not { } producer
-            || (binding.DeclarationSemanticReturn ?? binding.KotlinReturnType) is not { } source)
-            return null;
-        // An unqualified constructed classifier in an authored signature
-        // is relative to the signature's producer, not the consumer's source
-        // module. Keep explicit Kotlin and CLR references as written.
-        var authority = ManagedReferenceCatalog.PhysicalAssemblyName(producer.AssemblyName);
-        return SourceDeclarationSignature.RewriteType(source, classifier =>
-            classifier is { DeclarationAssembly: null, Args.Length: > 0 }
-                ? classifier with { KotlinAssembly = authority }
-                : classifier);
-    }
+    internal TypeNode DeclarationSourceReturn(string id) =>
+        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference != null
+            ? binding.DeclarationSemanticReturn ?? binding.KotlinReturnType : null;
 
     internal TypeNode[] DeclarationOverrideParameters(string id)
     {
