@@ -111,9 +111,9 @@ static partial class GenericArrayStorageLowering
                 return NeedsStorage(nested) ? ErasedComponent(new TypeNode.Fqn("System.Array"), actualType, native) : native;
             }
             if (expected is TypeNode.Fqn { Name: "kotlin.Any" or "System.Object" or "object", Args: null }) return Boolean(true);
-            var declaration = new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt"),
-                Method = "arrayBoundComponent", Sig = new[] { (TypeNode)typeType }, Ret = typeType,
-                Args = new[] { CopyGenerated(actualType) } };
+            const string runtime = "DotKt.Runtime.CompilerServices.ReflectionRuntimeKt";
+            var declaration = LocalRuntimeStaticCalls.Call(runtime, "arrayBoundComponent", typeType,
+                [typeType], !refs.OwnsStdlibRuntimeDeclaration(runtime), CopyGenerated(actualType));
             if (componentPredicate(expected, declaration) is { } semantic)
                 return ErasedComponent(projectBound(expected), actualType, semantic);
             if (expected is TypeNode.Fqn { Args: { Length: > 0 } } generic

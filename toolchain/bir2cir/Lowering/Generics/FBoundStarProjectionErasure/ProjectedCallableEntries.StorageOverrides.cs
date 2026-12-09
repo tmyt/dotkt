@@ -121,8 +121,11 @@ sealed partial class ProjectedCallableEntries
                     var facade = NewSlotForwarder(storage, body, descriptor, rows, isInterface: true);
                     var companion = Descriptor(slotId, true, projectedSlot, f);
                     var callee = new BirFunctionDeclaration { Name = projectedSlot.Name, Ret = companion.Ret,
-                        Params = companion.Params.Value.Select(t => new BirParameter { Type = t }).ToArray() };
+                        Params = companion.Params.Value.Select(t => new BirParameter { Type = t }).ToArray(),
+                        LocalMethodDefinition = companion.LocalMethodDefinition };
                     var selected = localSlots.ContainsKey(slotId) ? null : references.SelectedPhysicalMethod(EntryId(slotId));
+                    if (selected == null && callee.LocalMethodDefinition == null)
+                        throw new InvalidOperationException("Selected storage interface has no projected MethodDef");
                     var member = selected == null ? null : BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(
                         null, references, selected, "method", selected.DeclaringType, f.Args));
                     facade.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(f, new BirThis(),

@@ -1097,6 +1097,7 @@ internal static class BirGraphDom
                 case "_capturedGenericTarget": break;
                 case "reflectedArguments": break;
                 case "projectedAddressOperands": break;
+                case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "memberRef": break;
@@ -1160,6 +1161,7 @@ internal static class BirGraphDom
             _capturedGenericTarget = Field<string>(fields, "_capturedGenericTarget", value => value!.GetValue<string>()),
             ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             ProjectedAddressOperands = Field<int[]>(fields, "projectedAddressOperands", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
@@ -1231,6 +1233,7 @@ internal static class BirGraphDom
                 case "_capturedGenericTarget": break;
                 case "reflectedArguments": break;
                 case "projectedAddressOperands": break;
+                case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "memberRef": break;
@@ -1297,6 +1300,7 @@ internal static class BirGraphDom
             _capturedGenericTarget = Field<string>(fields, "_capturedGenericTarget", value => value!.GetValue<string>()),
             ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             ProjectedAddressOperands = Field<int[]>(fields, "projectedAddressOperands", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
@@ -3121,7 +3125,6 @@ internal static class BirGraphDom
                 case "synthClass": break;
                 case "dotktDelegateSlot": break;
                 case "delegateCtorRef": break;
-                case "calleeParams": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirNewClosure at {source.GetPath()}");
             }
         return new BirNewClosure
@@ -3134,7 +3137,6 @@ internal static class BirGraphDom
             SynthClass = Field<BirClosureDefinition>(fields, "synthClass", value => ReadBirClosureDefinition(value!)),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
-            CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
         };
     }
 
@@ -3158,6 +3160,7 @@ internal static class BirGraphDom
                 case "_resolvedMethodTypeParams": break;
                 case "delegateCtorRef": break;
                 case "memberRef": break;
+                case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "resolvedMemberParams": break;
@@ -3179,6 +3182,7 @@ internal static class BirGraphDom
             _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -3567,6 +3571,7 @@ internal static class BirGraphDom
                 case "dotktDelegateSlot": break;
                 case "_resolvedMethodTypeParams": break;
                 case "delegateCtorRef": break;
+                case "localMethodDefinitionSlot": break;
                 case "memberRef": break;
                 case "calleeRet": break;
                 case "sig": break;
@@ -3602,6 +3607,7 @@ internal static class BirGraphDom
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
             _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -4795,9 +4801,9 @@ internal static class BirGraphDom
                 case "var": break;
                 case "range": break;
                 case "accessOwner": break;
-                case "firstM": break;
-                case "lastM": break;
-                case "stepM": break;
+                case "firstSlot": break;
+                case "lastSlot": break;
+                case "stepSlot": break;
                 case "body": break;
                 case "loopId": break;
                 case "label": break;
@@ -4809,9 +4815,9 @@ internal static class BirGraphDom
             Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
             Range = Field<IBirExpression>(fields, "range", value => ReadBirExpression(value!)),
             AccessOwner = Field<TypeNode>(fields, "accessOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            FirstM = Field<string>(fields, "firstM", value => value!.GetValue<string>()),
-            LastM = Field<string>(fields, "lastM", value => value!.GetValue<string>()),
-            StepM = Field<string>(fields, "stepM", value => value!.GetValue<string>()),
+            FirstSlot = Field<int>(fields, "firstSlot", value => value!.GetValue<int>()),
+            LastSlot = Field<int>(fields, "lastSlot", value => value!.GetValue<int>()),
+            StepSlot = Field<int>(fields, "stepSlot", value => value!.GetValue<int>()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
@@ -4949,6 +4955,7 @@ internal static class BirGraphDom
                 case "method": break;
                 case "iface": break;
                 case "recvType": break;
+                case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "sig": break;
@@ -4995,6 +5002,7 @@ internal static class BirGraphDom
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Iface = Field<TypeNode>(fields, "iface", value => TypeNode.Read(value) ?? throw new FormatException()),
             RecvType = Field<TypeNode>(fields, "recvType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),

@@ -55,17 +55,27 @@ static partial class BottomCollectionNativeViews
 
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var nextStorage = 7;
-        var definitions = SynthDefsFile(refs, release: true, sourceViewSlot: 4, allocateFieldSlot: () => nextStorage++);
+        const int sourceSlot = 31;
+        var synthesized = SynthDefsFile(refs, release: true, firstMethodSlot: sourceSlot, allocateFieldSlot: () => nextStorage++);
+        var definitions = synthesized.File;
         var fieldSlots = definitions.Types.SelectMany(type => type.Fields.OrEmpty()).Select(field => field.LocalFieldDefinitionSlot.Value);
         Require(fieldSlots.Order().SequenceEqual(System.Linq.Enumerable.Range(7, nextStorage - 7)),
             "physical native views did not allocate disjoint local FieldDefs");
-        var capability = definitions.Types.Single(type => type.Name == Capability).Methods.Value.Single();
+        var source = definitions.Types.Single(type => type.Name == Capability).Methods.Value.Single();
         var implementations = definitions.Types.SelectMany(type => type.Methods.OrEmpty())
             .SelectMany(method => method.ClrInterfaceImpls.OrEmpty())
             .Where(slot => slot.Owner == Face(Capability)).ToArray();
         Require(implementations.Length > 0 && implementations.All(slot =>
-            slot.LocalMethodDefinitionSlot == capability.LocalMethodDefinitionSlot), "source views lost their selected capability MethodDef");
+            slot.LocalMethodDefinitionSlot == source.LocalMethodDefinitionSlot), "source views lost their selected capability MethodDef");
         var exports = definitions.Types.Single(type => type.Name == Runtime).Methods.Value;
+        Require(exports.Select(method => method.LocalMethodDefinitionSlot.Value)
+            .SequenceEqual(System.Linq.Enumerable.Range(sourceSlot + 1, exports.Length))
+            && synthesized.NextMethodSlot == sourceSlot + exports.Length + 1,
+            "native view exports did not reserve distinct module MethodDef slots");
+        var sourceCall = (CirCallInstance)((CirReturn)((CirIf)exports.Single(method => method.Name == "Source")
+            .Body.Value[0]).Branches[0].Body[0]).Value.Value;
+        Require(source.LocalMethodDefinitionSlot.Value == sourceSlot && sourceCall.LocalMethodDefinitionSlot.Value == sourceSlot
+            && !sourceCall.MemberRef.IsPresent, "the source view probe lost its selected local interface method");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var method in exports)
         {

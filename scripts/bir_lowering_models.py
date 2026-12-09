@@ -960,7 +960,7 @@ def outputs(root, definitions):
     source_call = shapes["birCallInstance"]["properties"]
     target_call = shapes["birCallStatic"]["properties"]
     consumed = {"k", "recv", "ownerType", "virtual", "super", "memberRef", "memberOwnerTypeParams",
-                "memberVisibility", "shapeTypes", "declarationId",
+                "memberVisibility", "shapeTypes", "declarationId", "localMethodDefinitionSlot",
                 # These selected-instance declaration/dispatch facts have no
                 # static-call field. The producer authors the new target; they
                 # must not survive this structural move as facts about it.

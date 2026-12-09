@@ -84,14 +84,15 @@ static partial class SuspendColdLowering
             output.Add(BrIf(new BirPropertyGet { Type = awaiterType, Name = "IsCompleted", Static = false,
                 Recv = FieldOf(awaiterField, awaiterType), Ret = BoolTn }, true, after));
             output.Add(SetField(StateLabelField, IntConst(state)));
-            var callbackName = "$awaitOnDone$" + state;
-            _awaitResumeMethods.Add(AwaitResumeMethod(callbackName));
+            var callback = AwaitResumeMethod("$awaitOnDone$" + state);
+            _awaitResumeMethods.Add(callback);
             output.Add(new BirExpressionStatement { Expr = new BirNativeInstance {
                 Type = awaiterType, Method = "OnCompleted", Recv = FieldOf(awaiterField, awaiterType),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn(ActionFqn) }, Ret = VoidTn,
                 Args = new IBirExpression[] { new BirNewBoundDelegate {
                     FuncType = new TypeNode.Fn(false, VoidTn, Array.Empty<TypeNode>()),
-                    OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callbackName, Virtual = false, Recv = new BirThis(),
+                    OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
+                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callback),
                 } },
             } });
             if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));

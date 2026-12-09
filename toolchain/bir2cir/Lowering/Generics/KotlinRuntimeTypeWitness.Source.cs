@@ -31,9 +31,8 @@ static partial class KotlinRuntimeTypeWitness
             // An opaque foreign construction uses its open definition, not
             // Object or G<Object>. Raw membership owns that token's view test.
             var test = Choose(NativeCall("System.Type", "get_IsGenericTypeDefinition", classifier, "System.Boolean", []),
-                new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"), Method = "starProjectionHasView",
-                    Sig = new TypeNode[] { typeType, typeType }, Ret = Boolean, Args = new IBirExpression[] {
-                        NativeCall("System.Object", "GetType", Local(), "System.Type", []), CopyExpression(classifier) } },
+                ForeignStarProjectionBinding.SourceCall("starProjectionHasView", [typeType, typeType], Boolean,
+                    NativeCall("System.Object", "GetType", Local(), "System.Type", []), CopyExpression(classifier)),
                 NativeCall("System.Type", "IsInstanceOfType", classifier, "System.Boolean", new[] { "System.Object" }, Local()), Boolean);
             var matches = Choose(KotlinTypeWitness.BinaryValue("===", Local(), NullValue()), BoolValue(true),
                 Choose(KotlinTypeWitness.BinaryValue("!=", KotlinTypeWitness.BinaryValue("&", CopyExpression(flags), KotlinTypeWitness.ConstantValue(-2)),

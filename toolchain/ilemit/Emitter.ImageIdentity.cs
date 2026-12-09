@@ -39,7 +39,7 @@ sealed partial class Emitter
         return BlobContentId.FromHash(hash.GetHashAndReset());
     }
 
-    static BlobContentId DeterministicPeId(IEnumerable<Blob> content)
+    static BlobContentId DeterministicPeId(IEnumerable<Blob> content, Action<byte[]> finalizeSignatures)
     {
         var parts = content.ToArray();
         var bytes = new byte[parts.Sum(part => part.Length)];
@@ -50,6 +50,7 @@ sealed partial class Emitter
             data.AsSpan().CopyTo(bytes.AsSpan(offset));
             offset += data.Count;
         }
+        finalizeSignatures?.Invoke(bytes);
         // PersistedAssemblyBuilder supplies a random MVID and no public setter. Exclude that slot
         // from the hash, then fix it to the resulting content GUID after PEBuilder has serialized.
         bytes.AsSpan(ModuleVersionIdOffset(bytes), 16).Clear();

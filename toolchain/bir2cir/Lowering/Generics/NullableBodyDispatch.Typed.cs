@@ -101,12 +101,11 @@ static partial class NullableBodyDispatch
                 IBirExpression box = role == NullableRepresentationFrame.Role.Nullable ? new BirPropertyGet {
                     Type = new TypeNode.Fqn("System.Type"), Name = "IsValueType", Static = false, Ret = new TypeNode.Fqn("kotlin.Boolean"),
                     Recv = token,
-                } : new BirCallStatic {
-                    Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.EnumRuntimeKt"), Method = "kotlinNeedsErasedListElement",
-                    Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), boolean }, Ret = boolean,
-                    Args = new IBirExpression[] { token, new BirConstant { Type = boolean,
-                        Value = new BirLiteral.BooleanLiteral(role == NullableRepresentationFrame.Role.NullableElement) } },
-                };
+                } : LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
+                    new TypeNode.Fn(false, boolean, [new TypeNode.Fqn("kotlin.Any"), boolean]),
+                    new TypeNode.Fqn("System.Boolean"), [new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.Boolean")],
+                    token, new BirConstant { Type = boolean,
+                        Value = new BirLiteral.BooleanLiteral(role == NullableRepresentationFrame.Role.NullableElement) });
                 current.Body = new IBirStatement[] { new BirReturn { Value = new BirConditional {
                     Type = current.Ret, Cond = OptionalField<IBirExpression>.Of(box),
                     Then = Call(new TypeNode.Fqn("object")), Else = Call(ordinary),

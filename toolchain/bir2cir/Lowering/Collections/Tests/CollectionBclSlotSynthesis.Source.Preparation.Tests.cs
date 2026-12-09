@@ -23,7 +23,12 @@ static partial class CollectionBclSlotSynthesis
         // A later file owns the base. Source closure must still substitute its
         // full captured+own frame rather than only the current own parameters.
         var first = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { child } };
-        var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { baseType } };
+        var slot = new BirFunctionDeclaration { Name = "dotktContains", DeclarationSourceName = "dotktContains",
+            Params = new[] { new BirParameter { Name = "element", Type = new TypeNode.Fqn("System.Object") } },
+            Ret = new TypeNode.Fqn("System.Boolean") };
+        var slots = new BirInterfaceDefinition { Kind = "interface", Name = KotlinCollectionSlotSynthesis.CollectionDefaultSlots,
+            Methods = new[] { slot } };
+        var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { baseType, slots } };
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         RecordContracts(new[] { first, second }, refs);
         var baseContract = baseType.DotktKotlinMutableCollectionContract.Value;
@@ -51,7 +56,7 @@ static partial class CollectionBclSlotSynthesis
         BirTypeLowering.Apply(first, physicalContext);
         BirTypeLowering.Apply(second, physicalContext);
         var publications = 0;
-        ApplyAll(new[] { first, second }, refs, type => BirTypeLowering.LowerPhysicalType(type,
+        ApplyAll(new[] { first, second }, refs, true, type => BirTypeLowering.LowerPhysicalType(type,
             new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, localTypes: localNames, includeFrames: false),
             typeArg: true), (file, owner, appended) => {
                 Check(ReferenceEquals(file, second) && ReferenceEquals(owner, baseType)

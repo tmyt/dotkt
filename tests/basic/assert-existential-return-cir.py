@@ -176,16 +176,17 @@ carrier = {"t": "fqn", "name": "RuntimeTypesExistentialFusibleFlow$star"}
 constructions = [
     node
     for node in objects(reference_methods[0].get("body", []))
-    if node.get("k") == "newClosure"
-    and len(node.get("captures", [])) == 1
-    and node["captures"][0].get("type") == carrier
+    if node.get("k") == "newBoundDelegate" and node.get("recv", {}).get("k") == "new"
+    and "localMethodDefinitionSlot" in node and node["recv"].get("type") == node.get("calleeOwner")
+    and len(node["recv"].get("args", [])) == 1
+    and node["recv"]["args"][0].get("type") == carrier
 ]
 if len(constructions) != 1:
     raise SystemExit(
         f"found {len(constructions)} existential callable-reference closures, expected 1"
     )
 
-closure_name = constructions[0].get("closureType", {}).get("name")
+closure_name = constructions[0]["calleeOwner"]["name"]
 closures = [
     candidate
     for candidate in root.get("types", [])
@@ -209,7 +210,8 @@ if (
         f"callable-reference capture, constructor, and field do not share the carrier: {closure!r}"
     )
 
-invokes = [method for method in closure.get("methods", []) if method.get("name") == "invoke"]
+invokes = [method for method in closure.get("methods", [])
+           if method.get("localMethodDefinitionSlot") == constructions[0]["localMethodDefinitionSlot"]]
 if len(invokes) != 1:
     raise SystemExit(f"found {len(invokes)} invoke methods on {closure_name}, expected 1")
 

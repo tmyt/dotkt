@@ -8,12 +8,15 @@ static class KotlinEqualityLowering
 {
     const string Owner = "DotKt.Runtime.CompilerServices.KotlinEqualityKt";
     static string EqualsMethod(bool nullSafe) => nullSafe ? "kotlinEquals" : "kotlinInstanceEquals";
-    static TypeNode AnyNullableType() => new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+    static readonly TypeNode Object = new TypeNode.Fqn("System.Object");
+    static readonly TypeNode Bool = new TypeNode.Fqn("System.Boolean");
+    static readonly TypeNode Int = new TypeNode.Fqn("System.Int32");
+    static readonly TypeNode.Fqn Any = new("kotlin.Any");
+    static readonly TypeNode.Fn EqualityReference = new(false, new TypeNode.Fqn("kotlin.Boolean"), [Any, Any]);
+    static readonly TypeNode.Fn HashReference = new(false, new TypeNode.Fqn("kotlin.Int"), [Any]);
 
-    internal static BirCallStatic Call(IBirExpression left, IBirExpression right, bool nullSafe) => new() {
-        Owner = new TypeNode.Fqn(Owner), Method = EqualsMethod(nullSafe),
-        Sig = new[] { AnyNullableType(), AnyNullableType() }, Args = new[] { left, right },
-    };
+    internal static BirCallStatic Call(IBirExpression left, IBirExpression right, bool nullSafe) =>
+        LocalRuntimeStaticCalls.KotlinCall(Owner, EqualsMethod(nullSafe), EqualityReference, Bool, [Object, Object], left, right);
 
     internal static bool IsNull(IBirExpression value) => value is BirConstant constant
         && (!constant.Value.HasValue || constant.Value.Value is BirLiteral.NullLiteral);
@@ -49,10 +52,9 @@ static class KotlinEqualityLowering
         if (node is BirObjectMethod objectMethod) objectMethod.AnySlot = default;
         else ((BirCallInstance)node).AnySlot = default;
         if (selection.Helper == null) return node;
-        return selection.Helper == "kotlinInstanceHashCode" ? new BirCallStatic {
-            Owner = new TypeNode.Fqn(Owner), Method = selection.Helper,
-            Sig = new[] { AnyNullableType() }, Args = new[] { receiver },
-        } : Call(receiver, argument, nullSafe: false);
+        return selection.Helper == "kotlinInstanceHashCode"
+            ? LocalRuntimeStaticCalls.KotlinCall(Owner, selection.Helper, HashReference, Int, [Object], receiver)
+            : Call(receiver, argument, nullSafe: false);
     }
 
 }

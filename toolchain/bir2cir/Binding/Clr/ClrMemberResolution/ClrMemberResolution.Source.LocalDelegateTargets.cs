@@ -13,7 +13,7 @@ static partial class ClrMemberResolution
 
     static LocalDelegateSelection[] SelectLocalDelegateTargets(IReadOnlyList<LocalDelegateCandidate> candidates,
         string name, string identity, TypeNode[] wanted, TypeNode[] ownerArguments, TypeNode[] methodArguments,
-        bool functionSignature, bool closure)
+        bool functionSignature)
     {
         var matches = new List<LocalDelegateSelection>();
         foreach (var candidate in candidates)
@@ -22,9 +22,8 @@ static partial class ClrMemberResolution
                 || candidate.Arity != methodArguments.Length || candidate.Parameters == null
                 || candidate.Parameters.Length != wanted.Length || candidate.Parameters.Any(type => type == null)) continue;
             var selection = functionSignature ? candidate.FunctionParameters : candidate.Parameters;
-            // An exact identity (or the physical closure's unique invoke) is
-            // already selected. Its current physical signature may have moved.
-            if (identity != null || closure || LocalDelegateKeys(selection).SequenceEqual(LocalDelegateKeys(wanted))
+            // A selected declaration may have a different signature at this clock.
+            if (identity != null || LocalDelegateKeys(selection).SequenceEqual(LocalDelegateKeys(wanted))
                 || LocalDelegateKeys(selection.Select(type => CloseDelegateArgumentSlot(type, ownerArguments, methodArguments)))
                     .SequenceEqual(LocalDelegateKeys(wanted)))
                 matches.Add(new(candidate.Index, candidate.Parameters));
@@ -78,7 +77,7 @@ static partial class ClrMemberResolution
             var candidates = SourceLocalDelegateCandidates(methods);
             var ownerArguments = owner.Args ?? Array.Empty<TypeNode>();
             var matches = SelectLocalDelegateTargets(candidates, view.Name, node.DeclarationIdentityFact.OrDefault(),
-                view.Wanted, ownerArguments, view.MethodArguments, view.FunctionSignature, closure: false);
+                view.Wanted, ownerArguments, view.MethodArguments, view.FunctionSignature);
             if (matches.Length != 1 && node is BirNewDelegate or BirNewBoundDelegate)
                 throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{view.Name}' resolves to {matches.Length} exact local methods");
             if (matches.Length != 1) return;

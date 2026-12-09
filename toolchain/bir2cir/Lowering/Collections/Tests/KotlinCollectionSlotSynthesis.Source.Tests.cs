@@ -63,6 +63,7 @@ static partial class KotlinCollectionSlotSynthesis
             && target.Args.Value.Single() is BirCast { Type.Value: TypeNode.Fqn { Name: "System.Int32" }, E.Value: BirLocal { Name.Value: "p0" } },
             "query compatibility must precede the typed argument cast and return the declared miss value");
         Require(target.Method.Value == "physicalContains" && target.DeclarationId.Value == contains.DeclarationId.Value
+            && target.LocalMethodDefinition != null && ReferenceEquals(target.LocalMethodDefinition, contains.LocalMethodDefinition)
             && target.OwnerType.Value is TypeNode.Fqn { Name: "Queries", Args: [TypeNode.Tv { I: 0 }, TypeNode.Tv { I: 1 }] }
             && target.Virtual.Value && target.ClrOwnerResolved.Value && target.Sig.Value.Single() == integer
             && queryBridge.PhysicalSlotBridge.Value && queryBridge.Params.Value.Single().Type.Value == any
@@ -116,9 +117,10 @@ static partial class KotlinCollectionSlotSynthesis
 
         var sourceSize = Method(List, "size", "allocatedSize", "getter", integer);
         sourceSize.PropertyName = "size"; sourceSize.PropertyAccessor = "get";
-        sourceSize.Abstract = true;
+        sourceSize.Abstract = true; sourceSize.FakeOverride = true;
         sourceSize.Body = default;
         var sourceIterator = Method(List, "iterator", "allocatedIterator", "method", T("kotlin.collections.Iterator"));
+        sourceIterator.Abstract = true; sourceIterator.FakeOverride = true; sourceIterator.Body = default;
         var sourceReads = new BirClassDefinition { Name = "SourceReads", Kind = "class", Methods = new[] { sourceSize, sourceIterator } };
         var sameNames = new BirClassDefinition { Name = "UnrelatedReads", Kind = "class", Methods = new[] {
             new BirFunctionDeclaration { Name = "size", Ret = integer },
@@ -131,7 +133,9 @@ static partial class KotlinCollectionSlotSynthesis
         var iteratorCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceIterator"));
         Require(sizeCall.PropertyName.Value == "size" && sizeCall.Prop.Value == "get"
             && sizeCall.DeclarationId.Value == sourceSize.DeclarationId.Value && sizeCall.Virtual.Value
+            && sizeCall.LocalMethodDefinition != null && ReferenceEquals(sizeCall.LocalMethodDefinition, sourceSize.LocalMethodDefinition)
             && iteratorCall.DeclarationId.Value == sourceIterator.DeclarationId.Value
+            && iteratorCall.LocalMethodDefinition != null && ReferenceEquals(iteratorCall.LocalMethodDefinition, sourceIterator.LocalMethodDefinition)
             && iteratorCall.Method.Value == "allocatedIterator" && iteratorCall.Virtual.Value
             && OwnsSourceReadOverride(sourceSize.Overrides.Value[0]) && OwnsSourceReadOverride(sourceIterator.Overrides.Value[0])
             && !OwnsSupplementalOverride(sourceSize.Overrides.Value[0]) && !OwnsSupplementalOverride(sourceIterator.Overrides.Value[0])

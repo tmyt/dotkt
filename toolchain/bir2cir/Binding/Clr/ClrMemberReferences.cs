@@ -70,7 +70,7 @@ static class ClrMemberReferences
     }
 
     internal static MemberRefNode MemberRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, string kind, Type openOwner, TypeNode[] ownerArgs,
-        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null, bool exactSignature = false,
+        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null,
         bool useSelectedDeclaringView = false)
     {
         var selectedView = useSelectedDeclaringView && member.DeclaringType is { IsConstructedGenericType: true } view
@@ -82,10 +82,11 @@ static class ClrMemberReferences
         var twin = references.PhysicalTwinOf(member);
         var shipped = twin ?? member;
         var ctor = member as ConstructorInfo;
-        var method = shipped as MethodInfo ?? member as MethodInfo;
-        if (ctor == null && member as MethodInfo == null)
+        if (ctor == null && member is not MethodInfo)
             throw new InvalidOperationException($"bir2cir: cannot reference '{member}' — neither a method nor a constructor");
-        var exact = references.LinkMethodSignature(shipped, required: exactSignature || twin != null);
+        // Only the selected MethodDef's blob preserves the position and order
+        // of its modifier chain. Reflection's two modifier lists do not.
+        var exact = references.LinkMethodSignature(shipped, required: true);
         var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs,
             ownerArgumentsAreMethodSlots, selectedMetadataEdge, selectedView);
         var node = new MemberRefNode(
@@ -94,11 +95,11 @@ static class ClrMemberReferences
             DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
             Name: ctor != null ? MemberRefNode.CtorName : shipped.Name,
             GenericArity: shipped.IsGenericMethod ? shipped.GetGenericArguments().Length : 0,
-            ReturnType: ctor != null
+            ReturnType: ctor != null || exact.Return is TypeNode.Fqn { Name: "System.Void" }
                 ? MemberRefNode.Void
-                : exact?.Return ?? RefReturnOf(references, localTypes, method, scoped: true),
+                : exact.Return,
             CallingConvention: ConventionOf(shipped),
-            ParameterTypes: exact?.Parameters ?? RefParamsOf(references, localTypes, shipped, scoped: true));
+            ParameterTypes: exact.Parameters);
         ValidateDeclaringArity(shipped, node.DeclaringType);
         node.Validate();
         if (node.ParameterTypes.Any(t => SignatureValueTypes.Of(t) is TypeNode.ByRef))
@@ -302,12 +303,6 @@ static class ClrMemberReferences
     static Type SafeBase(Type t) { try { return t.BaseType; } catch { return null; } }
 
     // ---- signature ----------------------------------------------------------------------------------
-
-    internal static TypeNode[] RefParamsOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, bool scoped = false) =>
-        references.NativeMethodSignature(member)?.Parameters ?? member.GetParameters()
-            .Select(p => Modified(references, localTypes, ClrDeclarationMatching.RefTypeOf(references, localTypes, p.ParameterType, scoped),
-                p.GetRequiredCustomModifiers(), p.GetOptionalCustomModifiers(), scoped))
-            .ToArray();
 
     internal static TypeNode RefReturnOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodInfo method, bool scoped = false)
     {

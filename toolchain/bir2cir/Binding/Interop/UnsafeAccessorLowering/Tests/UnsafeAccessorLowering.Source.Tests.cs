@@ -179,6 +179,8 @@ static partial class UnsafeAccessorLowering
         var baseCall = (BirCallInstance)((BirReturn)forwarder.Body.Value[0]).Value.Value;
         RequireSourceAccess(!replacement.DeclarationId.IsPresent && replacement.Method.Value == forwarder.Name.Value
             && ReferenceEquals(replacement.Recv.Value, receiver) && baseCall.DeclarationId.Value == "base-read" && baseCall.Recv.Value is BirThis
+            && ReferenceEquals(replacement.LocalMethodDefinition, forwarder.LocalMethodDefinition)
+            && baseCall.LocalMethodDefinition != null && !ReferenceEquals(baseCall.LocalMethodDefinition, replacement.LocalMethodDefinition)
             && transitions.Methods.Single() == forwarder, "super forwarder confused physical and selected declaration identity");
         Console.WriteLine("[super forwarder] self-test OK (owning receiver, exact physical call, selected base identity)");
     }

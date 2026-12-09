@@ -81,12 +81,13 @@ static partial class ExactMutableViewDispatch
         internal override IBirExpression NonNull(IBirExpression value) => new BirBinaryOperation { Op = "!=", Lhs = E(value),
             Rhs = E(new BirConstant { Type = new TypeNode.Nullable(Copy(Any)), Value = new BirLiteral.NullLiteral() }) };
         internal override IBirExpression Eligible(IBirExpression receiver, TypeNode.Fqn view, int family)
-            => new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ExactMutableViewCacheKt"),
-                Method = "canUseExactMutableView", TypeArgs = Array.Empty<TypeNode>(),
-                Sig = new[] { Copy(Any), new TypeNode.Nullable(Copy(Any)), new TypeNode.Fqn("kotlin.Int") }, Ret = Copy(Bool),
-                Args = new[] { receiver, new BirClassReference { Type = Copy(view) },
-                    new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(family) } },
-            };
+            => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.ExactMutableViewCacheKt",
+                "canUseExactMutableView", new TypeNode.Fn(false, Bool, [Any, Any, KotlinInt]),
+                new TypeNode.Fqn("System.Boolean"), [Object, Object, new TypeNode.Fqn("System.Int32")],
+                receiver, new BirClassReference { Type = Copy(view) },
+                new BirConstant { Type = KotlinInt, Value = new BirLiteral.IntegerLiteral(family) });
+        static readonly TypeNode KotlinInt = new TypeNode.Fqn("kotlin.Int");
+        static readonly TypeNode Object = new TypeNode.Fqn("System.Object");
         internal override IBirExpression CaptureCondition(IBirExpression condition)
         {
             if (_arguments == null) return condition;

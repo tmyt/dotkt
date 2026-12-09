@@ -108,7 +108,7 @@ sealed partial class ValueRepresentationLowering
                         var localBody = target ?? inheritedLocal;
                         var reference = inheritedReference is { } body && localBody == null
                             ? ClrMemberReferences.MemberRefOf(refs, localTypes, body.Method, MemberRefNode.Kinds.Method,
-                                body.Owner.Definition, body.Owner.Owner.Args, exactSignature: true) : null;
+                                body.Owner.Definition, body.Owner.Owner.Args) : null;
                         var call = new BirCallInstance {
                             OwnerType = target != null ? new TypeNode.Fqn(cls.Name, cls.Arity == 0 ? null
                                 : Enumerable.Range(0, cls.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())

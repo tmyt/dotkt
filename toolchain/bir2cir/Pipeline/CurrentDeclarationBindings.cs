@@ -126,6 +126,27 @@ sealed class CurrentDeclarationBindings
         return retiredMethods.ContainsKey(method);
     }
 
+    // Late stdlib adapters already selected a declaration in the reference
+    // twin. Link it to the allocated occurrence in the runtime build by
+    // that identity. Application namesakes cannot become local targets.
+    internal void LinkAuthoredStdlibCalls(BirGraphValue generated, Func<string, bool> ownsStdlib)
+    {
+        generated.Visit(node => {
+            if (node is not BirCallStatic { DeclarationId.HasValue: true, Owner.Value: TypeNode.Fqn owner } call
+                || !ownsStdlib(owner.Name))
+                return;
+            var id = call.DeclarationId.Value;
+            if (SourceLocalDeclarations.GetValueOrDefault((owner.Name, id))?.Source
+                    is not BirFunctionDeclaration selected || IsRetiredSource(selected))
+                throw new InvalidOperationException($"Stdlib helper '{id}' has no current local declaration on '{owner.Name}'");
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
+            call.Method = selected.Name;
+            call.CalleeParams = selected.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
+            call.CalleeRet = selected.Ret;
+            call.DeclarationId = default;
+        });
+    }
+
     internal bool TryGetCapturedSource(BirGraphValue actual, out DeclarationBinding binding)
     {
         if (bound) throw new InvalidOperationException("Source declaration read after its owning frontier");

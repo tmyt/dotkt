@@ -30,7 +30,7 @@ done
 # Every singular lookup, independent of argument syntax, plus enumeration filtered by Name. Do not return to an
 # argument-shape allow-list: literal, variable, conditional, and JsonElement-derived arguments have all escaped one.
 scan_rc=0
-hits="$(grep -nHE '\.(GetMethods?|GetFields?|GetConstructors?)\(|\.Name *(==|!=) *' "${sources[@]}")" || scan_rc=$?
+hits="$(grep -nHE '\.(GetMethods?|GetFields?|GetConstructors?)\(|\.Name *(==|!=) *|\b(LinkLocalMethod|FindMethod|FindDeclaredMethodOnConstructedOwner)\(' "${sources[@]}")" || scan_rc=$?
 if (( scan_rc > 1 )); then
 	echo "EMITTER RESIDUAL: RED — member-lookup source scan failed."
 	exit 1

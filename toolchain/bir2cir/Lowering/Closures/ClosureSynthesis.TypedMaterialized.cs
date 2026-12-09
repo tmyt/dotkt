@@ -51,16 +51,22 @@ static partial class ClosureSynthesis
         Action<BirFunctionDeclaration, NullableRepresentationFrame> projectMethod,
         ICollection<ClosureProvenance> provenance, bool skipAttributes)
     {
-        var pending = new List<BirClassDefinition>();
+        var admitted = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
+        foreach (var type in file.Types.OrEmpty())
+            if (type is BirClassDefinition or BirInterfaceDefinition or BirEnumDefinition && type.Name.HasValue)
+                admitted.TryAdd(type.Name.Value, type);
+        var appended = new List<BirClassDefinition>();
         foreach (var input in inputs) Walk(input.Slot, input.Context);
-        var have = file.Types.OrEmpty().Select(type => type switch {
-            BirClassDefinition value => value.Name.OrDefault(),
-            BirInterfaceDefinition value => value.Name.OrDefault(),
-            BirEnumDefinition value => value.Name.OrDefault(), _ => null,
-        }).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        var appended = pending.Where(type => !type.Name.HasValue || have.Add(type.Name.Value)).ToArray();
-        if (appended.Length != 0) file.Types = file.Types.OrEmpty().Concat(appended).ToArray();
+        if (appended.Count != 0) file.Types = file.Types.OrEmpty().Concat(appended).ToArray();
         return appended;
+
+        BirGraphValue Admit(BirClassDefinition type)
+        {
+            if (type.Name.HasValue && !admitted.TryAdd(type.Name.Value, type))
+                return (BirGraphValue)admitted[type.Name.Value];
+            appended.Add(type);
+            return type;
+        }
 
         void Children(BirGraphValue node, CaptureContext context)
             => node.VisitChildSlots(slot => { if (!skipAttributes || slot.Value is not BirAttribute) Walk(slot, context); });
@@ -109,7 +115,10 @@ static partial class ClosureSynthesis
                 if (!closure.HasDeclaredDelegateSlot && closure.FuncType.OrDefault() is TypeNode.Fn { Suspend: false, Clr: null })
                     foreach (var method in declaration.Methods.OrEmpty())
                         projectMethod?.Invoke(method, declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame);
-                pending.Add(declaration);
+                // Bind before an outer closure can clone this body. Repeated
+                // occurrences keep the admitted TypeDef's invoke, not a discarded copy.
+                closure.LocalMethodDefinition = Admit(declaration).ClosureInvokeDefinition
+                    ?? throw new InvalidOperationException($"Closure '{declaration.Name.OrDefault()}' has no admitted invoke declaration");
                 closure.SynthClass = default;
                 return;
             }
@@ -127,7 +136,7 @@ static partial class ClosureSynthesis
                     declaration.Fields.OrEmpty().Select(field => ((BirGraphValue)field, field)));
                 var ownerFrame = declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame;
                 foreach (var method in declaration.Methods.OrEmpty()) projectMethod?.Invoke(method, ownerFrame);
-                pending.Add(declaration);
+                Admit(declaration);
                 sam.SynthClass = default;
                 return;
             }
@@ -212,6 +221,11 @@ static partial class ClosureSynthesis
             Name = field.Name, Type = field.Type, Outer = field.Outer, SuspendFnTypePre = field.SuspendFnTypePre,
             KotlinType = field.KotlinType, NullableGeneric = field.NullableGeneric, NullableFlags = field.NullableFlags,
         }).ToArray();
+        var invoke = new BirFunctionDeclaration {
+            Name = "invoke", Static = false, Override = false, Virtual = false,
+            Params = source.Params.OrEmpty().Select(parameter => ToParameter((BirLambdaParameter)parameter.DeepClone())).ToArray(),
+            Ret = source.Ret, Body = body,
+        };
         var declaration = new BirClassDefinition {
             Name = source.Name, Kind = "class", Generated = true, SemanticOwner = source.SemanticOwner,
             OuterTypeParamCount = source.OuterTypeParamCount, OuterTypeParamOffset = source.OuterTypeParamOffset,
@@ -228,11 +242,8 @@ static partial class ClosureSynthesis
                     Outer = field.Outer.OrDefault() ? OptionalField<bool>.Of(true) : default,
                 }, field)).ToArray(),
             } },
-            Methods = new[] { new BirFunctionDeclaration {
-                Name = "invoke", Static = false, Override = false, Virtual = false,
-                Params = source.Params.OrEmpty().Select(parameter => ToParameter((BirLambdaParameter)parameter.DeepClone())).ToArray(),
-                Ret = source.Ret, Body = body,
-            } },
+            Methods = new[] { invoke },
+            ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
         LocalFieldDefinitions.BindMaterializedStorage(declaration, fields.Zip(storage, (capture, field) => ((BirGraphValue)capture, field)));
         if (source.TypeParams.OrEmpty().Length != 0) declaration.TypeParams = source.TypeParams;

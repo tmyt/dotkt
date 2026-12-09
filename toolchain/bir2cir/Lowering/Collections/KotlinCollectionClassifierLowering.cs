@@ -7,7 +7,7 @@ using static KotlinRuntimeTypeWitness;
 // Apply the declaration-owned nominal guard while the tested Kotlin classifier is still explicit.
 static partial class KotlinCollectionClassifierLowering
 {
-    const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
+    internal const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
     const string Matches = "kotlinCollectionMatches";
     const string CastCandidate = "kotlinCollectionCastCandidate";
 
@@ -20,16 +20,16 @@ static partial class KotlinCollectionClassifierLowering
                 || owner.Name == BottomCollectionNativeViews.Runtime && member.Name.OrDefault() == "Source");
     }
 
-    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, bool externalRuntime)
     {
         var names = ClassifierNames(root);
         var next = 0;
         var mapStorage = refs.KotlinMapStorageDefinitions();
-        RewriteClassifierOperations(root, operation => Rewrite(operation, names, mapStorage, refs, ref next));
+        RewriteClassifierOperations(root, operation => Rewrite(operation, names, mapStorage, refs, externalRuntime, ref next));
     }
 
     static BirGraphValue Rewrite(ClassifierOperation operation, HashSet<string> names, IReadOnlyList<string> mapStorage,
-        ReferenceMetadataIndex refs, ref int next)
+        ReferenceMetadataIndex refs, bool externalRuntime, ref int next)
     {
         if (!operation.Operand.HasValue) return operation.Node;
         var operand = operation.Operand.Value;
@@ -56,36 +56,35 @@ static partial class KotlinCollectionClassifierLowering
         {
             if (opaqueAlias) test.ProjectPhysicalType(OpaqueTestType(test.Type.OrDefault()));
         }
-        var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-        var integer = new TypeNode.Fqn("kotlin.Int");
-        var boolean = new TypeNode.Fqn("kotlin.Boolean");
+        var runtimeType = new TypeNode.Fqn("System.Type");
+        var integer = new TypeNode.Fqn("System.Int32");
+        var boolean = new TypeNode.Fqn("System.Boolean");
+        var obj = new TypeNode.Fqn("System.Object");
         BirClassReference ClassRef(string name) => new() { Type = new TypeNode.Fqn(name) };
-        BirCallStatic Call(string helper, TypeNode result, IBirExpression value) => new() {
-            Owner = new TypeNode.Fqn(RuntimeOwner), Method = helper, Ret = result,
-            Sig = new TypeNode[] { nullableObject, integer }.Concat(Enumerable.Repeat<TypeNode>(runtimeType, 9)).ToArray(),
-            Args = new IBirExpression[] { CopyExpression(value), CopyExpression(witness),
+        BirCallStatic RuntimeCall(string helper, TypeNode result, IBirExpression value, params BirClassReference[] types) =>
+            LocalRuntimeStaticCalls.Call(RuntimeOwner, helper, result,
+                new TypeNode[] { obj, integer }.Concat(Enumerable.Repeat<TypeNode>(runtimeType, types.Length)).ToArray(),
+                externalRuntime, new IBirExpression[] { CopyExpression(value), CopyExpression(witness) }.Concat(types).ToArray());
+        BirCallStatic Call(string helper, TypeNode result, IBirExpression value) =>
+            RuntimeCall(helper, result, value,
                 ClassRef("System.Collections.Generic.IDictionary`2"), ClassRef("System.Collections.Generic.IReadOnlyDictionary`2"),
                 ClassRef("System.Collections.Generic.ISet`1"), ClassRef("System.Collections.Generic.IReadOnlySet`1"),
                 ClassRef("System.Collections.IList"), ClassRef("System.Collections.Generic.IList`1"),
                 ClassRef("System.Collections.Generic.IReadOnlyList`1"), ClassRef("System.Collections.Generic.ICollection`1"),
-                ClassRef("System.Collections.Generic.IReadOnlyCollection`1") },
-        };
-        BirCallStatic StorageCall(string helper, TypeNode result, IBirExpression value, string storage) => new() {
-            Owner = new TypeNode.Fqn(RuntimeOwner), Method = helper, Ret = result,
-            Sig = new TypeNode[] { nullableObject, integer }.Concat(Enumerable.Repeat<TypeNode>(runtimeType, 6)).ToArray(),
-            Args = new IBirExpression[] { CopyExpression(value), CopyExpression(witness), ClassRef(storage),
+                ClassRef("System.Collections.Generic.IReadOnlyCollection`1"));
+        BirCallStatic StorageCall(string helper, TypeNode result, IBirExpression value, string storage) =>
+            RuntimeCall(helper, result, value, ClassRef(storage),
                 ClassRef("System.Collections.IList"), ClassRef("System.Collections.Generic.IList`1"),
                 ClassRef("System.Collections.Generic.IReadOnlyList`1"), ClassRef("System.Collections.Generic.ISet`1"),
-                ClassRef("System.Collections.Generic.IReadOnlySet`1") },
-        };
+                ClassRef("System.Collections.Generic.IReadOnlySet`1"));
         if (operation.IsCast)
         {
             if (operand is BirCallStatic { Method.Value: CastCandidate, Owner.HasValue: true } candidateCall
                 && candidateCall.Owner.Value is TypeNode.Fqn { Name: RuntimeOwner }) return operation.Node;
             var candidate = operand;
             foreach (var storage in mapStorage)
-                candidate = StorageCall("kotlinCollectionStorageCastCandidate", nullableObject, candidate, storage);
-            operation.Operand = OptionalField<IBirExpression>.Of(Call(CastCandidate, nullableObject, candidate));
+                candidate = StorageCall("kotlinCollectionStorageCastCandidate", obj, candidate, storage);
+            operation.Operand = OptionalField<IBirExpression>.Of(Call(CastCandidate, obj, candidate));
             Project(operation);
             return operation.Node;
         }
@@ -122,11 +121,8 @@ static partial class KotlinCollectionClassifierLowering
             // spill. Any witnesses preserve the native view itself; collection
             // witnesses recover its source without first erasing a native result.
             new BirVariable { Name = temp, Type = nullableObject, Init = OptionalField<IBirExpression>.Of(operation.IsTest
-                ? CopyExpression(operand) : new BirCallStatic {
-                    Owner = new TypeNode.Fqn(RuntimeOwner), Method = "kotlinCollectionSourceValue", Ret = nullableObject,
-                    Sig = new TypeNode[] { nullableObject, integer }, Args = new[] { CopyExpression(operand), CopyExpression(witness) },
-                    CollectionSourceRecovery = true,
-                }) },
+                ? CopyExpression(operand) : RuntimeCall("kotlinCollectionSourceValue", obj, operand)
+                    with { CollectionSourceRecovery = true }) },
         }, Result = result };
     }
 

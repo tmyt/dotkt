@@ -87,7 +87,7 @@ sealed partial class Emitter
         _ => throw new NotSupportedException($"unencodable CIR type node `{t.GetType().Name}`"),
     };
 
-    readonly record struct DeclaredSignatureSlot(Type Type, Type[] Required, Type[] Optional)
+    readonly record struct DeclaredSignatureSlot(Type Type, Type[] Required, Type[] Optional, bool[] ModifierOrder = null)
     {
         internal bool HasModifiers => Required.Length != 0 || Optional.Length != 0;
     }
@@ -96,14 +96,16 @@ sealed partial class Emitter
     {
         var required = new List<Type>();
         var optional = new List<Type>();
+        var modifierOrder = type is DotKt.Bir.TypeNode.Mod { Of: DotKt.Bir.TypeNode.Mod } ? new List<bool>() : null;
         while (type is DotKt.Bir.TypeNode.Mod modifier)
         {
             (modifier.Req ? required : optional).Add(MapType(modifier.M));
+            modifierOrder?.Add(modifier.Req);
             type = modifier.Of;
         }
         required.Reverse();
         optional.Reverse();
-        return new(MapType(type), required.ToArray(), optional.ToArray());
+        return new(MapType(type), required.ToArray(), optional.ToArray(), modifierOrder?.ToArray());
     }
 
     // #37/#48: nullability realizes value-vs-reference HERE (MapType resolves the inner type, so it's the natural

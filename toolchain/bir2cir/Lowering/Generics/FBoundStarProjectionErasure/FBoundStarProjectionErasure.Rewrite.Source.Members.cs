@@ -119,7 +119,7 @@ static partial class FBoundStarProjectionErasure
                 RetainSelection);
         }
         if (start is { Needed: true } && FindDeclaringSourceOwner(start, sourceMember, accessor, count, arity,
-            authored, call.Identity, context, state.Declarations) is { } selected)
+            authored, call.Identity, node.LocalMethodDefinition, context, state.Declarations) is { } selected)
         {
             var (declaring, row) = selected;
             if (row.ReferenceContract != null)
@@ -136,6 +136,8 @@ static partial class FBoundStarProjectionErasure
                 state.SelectedMethodArgumentSlots[node] = (row.Declaration.DeclarationId.OrDefault(), row.Slot.DeclarationId.Value);
             MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor,
                 row.Declaration.DeclarationId.OrDefault() is { } identity ? ExistentialSlotIdentity(identity, declaring.Name) : null);
+            if (row.EmittedSlot is { } emitted)
+                node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(emitted);
             var declarationResult = row.Declaration.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");
             return Align(EraseOwnerTv(declarationResult, state.Owners, refs), declarationResult, OwnerArguments(declaring.Name));
         }
@@ -215,7 +217,7 @@ static partial class FBoundStarProjectionErasure
             : accessor == null && SourceSemanticMemberName(declaration) == member;
 
     static (Owner Owner, SourceSlot Slot)? FindDeclaringSourceOwner(Owner start, string member, string accessor,
-        int count, int arity, IReadOnlyList<TypeNode> signature, string identity, CarrierDemandPlan context,
+        int count, int arity, IReadOnlyList<TypeNode> signature, string identity, MethodDefinitionIdentity definition, CarrierDemandPlan context,
         SourceCarrierDeclarations declarations)
     {
         var frontier = new List<Owner> { start };
@@ -226,10 +228,12 @@ static partial class FBoundStarProjectionErasure
             foreach (var owner in frontier)
                 if (seen.Add(owner.Name))
                     foreach (var row in declarations.Slots(owner).Values)
-                        if ((identity != null ? row.Declaration.DeclarationId.OrDefault() == identity : MatchesSourceMember(row.Declaration, member, accessor))
+                        if ((identity != null ? row.Declaration.DeclarationId.OrDefault() == identity
+                                : definition != null ? row.Declaration.LocalMethodDefinition == definition
+                                : MatchesSourceMember(row.Declaration, member, accessor))
                             && !row.Declaration.Static.OrDefault() && row.Declaration.Params.OrEmpty().Length == count
                             && row.Declaration.TypeParams.OrEmpty().Length == arity
-                            && (identity != null || signature == null || row.FrozenSignature.SequenceEqual(signature))) matches.Add((owner, row));
+                            && (identity != null || definition != null || signature == null || row.FrozenSignature.SequenceEqual(signature))) matches.Add((owner, row));
             if (matches.Count == 1) return matches[0];
             if (matches.Count > 1) return null;
             frontier = frontier.SelectMany(owner => SourceAncestors(owner, context.Owners)).ToList();

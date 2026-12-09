@@ -291,10 +291,13 @@ static partial class MemberCallSubstitution
 
     const string MapPreferenceOwner = "kotlin.collections.ClrNativeMapAccessKt";
     const string MapPreferenceMethod = "clrMapViewPreference";
-    static TypeNode[] MapPreferenceSignature() => new TypeNode[] {
-        new TypeNode.Nullable(ObjType), new TypeNode.Fqn("kotlin.Int"),
-        new TypeNode.Nullable(ObjType), new TypeNode.Fqn("kotlin.Int"),
-    };
+    static readonly TypeNode MapPreferenceObject = new TypeNode.Fqn("System.Object");
+    static readonly TypeNode MapPreferenceInt = new TypeNode.Fqn("System.Int32");
+    static readonly TypeNode[] MapPreferenceSignature = [MapPreferenceObject, MapPreferenceInt, MapPreferenceObject, MapPreferenceInt];
+    static readonly TypeNode.Fqn MapPreferenceAny = new("kotlin.Any");
+    static readonly TypeNode.Fqn MapPreferenceKotlinInt = new("kotlin.Int");
+    static readonly TypeNode.Fn MapPreferenceReferenceSignature = new(false, MapPreferenceAny,
+        [MapPreferenceAny, MapPreferenceKotlinInt, MapPreferenceAny, MapPreferenceKotlinInt]);
 
     static MapPreferencePlan SelectMapPreference(TypeNode.Fqn owner, ReferenceMetadataIndex refs, CollectionOperationPhase phase)
     {
@@ -323,11 +326,10 @@ static partial class MemberCallSubstitution
             : new BirClassReference { Type = argument.Type };
         BirConstant Variance(int value) => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(value) };
         var plan = SelectMapPreference(owner, refs, phase);
-        return plan.Unknown ? Unknown() : new BirCallStatic {
-            Owner = new TypeNode.Fqn(MapPreferenceOwner), Method = MapPreferenceMethod, TypeArgs = Array.Empty<TypeNode>(),
-            Sig = MapPreferenceSignature(), Ret = ObjType,
-            Args = new[] { Token(plan.Key), Variance(plan.Key.Variance), Token(plan.Value), Variance(plan.Value.Variance) },
-        };
+        return plan.Unknown ? Unknown() : LocalRuntimeStaticCalls.KotlinCall(MapPreferenceOwner, MapPreferenceMethod,
+            MapPreferenceReferenceSignature, MapPreferenceObject, MapPreferenceSignature,
+            Token(plan.Key), Variance(plan.Key.Variance), Token(plan.Value), Variance(plan.Value.Variance))
+                with { TypeArgs = Array.Empty<TypeNode>() };
     }
 
     static bool HasProjection(TypeNode type) => type switch {

@@ -7,7 +7,8 @@ using DotKt.Bir;
 // The remaining DOM use binders consume these same scalar identities.
 static partial class CompanionExtensionBinding
 {
-    internal sealed record Binding(string PhysicalName, string PhysicalOwner, string ValueType = null);
+    internal sealed record Binding(string PhysicalName, string PhysicalOwner, string ValueType = null,
+        string AccessorDeclarationId = null);
     public sealed class LocalIndex
     {
         internal LocalIndex(IReadOnlyDictionary<string, Binding> bindings) => Bindings = bindings;
@@ -163,6 +164,8 @@ static partial class CompanionExtensionBinding
                 if (!plan.Identified && plan.Kind is "get" or "set") KotlinPropertyAccessors.PreserveCallIdentity(node, plan.SourceName, plan.Kind);
                 node["method"] = target.PhysicalName;
                 RewriteStaticOwner(node, target.PhysicalOwner);
+                if (node[DeclarationIdentityBinding.Key] == null && target.AccessorDeclarationId is { } accessor)
+                    node[DeclarationIdentityBinding.Key] = accessor;
                 node.Remove("prop");
                 break;
             case "newDelegate":
@@ -178,6 +181,7 @@ static partial class CompanionExtensionBinding
                 node["ownerType"] = TypeJson.Fqn(target.PhysicalOwner);
                 node["method"] = target.PhysicalName;
                 KotlinPropertyAccessors.PreserveCallIdentity(node, plan.SourceName, plan.Kind);
+                if (target.AccessorDeclarationId is { } selected) node[DeclarationIdentityBinding.Key] = selected;
                 node["sig"] = plan.Kind == "set" && target.ValueType != null ? new JsonArray(JsonNode.Parse(target.ValueType)) : new JsonArray();
                 node["args"] = value == null ? new JsonArray() : new JsonArray(value);
                 break;

@@ -87,6 +87,7 @@ sealed partial class PhysicalDelegateDeclarations
                 }, storage) },
             } },
             Methods = new[] { invoke },
+            ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
         if (plan.PublishReturn)
         {

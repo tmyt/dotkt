@@ -495,9 +495,6 @@ sealed partial class CirTypeReferences
             case CirBoundDelegate node:
                 Visit_cirBoundDelegateNode(node);
                 break;
-            case CirClosure node:
-                Visit_cirClosureNode(node);
-                break;
             case CirClrStaticDelegate node:
                 Visit_cirClrStaticDelegateNode(node);
                 break;
@@ -1297,18 +1294,6 @@ sealed partial class CirTypeReferences
         if (value.CalleeParams.HasValue)
             foreach (var item0 in value.CalleeParams.Value)
                 VisitType(item0);
-    }
-
-    void Visit_cirClosureNode(CirClosure value)
-    {
-        VisitType(value.FuncType);
-        VisitType(value.ClosureType);
-        if (value.TypeArgs.HasValue)
-            foreach (var item0 in value.TypeArgs.Value)
-                VisitType(item0);
-        foreach (var item0 in value.Captures)
-            Visit_cirExecutable((CirNode)item0);
-        Visit_memberRef(value.DelegateCtorRef);
     }
 
     void Visit_cirClrStaticDelegateNode(CirClrStaticDelegate value)

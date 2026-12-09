@@ -236,8 +236,6 @@ STR_OK = {
     "fileClass", "fileClassFQN", "pkg",         # file-class / package identifiers
     "f",                                        # Source document path for declaration diagnostics and source-point spans.
     "var",                                      # loop-variable name (for*)
-    "firstM", "lastM", "stepM",                 # forRange progression-accessor method-name island (§2.2.1); the paired
-                                                # `accessOwner` is now a structured `{t:fqn}` node (#48 S4), not a string
     "label",                                    # goto/brIf/label CFG target (opaque string — §3)
     "smName", "closureName", "coName",          # synthetic method/class names (opaque §3)
     "inlineBir",                                 # #71/#75: the raw-BIR [KotlinInline] carrier — an OPAQUE base64 string
@@ -1295,12 +1293,16 @@ class V:
                     if required_key not in o:
                         self.err(f, path, f"{o['k']} must carry {required_key}: the operation emits that external member operand")
                 kind = o.get("k")
-                if kind == "methodDefinition":
+                if kind in ("methodDefinition", "callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate"):
                     has_local = "localMethodDefinitionSlot" in o
                     if has_local == ("memberRef" in o):
-                        self.err(f, path, "methodDefinition must carry exactly one of localMethodDefinitionSlot or memberRef")
+                        self.err(f, path, f"{kind} must carry exactly one of localMethodDefinitionSlot or memberRef")
                     if has_local and (type(o["localMethodDefinitionSlot"]) is not int or o["localMethodDefinitionSlot"] < 0):
-                        self.err(f, path, "methodDefinition localMethodDefinitionSlot must be a nonnegative integer")
+                        self.err(f, path, f"{kind} localMethodDefinitionSlot must be a nonnegative integer")
+                if kind == "forRange":
+                    for key in ("firstSlot", "lastSlot", "stepSlot"):
+                        if type(o.get(key)) is not int or o[key] < 0:
+                            self.err(f, path, f"forRange {key} must identify a selected local MethodDef")
                 if kind in ("clrEventAdd", "clrEventRemove") and o.get("handlerExact") is not True:
                     self.err(f, path, f"{kind} must carry handlerExact:true: bir2cir must state that the handler already has the event's exact nominal delegate type")
                 if kind in ("clrEventAdd", "clrEventRemove") and "localAccessor" in o:

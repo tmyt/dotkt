@@ -93,6 +93,7 @@ static partial class CapturedValueReceiverInvocation
                 OwnerType = plan.CallerContract, Method = "Invoke", Virtual = true, Recv = Local(helper),
                 Sig = new TypeNode[] { new TypeNode.ByRef(plan.ContractReceiver), Values },
                 Ret = plan.Return, CalleeRet = plan.Return, Args = new IBirExpression[] { Local(pointer), Local(values) },
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(plan.Contract.Methods.Value.Single()),
             },
         };
     }
