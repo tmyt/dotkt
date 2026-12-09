@@ -78,27 +78,33 @@ sealed partial class ProjectedCallableEntries
             var localSlot = Slot(ownId, projected);
             if (localSlot == null) return;
             var exactSlot = Slot(exactId, projected);
-            BirMethodImpl Descriptor(string id, bool projectedSlot, ReferencedDeclarationSlot slot, TypeNode.Fqn f) => new() {
-                Owner = f, Member = slot.Name, Arity = slot.Arity, Params = slot.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, f.Args ?? [])).ToArray(),
-                Ret = SupertypeGraph.SubstOwnerTvs(slot.Return, f.Args ?? []),
-                LocalMethodDefinition = (projectedSlot ? localSlots.GetValueOrDefault(id).Method
-                    : originalSlots.GetValueOrDefault(id).Method) is { } local ? RuntimeMethodDefinitions.IdentityOf(local) : null,
-            };
-            bool IsSlot(BirMethodImpl row, string id, ReferencedDeclarationSlot slot, TypeNode.Fqn instance) =>
-                MatchesProjectedSlot(row, instance, slot, id, projected, Key);
+            BirMethodImpl Descriptor(string id, bool projectedSlot, ReferencedDeclarationSlot slot, TypeNode.Fqn f)
+            {
+                var descriptor = new BirMethodImpl {
+                    Owner = f, Member = slot.Name, Arity = slot.Arity,
+                    Params = slot.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, f.Args ?? [])).ToArray(),
+                    Ret = SupertypeGraph.SubstOwnerTvs(slot.Return, f.Args ?? []),
+                };
+                SelectProjectedSlot(descriptor, projectedSlot ? localSlots.GetValueOrDefault(id).Method : originalSlots.GetValueOrDefault(id).Method,
+                    projectedSlot ? EntryId(id) : id);
+                return descriptor;
+            }
+            bool IsSlot(BirMethodImpl row, string id, TypeNode.Fqn instance) =>
+                MatchesProjectedSlot(row, instance, id, projected,
+                    references.SelectedReferenceMethod(projected ? EntryId(id) : id), Key);
             bool Matches(BirFunctionDeclaration method, BirMethodImpl slot) =>
                 method.TypeParams.OrEmpty().Length == slot.Arity.Value && Key(method.Ret.Value) == Key(slot.Ret.Value) &&
                 method.Params.OrEmpty().Select(p => Key(FunctionSignatureIdentity.SignatureType(p))).SequenceEqual(slot.Params.Value.Select(Key));
             var localOwner = DeclaringType(ownId, projected, localSlot);
             var locals = storageFaces.Where(f => Declares(f, localOwner)).ToArray();
             var previous = methods.Where(m => m.ExistentialCallable == ExistentialCallableRole.Forwarder &&
-                m.ClrInterfaceImpls.OrEmpty().Any(r => locals.Any(f => IsSlot(r, ownId, localSlot, f)))).ToArray();
+                m.ClrInterfaceImpls.OrEmpty().Any(r => locals.Any(f => IsSlot(r, ownId, f)))).ToArray();
             var inherited = (from a in applications from m in methods
-                where exactSlot != null && m.ClrInterfaceImpls.OrEmpty().Any(r => IsSlot(r, exactId, exactSlot, a))
+                where exactSlot != null && m.ClrInterfaceImpls.OrEmpty().Any(r => IsSlot(r, exactId, a))
                 select (Application: a, Method: m)).ToArray();
             if (exactSlot != null)
                 foreach (var m in methods.Where(m => m.ClrInterfaceImpls.HasValue))
-                    m.ClrInterfaceImpls = m.ClrInterfaceImpls.Value.Where(r => !applications.Any(f => IsSlot(r, exactId, exactSlot, f))).ToArray();
+                    m.ClrInterfaceImpls = m.ClrInterfaceImpls.Value.Where(r => !applications.Any(f => IsSlot(r, exactId, f))).ToArray();
             // A copied suspend adapter can itself call the erased cold slot. Bind
             // that slot to the authored body; retain the selected adapter when
             // its ABI actually converts values (e.g. distinct closed Task<T>s).
@@ -150,19 +156,19 @@ sealed partial class ProjectedCallableEntries
                     }
                 if (target == null) throw new InvalidOperationException($"No compatible implementation of projected storage slot '{slot.Owner}.{slot.Name}'");
                 foreach (var bridge in previous)
-                    if (bridge != target) bridge.ClrInterfaceImpls = bridge.ClrInterfaceImpls.OrEmpty().Where(r => !IsSlot(r, slotId, slot, f)).ToArray();
+                    if (bridge != target) bridge.ClrInterfaceImpls = bridge.ClrInterfaceImpls.OrEmpty().Where(r => !IsSlot(r, slotId, f)).ToArray();
                 if (projected)
                 {
                     var contract = Find(slotId).Plan.OnOwner(f.Args ?? []);
                     var destination = selectedPlan ?? MethodEntry(target).Plan;
                     if (contract.ForwardTo(destination, references.WitnessConstraintKey) is { } arguments)
                     {
-                        target.ClrInterfaceImpls = target.ClrInterfaceImpls.OrEmpty().Where(r => !IsSlot(r, slotId, slot, f)).ToArray();
+                        target.ClrInterfaceImpls = target.ClrInterfaceImpls.OrEmpty().Where(r => !IsSlot(r, slotId, f)).ToArray();
                         AddSlotForwarder(storage, target, descriptor, contract, arguments, isInterface: true, slotId);
                         continue;
                     }
                 }
-                if (!target.ClrInterfaceImpls.OrEmpty().Any(r => IsSlot(r, slotId, slot, f)))
+                if (!target.ClrInterfaceImpls.OrEmpty().Any(r => IsSlot(r, slotId, f)))
                     target.ClrInterfaceImpls = target.ClrInterfaceImpls.OrEmpty().Append(descriptor).ToArray();
                 if (!target.Virtual.OrDefault()) { target.Virtual = true; target.ClrFinal = true; }
             }
