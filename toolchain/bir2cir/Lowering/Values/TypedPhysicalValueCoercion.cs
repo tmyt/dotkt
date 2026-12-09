@@ -22,6 +22,7 @@ static partial class TypedPhysicalValueCoercion
         Func<TypeNode.Fqn, TypeNode.Fqn, bool> referencedCarrier = null, ReferenceMetadataIndex references = null)
     {
         var index = new Index(roots, unitValue) {
+            LocalTypes = localTypes,
             IsValue = isValue, ReferenceBuild = referenceBuild, Declarations = declarations,
             IsReferenceOwner = isReferenceOwner ?? (_ => false),
             IsExistentialOwner = isExistentialOwner ?? (_ => false),
@@ -107,6 +108,7 @@ static partial class TypedPhysicalValueCoercion
                 MemberRef = asReference, Args = new[] { address } };
         }
         internal IReadOnlyDictionary<string, string> LocalCarriers;
+        internal IReadOnlySet<string> LocalTypes;
         internal BirFileDeclaration Document;
         internal BirTemporaryNames ArrayNames;
         internal TypedPhysicalDelegateAdapter DelegateAdapters;
@@ -456,6 +458,13 @@ static partial class TypedPhysicalValueCoercion
             return conditional;
         }
         var got = ExprType(value, scope, index);
+        if (value is IBirExpression operand
+            && NullableTvErasureCallRealign.CoerceForPhysicalNullableSlot(operand, got, target,
+                index.IsValue, index.References) is BirGraphValue nullable)
+        {
+            ClrMemberResolution.BindNullableValueConversion(index.LocalTypes, index.References, nullable);
+            return nullable;
+        }
         if (got != target && NativeCollectionView(value as IBirExpression, target, scope, index) is {} collectionView)
             return collectionView;
         if (value is IBirExpression native && index.DelegateAdapters?.AdaptNominalValue(index.Document, native, got, target,
