@@ -40,7 +40,6 @@ static partial class ClrMemberResolution
         static readonly TypeNode.Fqn ParameterExpression = new("System.Linq.Expressions.ParameterExpression");
         static readonly TypeNode.Fqn MemberExpression = new("System.Linq.Expressions.MemberExpression");
         static readonly TypeNode.Fqn MethodInfo = new("System.Reflection.MethodInfo");
-        static readonly TypeNode.Fqn FieldInfo = new("System.Reflection.FieldInfo");
         static readonly TypeNode.Fqn RuntimeType = new("System.Type");
         static readonly TypeNode.Fqn Object = new("System.Object");
         static readonly TypeNode.Fqn Text = new("System.String");
@@ -145,8 +144,7 @@ static partial class ClrMemberResolution
                         var owner = capture.Owner;
                         TypeNode storage;
                         var token = new BirFieldInfo {
-                            FromHandleRef = Fixed(FieldInfo, "GetFieldFromHandle", FieldInfo,
-                                [new TypeNode.Fqn("System.RuntimeFieldHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]),
+                            FromHandleRef = ClrMemberReferences.FromFieldHandle(refs),
                         };
                         if (read.MemberRef.OrDefault() is { } reference)
                         {
@@ -166,7 +164,7 @@ static partial class ClrMemberResolution
                             storage = RequireType(SupertypeGraph.SubstOwnerTvs(field.Type.Value, owner.Args ?? []), site);
                         }
                         token.FieldType = storage;
-                        var access = Factory("Field", MemberExpression, [Expression, FieldInfo],
+                        var access = Factory("Field", MemberExpression, [Expression, BirNodeType.Of(token)],
                             Constant(owner, capture.Value with { }), token);
                         value = Convert(access, storage, type, site);
                     }
@@ -245,9 +243,7 @@ static partial class ClrMemberResolution
                     var token = new BirConstructedMethodInfo {
                         MemberRef = reference, TypeArgs = methodArguments,
                         _resolvedMethodTypeParams = NativeResolvedMethodTypeParameters(selected, methodArguments.Length),
-                        FromHandleRef = Fixed(new TypeNode.Fqn("System.Reflection.MethodBase"),
-                            "GetMethodFromHandle", new TypeNode.Fqn("System.Reflection.MethodBase"),
-                            [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]),
+                        FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
                     };
                     var access = property
                         ? Factory("Property", MemberExpression, [Expression, MethodInfo], receiver, token)

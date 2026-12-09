@@ -208,7 +208,7 @@ public static class NodeType
             case "constructorDefinition":
                 return new TypeNode.Fqn("System.Reflection.ConstructorInfo");
             case "fieldInfo":
-                return new TypeNode.Fqn("System.Reflection.FieldInfo");
+                return o["fromHandleRef"] is JsonObject conversion ? TypeJson.Read(conversion["returnType"]) : null;
             case "classRef": case "getType":
                 // `Foo::class` (`ldtoken` + `Type.GetTypeFromHandle`) and `x::class` (`object.GetType()`) both
                 // produce a `System.Type`. NOT the class they name: `classRef`'s `type` slot is the SUBJECT of the

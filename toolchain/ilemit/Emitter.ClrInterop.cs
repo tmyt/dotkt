@@ -116,6 +116,9 @@ sealed partial class Emitter
         return Bcl("System.Type");
     }
 
+    Type HandleInfrastructureType(string name) =>
+        _target.CoreAssembly.GetType(name, throwOnError: true, ignoreCase: false);
+
     Type EmitClrMethodDefinition(CirMethodDefinition e)
     {
         if (e.LocalMethodDefinitionSlot.IsNull || e.MemberRef.IsNull
@@ -138,16 +141,16 @@ sealed partial class Emitter
         var convert = RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion");
         var inputs = convert.GetParameters();
         if (!convert.IsStatic || convert.IsGenericMethod || inputs.Length != 2
-            || inputs[0].ParameterType != Bcl("System.RuntimeMethodHandle")
-            || inputs[1].ParameterType != Bcl("System.RuntimeTypeHandle")
-            || convert.ReturnType != Bcl("System.Reflection.MethodBase"))
+            || inputs[0].ParameterType != HandleInfrastructureType("System.RuntimeMethodHandle")
+            || inputs[1].ParameterType != HandleInfrastructureType("System.RuntimeTypeHandle")
+            || convert.ReturnType != HandleInfrastructureType("System.Reflection.MethodBase"))
             throw new InvalidOperationException("ilemit: invalid method-definition handle conversion");
         // This operand names the MethodDef, not a TypeSpec in the current call frame.
         Sanction(method);
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
         EmitMethod(_il, OpCodes.Call, convert);
-        var result = Bcl("System.Reflection.MethodInfo");
+        var result = HandleInfrastructureType("System.Reflection.MethodInfo");
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }
@@ -162,7 +165,7 @@ sealed partial class Emitter
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
         EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructed method handle conversion"));
-        var result = Bcl("System.Reflection.MethodInfo");
+        var result = HandleInfrastructureType("System.Reflection.MethodInfo");
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }
@@ -189,7 +192,7 @@ sealed partial class Emitter
         EmitConstructorToken(constructor);
         _il.Emit(OpCodes.Ldtoken, constructor.DeclaringType);
         EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructor handle conversion"));
-        var result = Bcl("System.Reflection.ConstructorInfo");
+        var result = HandleInfrastructureType("System.Reflection.ConstructorInfo");
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }
