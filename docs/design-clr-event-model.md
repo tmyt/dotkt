@@ -113,6 +113,10 @@ through overrides and delegation, and recognizes a local `by clrEvent()` initial
 The return type alone is not a declaration role: `class Box<H>(var event: ClrEvent<H>)` must retain its ordinary
 field, getter and setter rather than synthesize another native event.
 
+When one Kotlin declaration emits both a property getter and a CLR Event row, the getter carrier
+links to the published add accessor identity. dll2klib reads the Event row attached to that MethodDef
+through MethodSemantics. Renaming either the physical property or the event does not change this link.
+
 An interface event projection remains overridable without imposing a frontend abstract-property obligation.
 A CLR base can satisfy an interface event with a private explicit implementation while exposing a same-named
 public event with another handler type; an abstract Kotlin property would incorrectly require a replacement.
