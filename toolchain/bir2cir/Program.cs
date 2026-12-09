@@ -506,7 +506,6 @@ sealed class Pipeline
         genericRepresentations.PrepareSourceLocations(captured);
         var ownership = TypeOwnershipLowering.PrepareOwnershipFacts(captured);
         TypedCharSequenceIdentity.ApplyAll(captured, refs);
-        var forwardedEvents = ClrEventSubscriptionBinding.CollectForwardedOwners(captured);
         var inventory = new TypedModuleInventory(captured);
         // Current local declarations, including file facades, shadow referenced
         // CLR types before the first selected-slot resolver consumes this index.
@@ -736,7 +735,7 @@ sealed class Pipeline
             // Event reads become ordinary handle constructions and callbacks.
             // Normalize only their newly authored, non-overlapping executable
             // roots; the owning file's original source-use flow stays untouched.
-            ClrEventSubscriptionBinding.Apply(source, refs, forwardedEvents, out var materializedEventHandles);
+            ClrEventSubscriptionBinding.Apply(source, refs, out var materializedEventHandles);
             foreach (var materialized in materializedEventHandles)
                 materialized.Slot.Replace(FunctionValueRepresentation.Apply(materialized.Slot.Value, refs.IsByRefLikeFqn));
             var sourceUses = sourceUseViews[index];

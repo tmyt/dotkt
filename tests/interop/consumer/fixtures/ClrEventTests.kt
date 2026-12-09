@@ -20,6 +20,7 @@ import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import System.ComponentModel.INotifyPropertyChanged
 import System.ComponentModel.PropertyChangedEventArgs
 import System.ComponentModel.PropertyChangedEventHandler
+import EventDelegation.DefaultEventProbe
 import EventDelegation.EventSource
 import Delegobj.PostCb
 import kotlin.clr.ClrEvent
@@ -190,6 +191,31 @@ class ClrEventTests {
         val nullableCarrier = nullableEventCarrier<Int>()
         val nullableSubscription = nullableCarrier.Changed.subscribe { _ -> }
         nullableSubscription.close()
+    }
+
+    @TestAttribute
+    fun delegatedEventDoesNotReplaceAnExternalNamesake() {
+        val source = EventSource<String>()
+        val delegated = ScopedDelegationNamesake(source)
+        val external = DefaultEventProbe.MakeDelegationNamesake()
+        var localSeen = ""
+        var externalSeen = ""
+        val localSubscription = delegated.Changed.subscribe { localSeen += it }
+        val externalSubscription = external.Changed.subscribe { externalSeen += it }
+        source.Fire("local")
+        external.Fire("external")
+        assertEquals("local", localSeen)
+        assertEquals("external", externalSeen)
+        localSubscription.close()
+        source.Fire("closed")
+        external.Fire("-still-open")
+        assertEquals("local", localSeen)
+        assertEquals("external-still-open", externalSeen)
+        externalSubscription.close()
+        source.Fire("closed")
+        external.Fire("closed")
+        assertEquals("local", localSeen)
+        assertEquals("external-still-open", externalSeen)
     }
 
 }
