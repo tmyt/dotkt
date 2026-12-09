@@ -23,7 +23,7 @@ static partial class TypedAttributeBinding
         var nullOrigin = new BirAttribute { Attr = new TypeNode.Fqn("probe.Marker"), AttrClr = OptionalField<bool>.Null };
         var nullReference = new BirAttribute { Attr = new TypeNode.Fqn("System.ObsoleteAttribute"), AttrExternal = true,
             ArgTypes = Array.Empty<TypeNode>(), MemberRef = OptionalField<BirMemberReference>.Null };
-        var unresolved = new BirAttribute { Attr = new TypeNode.Fqn("probe.UnresolvedAttribute"), AttrClr = true,
+        var unresolved = new BirAttribute { Attr = new TypeNode.Fqn("probe.UnresolvedAttribute"), AttrExternal = true,
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>() };
         var root = new BirFileDeclaration {
             FileClass = "probe.File", AssemblyAttrs = new[] { Bound() },
@@ -41,7 +41,8 @@ static partial class TypedAttributeBinding
         };
         var selected = attributes.Select(attribute => attribute.MemberRef.Value).ToArray();
         attributes[0].Attr = new TypeNode.Fqn("System.ObsoleteAttribute") { KotlinAssembly = "probe.FrontendProducer" };
-        Apply(null, root, ReferenceMetadataIndex.Build(Array.Empty<string>()), "attributes");
+        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        Apply(null, root, refs, "attributes");
         for (var index = 0; index < attributes.Count; index++)
             if (attributes[index].AttrClr.IsPresent || !attributes[index].AttrExternal.OrDefault()
                 || !ReferenceEquals(attributes[index].MemberRef.Value, selected[index]))
@@ -54,28 +55,34 @@ static partial class TypedAttributeBinding
             throw new InvalidOperationException("Typed attribute binding changed false/null origin, explicit-null identity, or unresolved marker policy");
 
         var savedAttribute = Bound();
-        AttrExternalNormalize.Apply(new BirInlinePayload { Params = new[] { new BirParameter {
+        Visit(new BirInlinePayload { Params = new[] { new BirParameter {
             Name = "saved", Type = new TypeNode.Fqn("System.Int32"), Attrs = new[] { savedAttribute },
-        } } });
-        if (!savedAttribute.AttrClr.OrDefault() || savedAttribute.AttrExternal.OrDefault())
-            throw new InvalidOperationException("Physical attribute binding entered a saved executable payload");
+        } } }, _ => throw new InvalidOperationException("Physical attribute binding entered a saved executable payload"));
+
+        void RequireRejection(BirAttribute attribute, string diagnostic)
+        {
+            try { Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { attribute } }, refs, "attributes"); }
+            catch (InvalidOperationException exception) when (exception.Message.Contains(diagnostic, StringComparison.Ordinal))
+            {
+                return;
+            }
+            throw new InvalidOperationException($"Applied attribute binding did not reject '{diagnostic}'");
+        }
+
+        var imported = new BirAttribute {
+            Attr = new TypeNode.Fqn("probe.Marker") { Assembly = "SelectedProducer" }, AttrClr = true,
+            ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
+        };
+        RequireRejection(imported, "exactly one constructor identity");
+        RequireRejection(imported with { Attr = new TypeNode.Fqn("probe.Marker"), AttrClr = true, ConstructorNativeKey = "32:0:" },
+            "no declaring assembly");
 
         TypeNode integer = new TypeNode.Fqn("System.Int32");
         var nullable = new TypeNode.Fqn("System.Nullable`1", new[] { integer });
         ForeignNullableGenericCrossing.CheckParameters(new[] { nullable }, "attributes", "probe.Owner", "method");
-        var rejected = false;
         var crossingAttribute = Bound();
         crossingAttribute.MemberRef.Value.ParameterTypes = new TypeNode[] { new TypeNode.Array(nullable) };
-        try
-        {
-            Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { crossingAttribute } },
-                ReferenceMetadataIndex.Build(Array.Empty<string>()), "attributes");
-        }
-        catch (InvalidOperationException exception) when (exception.Message.Contains("parameter 0", StringComparison.Ordinal))
-        {
-            rejected = true;
-        }
-        if (!rejected) throw new InvalidOperationException("Applied attribute binding lost foreign nullable-parameter validation");
+        RequireRejection(crossingAttribute, "parameter 0");
         Console.WriteLine("[typed applied attributes] self-test OK (all carriers, exact identity/presence, opaque payloads, shared crossing policy)");
     }
 }
