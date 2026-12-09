@@ -7,6 +7,9 @@ import roundtriptests.builderconstruction.checkBuilderConstructorSnapshot
 private class ConstructorValue<T>(val source: T)
 private fun captureOffset(offset: Int): (Int) -> Int = { value -> offset + value }
 
+private enum class ConstructorPriority(val weight: Int) { Low(10), High(20) }
+private fun <T : Comparable<T>> precedes(first: T, second: T): Boolean = first < second
+
 private open class ConstructorText(val source: CharSequence?) {
     constructor(marker: String, source: String) : this(marker + source)
     fun length() = source?.length ?: -1
@@ -23,6 +26,8 @@ class CharSequenceConstructorTests {
     fun selectedConstructorAdaptsStringsAndPreservesNullAndExistingViews() {
         checkBuilderConstructorSnapshot()
         check(captureOffset(10)(32) == 42)
+        check(ConstructorPriority.High.weight == 20)
+        check(precedes(ConstructorPriority.Low, ConstructorPriority.High))
         var reads = 0
         fun read(value: String?): String? { reads++; return value }
         check(ConstructorText(read("abc")).length() == 3)

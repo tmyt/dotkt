@@ -9,7 +9,7 @@ static partial class SuspendColdLowering
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
         var runtimeTypes = new HashSet<string> { ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
-        references.CaptureCompilerRuntimeConstructors([new BirFileDeclaration {
+        references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
             Types = new IBirTypeDeclaration[] { new BirClassDefinition {
                 Name = ContinuationImplFqn,
                 Ctors = new[] {

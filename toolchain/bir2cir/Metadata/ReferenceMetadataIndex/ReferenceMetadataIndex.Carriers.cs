@@ -55,13 +55,16 @@ sealed partial class ReferenceMetadataIndex
             .Where(constructor => !constructor.IsStatic)
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
 
+    HashSet<string> _compilerRuntimeSourceTypes;
     ILookup<(string Owner, bool Primary), string> _compilerRuntimeSourceConstructors;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
 
-    internal void CaptureCompilerRuntimeConstructors(IEnumerable<BirFileDeclaration> roots)
+    internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
     {
         if (!CompilesStdlib) return;
-        _compilerRuntimeSourceConstructors = roots.SelectMany(root => root.Types.OrEmpty())
+        var types = roots.SelectMany(root => root.Types.OrEmpty()).Where(owner => owner.Name.HasValue).ToArray();
+        _compilerRuntimeSourceTypes = types.Select(owner => owner.Name.Value).ToHashSet(StringComparer.Ordinal);
+        _compilerRuntimeSourceConstructors = types
             .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
                 .Select(ctor => (Key: (owner.Name.OrDefault(), ctor.Primary.OrDefault()), Identity: ctor.DeclarationId.Value)))
             .ToLookup(row => row.Key, row => row.Identity);

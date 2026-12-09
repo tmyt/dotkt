@@ -416,7 +416,8 @@ sealed class Pipeline
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs);
         var declarationParameters = new ReflectedDeclarationParameters(captured);
-        captured = ComparableRepresentationLowering.Apply(captured, referenceBuild);
+        refs.CaptureCompilerRuntimeDeclarations(captured);
+        captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
@@ -513,7 +514,6 @@ sealed class Pipeline
         // Current local declarations, including file facades, shadow referenced
         // CLR types before the first selected-slot resolver consumes this index.
         refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
-        refs.CaptureCompilerRuntimeConstructors(captured);
         // Nested invariant override slots adopt the selected declaration shape before
         // snapshots; top-level object seams remain for the later bridge owner.
         KotlinOverrideSlotBridge.PropagateErasedSlots(captured, sourceIsValue, refs, referenceBuild,
