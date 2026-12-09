@@ -16,11 +16,14 @@ static partial class OpaqueCarrierTypeBinding
         const string closureName = "Carrier.Outer.Closure";
         const string samName = "Carrier.Outer.Sam";
         var dispatch = new TypeNode.Fqn("Carrier.Outer`1") { ProducerRelative = true };
+        var externalOwner = new TypeNode.Fqn(dispatch.Name, [source]);
+        var externalDeclaration = new TypeNode.Fqn("Carrier.Outer");
         var localNames = new Dictionary<string, string>(StringComparer.Ordinal) {
             [source.Name] = physical.Name,
             ["Carrier.Outer"] = dispatch.Name,
             [closureName] = "Carrier.Outer`1+Closure",
             [samName] = "Carrier.Outer`1+Sam",
+            [externalOwner.Name] = externalOwner.Name,
         };
         var defaultSource = new BirValueBlock {
             Type = source,
@@ -58,6 +61,12 @@ static partial class OpaqueCarrierTypeBinding
                 new BirLocalFunction { Id = "nested", Decl = new BirFunctionDeclaration {
                     Name = "nested", Params = new[] { parameter }, Body = Array.Empty<IBirStatement>(),
                 } },
+                new BirExpressionStatement { Expr = new BirCallStatic {
+                    Owner = externalOwner, Method = "read", Args = Array.Empty<IBirExpression>(),
+                    MemberRef = new BirMemberReference { Assembly = "Native", Kind = "method",
+                        DeclaringType = externalOwner, Name = "read", GenericArity = 0, CallingConvention = "static",
+                        ParameterTypes = Array.Empty<TypeNode>(), ReturnType = externalDeclaration },
+                } },
             },
             Lifted = Array.Empty<BirFunctionDeclaration>(),
         };
@@ -78,6 +87,10 @@ static partial class OpaqueCarrierTypeBinding
             var actualClosure = (BirNewClosure)((BirExpressionStatement)occurrence.Body.Value[1]).Expr.Value;
             var actualSam = (BirNewSam)((BirExpressionStatement)occurrence.Body.Value[2]).Expr.Value;
             var nestedParameter = ((BirLocalFunction)occurrence.Body.Value[3]).Decl.Value.Params.Value[0];
+            var selectedReference = ((BirCallStatic)((BirExpressionStatement)occurrence.Body.Value[4]).Expr.Value).MemberRef.Value;
+            Require(TypeNodeDataEquality.Equal(selectedReference.DeclaringType.Value, externalOwner with { Args = [frozen] })
+                && TypeNodeDataEquality.Equal(selectedReference.ReturnType.Value, externalDeclaration),
+                "publishing an executable carrier rewrote the selected CLR declaration instead of only its type arguments");
             Require(TypeNodeDataEquality.Equal(occurrence.Ret.Value, frozen)
                 && TypeNodeDataEquality.Equal(occurrence.DispatchType.Value, dispatch)
                 && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(nestedParameter)).Type.Value, frozen)
@@ -95,6 +108,9 @@ static partial class OpaqueCarrierTypeBinding
             Require(ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, occurrence))
                 .StructurallyEquals(occurrence), "bound executable payload did not retain its declared codec content");
             BindImportedExecutablePayload(occurrence, "Producer");
+            Require(TypeNodeDataEquality.Equal(selectedReference.DeclaringType.Value, externalOwner with { Args = [imported] })
+                && TypeNodeDataEquality.Equal(selectedReference.ReturnType.Value, externalDeclaration),
+                "importing an executable carrier lost the selected CLR declaration or its constructed owner arguments");
             Require(TypeNodeDataEquality.Equal(occurrence.Ret.Value, imported)
                 && TypeNodeDataEquality.Equal(((BirVariable)occurrence.Body.Value[0]).Type.Value, imported)
                 && TypeNodeDataEquality.Equal(occurrence.ParameterStorage.Value[0], imported)
