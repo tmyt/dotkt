@@ -83,7 +83,7 @@ declare -A EXPECTED_DISCOVERED=(
 	["tests/roundtrip/consumer"]=838
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
-	["tests/interop/consumer"]=547
+	["tests/interop/consumer"]=548
 )
 
 # Validate the baseline map before doing any expensive work. A new/renamed suite without a reviewed count is a
@@ -944,6 +944,15 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 	fi
 	if [[ "$proj" == "tests/interop/consumer" ]]; then
+		if python3 "$ROOT/tests/interop/assert-delegated-event-links.py" \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/ClrEventDelegationSupport.cir.json" \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/ClrEventTests.cir.json" \
+			>"$ROOT/build/nunit-$name.delegated-event-links.log" 2>&1; then
+			echo "  delegated event handles retain their local and external accessor identities"
+		else
+			echo "  DELEGATED EVENT LINK FAIL"
+			tail -25 "$ROOT/build/nunit-$name.delegated-event-links.log"; rc=1
+		fi
 		if python3 "$ROOT/tests/interop/assert-projected-call-lifts-bir.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/DelegateOverloadTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/ExtensionMethodTests.bir.json" \

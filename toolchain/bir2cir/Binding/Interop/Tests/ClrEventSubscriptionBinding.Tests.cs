@@ -43,7 +43,7 @@ static partial class ClrEventSubscriptionBinding
             var originalTypes = file.Types.Value;
             var originalMethods = owner.Methods.Value;
             var originalBody = method.Body.Value;
-            Require(ReferenceEquals(Apply(file, refs, new Dictionary<(string, string), TypeNode>(), out var handles), file)
+            Require(ReferenceEquals(Apply(file, refs, out var handles), file)
                 && ReferenceEquals(file.Types.Value, originalTypes) && ReferenceEquals(owner.Methods.Value, originalMethods)
                 && ReferenceEquals(method.Body.Value, originalBody), "original declaration/vector identity changed");
             Require(handles.Count == 2, "caller and carrier event locations were not both materialized");
@@ -64,7 +64,6 @@ static partial class ClrEventSubscriptionBinding
         }
         MaterializationOwnershipSelfTest(refs);
         ConstraintClosureSelfTest(refs);
-        ForwardedOwnersSelfTest();
         refs.Dispose();
         Console.WriteLine("[event callback frames] self-test OK (owning slots, receiver once, complete handle, dense/lexical/prebound and constraint closure)");
     }
@@ -89,7 +88,7 @@ static partial class ClrEventSubscriptionBinding
         var returned = new BirReturn { Value = outer };
         var file = new BirFileDeclaration { FileClass = "Subscriptions", Methods = new[] { new BirFunctionDeclaration { Name = "read",
             Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirExpressionStatement { Expr = staticRead }, returned } } } };
-        Apply(file, refs, new Dictionary<(string, string), TypeNode>(), out var roots);
+        Apply(file, refs, out var roots);
         Require(roots.Count == 2 && roots[0].Slot.Value is BirValueBlock first && first.Stmts.Value.Length == 0
             && Callbacks(first).All(callback => callback.Captures.Value.Length == 0), "static handle allocated or evaluated a receiver");
         Require(stored.Init.Value is BirValueBlock && ReferenceEquals(roots[1].Slot.Value, returned.Value.Value)
@@ -130,7 +129,7 @@ static partial class ClrEventSubscriptionBinding
         var physicalRead = Read(new BirLocal { Name = "source" }); physicalRead.Sty = complete;
         var physicalFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirReturn { Value = physicalRead } } } } };
-        Apply(physicalFile, physicalRefs, new Dictionary<(string, string), TypeNode>(), out var physicalHandles);
+        Apply(physicalFile, physicalRefs, out var physicalHandles);
         var handle = (BirValueBlock)physicalHandles.Single().Slot.Value;
         Require(TypeNodeDataEquality.Equal(handle.Sty.Value, complete) && TypeNodeDataEquality.Equal(((BirNew)handle.Result.Value).Type.Value, complete)
             && Callbacks(handle).All(callback => callback.SynthClass.Value.Params.Value[0].Type.Value == handler),
@@ -150,7 +149,7 @@ static partial class ClrEventSubscriptionBinding
         var method = new BirFunctionDeclaration { Name = "read", TypeParams = parameters, Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] { new BirReturn { Value = read } } };
         var file = new BirFileDeclaration { Methods = new[] { method } };
-        Apply(file, refs, new Dictionary<(string, string), TypeNode>(), out var handles);
+        Apply(file, refs, out var handles);
         foreach (var callback in Callbacks((BirValueBlock)handles.Single().Slot.Value))
         {
             Require(callback.TypeArgs.Value.Cast<TypeNode.Tv>().Select(variable => variable.I).SequenceEqual(new[] { 2, 1, 0 })
@@ -171,7 +170,7 @@ static partial class ClrEventSubscriptionBinding
                 Name = "read", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = capturedRead } } } } };
         var nestedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Outer", Kind = "class", TypeParams = new[] { captured } }, nested } };
-        Apply(nestedFile, refs, new Dictionary<(string, string), TypeNode>(), out var nestedHandles);
+        Apply(nestedFile, refs, out var nestedHandles);
         foreach (var callback in Callbacks((BirValueBlock)nestedHandles.Single().Slot.Value))
             Require(callback.SynthClass.Value.TypeParams.Value[0].Constraints.Value[0] == own.Constraints.Value[0]
                 && callback.SynthClass.Value.TypeParams.Value[1].Constraints.Value[0] == captured.Constraints.Value[0],
