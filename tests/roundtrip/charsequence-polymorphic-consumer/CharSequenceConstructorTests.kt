@@ -1,6 +1,8 @@
 package roundtriptests.charsequencepolymorphic
 
 import NUnit.Framework.TestAttribute
+import roundtrip.charsequencesupertypes.PropertyReferenceValue
+import roundtrip.charsequencesupertypes.liftedPropertyReference
 import roundtrip.charsequencesupertypes.selectedSequenceOuter
 import roundtriptests.builderconstruction.checkBuilderConstructorSnapshot
 
@@ -28,6 +30,10 @@ class CharSequenceConstructorTests {
         check(captureOffset(10)(32) == 42)
         check(ConstructorPriority.High.weight == 20)
         check(precedes(ConstructorPriority.Low, ConstructorPriority.High))
+        var inlineCalls = 0
+        val stringRef = liftedPropertyReference(PropertyReferenceValue("text")) { inlineCalls++ }
+        val intRef = liftedPropertyReference(PropertyReferenceValue(42)) { inlineCalls++ }
+        check(inlineCalls == 2 && stringRef.get() == "text" && intRef.get() == 42)
         var reads = 0
         fun read(value: String?): String? { reads++; return value }
         check(ConstructorText(read("abc")).length() == 3)
