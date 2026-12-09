@@ -464,7 +464,7 @@ sealed class Pipeline
             // Representation-independent failure intrinsics must also be resolved in
             // the body frozen for local splicing and DLL consumers.
             captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+                FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
                 selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
         }

@@ -15,8 +15,9 @@ static partial class ClrMemberResolution
         static BirExpressionStatement Evaluate(IBirExpression expression) => new() {
             Expr = OptionalField<IBirExpression>.Of(expression),
         };
-        static BirNew Construct(TypeNode type, TypeNode[] signature, params IBirExpression[] arguments) => new() {
+        static BirNew Construct(TypeNode type, string id, TypeNode[] signature, params IBirExpression[] arguments) => new() {
             Type = type, ArgTypes = signature, Args = arguments,
+            ConstructorDeclarationId = id == null ? default(OptionalField<string>) : id,
         };
         {
             var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
@@ -28,21 +29,18 @@ static partial class ClrMemberResolution
             var box = new BirClassDefinition { Kind = "class", Name = "Box",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ctors = new[] { intCtor, genericCtor } };
             var parameterVector = genericCtor.Params.Value;
-            var selected = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), new TypeNode[] { integer },
-                new BirLocal { Name = "selected", Sty = integer });
-            selected.MemberSignature = new TypeNode[] { ownerT };
-            var byIdentity = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), new TypeNode[] { integer },
+            var byIdentity = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), "box-generic", new TypeNode[] { integer },
                 new BirLocal { Name = "identified", Sty = integer });
-            byIdentity.MemberSignature = new TypeNode[] { integer }; byIdentity.ConstructorDeclarationId = "box-generic";
-            var byOrdinal = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), new TypeNode[] { integer },
+            byIdentity.MemberSignature = new TypeNode[] { integer };
+            var byOrdinal = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), null, new TypeNode[] { integer },
                 new BirLocal { Name = "projected", Sty = integer });
             byOrdinal.LocalCtorIndex = 1;
             byOrdinal.MemberSignature = new TypeNode[] { integer };
-            var useSite = Construct(new TypeNode.Fqn("Box", new TypeNode[] { text }), new TypeNode[] { text },
+            var useSite = Construct(new TypeNode.Fqn("Box", new TypeNode[] { text }), "box-generic", new TypeNode[] { text },
                 new BirLocal { Name = "text", Sty = text });
 
-            // Both physical parameter vectors are Object. The selected open
-            // function signature, not the storage carrier, distinguishes them.
+            // Both physical parameter vectors are Object. The selected declaration
+            // remains authoritative despite its indistinguishable storage signature.
             var intFunction = new TypeNode.Fn(false, integer, new TypeNode[] { integer });
             var textFunction = new TypeNode.Fn(false, text, new TypeNode[] { text });
             var intFunctionCtor = Constructor("function-int", erased);
@@ -52,8 +50,8 @@ static partial class ClrMemberResolution
             var functions = new BirClassDefinition { Kind = "class", Name = "FunctionBox",
                 Ctors = new[] { intFunctionCtor, textFunctionCtor } };
             var functionValue = new BirLocal { Name = "function", Sty = erased };
-            var byFunction = Construct(new TypeNode.Fqn("FunctionBox"), new TypeNode[] { erased }, functionValue);
-            byFunction.MemberSignature = new TypeNode[] { textFunction };
+            var byFunction = Construct(new TypeNode.Fqn("FunctionBox"), "function-text", new TypeNode[] { erased }, functionValue);
+            byFunction.MemberSignature = new TypeNode[] { intFunction };
 
             var baseCtor = Constructor("base-generic", ownerT);
             var baseType = new BirClassDefinition { Kind = "class", Name = "Base",
@@ -63,6 +61,7 @@ static partial class ClrMemberResolution
             var delegated = Constructor("derived-zero");
             delegated.ThisArgs = OptionalField<IBirExpression[]>.Null;
             delegated.BaseArgs = baseArguments; delegated.DelegationSig = new TypeNode[] { ownerT };
+            delegated.DelegationDeclarationId = "base-generic";
             var throughThis = Constructor("derived-one", integer);
             throughThis.ThisArgs = Array.Empty<IBirExpression>();
             throughThis.BaseArgs = new IBirExpression[] { new BirLocal { Name = "unusedBase", Sty = ownerU } };
@@ -78,22 +77,21 @@ static partial class ClrMemberResolution
             var listType = new BirClassDefinition { Kind = "class", Name = "ListBox", Ctors = new[] { listCtor } };
             var evaluatedOnce = new BirCallStatic { Owner = new TypeNode.Fqn("Fixture"), Method = "ProduceView",
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = readOnly };
-            var view = Construct(new TypeNode.Fqn("ListBox"), new TypeNode[] { readOnly }, evaluatedOnce);
-            view.MemberSignature = new TypeNode[] { mutable };
+            var view = Construct(new TypeNode.Fqn("ListBox"), "list-view", new TypeNode[] { readOnly }, evaluatedOnce);
 
             var action = new TypeNode.Fqn("System.Action");
             var callbackCtor = Constructor("callback", action);
             var callbacks = new BirClassDefinition { Kind = "class", Name = "CallbackBox", Ctors = new[] { callbackCtor } };
             var callback = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Fixture"), Method = "Run",
                 Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
-            var callbackConstruction = Construct(new TypeNode.Fqn("CallbackBox"), new TypeNode[] { action }, callback);
+            var callbackConstruction = Construct(new TypeNode.Fqn("CallbackBox"), "callback", new TypeNode[] { action }, callback);
 
             var leafCtor = Constructor("leaf");
             var leaf = new BirClassDefinition { Kind = "class", Name = "Leaf", Ctors = new[] { leafCtor } };
             var parentCtor = Constructor("parent", new TypeNode.Fqn("Leaf"));
             var parent = new BirClassDefinition { Kind = "class", Name = "Parent", Ctors = new[] { parentCtor } };
-            var inner = Construct(new TypeNode.Fqn("Leaf"), Array.Empty<TypeNode>());
-            var outer = Construct(new TypeNode.Fqn("Parent"), new TypeNode[] { new TypeNode.Fqn("Leaf") }, inner);
+            var inner = Construct(new TypeNode.Fqn("Leaf"), "leaf", Array.Empty<TypeNode>());
+            var outer = Construct(new TypeNode.Fqn("Parent"), "parent", new TypeNode[] { new TypeNode.Fqn("Leaf") }, inner);
             var attributeType = new BirClassDefinition { Kind = "class", Name = "Label",
                 Ctors = new[] { Constructor("first-label", integer), Constructor("selected-label", integer) } };
             var label = new BirAttribute { Attr = new TypeNode.Fqn("Label"), ConstructorDeclarationId = "selected-label",
@@ -102,7 +100,7 @@ static partial class ClrMemberResolution
                 } };
             var importedLabel = (BirAttribute)label.DeepClone();
             importedLabel.Attr = new TypeNode.Fqn("Label") { KotlinAssembly = "Foreign" };
-            var body = new IBirStatement[] { Evaluate(selected), Evaluate(byIdentity), Evaluate(byOrdinal), Evaluate(useSite), Evaluate(byFunction),
+            var body = new IBirStatement[] { Evaluate(byIdentity), Evaluate(byOrdinal), Evaluate(useSite), Evaluate(byFunction),
                 Evaluate(view), Evaluate(callbackConstruction), Evaluate(outer) };
             var method = new BirFunctionDeclaration { Name = "Use", Params = Array.Empty<BirParameter>(), Ret = unit, Body = body };
             var first = new BirFileDeclaration { FileClass = "Fixture", Methods = new[] { method },
@@ -118,10 +116,10 @@ static partial class ClrMemberResolution
             Need(label.LocalCtorIndex.Value == 1 && !label.ConstructorDeclarationId.IsPresent
                 && !importedLabel.LocalCtorIndex.IsPresent && importedLabel.ConstructorDeclarationId.Value == "selected-label",
                 "attribute binding chose a same-shape constructor or replaced a scoped namesake");
-            Need(selected.LocalCtorIndex.Value == 1 && byIdentity.LocalCtorIndex.Value == 1 && useSite.LocalCtorIndex.Value == 1
-                && selected.ArgTypes.Value.Single() == integer && useSite.ArgTypes.Value.Single() == text
-                && !selected.MemberSignature.IsPresent && !byIdentity.ConstructorDeclarationId.IsPresent,
-                "selected declaration ID/open signature/use-site owner frame or original ordinal changed");
+            Need(byIdentity.LocalCtorIndex.Value == 1 && useSite.LocalCtorIndex.Value == 1
+                && byIdentity.ArgTypes.Value.Single() == integer && useSite.ArgTypes.Value.Single() == text
+                && !byIdentity.MemberSignature.IsPresent && !byIdentity.ConstructorDeclarationId.IsPresent,
+                "selected declaration ID or use-site owner frame changed");
             Need(byOrdinal.LocalCtorIndex.Value == 1, "preselected constructor was rebound by its signature");
             Need(byFunction.LocalCtorIndex.Value == 1 && byFunction.ArgTypes.Value.Single() == erased
                 && ReferenceEquals(byFunction.Args.Value[0], functionValue)
@@ -146,18 +144,31 @@ static partial class ClrMemberResolution
                 && genericCtor.Params.Value[0].Type.Value == ownerT,
                 "constructor binding replaced declarations, parameter vectors or their semantic identities");
 
-            // The common planner must not break ties by declaration order, and
-            // a declaration-frame delegation must not accidentally close TVs.
-            var ambiguous = new[] {
-                new LocalConstructorCandidate(0, new TypeNode[] { erased }, new TypeNode[] { erased }),
-                new LocalConstructorCandidate(1, new TypeNode[] { erased }, new TypeNode[] { erased }),
-            };
-            Need(SelectLocalConstructors(ambiguous, 1, new TypeNode[] { erased }, [], false, true).Length == 2,
-                "unselected construction silently chose an ambiguous ordinal");
-            var openCandidate = new[] { new LocalConstructorCandidate(0, new TypeNode[] { ownerT }, new TypeNode[] { ownerT }) };
-            Need(SelectLocalConstructors(openCandidate, 1, new TypeNode[] { ownerT }, new TypeNode[] { ownerU }, true, false).Length == 1
-                && SelectLocalConstructors(openCandidate, 1, new TypeNode[] { ownerU }, new TypeNode[] { ownerU }, true, false).Length == 0,
-                "declaration-frame matching was incorrectly owner-substituted");
+            // A complete signature must not repair a missing selection on this current node.
+            byIdentity.LocalCtorIndex = default;
+            byIdentity.MemberSignature = new TypeNode[] { ownerT };
+            var rejected = false;
+            try { ResolveLocalConstructors(localTypes, references, roots); }
+            catch (InvalidOperationException failure) when (failure.Message ==
+                "bir2cir: new Box has no selected local constructor on 'Box'") { rejected = true; }
+            Need(rejected, "missing constructor selection was repaired by matching a signature");
+
+            using var stdlib = ReferenceMetadataIndex.Build([], metadataBuild: true);
+            stdlib.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
+                Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+                    Name = "kotlin.IllegalStateException",
+                    Ctors = new[] {
+                        Constructor("cause", new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Throwable"))),
+                        Constructor("message", new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"))),
+                    },
+                } },
+            }]);
+            var failureIntrinsic = FailureIntrinsicLowering.Rewrite(new BirCallStatic {
+                Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "noWhenBranchMatchedException",
+            }, stdlib);
+            Need(failureIntrinsic is BirThrowExpression { Value.Value: BirNew failureConstruction }
+                && failureConstruction.ConstructorDeclarationId.Value == "message",
+                "generated failure did not select the message declaration over the same-arity cause");
             Console.WriteLine("[source local constructors] exact IDs, ordinals, frames, presence, owned views and delegate slots: OK");
         }
     }

@@ -133,7 +133,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
 	internal var classifierIds: kotc.pipeline.ClrFirClassifierIds? = null
-	internal fun compilerStdlibType(name: String, args: List<TypeNode>): TypeNode.Fqn =
+	internal fun compilerStdlibType(name: String, args: List<TypeNode>? = null): TypeNode.Fqn =
 		TypeNode.Fqn(name, args,
 			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)
 
@@ -607,12 +607,12 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// The facade prefix is descriptive, not unique: several source files may share a facade.
 	// Synthetic declarations use module-wide ordinals to distinguish them within the compilation.
 	internal val synthScope: String get() = fileClass.replace(Regex("[^A-Za-z0-9]"), "_")
-	private val sourceClassifierNames: Set<String> by lazy {
-		buildSet {
+	private val sourceClassifiers: Map<String, IrClass> by lazy {
+		buildMap {
 			fun addClassifiers(declarations: List<IrDeclaration>) {
 				for (declaration in declarations) {
 					if (declaration !is IrClass || declaration.name.isSpecial) continue
-					add(typeName(declaration))
+					put(typeName(declaration), declaration)
 					addClassifiers(declaration.declarations)
 				}
 			}
@@ -658,7 +658,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val base = stem.replaceFirstChar { it.uppercaseChar() } + "Kt"
 		val pkg = f.packageFqName.asString()
 		val nominal = if (pkg.isEmpty()) base else "$pkg.$base"
-		if (nominal !in sourceClassifierNames) return nominal
+		if (nominal !in sourceClassifiers) return nominal
 		// Tag this file-owner identity rather than name a CLR type. Shared
 		// nominal facades keep their group; bir2cir chooses the emitted name.
 		return "<file-facade>:$nominal"
@@ -1364,17 +1364,24 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 
 	/** A `throw`-able exception construction node: a plain `new <KotlinExceptionFQN>(msg?)` on the PURE-KOTLIN
 	 *  exception class (`kotlin.IllegalArgumentException` / `kotlin.IllegalStateException` / …). kotc names NO
-	 *  `System.*` CLR exception type — it emits the Kotlin FQN identity exactly like a user `throw
-	 *  IllegalArgumentException(msg)`, and bir2cir's MemberCallSubstitution.TransformNew resolves the @ClrTypeAlias
-	 *  owner off the ref.dll to the BCL exception (`kotlin.IllegalArgumentException` -> `System.ArgumentException`).
-	 *  This is the same code path a user throw already takes, so the emitted IL is identical.
+	 *  `System.*` CLR exception type. In the stdlib source this producer selects the Kotlin declaration;
+	 *  otherwise it names the stdlib classifier for bir2cir to realize the runtime construction.
 	 *  A null [message] selects the no-arg constructor, not a null string argument. */
 	internal fun newExc(type: String, message: String?): BirNew {
 		val stringType = TypeNode.Fqn("kotlin.String")
+		val parameterTypes = if (message == null) emptyList() else listOf(TypeNode.Nullable(stringType))
+		val constructorId = if (!compilerStdlibSource) null else {
+			val owner = checkNotNull(sourceClassifiers[type]) { "Missing compiler stdlib classifier '$type'" }
+			val selected = owner.declarations.filterIsInstance<IrConstructor>().single { constructor ->
+				regularParams(constructor).map(::birValueParameterType) == parameterTypes
+			}
+			checkNotNull(declarationIdForPhysicalAllocation(selected)) { "Missing compiler stdlib constructor identity for '$type'" }
+		}
 		return BirNew(
-			type = TypeNode.Fqn(type),
-			argTypes = if (message == null) emptyList() else listOf(TypeNode.Nullable(stringType)),
+			type = compilerStdlibType(type),
+			argTypes = parameterTypes,
 			args = if (message == null) emptyList() else listOf(BirConstant(stringType, BirLiteral.TextLiteral(message))),
+			constructorDeclarationId = constructorId,
 		)
 	}
 

@@ -56,7 +56,8 @@ sealed partial class ReferenceMetadataIndex
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
 
     HashSet<string> _compilerRuntimeSourceTypes;
-    ILookup<(string Owner, bool Primary), string> _compilerRuntimeSourceConstructors;
+    readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
+    ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
 
     internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
@@ -66,8 +67,10 @@ sealed partial class ReferenceMetadataIndex
         _compilerRuntimeSourceTypes = types.Select(owner => owner.Name.Value).ToHashSet(StringComparer.Ordinal);
         _compilerRuntimeSourceConstructors = types
             .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
-                .Select(ctor => (Key: (owner.Name.OrDefault(), ctor.Primary.OrDefault()), Identity: ctor.DeclarationId.Value)))
-            .ToLookup(row => row.Key, row => row.Identity);
+                .Select(ctor => (Owner: owner.Name.Value, Constructor: new RuntimeSourceConstructor(
+                    ctor.DeclarationId.Value, ctor.Primary.HasValue ? ctor.Primary.Value : null,
+                    ctor.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray()))))
+            .ToLookup(row => row.Owner, row => row.Constructor, StringComparer.Ordinal);
     }
 
     // Compiler recipes name a stdlib constructor role, not a candidate in an
@@ -79,10 +82,23 @@ sealed partial class ReferenceMetadataIndex
         if (_compilerRuntimeConstructors.TryGetValue(key, out var selected)) return selected;
         var owner = CompilerRuntimeDeclaration(name);
         var identity = owner.DeclarationAssembly == null
-            ? _compilerRuntimeSourceConstructors?[key].Single()
+            ? _compilerRuntimeSourceConstructors?[name].Single(constructor => constructor.Primary == primary).Identity
             : CompileStdlibName == null ? null : MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
                 .Where(row => !row.IsStatic).Select(row => ReadKotlinConstructorId(row, primary)).Single(id => id != null);
         return _compilerRuntimeConstructors[key] = (owner, identity);
+    }
+
+    // For a recipe with explicit Kotlin parameter types, select the source row
+    // before representation for a local stdlib build. Imported runtime aliases
+    // are realized by their scoped classifier's CLR projection.
+    internal (TypeNode.Fqn Owner, string Identity) CompilerRuntimeConstructor(string name, TypeNode[] parameters)
+    {
+        var owner = CompilerRuntimeDeclaration(name);
+        var identity = owner.DeclarationAssembly == null && _compilerRuntimeSourceConstructors != null
+            ? _compilerRuntimeSourceConstructors[name].Single(constructor => constructor.Parameters.Length == parameters.Length
+                && constructor.Parameters.Zip(parameters, TypeNodeDataEquality.Equal).All(match => match)).Identity
+            : null;
+        return (owner, identity);
     }
 
     // Carrier relations are facts of the selected Kotlin declaration. A
