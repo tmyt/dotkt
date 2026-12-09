@@ -880,10 +880,11 @@
       "properties": {
         "owner": { "type": "string" },
         "declaration": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
-        "invoke": { "type": "string" },
+        "slotId": { "type": "string" },
+        "invokerId": { "type": "string" },
         "slots": { "type": "array", "items": { "type": "integer" } }
       },
-      "required": ["owner", "declaration", "invoke", "slots"], "additionalProperties": false
+      "required": ["owner", "declaration", "slotId", "invokerId", "slots"], "additionalProperties": false
     },
     "birClrEnumDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirClrEnumDeclaration", "domain": "birCoreValues" },

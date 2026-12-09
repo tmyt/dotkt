@@ -160,12 +160,9 @@ static partial class FBoundStarProjectionErasure
         if (authored?.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef) == true)
             foreach (var (application, _) in SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = owner }, context.Preparation.SourceSupertypes, refs))
                 if (refs.TryManagedReferenceContract(application, sourceMember, accessor, arity, authored, count, call.Identity,
-                    out var referenceOwner, out var member, out var invoke))
+                    out var referenceOwner, out var member, out var methods))
                 {
-                    var slot = new BirFunctionDeclaration { Name = member.Name, Ret = BirGraphValue.CopyType(member.ReturnTypeNode),
-                        Params = member.ParamTypeNodes.Select((type, index) => new BirParameter { Name = "p" + index, Type = BirGraphValue.CopyType(type) }).ToArray(),
-                        DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId };
-                    return BindReference(new SourceReferenceContract(referenceOwner, slot, invoke),
+                    return BindReference(refs.ImportManagedReferenceContract(referenceOwner, member, methods),
                         application, member.SourceMethodDeclaration ?? call.Identity);
                 }
         if (refs.TryStarProjectionMember(owner, sourceMember, accessor, arity, authored, count, call.Identity,

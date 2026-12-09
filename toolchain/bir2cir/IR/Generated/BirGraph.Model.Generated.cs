@@ -15818,7 +15818,8 @@ internal sealed record BirManagedReferenceContract : BirGraphValue
 {
     public OptionalField<string> Owner { get; set; }
     public OptionalField<string> Declaration { get; set; }
-    public OptionalField<string> Invoke { get; set; }
+    public OptionalField<string> SlotId { get; set; }
+    public OptionalField<string> InvokerId { get; set; }
     public OptionalField<int[]> Slots { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
@@ -15842,7 +15843,8 @@ internal sealed record BirManagedReferenceContract : BirGraphValue
     {
         if (Owner.HasValue) { visit((string)Owner.Value); }
         if (Declaration.HasValue) { visit((string)Declaration.Value); }
-        if (Invoke.HasValue) { visit((string)Invoke.Value); }
+        if (SlotId.HasValue) { visit((string)SlotId.Value); }
+        if (InvokerId.HasValue) { visit((string)InvokerId.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -15908,14 +15910,16 @@ internal sealed record BirManagedReferenceContract : BirGraphValue
         => other is BirManagedReferenceContract value
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Declaration, value.Declaration, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(Invoke, value.Invoke, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(SlotId, value.SlotId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(InvokerId, value.InvokerId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Slots, value.Slots, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         WriteOptional(writer, "owner", Owner, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declaration", Declaration, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "invoke", Invoke, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "slotId", SlotId, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "invokerId", InvokerId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "slots", Slots, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
         writer.WriteEndObject();
     }
@@ -15924,7 +15928,8 @@ internal sealed record BirManagedReferenceContract : BirGraphValue
         var result = new JsonObject();
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : JsonValue.Create(Owner.Value);
         if (Declaration.IsPresent) result["declaration"] = Declaration.IsNull ? null : JsonValue.Create(Declaration.Value);
-        if (Invoke.IsPresent) result["invoke"] = Invoke.IsNull ? null : JsonValue.Create(Invoke.Value);
+        if (SlotId.IsPresent) result["slotId"] = SlotId.IsNull ? null : JsonValue.Create(SlotId.Value);
+        if (InvokerId.IsPresent) result["invokerId"] = InvokerId.IsNull ? null : JsonValue.Create(InvokerId.Value);
         if (Slots.IsPresent) result["slots"] = Slots.IsNull ? null : new JsonArray(Slots.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         projected?.Invoke(this, result);
         return result;

@@ -25,15 +25,36 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    internal sealed record SourceReferenceContract(TypeNode.Fqn Owner, BirFunctionDeclaration Slot, string Invoke)
+    internal sealed class SourceReferenceContract
     {
-        internal DeclarationBinding SlotBinding { get; init; }
-        internal MethodDefinitionIdentity LocalInvoker { get; init; }
+        internal TypeNode.Fqn Owner { get; }
+        internal BirFunctionDeclaration Slot { get; }
+        internal string Invoke { get; }
+        internal DeclarationBinding SlotBinding { get; }
+        internal MethodDefinitionIdentity LocalInvoker { get; }
+        internal BirMemberReference ImportedSlot { get; }
+        internal BirMemberReference ImportedInvoker { get; }
+
+        internal SourceReferenceContract(TypeNode.Fqn owner, BirFunctionDeclaration slot,
+            BirFunctionDeclaration invoker, DeclarationBinding slotBinding)
+        {
+            Owner = owner; Slot = slot; SlotBinding = slotBinding;
+            LocalInvoker = RuntimeMethodDefinitions.IdentityOf(invoker);
+            Invoke = invoker.Name.Value;
+        }
+
+        internal SourceReferenceContract(TypeNode.Fqn owner, BirFunctionDeclaration slot,
+            BirMemberReference slotReference, BirMemberReference invokerReference)
+        {
+            Owner = owner; Slot = slot;
+            ImportedSlot = slotReference; ImportedInvoker = invokerReference;
+            Invoke = invokerReference.Name.Value;
+        }
     }
 
     internal sealed record ProjectedInnerEntry(TypeNode.Fqn Owner, string Name, int Arity,
-        TypeNode[] Parameters, TypeNode Result, string Invoke = null,
-        SourceReferenceContract LocalContract = null, MethodDefinitionIdentity LocalDefinition = null);
+        TypeNode[] Parameters, TypeNode Result, SourceReferenceContract ReferenceContract = null,
+        MethodDefinitionIdentity LocalDefinition = null);
 
     internal sealed record SourceInnerFactory(Owner Outer, Owner Inner, DeclarationBinding Constructor,
         BirFunctionDeclaration Slot, BirFunctionDeclaration Bridge, int[] TypeArgs)
