@@ -127,15 +127,12 @@ public static class NodeType
                 // A structural kind carries its own type in `type` — including a `cast`, whose TARGET is what the
                 // node produces (the boxing/narrowing conversion is the point of the node).
                 return TypeJson.Read(o["type"]);
-            case "nullableValue": case "safeCastValue":
-                // The UNWRAPPED value: `Nullable<T>.Value` and `x as? V` both produce the ELEMENT, and `elem` is the
-                // only type slot their producers write. (Reading `type` here — a slot nothing writes on them — is why
-                // a value-nullable unwrap left of a suspension had no type and aborted the compile.)
+            case "nullableValue":
                 return TypeJson.Read(o["elem"]);
             case "nullableWrap":
             case "nullableNull":
-                // The inverse: a bare `elem` value lifted into `Nullable<elem>` — and the ABSENT arm of a safe-call
-                // wrap, which carries no value at all, so only its `elem` says what the wrap produces.
+            case "safeCastValue":
+                // A value-type safe cast returns the same nullable slot from both the match and the miss.
                 return TypeJson.Read(o["elem"]) is TypeNode nwe ? new TypeNode.Nullable(nwe) : null;
             case "cond":
             {
