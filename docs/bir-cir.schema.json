@@ -76,7 +76,7 @@
       "type": "object", "x-dotkt-model": { "name": "EventPropertySourceFacts", "domain": "birLoweringValues" },
       "properties": {
         "name": { "type": ["string", "null"] }, "kind": { "enum": ["get"] },
-        "association": { "type": ["string", "null"] }, "event": { "type": ["string", "null"] },
+        "association": { "type": ["string", "null"] }, "eventAdderId": { "type": "string" },
         "inherited": { "type": "boolean" }, "sourceAssociation": { "type": "string" }
       }, "required": ["name", "kind", "association"], "additionalProperties": false
     },
@@ -457,7 +457,7 @@
     },
     "birOverride": {
       "type": "object", "x-dotkt-model": { "name": "BirOverride", "domain": "birCoreValues", "loweringProperties": { "physicalDeclarationId": { "type": "string" } } },
-      "properties": { "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "kind": { "type": "string", "enum": ["method", "getter", "setter", "event-add", "event-remove"] }, "arity": { "type": "integer" }, "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" }, "selectedPublicDeclaration": { "type": "boolean", "description": "For an inherited abstract interface method, this edge identifies its uniquely selected, publicly accessible Kotlin redeclaration and constructed owner." } },
+      "properties": { "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "kind": { "type": "string", "enum": ["method", "getter", "setter", "event-add", "event-remove"] }, "arity": { "type": "integer" }, "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" }, "selectedPublicDeclaration": { "type": "boolean", "description": "For an inherited abstract interface method, this edge identifies its uniquely selected, publicly accessible Kotlin redeclaration and constructed owner." }, "nativeClassEventOverride": { "type": "boolean", "description": "This selected projected event edge is the class override, not an interface obligation." }, "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" } },
       "required": ["owner", "member", "kind", "arity"], "additionalProperties": false
     },
     "birCallStatic": {
@@ -980,20 +980,21 @@
       "type": "object", "x-dotkt-model": { "name": "BirClrEventBacking", "domain": "birCoreValues", "loweringProperties": { "eventRaiseDeclarationId": { "type": "string" } } },
       "properties": {
         "k": { "const": "clrEventBacking" }, "name": { "type": "string" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
-        "propertyAssociation": { "type": "string" }, "handlerType": { "$ref": "#/$defs/type" }, "modality": { "type": "string" },
+        "propertyAssociation": { "type": "string" }, "eventDeclarationId": { "type": "string" }, "handlerType": { "$ref": "#/$defs/type" }, "modality": { "type": "string" },
+        "classOverrideEventDeclarationId": { "type": "string" },
         "classOverrideOwner": { "$ref": "#/$defs/type" }, "policyField": { "type": "string" }
       },
-      "required": ["k", "name", "static", "propertyAssociation", "handlerType", "modality"], "additionalProperties": false
+      "required": ["k", "name", "static", "propertyAssociation", "eventDeclarationId", "handlerType", "modality"], "additionalProperties": false
     },
     "birClrEventForwarder": {
       "type": "object", "x-dotkt-model": { "name": "BirClrEventForwarder", "domain": "birCoreValues" },
-      "properties": { "name": { "type": "string" }, "propertyAssociation": { "type": "string" }, "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/birExpressionNode" } },
-      "required": ["name", "propertyAssociation", "ownerType", "recv"], "additionalProperties": false
+      "properties": { "name": { "type": "string" }, "propertyAssociation": { "type": "string" }, "eventDeclarationId": { "type": "string" }, "targetEventDeclarationId": { "type": "string" }, "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" } },
+      "required": ["name", "propertyAssociation", "eventDeclarationId", "ownerType", "recv"], "additionalProperties": false
     },
     "birClrEventAccessor": {
       "type": "object", "x-dotkt-model": { "name": "BirClrEventAccessor", "domain": "birCore", "role": "statement" },
-      "properties": { "k": { "const": "clrEventAccessor" }, "kind": { "type": "string", "enum": ["add", "remove", "raise"] }, "event": { "type": "string" } },
-      "required": ["k", "kind", "event"], "additionalProperties": false
+      "properties": { "k": { "const": "clrEventAccessor" }, "kind": { "type": "string", "enum": ["add", "remove", "raise"] }, "eventDeclarationId": { "type": "string" } },
+      "required": ["k", "kind", "eventDeclarationId"], "additionalProperties": false
     },
     "birNewSam": {
       "type": "object", "x-dotkt-model": { "name": "BirNewSam", "domain": "birCore", "role": "expression" },
@@ -1075,9 +1076,21 @@
       },
       "required": ["k", "arity", "captures", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false
     },
+    "birNativeEventBinding": {
+      "type": "object", "x-dotkt-model": { "name": "BirNativeEventBinding", "domain": "birCoreValues" },
+      "properties": {
+        "addKey": { "type": "string" },
+        "removeKey": { "type": "string" },
+        "raiseKey": { "type": "string", "description": "Selected raise MethodDef for an event declared by Kotlin." },
+        "declaringOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType", "x-dotkt-json-content": "#/$defs/type", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "$comment": "For an inherited view, the selected CLR declaring application in the projected declaration's open owner frame. For a direct projection the selected owner is the event read's type." }
+      },
+      "required": ["addKey", "removeKey"], "additionalProperties": false
+    },
     "birEventGet": {
       "type": "object", "x-dotkt-model": { "name": "BirEventGet", "domain": "birCore", "role": "expression", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "ret": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } } },
       "properties": {
+        "eventDeclarationId": { "type": "string" },
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
         "companionCall": { "type": "boolean" },
         "k": { "const": "clrEventGet" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "name": { "type": "string" },
         "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
@@ -1092,6 +1105,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirEventRaise", "domain": "birCore", "role": "expression", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
       "properties": {
         "k": { "const": "clrEventRaise" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "event": { "type": "string" },
+        "eventDeclarationId": { "type": "string" }, "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
         "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
         "super": { "type": "boolean", "x-dotkt-kotlin-name": "superCall" },
         "recv": { "$ref": "#/$defs/birExpressionNode" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
@@ -2593,12 +2607,12 @@
       "required": ["k", "kind", "localFieldDefinitionSlot", "delegateType", "static"], "additionalProperties": false
     },
     "cirEventAddNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirEventAdd", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["clrOwnerResolved", "event", "delegateType", "declarationId", "memberVisibility"], "sourceProperties": { "event": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" }, "declarationId": { "type": "string" }, "memberVisibility": { "type": "string" }, "clrOwnerResolved": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
+      "type": "object", "x-dotkt-model": { "name": "CirEventAdd", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["eventDeclarationId", "nativeMethodKey", "nativeDeclaringOwner", "clrOwnerResolved", "event", "delegateType", "declarationId", "memberVisibility"], "sourceProperties": { "eventDeclarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" }, "nativeDeclaringOwner": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "event": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" }, "declarationId": { "type": "string" }, "memberVisibility": { "type": "string" }, "clrOwnerResolved": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": { "k": { "const": "clrEventAdd" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean" }, "accessor": { "type": "string" }, "dispatch": { "type": "string", "enum": ["call", "callvirt", "constrained"] }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "handler": { "$ref": "#/$defs/cirExpressionNode" }, "handlerExact": { "type": "boolean", "const": true }, "memberRef": { "$ref": "#/$defs/memberRef" }, "accessorOwner": { "$ref": "#/$defs/type" }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } } },
       "required": ["k", "type", "static", "accessor", "handler", "handlerExact"], "additionalProperties": false
     },
     "cirEventRemoveNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirEventRemove", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["clrOwnerResolved", "event", "delegateType", "declarationId", "memberVisibility"], "sourceProperties": { "event": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" }, "declarationId": { "type": "string" }, "memberVisibility": { "type": "string" }, "clrOwnerResolved": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
+      "type": "object", "x-dotkt-model": { "name": "CirEventRemove", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["eventDeclarationId", "nativeMethodKey", "nativeDeclaringOwner", "clrOwnerResolved", "event", "delegateType", "declarationId", "memberVisibility"], "sourceProperties": { "eventDeclarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" }, "nativeDeclaringOwner": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "event": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" }, "declarationId": { "type": "string" }, "memberVisibility": { "type": "string" }, "clrOwnerResolved": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": { "k": { "const": "clrEventRemove" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean" }, "accessor": { "type": "string" }, "dispatch": { "type": "string", "enum": ["call", "callvirt", "constrained"] }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "handler": { "$ref": "#/$defs/cirExpressionNode" }, "handlerExact": { "type": "boolean", "const": true }, "memberRef": { "$ref": "#/$defs/memberRef" }, "accessorOwner": { "$ref": "#/$defs/type" }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } } },
       "required": ["k", "type", "static", "accessor", "handler", "handlerExact"], "additionalProperties": false
     },

@@ -701,7 +701,9 @@ data class BirOverride(
     val arity: Int,
     val declarationId: String? = null,
     val nativeMethodKey: String? = null,
-    val selectedPublicDeclaration: Boolean? = null
+    val selectedPublicDeclaration: Boolean? = null,
+    val nativeClassEventOverride: Boolean? = null,
+    val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -725,6 +727,14 @@ data class BirOverride(
         selectedPublicDeclaration?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"selectedPublicDeclaration\":")
             output.append(value)
+        }
+        nativeClassEventOverride?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeClassEventOverride\":")
+            output.append(value)
+        }
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
         }
         output.append('}')
     }
@@ -3103,8 +3113,10 @@ data class BirClrEventBacking(
     val name: String,
     val isStatic: Boolean,
     val propertyAssociation: String,
+    val eventDeclarationId: String,
     val handlerType: TypeNode,
     val modality: String,
+    val classOverrideEventDeclarationId: String? = null,
     val classOverrideOwner: TypeNode? = null,
     val policyField: String? = null
 ) : BirValue {
@@ -3119,10 +3131,16 @@ data class BirClrEventBacking(
         output.append(isStatic)
         if (hasField) output.append(','); hasField = true; output.append("\"propertyAssociation\":")
         TypeNodeJson.writeString(propertyAssociation, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
+        TypeNodeJson.writeString(eventDeclarationId, output)
         if (hasField) output.append(','); hasField = true; output.append("\"handlerType\":")
         handlerType.writeJson(output)
         if (hasField) output.append(','); hasField = true; output.append("\"modality\":")
         TypeNodeJson.writeString(modality, output)
+        classOverrideEventDeclarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"classOverrideEventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
         classOverrideOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"classOverrideOwner\":")
             value.writeJson(output)
@@ -3138,8 +3156,11 @@ data class BirClrEventBacking(
 data class BirClrEventForwarder(
     val name: String,
     val propertyAssociation: String,
+    val eventDeclarationId: String,
     val ownerType: TypeNode,
-    val recv: BirExpression
+    val recv: BirExpression,
+    val targetEventDeclarationId: String? = null,
+    val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3148,24 +3169,34 @@ data class BirClrEventForwarder(
         TypeNodeJson.writeString(name, output)
         if (hasField) output.append(','); hasField = true; output.append("\"propertyAssociation\":")
         TypeNodeJson.writeString(propertyAssociation, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
+        TypeNodeJson.writeString(eventDeclarationId, output)
+        targetEventDeclarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"targetEventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
         if (hasField) output.append(','); hasField = true; output.append("\"ownerType\":")
         ownerType.writeJson(output)
         if (hasField) output.append(','); hasField = true; output.append("\"recv\":")
         recv.writeJson(output)
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
+        }
         output.append('}')
     }
 }
 
 data class BirClrEventAccessor(
     val kind: String,
-    val event: String
+    val eventDeclarationId: String
 ) : BirStatement() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"clrEventAccessor\"")
         output.append(",\"kind\":")
         TypeNodeJson.writeString(kind, output)
-        output.append(",\"event\":")
-        TypeNodeJson.writeString(event, output)
+        output.append(",\"eventDeclarationId\":")
+        TypeNodeJson.writeString(eventDeclarationId, output)
         output.append('}')
     }
 }
@@ -3467,10 +3498,37 @@ data class BirNewSuspendLambda(
     }
 }
 
+data class BirNativeEventBinding(
+    val addKey: String,
+    val removeKey: String,
+    val raiseKey: String? = null,
+    val declaringOwner: String? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"addKey\":")
+        TypeNodeJson.writeString(addKey, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"removeKey\":")
+        TypeNodeJson.writeString(removeKey, output)
+        raiseKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"raiseKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        declaringOwner?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declaringOwner\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        output.append('}')
+    }
+}
+
 data class BirEventGet(
     val type: TypeNode,
     val name: String,
     val isStatic: Boolean,
+    val eventDeclarationId: String? = null,
+    val nativeEvent: BirNativeEventBinding? = null,
     val companionCall: Boolean? = null,
     val recv: BirField<BirExpression> = BirField.Absent,
     val sty: TypeNode? = null,
@@ -3480,6 +3538,14 @@ data class BirEventGet(
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"clrEventGet\"")
+        eventDeclarationId?.let { value ->
+            output.append(",\"eventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeEvent?.let { value ->
+            output.append(",\"nativeEvent\":")
+            value.writeJson(output)
+        }
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
@@ -3531,6 +3597,8 @@ data class BirEventRaise(
     val event: String,
     val isStatic: Boolean,
     val superCall: Boolean,
+    val eventDeclarationId: String? = null,
+    val nativeEvent: BirNativeEventBinding? = null,
     val recv: BirExpression? = null,
     val args: List<BirExpression>? = null,
     val packedArgs: BirExpression? = null
@@ -3541,6 +3609,14 @@ data class BirEventRaise(
         type.writeJson(output)
         output.append(",\"event\":")
         TypeNodeJson.writeString(event, output)
+        eventDeclarationId?.let { value ->
+            output.append(",\"eventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeEvent?.let { value ->
+            output.append(",\"nativeEvent\":")
+            value.writeJson(output)
+        }
         output.append(",\"static\":")
         output.append(isStatic)
         output.append(",\"super\":")

@@ -139,6 +139,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool HasPublishedMethodDefinition(TypeNode.Fqn owner, string id) =>
         owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
             && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
+
+    internal MethodInfo ReadPublishedMethodDefinition(TypeNode.Fqn owner, string id)
+    {
+        if (owner.DeclarationAssembly != null && TryPublishedMethodDefinition(CallerDefinition(owner), id, out var binding)
+            && SelectedReferenceMethod(binding) is { } method)
+            return method;
+        throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no published MethodDef for '{id}'");
+    }
     readonly Dictionary<string, DeclaringReference> _constructorOwnerById = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingConstructorOwners = new(StringComparer.Ordinal);
     readonly Dictionary<(string Owner, string SourceName, int MethodArity, bool IsStatic, int ParamCount), int>
@@ -2977,49 +2985,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    // The frontend deliberately preserves the Kotlin surface of a CLR static class as an `object`: an event read on
-    // that object therefore reaches BIR with an INSTANCE-looking receiver. Static/instance is nevertheless a CLR ABI
-    // fact. Resolve it from the referenced declaration here so ClrEventSubscriptionBinding can produce final CIR
-    // without asking ilemit to reinterpret the member. Refuse hierarchy collisions instead of selecting the first
-    // reflection result.
-    public bool TryClrEventIsStatic(TypeNode.Fqn owner, string eventName, out bool isStatic)
-    {
-        isStatic = false;
-        if (owner == null || eventName == null) return false;
-        var type = ResolveNetType(owner);
-        if (type == null) return false;
-
-        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var matches = new List<bool>();
-        var seen = new HashSet<Type>();
-        var stack = new Stack<Type>();
-        stack.Push(type);
-        while (stack.Count > 0)
-        {
-            var cur = stack.Pop();
-            if (cur == null || !seen.Add(cur)) continue;
-            try
-            {
-                foreach (var ev in cur.GetEvents(Flags))
-                {
-                    if (ev.Name != eventName) continue;
-                    var accessor = ev.GetAddMethod(nonPublic: true) ?? ev.GetRemoveMethod(nonPublic: true);
-                    if (accessor != null) matches.Add(accessor.IsStatic);
-                }
-            }
-            catch { /* an incomplete metadata dependency cannot establish a unique declaration */ }
-            Type baseType = null;
-            try { baseType = cur.BaseType; } catch { }
-            if (baseType != null) stack.Push(baseType);
-            try { foreach (var i in cur.GetInterfaces()) stack.Push(i); } catch { }
-        }
-
-        if (matches.Count != 1) return false;
-        isStatic = matches[0];
-        return true;
-    }
-
     // Address-taking selects the actual declared FieldDef, never its synthesized ordinary-value getter.
     internal bool HasReferencedFieldLocation(TypeNode.Fqn owner, string name, bool isStatic)
     {
@@ -3134,13 +3099,34 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner = null; slot = null; sourceResult = null;
         if (!_declarationById.TryGetValue(id, out var source) || source.IsStatic
             || source.MethodArity != arity || source.ParamCount != parameterCount) return false;
+        sourceResult = source.NullableGenericRet ?? source.SuspendReturnType ?? source.KotlinReturnType ?? source.ReturnTypeNode;
+        return sourceResult != null && TrySelectedStarSlot(receiver, id, arity, parameterCount, out owner, out slot);
+    }
+
+    internal bool TryProjectedMethodSlot(TypeNode.Fqn receiver, MethodInfo selected,
+        out TypeNode.Fqn owner, out MethodInfo slot)
+    {
+        owner = null; slot = null;
+        if (selected.IsStatic || ReadMethodDefinitionId(selected) is not { } id
+            || !TrySelectedStarSlot(receiver, id, selected.GetGenericArguments().Length, selected.GetParameters().Length,
+                out owner, out var binding)) return false;
+        slot = SelectedReferenceMethod(binding);
+        return slot != null;
+    }
+
+    bool TrySelectedStarSlot(TypeNode.Fqn receiver, string id, int arity, int parameterCount,
+        out TypeNode.Fqn owner, out MemberBinding slot)
+    {
+        owner = null; slot = null;
         if (!TryReferenceTypeShape(receiver, out _, out _, out _, out var interfaces)) return false;
         // Reflection's GetInterfaces already includes all transitive interfaces.
         foreach (var application in interfaces.Prepend(receiver))
         {
             if (!TryExistentialSemanticOwner(application, out var semantic)) continue;
             var physicalId = FBoundStarProjectionErasure.ExistentialSlotIdentity(id, semantic);
-            if (_declarationById.TryGetValue(physicalId, out var member) && member.IsPublic && !member.IsStatic
+            var found = TryPublishedMethodDefinition(CallerDefinition(application), physicalId, out var member)
+                || _declarationById.TryGetValue(physicalId, out member);
+            if (found && member.IsPublic && !member.IsStatic
                 && member.MethodArity == arity && member.ParamCount == parameterCount && member.ParamTypeNodes != null
                 && member.ReturnTypeNode != null && MemberIsOn(member, application))
             {
@@ -3148,8 +3134,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 slot = member; owner = BindingOwner(member) ?? application;
             }
         }
-        sourceResult = source.NullableGenericRet ?? source.SuspendReturnType ?? source.KotlinReturnType ?? source.ReturnTypeNode;
-        return slot != null && sourceResult != null;
+        return slot != null;
     }
 
     public bool TryStarProjectionMember(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,

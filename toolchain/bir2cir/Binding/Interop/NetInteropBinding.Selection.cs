@@ -3,7 +3,7 @@ using DotKt.Bir;
 
 static partial class NetInteropBinding
 {
-    enum NativeCallKind { Restricted, Event, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
+    enum NativeCallKind { Restricted, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
         bool ClearProperty = false, MethodInfo EnumApi = null);
     sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted, FieldInfo EnumEntry = null);
@@ -82,8 +82,6 @@ static partial class NetInteropBinding
             { method = accessor; clearProperty = true; }
             return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic, NativeCallKind.Restricted, clearProperty);
         }
-        if (property == "get" && method != null && refs.TryClrEventIsStatic(owner, method, out var eventStatic))
-            return new(eventStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, eventStatic, NativeCallKind.Event);
         if (isStatic) ownerType = CloseStaticOwner(ownerType, native);
         if (generic) return new(ownerType, native, method, isStatic, NativeCallKind.Generic);
         if (!isStatic && IsNetEnum(native) && property == "get" && method is "name" or "ordinal")
@@ -151,12 +149,4 @@ static partial class NetInteropBinding
             throw new InvalidOperationException($"external companion callable reference owner '{owner}' has no trusted instance carrier");
     }
 
-    static TypeNode StaticEventOwner(ReferenceMetadataIndex refs, TypeNode type)
-    {
-        if (type is not TypeNode.Fqn owner) return null;
-        var arity = owner.Args?.Length ?? 0;
-        var physical = owner.Assembly != null ? owner : owner with { Name = refs.ExactReflectedOwner(owner.Name, arity) };
-        var native = refs.ResolveNetType(physical);
-        return native == null ? null : CloseStaticOwner(physical, native);
-    }
 }

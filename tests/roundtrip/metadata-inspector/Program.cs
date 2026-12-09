@@ -264,7 +264,7 @@ if (args is ["--decode-member-carriers"])
             if (accessor.Kind is { } role) delta["kind"] = role;
             if (accessor.Association is { } association) delta["association"] = association;
             if (accessor.SourceAssociation is { } sourceAssociation) delta["sourceAssociation"] = sourceAssociation;
-            if (accessor.Event is { } nativeEvent) delta["event"] = nativeEvent;
+            if (accessor.EventAdderId is { } eventAdderId) delta["eventAdderId"] = eventAdderId;
             if (accessor.Inherited) delta["inherited"] = true;
             record["accessor"] = delta;
         }
@@ -581,6 +581,13 @@ if (args.Length == 4 && args[0] == "--klib-class-properties")
     return;
 }
 
+if (args is ["--klib-event-properties", var eventDll, var eventKlib, var eventOwner, var eventProperties])
+{
+    VerifyKlibEventProperties(eventDll, eventKlib, eventOwner, eventProperties.Split(','));
+    Console.WriteLine("KLIB event property surface and accessor selections: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-class-functions")
 {
     VerifyKlibClassFunctions(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -708,6 +715,7 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --volatile-consumer <consumer.dll> <type> <method>...\n" +
         "  CompanionMetadataInspector --klib-inner-source-parameters <file.klib>\n" +
         "  CompanionMetadataInspector --klib-class-properties <file.klib> <class> <property[,property...]>\n" +
+        "  CompanionMetadataInspector --klib-event-properties <file.dll> <file.klib> <class> <property[,property...]>\n" +
         "  CompanionMetadataInspector --klib-completed-native-accessors <file.klib>\n" +
         "  CompanionMetadataInspector --continuation-source-supertypes <producer.dll> <producer.klib>\n" +
         "  CompanionMetadataInspector --suspend-inline-declarations <producer.dll> <producer.klib>\n" +
@@ -1272,6 +1280,34 @@ static void VerifyKlibClassProperties(string path, string className, IReadOnlyLi
         return;
     }
     throw new InvalidDataException($"KLIB class '{className}' not found");
+}
+
+static void VerifyKlibEventProperties(string assembly, string klib, string className, IReadOnlyList<string> expectedNames)
+{
+    VerifyKlibClassProperties(klib, className, expectedNames);
+    using var pe = new PEReader(File.OpenRead(assembly));
+    var md = pe.GetMetadataReader();
+    var type = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(candidate =>
+        md.GetString(candidate.Namespace) + "." + md.GetString(candidate.Name) == className);
+    var methods = type.GetMethods().ToLookup(handle => md.GetString(md.GetMethodDefinition(handle).Name));
+    using var archive = ZipFile.OpenRead(klib);
+    var (fragment, declaration) = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .SelectMany(f => f.Class.Select(c => (Fragment: f, Declaration: c)))
+        .Single(row => QualifiedName(row.Fragment, row.Declaration.FqName) == className);
+    foreach (var property in declaration.Property)
+    {
+        var name = String(fragment, property.Name);
+        var annotation = property.PropertyAnnotation.Single(item => QualifiedName(fragment, item.Id) == "kotlin.clr.ClrEventDeclaration");
+        foreach (var role in new[] { "add", "remove", "raise" })
+        {
+            var expectedMethod = methods[role + "_" + name].Single();
+            var expected = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(md, expectedMethod);
+            var argument = annotation.Argument.Single(value => String(fragment, value.NameId) == role + "Key");
+            Require(argument.Value.HasStringValue && String(fragment, argument.Value.StringValue) == expected,
+                $"{className}.{name} did not retain its selected {role} accessor");
+        }
+    }
 }
 
 static void VerifyKlibClassFunctions(string path, string className, IReadOnlyList<string> expectedNames)
