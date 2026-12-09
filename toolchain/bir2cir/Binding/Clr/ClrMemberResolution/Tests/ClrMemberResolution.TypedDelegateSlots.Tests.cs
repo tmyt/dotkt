@@ -39,8 +39,19 @@ static partial class ClrMemberResolution
             };
             static BirGraphValue Expression(BirFileDeclaration file, int index)
                 => (BirGraphValue)((BirExpressionStatement)file.Methods.Value[0].Body.Value[index]).Expr.Value;
+            var unit = new TypeNode.Fqn(UnitFqn);
+            var singleton = new BirFieldDeclaration { Name = "selectedSingleton", Type = unit, Static = true, ObjectSingleton = true };
+            var unitFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Name = UnitFqn, Fields = new[] {
+                    new BirFieldDeclaration { Name = SingletonInstance, Type = unit, Static = true }, singleton } },
+            } };
+            var localOwners = new HashSet<string> { UnitFqn };
+            var stdlibSingleton = BindStdlibSingletons([unitFile], localOwners, refs, ownsStdlib: true);
+            BirStaticFieldGet UnitValue() => stdlibSingleton(UnitFqn);
+            var pendingUnit = RequestUnitSingleton();
+            ClrMemberResolution.Apply(pendingUnit, refs, localOwners, stdlibSingleton: stdlibSingleton);
             void Apply(BirFileDeclaration file)
-                => MaterializeDelegateSlots(declarations, file, refs, new HashSet<string>());
+                => MaterializeDelegateSlots(declarations, file, refs, localOwners, UnitValue);
             static void Require(bool value, string message)
             {
                 if (!value) throw new InvalidOperationException("Typed delegate slots: " + message);
@@ -66,6 +77,12 @@ static partial class ClrMemberResolution
             root = File(adapted);
             Apply(root);
             Require(root.Types.Value.Length == 1, "equivalent construction adapters were not cached per file");
+            var unitReads = new List<BirStaticFieldGet>();
+            ((BirGraphValue)root.Types.Value.Single()).Visit(node => { if (node is BirStaticFieldGet read) unitReads.Add(read); });
+            Require(unitReads.Count != 0 && singleton.LocalFieldDefinition != null
+                && unitReads.Append(pendingUnit).All(read => read.LocalFieldDefinition == singleton.LocalFieldDefinition
+                    && !read.FieldRef.IsPresent && !read.PendingStdlibSingleton.IsPresent),
+                "Unit adaptation did not use the producer's selected singleton field");
             for (var i = 0; i < adapted.Length; i++)
             {
                 var wrapper = (BirNewClosure)Expression(root, i);

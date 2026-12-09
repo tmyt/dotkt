@@ -64,7 +64,7 @@ public static class DeclarationSelfTest
         var field = new CirField { Name = "F", Type = integer, Static = false, ReadOnly = false, InitOnly = false,
             Vis = "private", Init = new CirConstant { Type = integer, Value = new AttributeArgument.Int32Value(42) },
             Constant = new AttributeArgument.Int32Value(42), Volatile = false, Const = false, Lateinit = false,
-            Attrs = attributes, NullableFlags = new[] { 2 }, SuspendFnType = owner, Pos = position };
+            Attrs = attributes, NullableFlags = new[] { 2 }, SuspendFnType = owner, Pos = position, LocalFieldDefinitionSlot = 7 };
         var property = new CirProperty { Name = "P", Type = integer, GetSlot = 2, SetSlot = 3,
             Attrs = attributes, NullableFlags = new[] { 1 },
             SuspendFnType = owner, Mods = modifiers, Vis = "public", Recv = owner, Pos = position };

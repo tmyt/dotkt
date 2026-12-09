@@ -35,6 +35,7 @@ static partial class SuspendColdLowering
             // the nested lambda's frame, even in a suspension-free subtree.
             var generator = Generator();
             generator.FieldStorage("carried", IntTn, RoleLocal, true, "pause");
+            generator.FieldStorage(ThisField, generator._selfType, RoleLocal, true, "pause");
             var donorThis = new BirThis(); var donorLocal = Local("carried");
             var donorReturn = new BirReturn { Value = donorThis };
             var supplied = new BirCast { Type = IntTn, E = Local("carried") };
@@ -48,7 +49,8 @@ static partial class SuspendColdLowering
                 && ReferenceEquals(nested.Body.Value[0], donorReturn) && ReferenceEquals(donorReturn.Value.Value, donorThis)
                 && ReferenceEquals(((BirExpressionStatement)nested.Body.Value[1]).Expr.Value, donorLocal)
                 && ReferenceEquals(nested.CapValues.Value[0], supplied)
-                && supplied.E.Value is BirFieldGet { Name.Value: "carried" }
+                && supplied.E.Value is BirFieldGet { Name.Value: "carried", LocalFieldDefinition: { } selected }
+                && ReferenceEquals(selected, generator._fields["carried"].LocalFieldDefinition)
                 && nested.CapValues.Value[1] is BirFieldGet { Name.Value: ThisField },
                 "NoSpill crossed a donor frame or cloned a continuing capture operand");
             var self = generator.StateMachineSelf();
@@ -115,9 +117,15 @@ static partial class SuspendColdLowering
                     && create.PendingOverrideReturn.HasValue && machine.Ctors.Value[0].ThisArgs.IsPresent
                     && !machine.Ctors.Value[0].ThisArgs.HasValue,
                     "lambda body move, field order, create arity, pending physical slot or explicit null changed");
-                if (arity > 0) Check(create.Body.Value.OfType<BirSetField>().Count() == arity
-                    && create.Body.Value.OfType<BirSetField>().All(store => store.Value.Value is BirCast),
-                    "lambda object ABI parameter stores lost their declared storage casts");
+                if (arity > 0)
+                {
+                    var stores = create.Body.Value.OfType<BirSetField>().ToArray();
+                    var parameterFields = machine.Fields.Value.Skip(1).ToArray();
+                    Check(stores.Length == arity && stores.Zip(parameterFields).All(pair =>
+                        pair.First.Value.Value is BirCast && pair.First.LocalFieldDefinition is { } target
+                        && ReferenceEquals(target, pair.Second.LocalFieldDefinition)),
+                        "lambda object ABI parameter stores lost their declared storage casts or FieldDefs");
+                }
             }
 
             var methodVariable = new TypeNode.Tv("method", 1);

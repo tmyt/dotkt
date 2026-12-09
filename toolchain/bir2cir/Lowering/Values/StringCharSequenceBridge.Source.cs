@@ -636,14 +636,16 @@ static partial class StringCharSequenceBridge
     {
         TypeNode T(string name) => new TypeNode.Fqn(name);
         BirLocal Local(string name) => new() { Name = name };
+        var storage = new BirFieldDeclaration { Name = "value", Type = T("kotlin.String"), Vis = "internal" };
+        BirFieldGet ReadStorage() => LocalFieldDefinitions.Select(
+            new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = storage.Name }, storage);
         BirFunctionDeclaration Method(string name, TypeNode ret, BirParameter[] parameters, IBirExpression result,
             bool @override = false, bool @virtual = true, bool objectOverride = false) => new() {
             Name = name, Static = false, Override = @override, Virtual = @virtual, Abstract = false,
             ObjectOverride = objectOverride, Vis = "public", Params = parameters, Ret = ret,
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(result) } },
         };
-        var value = Method("value", T("kotlin.String"), Array.Empty<BirParameter>(),
-            new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = "value" }, @virtual: false);
+        var value = Method("value", T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @virtual: false);
         value.PropertyName = "value"; value.PropertyAccessor = "get"; value.PropertyAssociation = "string-value";
         BirCallInstance Value() => new() { OwnerType = T(Adapter), Virtual = false, Recv = new BirThis(), Method = "value", Prop = "get",
             Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(value) };
@@ -663,15 +665,16 @@ static partial class StringCharSequenceBridge
         length.PropertyName = "length"; length.PropertyAccessor = "get"; length.PropertyAssociation = "string-length";
         return new BirClassDefinition {
             Name = Adapter, Kind = "class", Generated = true, Abstract = false, Vis = "public", Base = OptionalField<TypeNode>.Null,
-            Interfaces = new[] { T(CharSeq) }, Fields = new[] { new BirFieldDeclaration { Name = "value", Type = T("kotlin.String"), Vis = "internal" } },
+            Interfaces = new[] { T(CharSeq) }, Fields = new[] { storage },
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = T("kotlin.String") } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "public",
-                Body = new IBirStatement[] { new BirSetField { OwnerType = T(Adapter), Recv = new BirThis(), Name = "value", Value = Local("value") } } } },
+                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = T(Adapter), Recv = new BirThis(), Name = storage.Name, Value = Local("value"),
+                }, storage) } } },
             Methods = new[] { get, subsequence, value, length,
                 Method(PhysicalWrap, T(CharSeq), [new BirParameter { Name = "text", Type = T("object") }],
                     SourceRestoreErasedCharSequence(Local("text"), T(CharSeq)), @virtual: false) with { Static = true, Vis = "internal" },
-                Method("ToString", T("kotlin.String"), Array.Empty<BirParameter>(),
-                new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = "value" }, @override: true, objectOverride: true) },
+                Method("ToString", T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true, objectOverride: true) },
             Properties = new[] {
                 new BirPropertyDeclaration { Name = "value", Type = T("kotlin.String"), KotlinAccessors = new[] { "get" }, PropertyAssociation = "string-value" },
                 new BirPropertyDeclaration { Name = "length", Type = T("kotlin.Int"), KotlinAccessors = new[] { "get" }, PropertyAssociation = "string-length" },

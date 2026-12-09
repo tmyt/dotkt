@@ -51,11 +51,19 @@ if len(helper_calls) != 1:
     raise SystemExit(f"#439 CIR: state machine has {len(helper_calls)} super-helper calls, expected 1")
 
 helper_call = helper_calls[0]
+receiver_slots = [
+    field.get("localFieldDefinitionSlot")
+    for field in state_machine.get("fields", [])
+    if field.get("name") == "$this" and field.get("type") == derived_type
+]
+if len(receiver_slots) != 1 or type(receiver_slots[0]) is not int:
+    raise SystemExit(f"#439 CIR: no exact state-machine receiver FieldDef: {receiver_slots!r}")
 expected_receiver = {
     "k": "field",
     "ownerType": {"t": "fqn", "name": state_machine_name},
     "recv": {"k": "this"},
     "name": "$this",
+    "localFieldDefinitionSlot": receiver_slots[0],
     "ret": derived_type,
 }
 if (
@@ -82,6 +90,9 @@ helpers = [method for method in derived.get("methods", []) if method.get("name")
 if len(helpers) != 1:
     raise SystemExit(f"#439 CIR: derived type has {len(helpers)} matching super helpers, expected 1")
 helper = helpers[0]
+helper_slot = helper.get("localMethodDefinitionSlot")
+if type(helper_slot) is not int or helper_call.get("localMethodDefinitionSlot") != helper_slot:
+    raise SystemExit(f"#439 CIR: state machine did not select the derived helper MethodDef: {helper_call!r}")
 if helper.get("vis") != "private" or helper.get("static") is not False or helper.get("virtual") is not False:
     raise SystemExit(f"#439 CIR: super helper is not a private non-virtual instance method: {helper!r}")
 

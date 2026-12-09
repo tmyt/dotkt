@@ -33,12 +33,16 @@ static partial class FBoundStarProjectionErasure
                 for (var ordinal = 1; !names.Add(physicalName); ordinal++) physicalName = stem + "$" + ordinal;
                 IBirExpression access = kind == "get"
                     ? field.Lateinit.OrDefault()
-                        ? new BirLateinitGet { OwnerType = OwnerType(), Recv = new BirThis(), Name = name,
-                            Ret = BirGraphValue.CopyType(type) }
-                        : new BirFieldGet { OwnerType = OwnerType(), Recv = new BirThis(), Name = name,
-                            Ret = BirGraphValue.CopyType(type) }
-                    : new BirFieldSetExpression { OwnerType = OwnerType(), Recv = new BirThis(), Name = name,
-                        Ret = BirGraphValue.CopyType(type), Value = new BirLocal { Name = "value" } };
+                        ? LocalFieldDefinitions.Select(new BirLateinitGet {
+                            OwnerType = OwnerType(), Recv = new BirThis(), Name = name, Ret = BirGraphValue.CopyType(type),
+                        }, field)
+                        : LocalFieldDefinitions.Select(new BirFieldGet {
+                            OwnerType = OwnerType(), Recv = new BirThis(), Name = name, Ret = BirGraphValue.CopyType(type),
+                        }, field)
+                    : LocalFieldDefinitions.Select(new BirFieldSetExpression {
+                        OwnerType = OwnerType(), Recv = new BirThis(), Name = name,
+                        Ret = BirGraphValue.CopyType(type), Value = new BirLocal { Name = "value" },
+                    }, field);
                 var method = new BirFunctionDeclaration {
                     Name = physicalName, Static = false, Vis = "private", Generated = true,
                     Override = false, Virtual = false, Abstract = false, ObjectOverride = false,

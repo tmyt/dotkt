@@ -34,6 +34,9 @@ sealed class InlineBirIndex
     internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
     {
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+        var cells = roots.SelectMany(root => root.RefTypes.OrEmpty())
+            .Where(cell => cell.LocalFieldDefinition != null)
+            .ToDictionary(cell => cell.LocalFieldDefinition);
         // Generic-static placement can move a lift into a type in another file.
         // Capture the current module inventory before publishing any of its bodies.
         foreach (var root in roots)
@@ -45,7 +48,7 @@ sealed class InlineBirIndex
         {
             var fileClass = root.FileClass.OrDefault();
             if (fileClass != null)
-                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
+                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated, cells);
             foreach (var type in root.Types.OrEmpty())
             {
                 if (!type.Name.HasValue) continue;
@@ -53,7 +56,7 @@ sealed class InlineBirIndex
                 // Keep the physical owner in the published payload, but index a
                 // moved generic companion static by its explicit semantic owner.
                 var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
-                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, lookupOwner);
+                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, cells, lookupOwner);
             }
         }
         // Inline publication consumes the source-only eligibility fact. A copied payload
@@ -62,7 +65,8 @@ sealed class InlineBirIndex
     }
 
     void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
-        IReadOnlyDictionary<string, BirFunctionDeclaration> generated, string lookupOwner = null)
+        IReadOnlyDictionary<string, BirFunctionDeclaration> generated,
+        IReadOnlyDictionary<FieldDefinitionIdentity, BirRefTypeDeclaration> cells, string lookupOwner = null)
     {
         if (method.Mods.OrDefault()?.Inline.OrDefault() != true || !method.Name.HasValue || !method.Body.HasValue) return;
         var parameters = method.Params.OrEmpty();
@@ -83,6 +87,7 @@ sealed class InlineBirIndex
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var statement in payload.Body.Value) CollectLifted((BirGraphValue)statement, generated, seen, lifted);
         payload.Lifted = lifted.ToArray();
+        LocalFieldDefinitions.CaptureInlineCells(payload, cells);
         DeclarationSignatureIdentity.RemoveCapturedFacts(payload);
 
         if (payload.DeclarationId.HasValue && !identities.TryAdd(payload.DeclarationId.Value, payload))

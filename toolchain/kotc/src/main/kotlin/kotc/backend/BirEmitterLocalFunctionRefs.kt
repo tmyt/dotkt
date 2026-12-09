@@ -60,23 +60,23 @@ internal fun BirEmitter.localFunctionRef(
 	val frame = localFunctionReferenceFrame(node, fn, local)
 	val closureTypeArgs = liftedTypeArguments(frame.typeParams)
 	val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
+	val captureOwner = TypeNode.Fqn(cname, closureTypeArgs)
 	val boundNames = bound.indices.map { "dotkt\$bound$it" }
 	val capPairs = uniqueCaptureNames(local.captures, boundNames.toMutableSet())
-	val boundFields = bound.zip(boundNames).associate { (binding, name) -> binding.first to name }
+	val boundFields = bound.zip(boundNames).associate { (binding, name) ->
+		binding.first to closureCaptureStorage(name, birType(frame.parameterTypes.getValue(binding.first)))
+	}
 	val physicalTypes = listOfNotNull(funcType.recv) + funcType.params
 	val remaining = ownParams.filter { it !in boundFields }
 	check(remaining.size == physicalTypes.size) { "local callable reference lost its frontend argument binding" }
 	val paramNames = physicalTypes.indices.map { "dotkt\$arg$it" }
 	val arguments = remaining.zip(paramNames).toMap()
-	fun field(name: String) =
-		kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = name)
-	val fields = capPairs.map { (decl, name) ->
-		BirCaptureDescriptor(name, captureFieldType(decl))
-	} + bound.zip(boundNames).map { (binding, name) ->
-		BirCaptureDescriptor(name, birType(frame.parameterTypes.getValue(binding.first)))
+	val captureFields = capPairs.map { (decl, name) ->
+		closureCaptureStorage(name, captureFieldType(decl))
 	}
-	val callArgs = capPairs.map { (_, name) -> field(name) } + ownParams.map { parameter ->
-		boundFields[parameter]?.let(::field)
+	val fields = captureFields + bound.map { boundFields.getValue(it.first) }
+	val callArgs = captureFields.map { it.readClosureCapture(captureOwner) } + ownParams.map { parameter ->
+		boundFields[parameter]?.readClosureCapture(captureOwner)
 			?: BirLocal(arguments.getValue(parameter))
 	}
 	val sig = capPairs.map { (decl, _) -> captureFieldType(decl) } + ownParams.map { birType(it.type) }

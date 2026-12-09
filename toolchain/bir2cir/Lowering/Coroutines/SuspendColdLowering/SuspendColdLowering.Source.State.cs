@@ -68,8 +68,10 @@ static partial class SuspendColdLowering
         readonly OptionalField<TypeNode> _companionReceiver;
         readonly OptionalField<string> _companionSourceName, _companionMemberKind;
         readonly string _declarationId, _declarationSourceName, _explicitClrName;
-        readonly HashSet<string> _fields = new(StringComparer.Ordinal);
-        readonly List<(string name, TypeNode type)> _fieldDecls = new();
+        // Keys are lexical spill slots, not physical field candidates. The
+        // owning lowering allocates the declaration when a slot becomes storage.
+        readonly Dictionary<string, BirFieldDeclaration> _fields = new(StringComparer.Ordinal);
+        readonly List<BirFieldDeclaration> _fieldDecls = new();
         readonly Dictionary<string, TypeNode> _localTypes = new(StringComparer.Ordinal);
         readonly List<BirFunctionDeclaration> _awaitResumeMethods = new();
         readonly List<SourceMethodProjection> _methodProjections = new();

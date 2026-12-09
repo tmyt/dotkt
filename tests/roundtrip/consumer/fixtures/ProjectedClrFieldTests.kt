@@ -5,6 +5,7 @@ import fieldprojection.CovariantFieldBox
 import fieldprojection.ReadonlyFieldBox
 import fieldprojection.RestrictedFieldBox
 import fieldprojection.readField
+import fieldprojection.updateField
 import fieldprojection.writeRestrictedField
 import fieldprojection.topLevelReadOnly
 import fieldprojection.topLevelWritable
@@ -29,6 +30,10 @@ class ReferencedProjectedClrFieldTests {
     }
 
     @TestAttribute fun referencedProjectedWritesRemainVisibleThroughOtherViews() {
+        val importedInline = FieldBox(23)
+        check(updateField(importedInline) { value, seed -> value + seed } == 42)
+        check(importedInline.value == 42)
+
         val concrete = FieldBox<Any?>("before")
         val writer: FieldBox<in String> = concrete
         val reader: FieldBox<out Any?> = concrete

@@ -74,7 +74,7 @@ static partial class TypedPhysicalValueCoercion
     sealed partial class Index
     {
         readonly Dictionary<string, List<MethodShape>> methods = new(StringComparer.Ordinal);
-        readonly Dictionary<string, TypeNode> fields = new(StringComparer.Ordinal);
+        readonly Dictionary<FieldDefinitionIdentity, TypeNode> fields = new();
         readonly Dictionary<string, TypeNode[]> closureConstructors = new(StringComparer.Ordinal);
         readonly HashSet<string> nonGenericClasses = new(StringComparer.Ordinal);
         readonly HashSet<(string Class, string Carrier)> declaredCarriers = new();
@@ -139,7 +139,7 @@ static partial class TypedPhysicalValueCoercion
         {
             if (owner == null) return;
             foreach (var field in declarations)
-                if (field.Name.HasValue && field.Type.HasValue) fields[Key(owner, field.Name.Value)] = field.Type.Value;
+                if (field.LocalFieldDefinition is { } selected && field.Type.HasValue) fields[selected] = field.Type.Value;
             foreach (var method in functions)
             {
                 if (!method.Name.HasValue || !method.Ret.HasValue || !method.Params.HasValue) continue;
@@ -153,8 +153,8 @@ static partial class TypedPhysicalValueCoercion
         }
 
         static string Key(string owner, string name) => owner + "\0" + name;
-        internal TypeNode Field(string owner, string name) => owner != null && name != null
-            && fields.TryGetValue(Key(owner, name), out var type) ? type : null;
+        internal TypeNode Field(BirGraphValue use) => use.LocalFieldDefinition is { } selected
+            ? fields.GetValueOrDefault(selected) : null;
         internal bool ExactReferenceOwner(TypeNode.Fqn owner) => IsReferenceOwner(owner)
             || nonGenericClasses.Contains(owner.Name) && !IsValue(owner);
         internal bool PlainLocalClass(TypeNode component) => component is TypeNode.Fqn { Args: null } owner
@@ -1589,6 +1589,10 @@ static partial class TypedPhysicalValueCoercion
     static TypeNode PhysicalResult(BirGraphValue node, Scope scope, Index index)
     {
         if (node is BirCast cast) return cast.Type.OrDefault();
+        // A rewritten lateinit read checks the captured value; it does not
+        // load another field or change that value's physical stack type.
+        if (node is BirLateinitGet { Value.HasValue: true } checkedValue)
+            return ExprType(Graph(checkedValue.Value.Value), scope, index);
         if (Member(node) is { } member
             && node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance
                 or BirGenericStatic or BirGenericInstance or BirPropertyGet or BirFieldGet or BirStaticFieldGet or BirClrStaticField or BirLateinitGet)
@@ -1598,7 +1602,7 @@ static partial class TypedPhysicalValueCoercion
         if (node is BirFieldGet or BirStaticFieldGet or BirLateinitGet)
         {
             var owner = FieldOwner(node, scope, index);
-            return Close(index.Field(owner?.Name, FieldName(node)), owner?.Args, MethodArgs(node));
+            return Close(index.Field(node), owner?.Args, MethodArgs(node));
         }
         return null;
     }
@@ -1611,7 +1615,7 @@ static partial class TypedPhysicalValueCoercion
         var owner = FieldOwner(node, scope, index);
         var declared = node switch { BirSetField field => field.MemberType.OrDefault(),
             BirFieldSetExpression field => field.MemberType.OrDefault(), BirStaticFieldSet field => field.MemberType.OrDefault(), _ => null };
-        return Close(declared ?? index.Field(owner?.Name, FieldName(node)), owner?.Args, MethodArgs(node));
+        return Close(index.Field(node) ?? declared, owner?.Args, MethodArgs(node));
     }
 
     static TypeNode.Fqn FieldOwner(BirGraphValue node, Scope scope, Index index) => CallOwner(node)
@@ -1686,11 +1690,6 @@ static partial class TypedPhysicalValueCoercion
     static string MethodName(BirGraphValue node) => node switch {
         BirCallStatic value => value.Method.OrDefault(), BirCallInstance value => value.Method.OrDefault(),
         BirConstrainedCall value => value.Method.OrDefault(), _ => null,
-    };
-    static string FieldName(BirGraphValue node) => node switch {
-        BirFieldGet value => value.Name.OrDefault(), BirSetField value => value.Name.OrDefault(),
-        BirStaticFieldGet value => value.Name.OrDefault(), BirStaticFieldSet value => value.Name.OrDefault(),
-        BirFieldSetExpression value => value.Name.OrDefault(), BirLateinitGet value => value.Name.OrDefault(), _ => null,
     };
     static TypeNode.Fqn CallOwner(BirGraphValue node) => (node switch {
         BirCallStatic value => value.OwnerType.OrDefault() ?? value.Owner.OrDefault() ?? value.CalleeOwner.OrDefault(),
@@ -1819,6 +1818,12 @@ static partial class TypedPhysicalValueCoercion
             Ret = Void, Body = new IBirStatement[] { new BirExpressionStatement { Expr = mutation } } };
         var delegateReceivers = new List<(BirGraphValue Delegate, BirLocal Original, TypeNode Target)>();
         var methods = new List<BirFunctionDeclaration> { view, read, native };
+        var lateinit = new BirLateinitGet { Name = "late", Sty = text,
+            Value = new BirByRefLoad { Local = "storage", Elem = Object } };
+        var returnLateinit = new BirReturn { Value = lateinit };
+        methods.Add(new BirFunctionDeclaration { Name = "readLateinit", Ret = text,
+            Params = new[] { new BirParameter { Name = "storage", Type = new TypeNode.ByRef(Object) } },
+            Body = new IBirStatement[] { returnLateinit } });
         foreach (var nativeDelegate in new[] { false, true })
         foreach (var (receiverType, declaringType) in new[] {
             (Object, (TypeNode)new TypeNode.Fqn("Probe.Receiver")), (source, (TypeNode)target),
@@ -1849,6 +1854,9 @@ static partial class TypedPhysicalValueCoercion
             || returned.Value.Value is not BirCast { Type.HasValue: true, E.HasValue: true } extraction
             || extraction.Type.Value != integer || !ReferenceEquals(extraction.E.Value, physical) || physical.Ret.OrDefault() != Object)
             throw new InvalidOperationException("Owning exact result projection lost the physical inner call");
+        if (returnLateinit.Value.OrDefault() is not BirCast { Type.HasValue: true } lateinitCast
+            || lateinitCast.Type.Value != text || !ReferenceEquals(lateinitCast.E.OrDefault(), lateinit))
+            throw new InvalidOperationException("Lateinit value check did not preserve its physical operand's result type");
         if (native.Body.Value[0] is not BirVariable { Type.HasValue: true } slot || slot.Type.Value != text
             || native.Params.Value[0].Type.Value != Object
             || mutation.Args.Value[0] is not BirByRefOf { Inner.HasValue: true } address
@@ -1864,6 +1872,15 @@ static partial class TypedPhysicalValueCoercion
             throw new InvalidOperationException("Pointer type ignored its location's actual physical storage frame");
         if (oracle(call, new Dictionary<string, TypeNode>()) != text)
             throw new InvalidOperationException("Owning physical result oracle did not close and copy the exact ref return");
+        var storageOwner = new TypeNode.Fqn("SelectedStorage");
+        var selectedStorage = new BirFieldDeclaration { Name = "value", Static = true, Type = text };
+        var otherStorage = new BirFieldDeclaration { Name = "value", Static = true, Type = integer };
+        var storageRead = LocalFieldDefinitions.Select(new BirStaticFieldGet { OwnerType = storageOwner, Name = "value" }, selectedStorage);
+        var storageWrite = LocalFieldDefinitions.Select(new BirStaticFieldSet { OwnerType = storageOwner, Name = "value" }, selectedStorage);
+        var storageIndex = new Index(new[] { new BirFileDeclaration { FileClass = storageOwner.Name,
+            Fields = new[] { selectedStorage, otherStorage } } }, () => throw new InvalidOperationException("Unexpected Unit conversion"));
+        if (PhysicalResult(storageRead, new Scope(), storageIndex) != text || FieldTarget(storageWrite, new Scope(), storageIndex) != text)
+            throw new InvalidOperationException("Physical value coercion selected a same-named field instead of reading the selected FieldDef");
         foreach (var (bound, receiver, declaringType) in delegateReceivers)
             if (Receiver(bound) is not BirCast { Type.HasValue: true, E.HasValue: true } conversion
                 || conversion.Type.Value != declaringType || !ReferenceEquals(conversion.E.Value, receiver))

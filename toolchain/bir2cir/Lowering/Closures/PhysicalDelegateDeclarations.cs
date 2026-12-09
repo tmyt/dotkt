@@ -19,8 +19,11 @@ sealed partial class PhysicalDelegateDeclarations
         Func<IBirExpression, ClrMemberResolution.ReturnedFunction, IBirExpression> adaptResult)
     {
         var name = FreshAdapterName(scope, "UnitDelegateAdapter");
-        var self = new TypeNode.Fqn(name);
+        var arity = plan.GenericArity ?? plan.Arity;
+        var self = new TypeNode.Fqn(name, arity == 0 ? null : Enumerable.Range(0, arity)
+            .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
         TypeNode captured = (TypeNode)plan.NominalSource ?? plan.Frame;
+        var storage = new BirFieldDeclaration { Name = "d", Type = captured };
         var arguments = Enumerable.Range(0, plan.Arity)
             .Select(i => (IBirExpression)new BirLocal { Name = "p" + i }).ToArray();
         // The physical value-flow pass visits new nominal adapters. Let it convert
@@ -29,7 +32,9 @@ sealed partial class PhysicalDelegateDeclarations
             for (var i = 0; i < arguments.Length; i++)
                 if (!plan.Frame.DelegateParams[i].Equals(plan.Parameters[i]))
                     arguments[i] = new BirCast { Type = plan.Frame.DelegateParams[i], E = OptionalField<IBirExpression>.Of(arguments[i]) };
-        var receiver = new BirFieldGet { OwnerType = self, Recv = new BirThis(), Name = "d" };
+        var receiver = LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = self, Recv = new BirThis(), Name = storage.Name,
+        }, storage);
         var invokeRef = BirMemberReference.FromPhysical(plan.NominalSource is {} named
             ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, named, constructor: false)
             : ClrMemberResolution.DelegateInvokeReference(localTypes, references, captured));
@@ -73,18 +78,17 @@ sealed partial class PhysicalDelegateDeclarations
         var declaration = new BirClassDefinition {
             Name = name, Kind = "class", Generated = true,
             Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
-            Fields = new[] { new BirFieldDeclaration { Name = "d", Type = captured } },
+            Fields = new[] { storage },
             Ctors = new[] { new BirConstructor {
                 Params = new[] { new BirParameter { Name = "d", Type = captured } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null,
-                Body = new IBirStatement[] { new BirSetField {
-                    OwnerType = self, Recv = new BirThis(), Name = "d", Value = new BirLocal { Name = "d" },
-                } },
+                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = self, Recv = new BirThis(), Name = storage.Name, Value = new BirLocal { Name = "d" },
+                }, storage) },
             } },
             Methods = new[] { invoke },
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
-        var arity = plan.GenericArity ?? plan.Arity;
         if (plan.PublishReturn)
         {
             nativeResultTargets.Add(name);

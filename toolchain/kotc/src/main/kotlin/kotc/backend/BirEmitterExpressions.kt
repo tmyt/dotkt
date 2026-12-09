@@ -109,7 +109,7 @@ internal fun BirEmitter.expr(node: IrExpression): BirExpression {
 	// Only a CALL can supply values that need a plan; everything else renders straight through.
 	if (node !is org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression) {
 		val rendered = exprInner(node)
-		val withMember = if (node is IrGetField) memberFieldVisibilityStamped(node.symbol.owner, rendered) else rendered
+		val withMember = if (node is IrGetField) memberFieldStamped(node.symbol.owner, rendered) else rendered
 		return styStamped(node.type, withMember)
 	}
 	val (plan, s) = withCallPlan(node) {
@@ -165,7 +165,7 @@ internal fun BirEmitter.memberVisibilityStamped(
 		val (parameters, type) = inMemberDeclarationFrame(member) {
 			memberOwnerTypeParameters(member) to birType(fieldType)
 		}
-		return s.withFieldDeclaration(visibility, parameters, type)
+		return s.withFieldDeclaration(sourceFieldId(property.backingField), visibility, parameters, type)
 	}
 	if (s !is BirCallInstance && s !is BirCallStatic && s !is BirNew && s !is BirNewBoundDelegate) return s
 	return inMemberDeclarationFrame(member) {
@@ -244,38 +244,41 @@ private fun BirEmitter.memberOwnerTypeParameters(
 }
 
 /** Preserve the declaration type as well as visibility: a write value can be a subtype and is not a field signature. */
-internal fun BirEmitter.memberFieldVisibilityStamped(
+internal fun BirEmitter.memberFieldStamped(
 	field: org.jetbrains.kotlin.ir.declarations.IrField,
 	s: BirExpression,
 ): BirExpression {
-	val visibility = visOf(field)
-	if (visibility != "private" && visibility != "protected" && visibility != "internal") return s
 	if (s !is BirFieldGet && s !is BirStaticFieldGet && s !is BirLateinitGet &&
 		s !is BirFieldSetExpression && s !is BirStaticFieldSet) return s
-	val (parameters, type) = inMemberDeclarationFrame(field) {
-		memberOwnerTypeParameters(field) to birType(field.type)
+	val id = sourceFieldId(field)
+	val visibility = visOf(field).takeIf { it == "private" || it == "protected" || it == "internal" }
+	if (visibility == null && id == null) return s
+	val shape = visibility?.let {
+		inMemberDeclarationFrame(field) { memberOwnerTypeParameters(field) to birType(field.type) }
 	}
-	return s.withFieldDeclaration(visibility, parameters, type)
+	return s.withFieldDeclaration(id, visibility, shape?.first, shape?.second)
 }
 
 private fun BirExpression.withFieldDeclaration(
-	visibility: String, parameters: List<TypeParameterDeclaration>?, type: TypeNode,
+	id: String?, visibility: String?, parameters: List<TypeParameterDeclaration>?, type: TypeNode?,
 ): BirExpression = when (this) {
-	is BirFieldGet -> copy(memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
-	is BirStaticFieldGet -> copy(memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
-	is BirLateinitGet -> copy(memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
-	is BirFieldSetExpression -> copy(memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
-	is BirStaticFieldSet -> copy(memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	is BirFieldGet -> copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	is BirStaticFieldGet -> copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	is BirLateinitGet -> copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	is BirFieldSetExpression -> copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	is BirStaticFieldSet -> copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
 	else -> this
 }
 
-internal fun BirEmitter.memberFieldVisibilityStamped(field: org.jetbrains.kotlin.ir.declarations.IrField, node: BirSetField): BirSetField {
+internal fun BirEmitter.memberFieldStamped(field: org.jetbrains.kotlin.ir.declarations.IrField, node: BirSetField): BirSetField {
+	val id = sourceFieldId(field)
 	val visibility = visOf(field)
-	if (visibility != "private" && visibility != "protected" && visibility != "internal") return node
+	if (visibility != "private" && visibility != "protected" && visibility != "internal")
+		return if (id == null) node else node.copy(sourceFieldId = id)
 	val (parameters, type) = inMemberDeclarationFrame(field) {
 		memberOwnerTypeParameters(field) to birType(field.type)
 	}
-	return node.copy(memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
+	return node.copy(sourceFieldId = id, memberVisibility = visibility, memberOwnerTypeParams = parameters, memberType = type)
 }
 
 /** #122's `sty` stamp on the value-node kinds bir2cir's StaticType reads a type from (see the note above). */
@@ -370,7 +373,7 @@ internal fun BirEmitter.anySlotSourceReceiver(receiver: IrExpression): IrExpress
 }
 
 internal fun BirEmitter.readRefCellStorage(owner: IrValueDeclaration): kotc.bir.BirFieldGet =
-	kotc.bir.BirFieldGet(ownerType = refType(owner), recv = refBase(owner), name = "v")
+	kotc.bir.BirFieldGet(ownerType = refType(owner), recv = refBase(owner), name = "v", sourceFieldId = refStorageId(owner))
 
 private fun BirEmitter.readValue(node: IrGetValue, readType: IrType): BirExpression {
 	val owner = node.symbol.owner
@@ -425,7 +428,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		val owner = classifierHead(parent)
 		// Rich enum -> the static singleton field; basic enum -> the selected Kotlin enum-entry identity.
 		if (owner.assembly == null && owner.kotlinAssembly == null && isRichEnum(parent))
-			kotc.bir.BirStaticFieldGet(ownerType = owner, name = entry.name.asString())
+			BirStaticFieldGet(ownerType = owner, name = entry.name.asString(), sourceFieldId = enumEntryStorageId(entry))
 		else {
 			val ord = parent.declarations.filterIsInstance<IrEnumEntry>().indexOf(entry)
 			kotc.bir.BirEnumValue(owner, entry.name.asString(), ord)
@@ -443,8 +446,8 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		val owner = companion.parent as IrClass
 		companionValueType(owner, companion)
 	} else
-		kotc.bir.BirStaticFieldGet(ownerType = importedTypeHead(node.symbol.owner)
-			?: TypeNode.Fqn(typeName(node.symbol.owner)), name = "INSTANCE")
+		kotc.bir.BirStaticFieldGet(ownerType = objectStorageOwner(node.symbol.owner),
+			name = "INSTANCE", sourceFieldId = objectStorageId(node.symbol.owner))
 	is IrBlock -> blockExpr(node)
 	is IrComposite -> containerValue(node)
 	is IrGetField -> {

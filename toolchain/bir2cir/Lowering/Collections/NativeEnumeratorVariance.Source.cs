@@ -39,8 +39,11 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var boolean = new TypeNode.Fqn("System.Boolean");
         var none = new TypeNode.Fqn("void");
         var disposable = new TypeNode.Fqn(IDisposable);
+        var source = new BirFieldDeclaration { Name = "_source", Type = raw, Vis = "private", InitOnly = true };
         TypeNode Self() => Constructed(NativeCursorName, Tv0);
-        IBirExpression Cursor() => new BirFieldGet { OwnerType = Self(), Recv = E(new BirThis()), Name = "_source" };
+        IBirExpression Cursor() => LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = Self(), Recv = E(new BirThis()), Name = source.Name,
+        }, source);
         BirCallInstance Call(TypeNode owner, string name, TypeNode result) => new() {
             OwnerType = owner, Virtual = true, Method = name, Sig = Array.Empty<TypeNode>(), Ret = result,
             Recv = E(owner == raw ? Cursor() : new BirCast { Type = owner, E = E(Cursor()) }), Args = Array.Empty<IBirExpression>(),
@@ -58,11 +61,13 @@ static partial class ReverseEnumeratorBridgeSynthesis
             Name = NativeCursorName, Kind = "class", Generated = true, Abstract = false, Final = true,
             BeforeFieldInit = true, Vis = "internal", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = OptionalField<TypeNode>.Null, Interfaces = new TypeNode[] { generic, raw, disposable },
-            Fields = new[] { new BirFieldDeclaration { Name = "_source", Type = raw, Vis = "private", InitOnly = true } },
+            Fields = new[] { source },
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "source", Type = raw } }, Vis = "public",
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null,
-                Body = new IBirStatement[] { new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = "_source",
-                    Value = E(new BirLocal { Name = "source" }) } } } },
+                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = Self(), Recv = E(new BirThis()), Name = source.Name,
+                    Value = E(new BirLocal { Name = "source" }),
+                }, source) } } },
             Methods = new[] {
                 Slot(raw, "MoveNext", "MoveNext", boolean, Call(raw, "MoveNext", boolean)),
                 Slot(generic, "get_Current", "get_Current", Tv0, new BirCast { Type = Tv0, E = E(Call(raw, "get_Current", obj)) }),

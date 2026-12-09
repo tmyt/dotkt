@@ -23,7 +23,8 @@ static partial class ClrMemberResolution
         var field = open.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
         if (field != null && !(field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly)) field = null;
         return field == null ? null : metadataBuild
-            ? ClrMemberReferences.MetadataDeclaration(bindingReferences, field, new TypeNode.Fqn(field.DeclaringType.FullName, owner.Args))
+            ? ClrMemberReferences.MetadataDeclaration(bindingReferences, field,
+                new TypeNode.Fqn(field.DeclaringType.FullName, owner.Args is { Length: > 0 } ? owner.Args : null))
             : ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, owner.Args ?? Array.Empty<TypeNode>());
     }
 

@@ -8,10 +8,10 @@ static partial class ClrMemberResolution
     // Pending owning slots are captured before appending adapter declarations:
     // newly authored adapters are final, not additional materialization inputs.
     public static void MaterializeDelegateSlots(PhysicalDelegateDeclarations declarations, BirFileDeclaration document, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTypes, IReadOnlyDictionary<string, string> localCarriers = null, bool metadataBuild = false)
+        IReadOnlySet<string> localTypes, Func<BirStaticFieldGet> unitValue, IReadOnlyDictionary<string, string> localCarriers = null, bool metadataBuild = false)
     {
         localTypes = localTypes ?? new HashSet<string>();
-        var adapters = new TypedPhysicalDelegateAdapter(localTypes, refs, () => UnitSingletonRead(localTypes, refs, metadataBuild), declarations);
+        var adapters = new TypedPhysicalDelegateAdapter(localTypes, refs, unitValue, declarations);
         var pending = new List<BirGraphSlot>();
         Collect(document);
         foreach (var slot in pending)

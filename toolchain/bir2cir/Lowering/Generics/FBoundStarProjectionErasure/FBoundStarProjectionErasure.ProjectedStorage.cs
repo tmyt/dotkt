@@ -166,6 +166,7 @@ static partial class FBoundStarProjectionErasure
             foreach (var field in storage.Fields.Value) field.DeclarationId = default;
             var count = fullFrame.Length;
             var exactParameters = TypeParameterFrame.Declarations(exact).ToArray();
+            var copiedStorage = new List<IBirTypeDeclaration> { storage };
             TypeNode.Fqn Instance(string scope) => new(plan.Implementation,
                 Enumerable.Range(0, count).Select(i => (TypeNode)new TypeNode.Tv(scope, i)).ToArray());
             if (!referenceBuild)
@@ -191,6 +192,7 @@ static partial class FBoundStarProjectionErasure
                 }
                 ProjectLexicalClosures(storage, plan.Exact, copiedMethods, plan.Slots.Length, fullFrame, name => declarations[name].SingleOrDefault().type as BirClassDefinition,
                     Allocate, generated, callables.RegisterOwnerCopy);
+                copiedStorage.AddRange(generated);
                 foreach (var closure in generated.OfType<BirClassDefinition>().ToArray()) CaptureBody(closure);
                 CaptureBody(storage);
                 file.Types = file.Types.Value.Concat(generated).ToArray();
@@ -201,12 +203,14 @@ static partial class FBoundStarProjectionErasure
                 // instances and unrelated calls keep their original physical owner.
                 var receiver = node switch {
                     BirFieldGet read => read.Recv.OrDefault(), BirSetField write => write.Recv.OrDefault(),
+                    BirFieldSetExpression write => write.Recv.OrDefault(), BirLateinitGet read => read.Recv.OrDefault(),
                     BirCallInstance call => call.Recv.OrDefault(), _ => null,
                 };
                 if (receiver is BirThis) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
                     field == "ownerType" && t is TypeNode.Fqn { DeclarationAssembly: null } owner && owner.Name == plan.Exact
                         ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, t, Instance("type"), copiedMethods) : t);
             });
+            LocalFieldDefinitions.BindProjectedCopies(copiedStorage);
             var slotAdapters = new List<IBirTypeDeclaration>();
             foreach (var method in storage.Methods.Value) callables.FinishFixedSlot(storage, method, emittedTypes, slotAdapters);
             if (slotAdapters.Count != 0) file.Types = file.Types.Value.Concat(slotAdapters).ToArray();

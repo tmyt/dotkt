@@ -17,63 +17,24 @@ sealed partial class Emitter
         _ => null,
     };
 
-    FieldInfo LinkLocalField(DotKt.Bir.TypeNode owner, string name, out Type fieldType, string position)
+    FieldInfo LinkLocalField(DotKt.Bir.TypeNode owner, string name, int slot, bool? isStatic, out Type fieldType, string position)
     {
-        if (owner is not DotKt.Bir.TypeNode.Fqn spec || EmittedMemberOwner(spec) is not { } local)
+        if (!_localFieldDefinitions.TryGetValue(slot, out var selected))
             throw new InvalidOperationException(
-                $"ilemit: {position} on {DotKt.Bir.TypeNode.ToJson(owner)}.{name} requires its own resolved field reference");
-        var (_, constructed) = ParseOwnerT(spec);
-        var fb = FindField(local, name);
-        if (constructed == null)
-        {
-            fieldType = fb.FieldType;
-            // Like the local method linker, a NON-generic subclass
-            // (`class IntBox : Base<Int>`) reading a FIELD INHERITED from a GENERIC base. FindField walked the base
-            // chain and returned the OPEN `Base`1::slot` FieldBuilder, whose bare operand is "not fully instantiated"
-            // at the access site (ilverify: get_GenericParameters IndexOutOfRange). Anchor it onto the owner's
-            // CONSTRUCTED base instantiation (`Base<Int>`, set as the owner TypeBuilder's parent) via
-            // AnchorInheritedFieldOnBase — the same re-anchoring the constructed-owner path does below.
-            if (fb.DeclaringType is { IsGenericTypeDefinition: true }
-                && local.TB is { } ownerTb
-                && !ReferenceEquals(fb.DeclaringType, ownerTb))
-                return AnchorInheritedFieldOnBase(ownerTb, fb, out fieldType)
-                    ?? throw new InvalidOperationException($"ilemit: {position} has no constructed declaring base for {fb.DeclaringType}.{name}");
-            return fb;
-        }
-        if (ReferenceEquals(fb.DeclaringType, local.TB))
-        {
-            fieldType = SubstituteSignatureType(fb.FieldType, fb.DeclaringType, constructed.GetGenericArguments());
-            return AnchorField(constructed, fb);
-        }
-        // Inherited storage is linked on the base's actual application, not
-        // on the derived type's frame. A non-generic base needs no anchoring.
-        if (!fb.DeclaringType.IsGenericTypeDefinition)
-        {
-            fieldType = fb.FieldType;
-            return fb;
-        }
-        return AnchorInheritedFieldOnBase(constructed, fb, out fieldType)
-            ?? throw new InvalidOperationException($"ilemit: {position} has no constructed declaring base for {fb.DeclaringType}.{name}");
-    }
-
-    // `fb` is INHERITED — declared on a generic BASE class, not on `constructed`'s own generic def. A field access must
-    // reference it on the constructed base instantiation (`class Sub<T> : Base<T>` -> `Base<!T>::slot`, or `Sub<String>`
-    // -> `Base<String>::slot`), NOT the open `Base`1` (a bare `Base`1::slot` operand is "not fully instantiated" -> the
-    // JIT raises InvalidProgram, and ilverify crashes in get_GenericParameters). Walk the constructed receiver's
-    // base-CLASS chain for the instantiation whose generic def is fb's declaring type, then anchor via
-    // TypeBuilder.GetField. Mirrors AnchorInheritedOnBase (method side). Returns null when no such base instantiation
-    // exists, so the caller refuses the unresolved operand.
-    FieldInfo AnchorInheritedFieldOnBase(Type constructed, FieldInfo fb, out Type fieldType)
-    {
-        fieldType = fb.FieldType;
-        var targetDef = fb.DeclaringType;
-        for (var bt = constructed.BaseType; bt != null; bt = bt.BaseType)
-            if (bt.IsGenericType && !bt.IsGenericTypeDefinition && ReferenceEquals(bt.GetGenericTypeDefinition(), targetDef))
-            {
-                try { var anchored = AnchorField(bt, fb); fieldType = SubstituteSignatureType(fb.FieldType, targetDef, bt.GetGenericArguments()); return anchored; }
-                catch (ArgumentException) { return null; }
-            }
-        return null;
+                $"ilemit: {position} refers to unknown local FieldDef slot {slot}");
+        if (owner is not DotKt.Bir.TypeNode.Fqn application
+            || !ReferenceEquals(EmittedMemberOwner(application), selected.Owner)
+            || (application.Args?.Length ?? 0) != EffectiveTps(selected.Owner).Count)
+            throw new InvalidOperationException(
+                $"ilemit: {position} '{name}' does not match the declaring application of local FieldDef slot {slot}");
+        var field = selected.Builder;
+        if (isStatic.HasValue && field.IsStatic != isStatic.Value)
+            throw new InvalidOperationException($"ilemit: {position} does not match its selected FieldDef's staticness");
+        fieldType = field.FieldType;
+        if (application.Args is not { Length: > 0 } arguments) return field;
+        var mapped = arguments.Select(argument => RequireGenericArgument(MapType(argument), argument)).ToArray();
+        fieldType = SubstituteSignatureType(fieldType, selected.Owner.TB, mapped);
+        return AnchorField(ConstructedType(selected.Owner.TB, mapped), field);
     }
 
     // Link an emitted method with its stated owner application. The return
@@ -492,14 +453,6 @@ sealed partial class Emitter
         retType = m.ReturnType;
         paramTypes = ps;
         return m;
-    }
-
-    // Only emitted base definitions participate in the local field chain.
-    FieldInfo FindField(TypeInfo owner, string name)
-    {
-        for (var ti = owner; ti != null; ti = EmittedMemberOwner(ti.BaseFqn))
-            if (ti.Fields.TryGetValue(name, out var f)) return f;
-        throw new NotSupportedException($"ilemit: no emitted field {owner.TB.FullName}.{name}; an external field requires its own resolved field reference");
     }
 
     // Partial call-side alias: NAME + METHOD generic arity + parameter vector. Return-distinct declarations cannot

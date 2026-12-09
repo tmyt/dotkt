@@ -52,7 +52,8 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
     static BirReturn Return(IBirExpression e) => new() { Value = OptionalField<IBirExpression>.Of(e) };
     static BirConstant Null() => new() { Type = new TypeNode.Fqn("System.Object"), Value = new BirLiteral.NullLiteral() };
     static string P(int i) => "p" + i;
-    static BirFieldGet Field(string owner, string name) => new() { OwnerType = new TypeNode.Fqn(owner), Recv = new BirThis(), Name = name };
+    static BirFieldGet Field(TypeNode.Fqn owner, BirFieldDeclaration field) => LocalFieldDefinitions.Select(
+        new BirFieldGet { OwnerType = owner, Recv = new BirThis(), Name = field.Name }, field);
 
     IBirExpression Close(AdapterTarget target, TypeNode[] args, TypeNode.Fqn slot, params IBirExpression[] captures) => new BirNewClosure
     {
@@ -87,9 +88,11 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
     IBirExpression Apply(IBirExpression mapper, TypeNode from, TypeNode to, IBirExpression value) =>
         Call(FuncOf(from, to), mapper, value);
 
-    void Class(AdapterTarget target, BirTypeParameter[] frame, (string name, TypeNode type)[] fields,
+    void Class(AdapterTarget target, BirTypeParameter[] frame, BirFieldDeclaration[] fields,
         TypeNode[] parameters, TypeNode result, IBirStatement[] body, bool native = false)
     {
+        var self = new TypeNode.Fqn(target.Name, frame.Length == 0 ? null
+            : Enumerable.Range(0, frame.Length).Select(i => (TypeNode)Tv(i)).ToArray());
         var type = new BirClassDefinition
         {
             Name = target.Name, ClosureInvokeDefinition = target.Invoke,
@@ -98,11 +101,12 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
             TypeParams = frame.Select(p => (BirTypeParameter)p.DeepClone()).ToArray(),
             Base = OptionalField<TypeNode>.Null,
             Interfaces = Array.Empty<TypeNode>(),
-            Fields = fields.Select(f => new BirFieldDeclaration { Name = f.name, Type = f.type }).ToArray(),
+            Fields = fields,
             Ctors = new[] { new BirConstructor {
-                Params = fields.Select(f => new BirParameter { Name = f.name, Type = f.type }).ToArray(),
-                BaseArgs = OptionalField<IBirExpression[]>.Null, Body = fields.Select(f => (IBirStatement)new BirSetField {
-                    OwnerType = new TypeNode.Fqn(target.Name), Recv = new BirThis(), Name = f.name, Value = Local(f.name) }).ToArray() } },
+                Params = fields.Select(f => new BirParameter { Name = f.Name, Type = f.Type }).ToArray(),
+                BaseArgs = OptionalField<IBirExpression[]>.Null, Body = fields.Select(f => (IBirStatement)LocalFieldDefinitions.Select(
+                    new BirSetField { OwnerType = self, Recv = new BirThis(), Name = f.Name, Value = Local(f.Name.Value) },
+                    f)).ToArray() } },
             Methods = new[] { new BirFunctionDeclaration { Name = "invoke", Static = false, Virtual = false, Override = false,
                 Params = parameters.Select((t,i) => new BirParameter { Name = P(i), Type = t }).ToArray(),
                 Ret = result, Body = body, BodyTerminates = true, SourceClrBoundary = native, LocalMethodDefinition = target.Invoke } },
@@ -173,24 +177,31 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
         var a = new TypeNode.Fqn(def.FullName, source); var b = new TypeNode.Fqn(def.FullName, target);
         var all = Enumerable.Range(0, frame.Length).Select(i => (TypeNode)Tv(i)).ToArray();
         var invoker = Fresh();
-        var fields = new List<(string name, TypeNode type)>();
+        var invokerSelf = new TypeNode.Fqn(invoker.Name, all);
+        var mapperSelf = new TypeNode.Fqn(adapter.Name, all);
+        var mapperFields = new List<BirFieldDeclaration>();
+        var sourceDelegate = new BirFieldDeclaration { Name = "source", Type = a };
+        var invocationFields = new List<BirFieldDeclaration> { sourceDelegate };
         var env = new Dictionary<(TypeNode, TypeNode), Func<IBirExpression>>();
         foreach (int i in extra)
         {
             var (left, right) = Contra(ps[i]) ? (target[i], source[i]) : (source[i], target[i]);
-            var field = "c" + i; fields.Add((field, FuncOf(left, right))); env[(left, right)] = () => Field(invoker.Name, field);
+            var field = new BirFieldDeclaration { Name = "c" + i, Type = FuncOf(left, right) };
+            mapperFields.Add(new BirFieldDeclaration { Name = field.Name, Type = field.Type });
+            invocationFields.Add(field);
+            env[(left, right)] = () => Field(invokerSelf, field);
         }
         IBirExpression Convert(IBirExpression e, TypeNode left, TypeNode right) =>
             left == right ? e : Apply(Mapper(left, right, env), left, right, e);
         var (ra, pa, _) = Signature(a); var (rb, pb, _) = Signature(b);
-        var call = Call(a, Field(invoker.Name, "source"), pa.Select((t, i) => Convert(Local(P(i)), pb[i], t)).ToArray());
+        var call = Call(a, Field(invokerSelf, sourceDelegate), pa.Select((t, i) => Convert(Local(P(i)), pb[i], t)).ToArray());
         var body = rb is TypeNode.Fqn { Name: "void" or "System.Void" } ? new IBirStatement[] {
             new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }, new BirReturn() } :
             [Return(SignatureValueTypes.Of(rb) is TypeNode.ByRef ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(call) }
                 : Convert(call,ra,rb))];
-        Class(invoker, frame, [("source", a), .. fields], pb, rb, body, native: rb is TypeNode.Array);
-        var made = Close(invoker, all, b, [Local(P(0)), .. fields.Select(f => (IBirExpression)Field(adapter.Name, f.name))]);
-        Class(adapter, frame, fields.ToArray(), [a], b, [Return(new BirConditional { Type = b,
+        Class(invoker, frame, invocationFields.ToArray(), pb, rb, body, native: rb is TypeNode.Array);
+        var made = Close(invoker, all, b, [Local(P(0)), .. mapperFields.Select(f => (IBirExpression)Field(mapperSelf, f))]);
+        Class(adapter, frame, mapperFields.ToArray(), [a], b, [Return(new BirConditional { Type = b,
             Cond = new BirBinaryOperation { Op = "==", Lhs = Local(P(0)), Rhs = Null() }, Then = Null(),
             Else = new BirConditional { Type = b, Cond = new BirIsInstance { Type = b,E = Local(P(0)) },
                 Then = OptionalField<IBirExpression>.Of(Cast(b,Local(P(0)))), Else = OptionalField<IBirExpression>.Of(made) } })]);

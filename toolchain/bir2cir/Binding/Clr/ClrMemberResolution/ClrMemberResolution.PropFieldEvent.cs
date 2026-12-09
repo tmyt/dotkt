@@ -102,10 +102,11 @@ static partial class ClrMemberResolution
     // UnsafeAccessor binds a field on its declaring TypeDef, unlike ordinary inherited
     // field lookup. Reuse the exact MemberRef projection, including constructed bases.
     internal static MemberRefNode ResolveFieldForUnsafeAccessor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string name, bool isStatic, out BirTypeParameter[] ownerParameters, out bool isPublic)
+        TypeNode.Fqn owner, string name, bool isStatic, out BirTypeParameter[] ownerParameters, out bool isPublic,
+        string publishedId = null)
     {
         ownerParameters = null;
-        var selected = SelectUnsafeAccessorField(bindingLocalTypes, refs, owner, name, isStatic);
+        var selected = SelectUnsafeAccessorField(bindingLocalTypes, refs, owner, name, isStatic, publishedId);
         isPublic = selected?.IsPublic ?? false;
         if (selected == null) return null;
         ownerParameters = selected.DeclaringType.GetGenericArguments()
@@ -115,13 +116,13 @@ static partial class ClrMemberResolution
 
     sealed record UnsafeFieldSelection(MemberRefNode Reference, Type DeclaringType, bool IsPublic);
     static UnsafeFieldSelection SelectUnsafeAccessorField(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string name, bool isStatic)
+        TypeNode.Fqn owner, string name, bool isStatic, string publishedId = null)
     {
         var open = ResolveOwnerType(owner, refs: refs);
         if (open == null) return null;
         var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy
             | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        var field = open.GetField(name, flags)
+        var field = (publishedId == null ? open.GetField(name, flags) : refs.ReadPublishedField(open, publishedId, isStatic))
             ?? throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{name}' has no referenced FieldDef");
         var declaration = ClrMemberReferences.OpenFieldDeclarationOf(field);
         return new(ClrMemberReferences.FieldRefOf(refs, bindingLocalTypes, field, open, owner.Args), declaration.DeclaringType, declaration.IsPublic);

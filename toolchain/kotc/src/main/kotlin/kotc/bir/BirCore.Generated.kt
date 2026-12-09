@@ -1213,6 +1213,7 @@ data class BirFieldGet(
     val recv: BirExpression,
     val name: String,
     val companionCall: Boolean? = null,
+    val sourceFieldId: String? = null,
     val outer: Boolean? = null,
     val dataClassCopyDefault: Boolean? = null,
     val generatedEqualsFieldRead: Boolean? = null,
@@ -1234,6 +1235,10 @@ data class BirFieldGet(
         recv.writeJson(output)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
+        sourceFieldId?.let { value ->
+            output.append(",\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
+        }
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
@@ -1282,6 +1287,7 @@ data class BirStaticFieldGet(
     val ret: TypeNode? = null,
     val companionReceiver: TypeNode? = null,
     val sty: TypeNode? = null,
+    val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null
@@ -1307,6 +1313,10 @@ data class BirStaticFieldGet(
         sty?.let { value ->
             output.append(",\"sty\":")
             value.writeJson(output)
+        }
+        sourceFieldId?.let { value ->
+            output.append(",\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -1336,6 +1346,7 @@ data class BirFieldSetExpression(
     val value: BirExpression,
     val companionCall: Boolean? = null,
     val outer: Boolean? = null,
+    val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null
@@ -1357,6 +1368,10 @@ data class BirFieldSetExpression(
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
+        }
+        sourceFieldId?.let { value ->
+            output.append(",\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -1385,6 +1400,7 @@ data class BirStaticFieldSet(
     val value: BirExpression,
     val companionCall: Boolean? = null,
     val companionReceiver: TypeNode? = null,
+    val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null
@@ -1404,6 +1420,10 @@ data class BirStaticFieldSet(
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
             TypeNodeJson.writeString(value.toJson(), output)
+        }
+        sourceFieldId?.let { value ->
+            output.append(",\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -1433,6 +1453,7 @@ data class BirLateinitGet(
     val recv: BirExpression? = null,
     val companionReceiver: TypeNode? = null,
     val sty: TypeNode? = null,
+    val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null
@@ -1458,6 +1479,10 @@ data class BirLateinitGet(
         sty?.let { value ->
             output.append(",\"sty\":")
             value.writeJson(output)
+        }
+        sourceFieldId?.let { value ->
+            output.append(",\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -2204,6 +2229,8 @@ data class BirFieldDeclaration(
     val type: TypeNode,
     val isStatic: Boolean? = null,
     val declarationId: String? = null,
+    val sourceFieldId: String? = null,
+    val objectSingleton: Boolean? = null,
     val init: BirField<BirExpression> = BirField.Absent,
     val vis: String? = null,
     val readOnly: Boolean? = null,
@@ -2228,7 +2255,8 @@ data class BirFieldDeclaration(
     val companionPropertyAttrs: List<BirAttribute>? = null,
     val annotationBackingGetter: String? = null,
     val annotationBackingRole: String? = null,
-    val ctxFnType: Int? = null
+    val ctxFnType: Int? = null,
+    val executableFieldId: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2244,6 +2272,14 @@ data class BirFieldDeclaration(
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
             TypeNodeJson.writeString(value, output)
+        }
+        sourceFieldId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        objectSingleton?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"objectSingleton\":")
+            output.append(value)
         }
         when (val present = init) {
             BirField.Absent -> {}
@@ -2362,6 +2398,10 @@ data class BirFieldDeclaration(
             if (hasField) output.append(','); hasField = true; output.append("\"ctxFnType\":")
             output.append(value)
         }
+        executableFieldId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"executableFieldId\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -2369,7 +2409,8 @@ data class BirFieldDeclaration(
 data class BirRefTypeDeclaration(
     val name: String,
     val elem: TypeNode,
-    val typeParams: List<TypeParameterDeclaration>
+    val typeParams: List<TypeParameterDeclaration>,
+    val sourceFieldId: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2385,6 +2426,10 @@ data class BirRefTypeDeclaration(
             item0.writeJson(output)
         }
         output.append(']')
+        sourceFieldId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -3158,7 +3203,8 @@ data class BirSamConversion(
 data class BirCaptureDescriptor(
     val name: String,
     val type: TypeNode,
-    val outer: Boolean? = null
+    val outer: Boolean? = null,
+    val sourceFieldId: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3170,6 +3216,10 @@ data class BirCaptureDescriptor(
         outer?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"outer\":")
             output.append(value)
+        }
+        sourceFieldId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }
@@ -3518,7 +3568,8 @@ data class BirInlineCapture(
     val outer: Boolean? = null,
     val value: BirExpression? = null,
     val sharedCellType: TypeNode? = null,
-    val sharedCellTypeParams: List<TypeParameterDeclaration>? = null
+    val sharedCellTypeParams: List<TypeParameterDeclaration>? = null,
+    val sharedCellStorageId: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3547,6 +3598,10 @@ data class BirInlineCapture(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        sharedCellStorageId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"sharedCellStorageId\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }
@@ -4472,6 +4527,7 @@ data class BirSetField(
     val name: String,
     val value: BirExpression,
     val outer: Boolean? = null,
+    val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null
@@ -4489,6 +4545,10 @@ data class BirSetField(
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
+        }
+        sourceFieldId?.let { value ->
+            output.append(",\"sourceFieldId\":")
+            TypeNodeJson.writeString(value, output)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")

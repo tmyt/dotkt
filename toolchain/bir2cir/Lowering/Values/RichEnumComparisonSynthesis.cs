@@ -19,14 +19,14 @@ static class RichEnumComparisonSynthesis
         {
             if (type is not BirClassDefinition { RichEnum.HasValue: true } declaration) return type;
             var owner = declaration.Name.Value;
-            var ordinal = declaration.RichEnum.Value.Ordinal.Value;
+            var ordinal = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Ordinal.Value);
             var names = declaration.Methods.OrEmpty().Select(method => method.Name.OrDefault()).ToHashSet();
             var suffix = 0;
             string name;
             do { name = "$enumComparison$" + suffix++; } while (names.Contains(name));
-            BirFieldGet Ordinal(IBirExpression receiver) => new() {
-                OwnerType = new TypeNode.Fqn(owner), Name = ordinal, Recv = OptionalField<IBirExpression>.Of(receiver),
-            };
+            BirFieldGet Ordinal(IBirExpression receiver) => LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = new TypeNode.Fqn(owner), Name = ordinal.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
+            }, ordinal);
             var bridge = new BirFunctionDeclaration {
                 Name = name, Static = false, Virtual = true, Override = false,
                 Abstract = false, Vis = "private", Generated = true, PhysicalSlotBridge = true,

@@ -14,9 +14,10 @@ static partial class PropertyReferenceFunctionLowering
             Args = Array.Empty<IBirExpression>(), PropertyFunction = new BirPropertyFunction { Iface = BirGraphValue.CopyType(propertyInterface) } };
         var property = Property();
         var siblingSlot = new BirFieldDeclaration { Name = "callback", Type = function };
+        var siblingIdentity = LocalFieldDefinitions.IdentityOf(siblingSlot);
         var sibling = new BirFileDeclaration { FileClass = "Sibling", Fields = new[] { siblingSlot } };
         var snapshot = CollectFieldSlots(new[] { sibling });
-        Require(snapshot[("Sibling", "callback")] is TypeNode.Fn capturedFunction
+        Require(snapshot[siblingIdentity] is TypeNode.Fn capturedFunction
             && !ReferenceEquals(capturedFunction.Params, function.Params), "field signature snapshot owns nested vectors");
         var initial = new BirVariable { Name = "callback", Type = function, Init = Property() };
         var assigned = new BirSetLocal { Name = "callback", Value = Property() };
@@ -26,7 +27,9 @@ static partial class PropertyReferenceFunctionLowering
             Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = integer } },
         };
         var invocation = new BirExpressionStatement { Expr = invokeSource };
-        var crossFile = new BirStaticFieldSet { OwnerType = new TypeNode.Fqn("Sibling"), Name = "callback", Value = property };
+        var crossFile = LocalFieldDefinitions.Select(new BirStaticFieldSet {
+            OwnerType = new TypeNode.Fqn("Sibling"), Name = "callback", Value = property,
+        }, siblingSlot);
         var join = new BirConditional { Type = function, Cond = new BirLocal { Name = "condition" }, Then = Property(), Else = Property() };
         var returned = new BirReturn { Value = join };
         var array = new BirNewArray { Elem = function, Elems = new IBirExpression[] { Property() } };
@@ -74,9 +77,39 @@ static partial class PropertyReferenceFunctionLowering
         Require(invocation.Expr.Value is BirDelegateInvoke lowered && lowered.Recv.Value is BirLocal { Name.HasValue: true } local
             && local.Name.Value == "callback" && lowered.Sty.OrDefault() == text,
             "mutable function invocation uses declared function storage and retains result stamp");
+
+        var selected = new BirFieldDeclaration { Name = "callback", Type = new TypeNode.Fqn("kotlin.Any") };
+        var namesake = new BirFieldDeclaration { Name = "callback", Type = function, Static = true };
+        var selectedProperty = Property();
+        var namesakeOwner = new TypeNode.Fqn("PropertySlotOwner");
+        var storeSelected = LocalFieldDefinitions.Select(new BirSetField {
+            OwnerType = namesakeOwner, Name = selected.Name, Value = selectedProperty,
+            Recv = new BirLocal { Name = "target" },
+        }, selected);
+        var namesakeFile = new BirFileDeclaration { FileClass = "PropertySlotUse",
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = namesakeOwner.Name,
+                Fields = new[] { selected, namesake } } },
+            Methods = new[] { new BirFunctionDeclaration { Name = "store", Body = new IBirStatement[] { storeSelected } } },
+        };
+        Apply(namesakeFile, CollectFieldSlots(new[] { namesakeFile }));
+        Require(ReferenceEquals(storeSelected.Value.Value, selectedProperty) && namesakeFile.Types.Value.Length == 1,
+            "a same-named function field must not adapt the property stored in the selected Any field");
         var synthesized = file.Types.Value.OfType<BirClassDefinition>().Where(t => t.Generated.OrDefault()).ToArray();
         Require(synthesized.Length == 10 && synthesized[0].Name.Value == "dotkt$Owning_File$PropertyFunctionAdapter1"
             && synthesized.Select(t => t.Name.Value).Distinct().Count() == 10, "single adaptation, append order and allocator collision avoidance");
+        LocalFieldDefinitions.BindSlots([sibling, file], 0);
+        var storageSlots = new HashSet<int>();
+        foreach (var adapter in synthesized)
+        {
+            var storage = adapter.Fields.Value.Single();
+            var store = (BirSetField)adapter.Ctors.Value.Single().Body.Value.Single();
+            var reads = new List<BirFieldGet>();
+            adapter.Visit(node => { if (node is BirFieldGet read) reads.Add(read); });
+            Require(storage.LocalFieldDefinitionSlot.HasValue && storageSlots.Add(storage.LocalFieldDefinitionSlot.Value)
+                && store.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot
+                && reads is [var read] && read.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot,
+                "each generated adapter uses its own FieldDef, even with another adapter's same storage name");
+        }
         Require(objectSlots.Keys.SequenceEqual(new[] { "Owner" })
             && objectSlots["Owner"].DeclaredSlots.SetEquals(new[] { "ToString" })
             && downcasts.Count == 2 && downcasts["Owner"].Arity == 1 && iterable["Owner"].Arity == 2

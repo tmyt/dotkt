@@ -55,6 +55,13 @@ static partial class BackingFieldRename
         var sibling = new BirFileDeclaration { FileClass = "Facade", Fields = new[] { siblingField }, Properties = new[] { Property("sibling") },
             Methods = new[] { new BirFunctionDeclaration { Name = "siblingUse", Body = new[] { Evaluate(facadeUse) } } } };
         var roots = new[] { root, sibling };
+        LocalFieldDefinitions.Select(inherited, storage);
+        LocalFieldDefinitions.Select(shadowed, derived.Fields.Value[0]);
+        LocalFieldDefinitions.Select(staticRead, singleton);
+        LocalFieldDefinitions.Select(staticWrite, staticStorage);
+        LocalFieldDefinitions.Select(write, storage);
+        LocalFieldDefinitions.Select(expressionWrite, setterOnly);
+        LocalFieldDefinitions.Select(facadeUse, facadeField);
         var report = ApplyAll(roots);
         if (report.Count != 5 || !ReferenceEquals(report[0].Owner, root) || !ReferenceEquals(report[0].Field, facadeField)
             || report[0].OldName != "top" || report[0].NewName != Mangle("top")
@@ -66,7 +73,7 @@ static partial class BackingFieldRename
             || inherited.Name.Value != Mangle("value") || shadowed.Name.Value != "value" || staticRead.Name.Value != "value"
             || staticWrite.Name.Value != Mangle("shared") || expressionWrite.Name.Value != Mangle("writeOnly")
             || facadeUse.Name.Value != Mangle("top") || late.Name.Value != "value")
-            throw new InvalidOperationException("Backing rename changed storage-kind, accessor-signature priority or nearest-field ownership");
+            throw new InvalidOperationException("Backing rename changed storage-kind, accessor-signature priority or selected ownership");
         if (!ReferenceEquals(root.Types.Value[0], baseType) || !ReferenceEquals(baseType.TypeParams.Value, frame)
             || !ReferenceEquals(storage.Type.Value, variable) || !ReferenceEquals(method.Body.Value, body)
             || !ReferenceEquals(write.Recv.Value, receiver) || !ReferenceEquals(write.Value.Value, nested)
@@ -79,17 +86,21 @@ static partial class BackingFieldRename
             || storage.Attrs.Value[1].Args.Value.Length != 0 || storage.Attrs.Value[1].AttrClr.IsPresent
             || setterOnly.Attrs.Value.Length != 1 || singleton.Attrs.IsPresent)
             throw new InvalidOperationException("Backing rename changed CompilerGenerated attribute order or presence");
-        // Equal bare owners merge, including a later ordinary-field barrier;
-        // they must not discard an earlier unrelated property-backed name.
+        // A later namesake declared on a different generic TypeDef cannot
+        // overwrite the selected declaration, even if both use the same spelling.
         var first = new BirClassDefinition { Kind = "class", Name = "Merged`1", Fields = new[] { Field("a"), Field("c") },
             Properties = new[] { Property("a"), Property("c") } };
         var second = new BirClassDefinition { Kind = "class", Name = "Merged`2", Fields = new[] { Field("b"), Field("c") },
             Properties = new[] { Property("b") } };
-        var a = Read("Merged", "a"); var b = Read("Merged", "b"); var c = Read("Merged", "c");
+        var a = LocalFieldDefinitions.Select(Read("Merged", "a"), first.Fields.Value[0]);
+        var b = LocalFieldDefinitions.Select(Read("Merged", "b"), second.Fields.Value[0]);
+        var firstC = LocalFieldDefinitions.Select(Read("Merged", "c"), first.Fields.Value[1]);
+        var secondC = LocalFieldDefinitions.Select(Read("Merged", "c"), second.Fields.Value[1]);
         ApplyAll(new[] { new BirFileDeclaration { FileClass = "MergeUses", Types = new IBirTypeDeclaration[] { first, second },
-            Methods = new[] { new BirFunctionDeclaration { Name = "merge", Body = new[] { Evaluate(a), Evaluate(b), Evaluate(c) } } } } });
-        if (a.Name.Value != Mangle("a") || b.Name.Value != Mangle("b") || c.Name.Value != "c")
-            throw new InvalidOperationException("Backing rename replaced a duplicate-owner map or lost an ordinary shadow barrier");
+            Methods = new[] { new BirFunctionDeclaration { Name = "merge", Body = new[] { Evaluate(a), Evaluate(b), Evaluate(firstC), Evaluate(secondC) } } } } });
+        if (a.Name.Value != Mangle("a") || b.Name.Value != Mangle("b")
+            || firstC.Name.Value != Mangle("c") || secondC.Name.Value != "c")
+            throw new InvalidOperationException("Backing rename changed selection between same-spelling storage owners");
         Console.WriteLine("[source backing fields] exact declarations, storage kinds, descriptors, ownership and metadata: OK");
     }
 }

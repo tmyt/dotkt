@@ -31,8 +31,22 @@ static partial class ClrMemberResolution
         method.PendingOverrideReturn = default;
     }
 
-    static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node)
+    static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
+        BirGraphValue node, Func<string, BirStaticFieldGet> stdlibSingleton)
     {
+        if (node is BirStaticFieldGet pending && pending.PendingStdlibSingleton.OrDefault() is { } classifier)
+        {
+            var singleton = (stdlibSingleton ?? throw new InvalidOperationException("No stdlib singleton binding in this lowering context"))(classifier);
+            pending.OwnerType = singleton.OwnerType;
+            pending.Name = singleton.Name;
+            pending.FieldRef = singleton.FieldRef;
+            pending.LocalFieldDefinition = singleton.LocalFieldDefinition;
+            pending.PendingStdlibSingleton = default;
+            return;
+        }
+        // Local storage has already been selected by its producer. Neither a
+        // rewritten owner application nor a reference twin may replace it.
+        if (node.LocalFieldDefinition != null) return;
         // A bound operation already carries its kind, owner application and
         // dispatch. Only unresolved operations enter the storage selectors.
         (BirMemberReference selected, IBirExpression value) = node switch

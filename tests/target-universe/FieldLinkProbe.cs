@@ -29,17 +29,21 @@ static class FieldLinkProbe
         var wellKnown = JsonNode.Parse(File.ReadAllText(template))!["wellKnownRefs"]!.DeepClone();
         var referenceField = new JsonObject {
             ["kind"] = "field", ["assembly"] = scope, ["declaringType"] = Type(owner), ["name"] = "Value",
-            ["genericArity"] = 0, ["returnType"] = integer.DeepClone(), ["parameterTypes"] = new JsonArray(),
-            ["callingConvention"] = "static",
+            ["genericArity"] = 0, ["returnType"] = integer.DeepClone(),
         };
 
-        JsonObject Read(JsonObject type, bool selected = false)
+        JsonObject Read(JsonObject type, bool selected = false, int? localSlot = null)
         {
             var node = new JsonObject { ["k"] = "staticField", ["ownerType"] = type, ["name"] = "Value" };
             if (selected) node["fieldRef"] = referenceField.DeepClone();
+            if (localSlot.HasValue) node["localFieldDefinitionSlot"] = localSlot.Value;
             return node;
         }
 
+        JsonObject Literal(int value) => new() {
+            ["k"] = "const", ["type"] = integer.DeepClone(), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = value },
+        };
+        JsonObject Discard(JsonObject expression) => new() { ["k"] = "exprStmt", ["expr"] = expression };
         JsonObject Ret(JsonObject expression) => new() { ["k"] = "return", ["value"] = expression };
         JsonObject Method(string name, JsonObject statement, JsonObject? result = null) => new() {
             ["name"] = name, ["static"] = true, ["vis"] = "public", ["override"] = false, ["virtual"] = false,
@@ -50,11 +54,23 @@ static class FieldLinkProbe
             ["fields"] = new JsonArray(fields), ["interfaces"] = new JsonArray(),
             ["ctors"] = new JsonArray(), ["methods"] = new JsonArray(),
         };
+        const int localSlot = 11, baseSlot = 19, derivedSlot = 23, instanceSlot = 25;
+        var baseUse = Type("LocalFieldBase");
+        baseUse["args"] = new JsonArray(integer.DeepClone());
         var methods = new JsonArray(Method("FromReference", Ret(Read(Type(owner, scope), selected: true))),
-            Method("FromLocal", Ret(Read(Type(owner)))),
-            Method("FromOutputScope", Ret(Read(Type(owner, "FieldLinks")))),
+            Method("FromLocal", Ret(Read(Type(owner), localSlot: localSlot))),
+            Method("FromOutputScope", Ret(Read(Type(owner, "FieldLinks"), localSlot: localSlot))),
             Method("ThroughReferencedBase", Ret(Read(Type(derived), selected: true))),
-            Method("ThroughEmittedBase", Ret(Read(Type("LocalFieldDerived")))));
+            Method("ThroughEmittedBase", Ret(Read((JsonObject)baseUse.DeepClone(), localSlot: baseSlot))),
+            Method("FromDerived", Ret(Read(Type("LocalFieldDerived"), localSlot: derivedSlot))));
+        methods.Add(Method("WriteBase", Discard(new JsonObject {
+            ["k"] = "staticFieldSet", ["ownerType"] = baseUse.DeepClone(), ["name"] = "Value",
+            ["localFieldDefinitionSlot"] = baseSlot, ["value"] = Literal(61),
+        }), Type("System.Void")));
+        methods.Add(Method("WriteBaseByRef", Discard(new JsonObject {
+            ["k"] = "byrefStore", ["elem"] = integer.DeepClone(), ["value"] = Literal(72),
+            ["ptr"] = new JsonObject { ["k"] = "byrefOf", ["inner"] = Read((JsonObject)baseUse.DeepClone(), localSlot: baseSlot) },
+        }), Type("System.Void")));
         var openField = typeof(FieldLinkProbeExternal<>).GetField("Value")!;
         var declaring = Type(openField.DeclaringType!.FullName!);
         var slot = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 };
@@ -77,9 +93,14 @@ static class FieldLinkProbe
         var genericCaller = Method(readOpenFieldGeneric, Ret(openFieldToken), Type("System.Reflection.FieldInfo"));
         genericCaller["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
         methods.Add(genericCaller);
+        methods.Add(Method("ReadClosedField", Ret(new JsonObject {
+            ["k"] = "fieldInfo", ["owner"] = baseUse.DeepClone(), ["localFieldDefinitionSlot"] = baseSlot,
+            ["fieldType"] = integer.DeepClone(), ["fromHandleRef"] = openFieldToken["fromHandleRef"]!.DeepClone(),
+        }), Type("System.Reflection.FieldInfo")));
         var genericBase = Declaration("LocalFieldBase", Type("System.Object"), new JsonObject {
             ["name"] = "Value", ["static"] = true, ["vis"] = "public",
             ["type"] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 },
+            ["localFieldDefinitionSlot"] = baseSlot,
         });
         genericBase["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
         var baseApplication = Type("LocalFieldBase`1", "FieldLinks");
@@ -88,7 +109,15 @@ static class FieldLinkProbe
             ["fileClass"] = "FieldLinks", ["fields"] = new JsonArray(), ["wellKnownRefs"] = wellKnown,
             ["types"] = new JsonArray(Declaration(owner, Type("System.Object"), new JsonObject {
                 ["name"] = "Value", ["static"] = true, ["vis"] = "public", ["type"] = integer.DeepClone(),
-            }), Declaration(derived, Type(owner, scope)), genericBase, Declaration("LocalFieldDerived", baseApplication)),
+                ["localFieldDefinitionSlot"] = localSlot,
+            }), Declaration(derived, Type(owner, scope)), genericBase,
+            Declaration("LocalFieldDerived", baseApplication, new JsonObject {
+                ["name"] = "Value", ["static"] = true, ["vis"] = "public", ["type"] = integer.DeepClone(),
+                ["localFieldDefinitionSlot"] = derivedSlot,
+            }, new JsonObject {
+                ["name"] = "Instance", ["static"] = false, ["vis"] = "public", ["type"] = integer.DeepClone(),
+                ["localFieldDefinitionSlot"] = instanceSlot,
+            })),
             ["methods"] = methods,
         };
         var (status, log) = Emit("FieldLinks");
@@ -98,11 +127,22 @@ static class FieldLinkProbe
         var artifact = Path.GetFullPath(Path.Combine(directory, "FieldLinks.dll"));
         var linked = Assembly.LoadFile(artifact).GetType("FieldLinks")!;
         var baseField = linked.Assembly.GetType("LocalFieldBase`1")!.MakeGenericType(typeof(int)).GetField("Value")!;
+        var derivedField = linked.Assembly.GetType("LocalFieldDerived")!.GetField("Value", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)!;
         baseField.SetValue(null, 53);
+        derivedField.SetValue(null, 81);
         foreach (var (name, value) in new[] { ("FromReference", 44), ("FromLocal", 0), ("FromOutputScope", 0),
-                     ("ThroughReferencedBase", 44), ("ThroughEmittedBase", 53) })
+                     ("ThroughReferencedBase", 44), ("ThroughEmittedBase", 53), ("FromDerived", 81) })
             if (!Equals(linked.GetMethod(name)!.Invoke(null, null), value))
                 throw new Exception($"{name} linked to the wrong field");
+        foreach (var (method, expected) in new[] { ("WriteBase", 61), ("WriteBaseByRef", 72) })
+        {
+            linked.GetMethod(method)!.Invoke(null, null);
+            if (!Equals(baseField.GetValue(null), expected) || !Equals(derivedField.GetValue(null), 81))
+                throw new Exception($"{method} did not update only the selected base storage");
+        }
+        if (linked.GetMethod("ReadClosedField")!.Invoke(null, null) is not FieldInfo closedField
+            || closedField.DeclaringType != baseField.DeclaringType || !closedField.HasSameMetadataDefinitionAs(baseField))
+            throw new Exception("The closed field token did not retain the selected FieldDef and declaring application");
         foreach (var caller in new[] { linked.GetMethod(readOpenField)!, linked.GetMethod(readOpenFieldGeneric)!.MakeGenericMethod(typeof(string)) })
             if (caller.Invoke(null, null) is not FieldInfo resolved
                 || resolved.DeclaringType != openField.DeclaringType || !resolved.HasSameMetadataDefinitionAs(openField))
@@ -111,6 +151,12 @@ static class FieldLinkProbe
 
         Reject(Method("UnboundRead", Ret(Read(Type(owner, scope)))));
         Reject(Method("UnboundBase", Ret(Read(Type(derived)))));
+        Reject(Method("UnboundLocal", Ret(Read(Type("LocalFieldDerived")))));
+        Reject(Method("ConflictingSelection", Ret(Read(Type(owner), selected: true, localSlot: localSlot))));
+        Reject(Method("WrongDeclaringApplication", Ret(Read(Type("LocalFieldDerived"), localSlot: baseSlot))), "declaring application");
+        Reject(Method("OpenDeclaringApplication", Ret(Read(Type("LocalFieldBase"), localSlot: baseSlot))), "declaring application");
+        Reject(Method("UnknownSlot", Ret(Read(Type(owner), localSlot: 9499))), "unknown local FieldDef slot");
+        Reject(Method("WrongStaticness", Ret(Read(Type("LocalFieldDerived"), localSlot: instanceSlot))), "staticness");
         Reject(Method("UnboundWrite", new JsonObject {
             ["k"] = "exprStmt", ["expr"] = new JsonObject {
                 ["k"] = "staticFieldSet", ["ownerType"] = Type(owner, scope), ["name"] = "Value",
@@ -122,7 +168,7 @@ static class FieldLinkProbe
             new JsonObject { ["t"] = "byRef", ["of"] = integer.DeepClone() }));
         Console.WriteLine("PASS  field operands keep the selected owner and assembly");
 
-        void Reject(JsonObject method)
+        void Reject(JsonObject method, string expected = "requires exactly one selected local or external FieldDef")
         {
             var site = method["name"]!.GetValue<string>();
             methods.Add(method);
@@ -132,7 +178,7 @@ static class FieldLinkProbe
             var (code, error) = Emit(site);
             methods.RemoveAt(methods.Count - 1);
             if (code == 0 || !error.Contains("FieldLinks." + site, StringComparison.Ordinal)
-                || !error.Contains("requires its own resolved field reference", StringComparison.Ordinal))
+                || !error.Contains(expected, StringComparison.Ordinal))
                 throw new Exception($"{site}: the emitter did not reject the unbound operand: {error}");
         }
 

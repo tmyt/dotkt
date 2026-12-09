@@ -96,9 +96,11 @@ static partial class CompanionExtensionBinding
         RemoveCompanionFacts(field);
         IBirExpression read = isConst ? field.Init.HasValue ? (IBirExpression)((BirGraphValue)field.Init.Value).DeepClone()
                 : throw new InvalidOperationException($"const companion-extension property '{name}' has no value")
-            : field.Lateinit.OrDefault() ? new BirLateinitGet {
+            : field.Lateinit.OrDefault() ? LocalFieldDefinitions.Select(new BirLateinitGet {
                 Sty = type, OwnerType = new TypeNode.Fqn(owner), Static = true, Name = backing, LateinitSourceName = name,
-            } : new BirStaticFieldGet { Sty = type, OwnerType = new TypeNode.Fqn(owner), Name = backing };
+            }, field) : LocalFieldDefinitions.Select(new BirStaticFieldGet {
+                Sty = type, OwnerType = new TypeNode.Fqn(owner), Name = backing,
+            }, field);
         parts.Getter = Accessor(name, "get", visibility, new IBirStatement[] {
             new BirReturn { Value = OptionalField<IBirExpression>.Of(read) },
         }, Array.Empty<BirParameter>(), BirGraphValue.CopyType(type));
@@ -124,9 +126,9 @@ static partial class CompanionExtensionBinding
         // to recover native annotations from the relocated field.
         if (isConst) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
         if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
-            new BirExpressionStatement { Expr = new BirStaticFieldSet {
+            new BirExpressionStatement { Expr = LocalFieldDefinitions.Select(new BirStaticFieldSet {
                 OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Name = "value" },
-            } },
+            }, field) },
         }, new[] { new BirParameter { Name = "value", Type = BirGraphValue.CopyType(type) } }, new TypeNode.Fqn("kotlin.Unit"));
         if (parts.Setter != null) {
             if (contextCount.HasValue)

@@ -18,7 +18,7 @@ static partial class SuspendColdLowering
             Cond = OptionalField<IBirExpression>.Of(condition), On = on, Id = id };
         static BirBinaryOperation BinEq(IBirExpression left, IBirExpression right) => new() {
             Op = "==", Lhs = OptionalField<IBirExpression>.Of(left), Rhs = OptionalField<IBirExpression>.Of(right) };
-        static BirStaticFieldGet UnitValue() => new() { OwnerType = UnitTn, Name = "INSTANCE", Sty = UnitTn };
+        static BirStaticFieldGet UnitValue() => ClrMemberResolution.RequestUnitSingleton();
         static TypeNode ContAny() => BirGraphValue.CopyType(ContAnyTn);
         static TypeNode NullableContAny() => BirGraphValue.CopyType(NullableContAnyTn);
         static TypeNode ContUnit() => BirGraphValue.CopyType(ContUnitTn);
@@ -35,14 +35,14 @@ static partial class SuspendColdLowering
             var assignment = new BirSetField { OwnerType = _smTypeInst, Recv = new BirThis(), Name = name,
                 Value = OptionalField<IBirExpression>.Of(value) };
             if (IsExactOuterStorage(name)) assignment.Outer = true;
-            return assignment;
+            return LocalFieldDefinitions.Select(assignment, _fields[name]);
         }
 
         BirFieldGet FieldOf(string name, TypeNode type)
         {
             var field = new BirFieldGet { OwnerType = _smTypeInst, Recv = new BirThis(), Name = name, Ret = type };
             if (IsExactOuterStorage(name)) field.Outer = true;
-            return field;
+            return LocalFieldDefinitions.Select(field, _fields[name]);
         }
 
         BirCallInstance CoroutineContextValue(bool smPath) => new() {

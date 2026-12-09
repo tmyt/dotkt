@@ -32,10 +32,14 @@ static class CompanionRepresentationLoweringTests
                     new BirExpressionStatement { Expr = ordinary } },
             } } };
         var local = CompanionRepresentationLowering.Apply(new[] { root });
+        var selectedStorage = companion.Fields.Value[0].LocalFieldDefinition;
         if (!ReferenceEquals(root.Types.Value[1], companion) || companion.Name.Value != Physical
             || companion.NestedIn.Value != "Probe.Owner" || genericCompanion.NestedIn.IsPresent
             || genericCompanion.Name.Value != "Probe.Generic$companion$Named"
             || companion.Fields.Value[0].Name.Value != "$INSTANCE"
+            || selectedStorage == null
+            || !ReferenceEquals(selectedStorage, ((BirGraphValue)call.Recv.Value).LocalFieldDefinition)
+            || !ReferenceEquals(selectedStorage, ((BirGraphValue)owner.Fields.Value.Single().Init.Value).LocalFieldDefinition)
             || owner.Fields.Value.Single().Name.Value != "Named"
             || genericCompanion.CompanionCarrier.Value.Owner.Value != "Probe.Generic"
             || child.SemanticOwner.Value != Physical || child.Vis.Value != "internal"

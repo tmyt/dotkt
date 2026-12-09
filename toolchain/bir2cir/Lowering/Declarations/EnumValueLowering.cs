@@ -8,16 +8,21 @@ using DotKt.Cir;
 // those Kotlin identities to the selected reference DLL's physical representation.
 static partial class EnumValueLowering
 {
-    public static IReadOnlyDictionary<string, (string Name, string Ordinal)> CollectRichInstanceFields(IEnumerable<BirFileDeclaration> roots)
+    public static IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> CollectRichInstanceFields(IEnumerable<BirFileDeclaration> roots)
     {
-        var fields = new Dictionary<string, (string Name, string Ordinal)>(StringComparer.Ordinal);
+        var fields = new Dictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)>(StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var type in root.Types.OrEmpty().OfType<BirClassDefinition>())
                 if (type.EnumRich.OrDefault())
-                    fields.Add(type.Name.Value,
-                        (type.RichEnum.Value.Name.Value, type.RichEnum.Value.Ordinal.Value));
+                {
+                    var storage = type.RichEnum.Value;
+                    fields.Add(type.Name.Value, (RichInstanceField(type, storage.Name.Value), RichInstanceField(type, storage.Ordinal.Value)));
+                }
         return fields;
     }
+
+    internal static BirFieldDeclaration RichInstanceField(BirClassDefinition owner, string selectedStorage) =>
+        owner.Fields.Value.Single(field => field.Name.Value == selectedStorage);
 
     static BasicEnumMetadata ReferencedOrdinalMetadata(TypeNode enumType, ReferenceMetadataIndex refs)
     {

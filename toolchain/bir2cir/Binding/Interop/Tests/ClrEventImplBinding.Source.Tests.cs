@@ -107,8 +107,8 @@ static partial class ClrEventImplBinding
                 || !localDerived.Methods.Value[2].Virtual.Value
                 || !localDerived.Methods.Value[3].ClrFinal.Value
                 || declaration.EventRaiseDeclarationId.Value != localDerived.Methods.Value[2].DeclarationId.Value
-                || derivedAdd.Body.Value.Single() is not BirEventAccessorBody { Kind.Value: "add", Name.Value: "Changed$delegate" }
-                || localDerived.Fields.Value[1].Vis.Value != "private")
+                || derivedAdd.Body.Value.Single() is not BirEventAccessorBody { Kind.Value: "add" }
+                || localDerived.Fields.Value[1] is not { Name.Value: "Changed$delegate", Vis.Value: "private" })
                 throw new InvalidOperationException("Typed local event binding lost source recipe, exact slot, modality or raise identity");
             var nativeSlot = nativeAdd.ClrBaseImpls.Value.Single();
             if (nativeSlot.Member.Value != "add_Changed" || nativeSlot.Arity.Value != 0
@@ -146,6 +146,15 @@ static partial class ClrEventImplBinding
                 || declaration.RaiseSlot != localDerived.Methods.Value[2].LocalMethodDefinitionSlot
                 || copiedEvent.AddSlot != copied.Methods.Value[1].LocalMethodDefinitionSlot || copiedEvent.AddSlot == forwarded.AddSlot)
                 throw new InvalidOperationException("Event metadata did not preserve the selected accessor occurrences");
+            LocalFieldDefinitions.BindSlots([file], firstSlot: 12);
+            foreach (var owner in new[] { localDerived, nativeDerived, staticOwner })
+            {
+                var field = owner.Fields.Value.Last();
+                if (!field.LocalFieldDefinitionSlot.HasValue || owner.Methods.Value.Take(3).Any(method =>
+                    method.Body.Value.Single() is not BirEventAccessorBody body
+                    || body.LocalFieldDefinitionSlot != field.LocalFieldDefinitionSlot))
+                    throw new InvalidOperationException("Event accessors lost the common selected backing FieldDef");
+            }
         }
         finally { refs.Dispose(); }
         Console.WriteLine("[typed event implementations] self-test OK (continuing owners, local/native frames, static/final slots, exact forwarding, pre-strip authority)");

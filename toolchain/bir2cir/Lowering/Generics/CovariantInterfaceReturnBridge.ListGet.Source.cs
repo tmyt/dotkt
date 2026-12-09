@@ -122,10 +122,11 @@ static partial class CovariantInterfaceReturnBridge
                         || ReferenceMetadataReader.StripGenericArity(face.Name) is not
                             ("System.Collections.Generic.IReadOnlyList" or "System.Collections.Generic.IList")) continue;
                     var field = Fresh("dotkt$listGetMatch", owner.Declaration.Fields.OrEmpty().Select(f => f.Name.OrDefault()));
-                    owner.Declaration.Fields = owner.Declaration.Fields.OrEmpty().Append(new BirFieldDeclaration {
+                    var cache = new BirFieldDeclaration {
                         Name = field, Type = ListGetInt, Vis = "private", Static = false,
-                    }).ToArray();
-                    BirFieldGet State() => new() { OwnerType = self, Recv = new BirThis(), Name = field };
+                    };
+                    owner.Declaration.Fields = owner.Declaration.Fields.OrEmpty().Append(cache).ToArray();
+                    BirFieldGet State() => LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = self, Recv = new BirThis(), Name = field }, cache);
                     var function = new TypeNode.Fqn("System.Func`2", new[] { descriptor.Params.Value[0], descriptor.Ret.Value });
                     var constructor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(physicalLocalTypes, refs, function));
                     BirNewBoundDelegate Capture(bool actual) => new() {
@@ -150,8 +151,8 @@ static partial class CovariantInterfaceReturnBridge
                         Body = new IBirStatement[] {
                             new BirIf { Branches = new[] { new BirBranch {
                                 Cond = new BirBinaryOperation { Op = "==", Lhs = State(), Rhs = Number(0) },
-                                Body = new IBirStatement[] { new BirSetField { OwnerType = self, Recv = new BirThis(), Name = field,
-                                    Value = new BirConditional { Type = ListGetInt, Cond = same, Then = Number(1), Else = Number(2) } } },
+                                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField { OwnerType = self, Recv = new BirThis(), Name = field,
+                                    Value = new BirConditional { Type = ListGetInt, Cond = same, Then = Number(1), Else = Number(2) } }, cache) },
                             } } },
                             new BirIf { Branches = new[] { new BirBranch {
                                 Cond = new BirBinaryOperation { Op = "==", Lhs = State(), Rhs = Number(1) },

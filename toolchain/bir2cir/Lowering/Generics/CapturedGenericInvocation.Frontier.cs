@@ -103,7 +103,7 @@ static partial class CapturedGenericInvocation
     // any staged anchor; a metadata ID is not permission to replace a record.
     internal static PreparedInvocation BindPhysicalDeclarations(PendingDeclarations pending,
         IReadOnlyList<BirFileDeclaration> typedRoots, Func<TypeNode, TypeNode.Fqn> captureConstruction = null,
-        ExternalGenericConstraintValidation.Prepared constraintValidation = null)
+        ExternalGenericConstraintValidation.Prepared constraintValidation = null, Func<BirStaticFieldGet> unitValue = null)
     {
         if (pending.Roots == null || pending.Roots.Length != typedRoots.Count) throw FrontierMismatch();
         var occurrences = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
@@ -142,7 +142,7 @@ static partial class CapturedGenericInvocation
         pending.Roots = null;
         return new PreparedInvocation(pending.Declarations, pending.Types, pending.FlattenMissingOwners,
             TypedPhysicalValueCoercion.ResultTypeOracle(typedRoots), captureConstruction, constraintValidation,
-            new(() => SupertypeGraph.CollectSource(typedRoots)));
+            new(() => SupertypeGraph.CollectSource(typedRoots)), unitValue);
 
         void Validate(ContainerBinding original)
         {

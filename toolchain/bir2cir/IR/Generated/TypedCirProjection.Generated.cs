@@ -394,13 +394,14 @@ sealed partial class TypedCirProjection
 
     internal CirField ProjectCirField(BirFieldDeclaration value)
     {
-        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.ExecutableFieldId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.ObjectSingleton.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SourceFieldId.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldDeclaration");
         return new CirField
         {
             Name = Require(value.Name),
             Type = Require(value.Type),
             Static = ProjectOptional(value.Static, item => item, allowNull: false),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
             ReadOnly = ProjectOptional(value.ReadOnly, item => item, allowNull: false),
             InitOnly = ProjectOptional(value.InitOnly, item => item, allowNull: false),
             Vis = ProjectOptional(value.Vis, item => item, allowNull: false),
@@ -1020,6 +1021,7 @@ sealed partial class TypedCirProjection
     {
         return new CirFieldInfo
         {
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
             Owner = ProjectOptional(value.Owner, item => item, allowNull: false),
             Name = ProjectOptional(value.Name, item => item, allowNull: false),
             FieldType = ProjectOptional(value.FieldType, item => item, allowNull: false),
@@ -1192,7 +1194,7 @@ sealed partial class TypedCirProjection
 
     internal CirStaticField ProjectCirStaticField(BirStaticFieldGet value)
     {
-        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.CompanionReceiver.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.Sty.IsPresent)
+        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.CompanionReceiver.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.PendingStdlibSingleton.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirStaticFieldGet");
         return new CirStaticField
         {
@@ -1200,6 +1202,7 @@ sealed partial class TypedCirProjection
             Name = Require(value.Name),
             FieldRef = ProjectOptional(value.FieldRef, item => ProjectMemberReference(item), allowNull: false),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
         };
     }
 
@@ -1213,7 +1216,7 @@ sealed partial class TypedCirProjection
 
     internal CirStaticFieldSet ProjectCirStaticFieldSet(BirStaticFieldSet value)
     {
-        if (value.CompanionCall.IsPresent || value.CompanionReceiver.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent)
+        if (value.CompanionCall.IsPresent || value.CompanionReceiver.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.SourceFieldId.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirStaticFieldSet");
         return new CirStaticFieldSet
         {
@@ -1222,18 +1225,20 @@ sealed partial class TypedCirProjection
             FieldRef = ProjectOptional(value.FieldRef, item => ProjectMemberReference(item), allowNull: false),
             Value = ProjectExpression(Require(value.Value)),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
         };
     }
 
     internal CirFieldRead ProjectCirFieldRead(BirFieldGet value)
     {
-        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.DataClassCopyDefault.IsPresent || value.GeneratedEqualsFieldRead.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.Sty.IsPresent)
+        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.DataClassCopyDefault.IsPresent || value.GeneratedEqualsFieldRead.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldGet");
         return new CirFieldRead
         {
             OwnerType = Require(value.OwnerType),
             Name = Require(value.Name),
             Recv = ProjectExpression(Require(value.Recv)),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
             Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
@@ -1250,7 +1255,7 @@ sealed partial class TypedCirProjection
 
     internal CirFieldStore ProjectCirFieldStore(BirSetField value)
     {
-        if (value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
+        if (value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SourceFieldId.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirSetField");
         return new CirFieldStore
         {
@@ -1258,6 +1263,7 @@ sealed partial class TypedCirProjection
             Name = Require(value.Name),
             Recv = ProjectExpression(Require(value.Recv)),
             Value = ProjectExpression(Require(value.Value)),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
             Member = ProjectOptional(value.Member, item => item, allowNull: false),
@@ -1273,7 +1279,7 @@ sealed partial class TypedCirProjection
 
     internal CirFieldStoreExpression ProjectCirFieldStoreExpression(BirFieldSetExpression value)
     {
-        if (value.CompanionCall.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
+        if (value.CompanionCall.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SourceFieldId.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldSetExpression");
         return new CirFieldStoreExpression
         {
@@ -1281,6 +1287,7 @@ sealed partial class TypedCirProjection
             Name = Require(value.Name),
             Recv = ProjectExpression(Require(value.Recv)),
             Value = ProjectExpression(Require(value.Value)),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
             Member = ProjectOptional(value.Member, item => item, allowNull: false),
@@ -1296,12 +1303,13 @@ sealed partial class TypedCirProjection
 
     internal CirLateinitGet ProjectCirLateinitGet(BirLateinitGet value)
     {
-        if (value.CompanionReceiver.IsPresent || value.LateinitSourceName.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Ret.IsPresent || value.Sty.IsPresent)
+        if (value.CompanionReceiver.IsPresent || value.LateinitSourceName.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.Ret.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirLateinitGet");
         return new CirLateinitGet
         {
             Value = ProjectOptional(value.Value, item => ProjectExpression(item), allowNull: false),
             Exception = ProjectExpression(Require(value.Exception)),
+            LocalFieldDefinitionSlot = ProjectOptional(value.LocalFieldDefinitionSlot, item => item, allowNull: false),
             OwnerType = ProjectOptional(value.OwnerType, item => item, allowNull: false),
             Name = ProjectOptional(value.Name, item => item, allowNull: false),
             FieldRef = ProjectOptional(value.FieldRef, item => ProjectMemberReference(item), allowNull: false),
@@ -1357,7 +1365,7 @@ sealed partial class TypedCirProjection
         return new CirEventAccessorBody
         {
             Kind = Require(value.Kind),
-            Name = Require(value.Name),
+            LocalFieldDefinitionSlot = Require(value.LocalFieldDefinitionSlot),
             DelegateType = Require(value.DelegateType),
             Static = Require(value.Static),
             InvokeRef = ProjectOptional(value.InvokeRef, item => ProjectMemberReference(item), allowNull: false),

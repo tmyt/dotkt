@@ -7,7 +7,7 @@ static partial class OpaqueCarrierTypeBinding
     // The real codec returns a fresh owning occurrence. Only executable
     // structured type slots and explicitly carried default expressions are rewritten.
     static void BindExecutablePayload(BirGraphValue payload, IReadOnlyDictionary<string, string> physicalBySemantic,
-        IReadOnlySet<string> enclosingCarried = null)
+        IReadOnlySet<string> enclosingCarried = null, Action<BirGraphValue> publishField = null)
     {
         var carried = enclosingCarried == null ? new HashSet<string>(StringComparer.Ordinal)
             : new HashSet<string>(enclosingCarried, StringComparer.Ordinal);
@@ -16,6 +16,7 @@ static partial class OpaqueCarrierTypeBinding
                 IBirTypeDeclaration { Name.HasValue: true } declaration => declaration.Name.Value,
                 BirNewClosure { SynthClass.HasValue: true } closure => closure.SynthClass.Value.Name.OrDefault(),
                 BirNewSam { SynthClass.HasValue: true } sam => sam.SynthClass.Value.Name.OrDefault(),
+                BirRefTypeDeclaration cell => cell.Name.OrDefault(),
                 _ => null,
             };
             if (name != null) carried.Add(name);
@@ -49,13 +50,13 @@ static partial class OpaqueCarrierTypeBinding
         {
             if (node is BirDefaultCarrier && !ReferenceEquals(node, payload))
             {
-                BindExecutablePayload(node, physicalBySemantic, carried);
+                BindExecutablePayload(node, physicalBySemantic, carried, publishField);
                 return;
             }
             if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
             {
                 DefaultBirCarrier.Rewrite(attribute, expression => {
-                    BindExecutablePayload((BirGraphValue)expression, physicalBySemantic, carried);
+                    BindExecutablePayload((BirGraphValue)expression, physicalBySemantic, carried, publishField);
                     return expression;
                 });
                 return;
@@ -67,6 +68,7 @@ static partial class OpaqueCarrierTypeBinding
                     && (field == "calleeOwner" || node is BirCallStatic && field is ("owner" or "ownerType"))
                     ? local with { Args = local.Args?.Select(Rewrite).ToArray() } : Rewrite(type));
             else node.RewriteTypeFieldsInPlace(Rewrite);
+            publishField?.Invoke(node);
             node.VisitChildren(child => {
                 // The root parameter Type is a source overload key. Neither the
                 // storage type nor an omitted argument's body uses that key.

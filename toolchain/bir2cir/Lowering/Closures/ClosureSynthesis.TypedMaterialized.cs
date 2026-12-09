@@ -132,6 +132,8 @@ static partial class ClosureSynthesis
                 Record(source.Name.OrDefault(), source.Fields.OrEmpty().Where(field => field.Type.HasValue)
                     .Select(field => (field.Name.OrDefault(), field.Type.Value)), context);
                 var declaration = (BirClassDefinition)TypedExecutableFrames.PrepareSynthetic(source, sam.TypeArgs.OrDefault());
+                LocalFieldDefinitions.BindMaterializedStorage(declaration,
+                    declaration.Fields.OrEmpty().Select(field => ((BirGraphValue)field, field)));
                 var ownerFrame = declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame;
                 foreach (var method in declaration.Methods.OrEmpty()) projectMethod?.Invoke(method, ownerFrame);
                 Admit(declaration);
@@ -177,6 +179,7 @@ static partial class ClosureSynthesis
     internal static BirCaptureDescriptor ToCapture(BirFieldDeclaration value) => new() {
         Name = value.Name, Type = value.Type, Outer = value.Outer, SuspendFnTypePre = value.SuspendFnTypePre,
         KotlinType = value.KotlinType, NullableGeneric = value.NullableGeneric, NullableFlags = value.NullableFlags,
+        SourceFieldId = value.SourceFieldId, LocalFieldDefinition = value.LocalFieldDefinition,
     };
 
     internal static BirCaptureDescriptor ToCapture(BirParameter value) => new() {
@@ -211,33 +214,15 @@ static partial class ClosureSynthesis
 
     static BirClassDefinition BuildClosureClass(BirClosureDefinition source)
     {
-        var self = new TypeNode.Fqn(source.Name.OrDefault());
+        var parameters = source.TypeParams.OrEmpty();
+        var self = new TypeNode.Fqn(source.Name.OrDefault(), parameters.Length == 0 ? null
+            : parameters.Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         var fields = source.Fields.OrEmpty();
         var body = source.Body.OrEmpty().Select(statement => (IBirStatement)((BirGraphValue)statement).DeepClone()).ToArray();
-        var fieldTypes = new Dictionary<string, BirCaptureDescriptor>(StringComparer.Ordinal);
-        foreach (var field in fields)
-            if (field.Name.HasValue && field.Type.HasValue) fieldTypes[field.Name.Value] = field;
-        void Stamp(BirGraphValue node)
-        {
-            if (node is BirFieldGet { Name.HasValue: true } read && !read.Sty.HasValue
-                && read.Recv.OrDefault() is BirThis && fieldTypes.TryGetValue(read.Name.Value, out var field))
-            {
-                read.Sty = BirGraphValue.CopyType(field.Type.Value);
-                if (field.Outer.OrDefault()) read.Outer = true;
-            }
-            if (node is BirNewClosure nestedClosure)
-            {
-                foreach (var capture in nestedClosure.Captures.OrEmpty()) Stamp((BirGraphValue)capture);
-                return;
-            }
-            if (node is BirNewSam nestedSam)
-            {
-                foreach (var capture in nestedSam.Captures.OrEmpty()) Stamp((BirGraphValue)capture);
-                return;
-            }
-            node.VisitChildren(Stamp);
-        }
-        foreach (var statement in body) Stamp((BirGraphValue)statement);
+        var storage = fields.Select(field => new BirFieldDeclaration {
+            Name = field.Name, Type = field.Type, Outer = field.Outer, SuspendFnTypePre = field.SuspendFnTypePre,
+            KotlinType = field.KotlinType, NullableGeneric = field.NullableGeneric, NullableFlags = field.NullableFlags,
+        }).ToArray();
         var invoke = new BirFunctionDeclaration {
             Name = "invoke", Static = false, Override = false, Virtual = false,
             Params = source.Params.OrEmpty().Select(parameter => ToParameter((BirLambdaParameter)parameter.DeepClone())).ToArray(),
@@ -245,27 +230,25 @@ static partial class ClosureSynthesis
         };
         var declaration = new BirClassDefinition {
             Name = source.Name, Kind = "class", Generated = true, SemanticOwner = source.SemanticOwner,
+            TypeParams = source.TypeParams,
             OuterTypeParamCount = source.OuterTypeParamCount, OuterTypeParamOffset = source.OuterTypeParamOffset,
             KotlinSupertypesPre = source.KotlinSupertypesPre,
             Base = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinClosureTarget"), Interfaces = Array.Empty<TypeNode>(),
-            Fields = fields.Select(field => new BirFieldDeclaration {
-                Name = field.Name, Type = field.Type, Outer = field.Outer, SuspendFnTypePre = field.SuspendFnTypePre,
-                KotlinType = field.KotlinType, NullableGeneric = field.NullableGeneric, NullableFlags = field.NullableFlags,
-            }).ToArray(),
+            Fields = storage,
             Ctors = new[] { new BirConstructor {
                 Params = fields.Select(field => ToParameter((BirCaptureDescriptor)field.DeepClone())).ToArray(),
                 BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(),
-                Body = fields.Where(field => field.Name.HasValue).Select(field => (IBirStatement)new BirSetField {
+                Body = storage.Where(field => field.Name.HasValue).Select(field => (IBirStatement)LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = self, Recv = new BirThis(), Name = field.Name,
                     Value = new BirLocal { Name = field.Name,
                         Outer = field.Outer.OrDefault() ? OptionalField<bool>.Of(true) : default },
                     Outer = field.Outer.OrDefault() ? OptionalField<bool>.Of(true) : default,
-                }).ToArray(),
+                }, field)).ToArray(),
             } },
             Methods = new[] { invoke },
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
-        if (source.TypeParams.OrEmpty().Length != 0) declaration.TypeParams = source.TypeParams;
+        LocalFieldDefinitions.BindMaterializedStorage(declaration, fields.Zip(storage, (capture, field) => ((BirGraphValue)capture, field)));
         return declaration;
     }
 }

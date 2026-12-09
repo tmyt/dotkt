@@ -150,7 +150,7 @@ sealed partial class Emitter
                         : _mod.DefineType(name, TypeAccess(visibility, false) | TypeAttributes.Sealed, Bcl("System.Enum"));
                     var declaration = new TypeInfo { TB = builder, Def = type, IsEnum = true };
                     var underlying = type.Underlying.HasValue ? MapType(type.Underlying.Value) : Bcl("System.Int32");
-                    declaration.Fields["value__"] = builder.DefineField("value__", underlying,
+                    builder.DefineField("value__", underlying,
                         FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName);
                     foreach (var literalEntry in type.Entries.OrEmpty())
                     {
@@ -158,7 +158,7 @@ sealed partial class Emitter
                             FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal);
                         field.SetConstant(literalEntry.PhysicalValue.HasValue && literalEntry.Underlying.HasValue
                             ? EnumConstantValue(literalEntry.Underlying.Value, literalEntry.PhysicalValue.Value) : literalEntry.Ordinal.Value);
-                        declaration.Fields[literalEntry.Name] = field;
+                        declaration.DeclaredEnumEntries.Add(literalEntry, field);
                     }
                     _types[name] = declaration;
                     continue;
@@ -370,7 +370,7 @@ sealed partial class Emitter
             // here with the other declaration metadata, after all constructor targets are available.
             if (ti.IsEnum && ti.Def is CirTypeDeclaration enumDeclaration)
                 foreach (var literalEntry in enumDeclaration.Entries.OrEmpty())
-                    StampMemberAttrs(ti.Fields[literalEntry.Name].SetCustomAttribute, literalEntry.Attrs);
+                    StampMemberAttrs(ti.DeclaredEnumEntries[literalEntry].SetCustomAttribute, literalEntry.Attrs);
                 foreach (var m in ti.Def.DeclaredMethods)
                 {
                     var mattrs = m.Attrs.OrEmpty();
@@ -419,7 +419,7 @@ sealed partial class Emitter
             {
                 var fname = f.Name;
                 _ctxMethod = ".cctor(" + fname + ")";
-                var fb = ti.Fields[fname];
+                var fb = ti.DeclaredFields[f];
                 GuardBody(() => { PrescanCfgLabels([f.Init.Value]); EmitStoreCoerced(f.Init.Value, fb.FieldType); MaybeVolatile(fb); EmitField(_il, OpCodes.Stsfld, fb); });
             }
             _il.Emit(OpCodes.Ret);
@@ -558,7 +558,11 @@ sealed partial class Emitter
             : owner.TB.DefineField(field.Name, slot.Type, slot.Required, slot.Optional, attributes);
         StampMemberAttrs(builder.SetCustomAttribute, field.Attrs);
         if (field.Constant.IsPresent) builder.SetConstant(ConstArgValue(field.Constant.Value));
-        owner.Fields[field.Name] = builder;
+        owner.DeclaredFields.Add(field, builder);
+        if (field.LocalFieldDefinitionSlot.IsPresent
+            && (!field.LocalFieldDefinitionSlot.HasValue || field.LocalFieldDefinitionSlot.Value < 0
+                || !_localFieldDefinitions.TryAdd(field.LocalFieldDefinitionSlot.Value, new(owner, builder))))
+            throw new InvalidOperationException($"ilemit: invalid or duplicate local FieldDef slot on '{owner.TB.Name}.{field.Name}'");
     }
 
     LocalMethodDefinition RequiredMetadataAccessor(TypeInfo owner, int slot, string role)

@@ -66,12 +66,24 @@ sealed partial class Emitter
         catch { return false; }
     }
 
-    FieldInfo LinkField(TypeNode owner, string name, OptionalField<MemberRefNode> reference, out Type fieldType, string position)
+    FieldInfo LinkField(TypeNode owner, string name, OptionalField<MemberRefNode> reference, OptionalField<int> localSlot,
+        bool? isStatic, out Type fieldType, string position)
     {
-        if (!reference.IsPresent) return LinkLocalField(owner, name, out fieldType, position);
-        var field = RequiredRef<FieldInfo>(reference.OrDefault(), position);
+        if (reference.IsNull || localSlot.IsNull || reference.HasValue == localSlot.HasValue)
+            throw new InvalidOperationException($"ilemit: {position} requires exactly one selected local or external FieldDef");
+        if (localSlot.HasValue)
+            return LinkLocalField(owner, name, localSlot.Value, isStatic, out fieldType, position);
+        var field = RequiredRef<FieldInfo>(reference.Value, position);
+        if (isStatic.HasValue && field.IsStatic != isStatic.Value)
+            throw new InvalidOperationException($"ilemit: {position} does not match its selected FieldDef's staticness");
         fieldType = FieldTypeOf(field);
         return field;
+    }
+
+    static void RejectFieldSlotOnAccessor(OptionalField<int> slot)
+    {
+        if (slot.IsPresent)
+            throw new InvalidOperationException("ilemit: a field accessor cannot also select a local FieldDef");
     }
 
     static string ProvenanceKey(MemberInfo member)

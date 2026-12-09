@@ -542,16 +542,18 @@
       "properties": {
         "companionCall": { "type": "boolean" },
         "k": { "const": "field" }, "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "name": { "type": "string" },
+        "sourceFieldId": { "type": "string" },
         "outer": { "type": "boolean" }, "dataClassCopyDefault": { "type": "boolean" }, "generatedEqualsFieldRead": { "type": "boolean" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" }
       },
       "required": ["k", "ownerType", "recv", "name"], "additionalProperties": false
     },
     "birStaticFieldGet": {
-      "type": "object", "x-dotkt-model": { "name": "BirStaticFieldGet", "domain": "birCore", "role": "expression", "loweringProperties": { "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "_nativeLocation": { "type": "boolean" }, "_nativeFieldAddress": { "type": "boolean" } } },
+      "type": "object", "x-dotkt-model": { "name": "BirStaticFieldGet", "domain": "birCore", "role": "expression", "loweringProperties": { "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "_nativeLocation": { "type": "boolean" }, "_nativeFieldAddress": { "type": "boolean" }, "pendingStdlibSingleton": { "type": "string" } } },
       "properties": {
         "companionCall": { "type": "boolean" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "k": { "const": "staticField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" },
+        "sourceFieldId": { "type": "string" },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" }
       },
       "required": ["k", "ownerType", "name"], "additionalProperties": false
@@ -561,6 +563,7 @@
       "properties": {
         "companionCall": { "type": "boolean" },
         "k": { "const": "setFieldExpr" }, "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "name": { "type": "string" }, "value": { "$ref": "#/$defs/birExpressionNode" }, "outer": { "type": "boolean" },
+        "sourceFieldId": { "type": "string" },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" }
       },
       "required": ["k", "ownerType", "recv", "name", "value"], "additionalProperties": false
@@ -570,6 +573,7 @@
       "properties": {
         "companionCall": { "type": "boolean" },
         "k": { "const": "staticFieldSet" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "value": { "$ref": "#/$defs/birExpressionNode" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true },
+        "sourceFieldId": { "type": "string" },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" }
       },
       "required": ["k", "ownerType", "name", "value"], "additionalProperties": false
@@ -581,6 +585,7 @@
       } },
       "properties": {
         "k": { "const": "lateinitGet" }, "ownerType": { "$ref": "#/$defs/type" }, "static": { "type": "boolean" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "name": { "type": "string" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" },
+        "sourceFieldId": { "type": "string" },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" }
       },
       "required": ["k", "ownerType", "name"], "additionalProperties": false
@@ -638,6 +643,7 @@
         "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
+        "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" }, "description": "Selected storage recipes owned by the executable payload." },
         "declarationId": { "type": "string" }
       },
       "required": ["v", "fqn", "owner", "fileClass", "recv", "static", "typeParams", "params", "ret", "body", "lifted"],
@@ -807,6 +813,8 @@
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
         "declarationId": { "type": "string", "$comment": "Producer identity for exposed field storage. Used for exact declaration correspondence, not for Kotlin member projection." },
+        "sourceFieldId": { "type": "string", "$comment": "Internal identity of the owning Kotlin IR field occurrence. Not published as a CLR attribute." },
+        "objectSingleton": { "type": "boolean", "$comment": "Source object declaration's singleton storage. Available to compiler-authored object value reads before CIR." },
         "init": { "oneOf": [{ "$ref": "#/$defs/birExpressionNode" }, { "type": "null" }] }, "vis": { "type": "string" },
         "readOnly": { "type": "boolean" }, "initOnly": { "type": "boolean" }, "const": { "type": "boolean", "x-dotkt-kotlin-name": "isConst" },
         "kotlinStatic": { "type": "boolean" }, "outer": { "type": "boolean" }, "lateinit": { "type": "boolean", "x-dotkt-kotlin-name": "isLateinit" },
@@ -819,13 +827,14 @@
         "companionPropertyAttrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "annotationBackingGetter": { "type": "string", "$comment": "BIR-only source declaration ID of the property getter owning this annotated field." },
         "annotationBackingRole": { "enum": ["field", "delegate"], "$comment": "BIR-only source annotation site of a property's ordinary or delegated storage." },
-        "ctxFnType": { "type": "integer", "minimum": 1, "$comment": "Source context count for the function-valued field itself; consumed into slot metadata before CIR." }
+        "ctxFnType": { "type": "integer", "minimum": 1, "$comment": "Source context count for the function-valued field itself; consumed into slot metadata before CIR." },
+        "executableFieldId": { "type": "string", "$comment": "Stable source identity of implementation storage, published only when referenced by a persisted executable body." }
       },
       "required": ["name", "type"], "additionalProperties": false
     },
     "birRefTypeDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirRefTypeDeclaration", "domain": "birCoreValues", "loweringProperties": { "methodTypeParameterBoundsPre": { "$ref": "#/$defs/sourceMethodBoundsText" }, "kotlinSupertypesPre": { "$ref": "#/$defs/sourceTypeFactsText" }, "_nativeLocation": { "type": "boolean" } } },
-      "properties": { "name": { "type": "string" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } } },
+      "properties": { "name": { "type": "string" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "sourceFieldId": { "type": "string" } },
       "required": ["name", "elem", "typeParams"], "additionalProperties": false
     },
     "birPropertyDeclaration": {
@@ -1001,7 +1010,7 @@
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableFlags": { "type": "array", "items": { "type": "integer" } }
       } },
-      "properties": { "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" } },
+      "properties": { "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" }, "sourceFieldId": { "type": "string" } },
       "required": ["name", "type"], "additionalProperties": false
     },
     "birClosureDefinition": {
@@ -1107,7 +1116,8 @@
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" },
         "value": { "$ref": "#/$defs/birExpressionNode" }, "sharedCellType": { "$ref": "#/$defs/type" },
-        "sharedCellTypeParams": { "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "SharedCell", "x-dotkt-frame-role": "SharedCaptureDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }
+        "sharedCellTypeParams": { "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "SharedCell", "x-dotkt-frame-role": "SharedCaptureDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
+        "sharedCellStorageId": { "type": "string" }
       },
       "required": ["name", "type"], "additionalProperties": false
     },
@@ -1380,6 +1390,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirSetField", "domain": "birCore", "role": "statement" },
       "properties": {
         "k": { "const": "setField" }, "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "name": { "type": "string" }, "value": { "$ref": "#/$defs/birExpressionNode" }, "outer": { "type": "boolean" },
+        "sourceFieldId": { "type": "string" },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" }
       },
       "required": ["k", "ownerType", "recv", "name", "value"], "additionalProperties": false
@@ -1912,6 +1923,7 @@
       "type": "object", "x-dotkt-model": { "name": "CirField", "domain": "cirDeclarations" },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean" },
+        "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },
         "readOnly": { "type": "boolean" }, "initOnly": { "type": "boolean" }, "vis": { "type": "string" },
         "init": { "$ref": "#/$defs/cirExpression" }, "constant": { "$ref": "#/$defs/cirAttributeArgument" },
         "volatile": { "type": "boolean" }, "const": { "type": "boolean" }, "lateinit": { "type": "boolean" },
@@ -2342,6 +2354,7 @@
       "description": "Read the FieldInfo of a selected field. Without fieldType, the external memberRef names the open FieldDef in its own declaring frame.",
       "properties": {
         "k": { "const": "fieldInfo" },
+        "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },
         "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
         "name": { "type": "string" },
         "fieldType": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Value" },
@@ -2349,7 +2362,7 @@
         "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
       },
       "required": ["k", "fromHandleRef"],
-      "oneOf": [{ "required": ["owner", "name", "fieldType"] }, { "required": ["memberRef"] }],
+      "oneOf": [{ "required": ["localFieldDefinitionSlot", "owner", "fieldType"] }, { "required": ["memberRef"] }],
       "additionalProperties": false
     },
     "cirGetTypeNode": {
@@ -2473,7 +2486,7 @@
     },
     "cirStaticFieldNode": {
       "type": "object", "x-dotkt-model": { "name": "CirStaticField", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["ret"] },
-      "properties": { "k": { "const": "staticField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "fieldRef": { "$ref": "#/$defs/memberRef" }, "volatile": { "type": "boolean" } },
+      "properties": { "k": { "const": "staticField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "fieldRef": { "$ref": "#/$defs/memberRef" }, "volatile": { "type": "boolean" }, "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 } },
       "required": ["k", "ownerType", "name"], "additionalProperties": false
     },
     "cirClrStaticFieldNode": {
@@ -2483,13 +2496,14 @@
     },
     "cirStaticFieldSetNode": {
       "type": "object", "x-dotkt-model": { "name": "CirStaticFieldSet", "domain": "cirExecutable", "roles": ["expression"] },
-      "properties": { "k": { "const": "staticFieldSet" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "fieldRef": { "$ref": "#/$defs/memberRef" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
+      "properties": { "k": { "const": "staticFieldSet" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "fieldRef": { "$ref": "#/$defs/memberRef" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" }, "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 } },
       "required": ["k", "ownerType", "name", "value"], "additionalProperties": false
     },
     "cirFieldNode": {
       "type": "object", "x-dotkt-model": { "name": "CirFieldRead", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } }, "sourceConsumed": ["_erasedValueVariable"] },
       "properties": {
         "k": { "const": "field" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "recv": { "$ref": "#/$defs/cirExpressionNode" },
+        "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },
         "memberRef": { "$ref": "#/$defs/memberRef" }, "volatile": { "type": "boolean" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "member": { "type": "string", "enum": ["accessor", "field"] }, "accessor": { "type": "string" },
         "dispatch": { "type": "string", "enum": ["call", "callvirt", "constrained"] },
@@ -2501,6 +2515,7 @@
       "type": "object", "x-dotkt-model": { "name": "CirFieldStore", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["_callEvalTemporary"], "sourceProperties": { "_callEvalTemporary": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": {
         "k": { "const": "setField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "value": { "$ref": "#/$defs/cirExpressionNode" },
+        "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },
         "memberRef": { "$ref": "#/$defs/memberRef" }, "volatile": { "type": "boolean" },
         "member": { "type": "string", "enum": ["accessor", "field"] }, "accessor": { "type": "string" },
         "dispatch": { "type": "string", "enum": ["call", "callvirt", "constrained"] },
@@ -2512,6 +2527,7 @@
       "type": "object", "x-dotkt-model": { "name": "CirFieldStoreExpression", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["ret"], "sourceProperties": { "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": {
         "k": { "const": "setFieldExpr" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "value": { "$ref": "#/$defs/cirExpressionNode" },
+        "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },
         "memberRef": { "$ref": "#/$defs/memberRef" }, "volatile": { "type": "boolean" },
         "member": { "type": "string", "enum": ["accessor", "field"] }, "accessor": { "type": "string" },
         "dispatch": { "type": "string", "enum": ["call", "callvirt", "constrained"] },
@@ -2523,6 +2539,7 @@
       "type": "object", "x-dotkt-model": { "name": "CirLateinitGet", "domain": "cirExecutable", "roles": ["expression"] },
       "properties": {
         "k": { "const": "lateinitGet" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "exception": { "$ref": "#/$defs/cirExpressionNode" },
+        "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },
         "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "fieldRef": { "$ref": "#/$defs/memberRef" },
         "static": { "type": "boolean" }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" }
       }, "required": ["k", "exception"], "additionalProperties": false
@@ -2548,8 +2565,8 @@
     },
     "cirEventAccessorNode": {
       "type": "object", "x-dotkt-model": { "name": "CirEventAccessorBody", "domain": "cirExecutable", "roles": ["statement"] },
-      "properties": { "k": { "const": "clrEventAccessorImpl" }, "kind": { "type": "string", "enum": ["add", "remove", "raise"] }, "name": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" }, "static": { "type": "boolean" }, "invokeRef": { "$ref": "#/$defs/memberRef" }, "combineRef": { "$ref": "#/$defs/memberRef" }, "removeRef": { "$ref": "#/$defs/memberRef" }, "compareExchangeRef": { "$ref": "#/$defs/memberRef" } },
-      "required": ["k", "kind", "name", "delegateType", "static"], "additionalProperties": false
+      "properties": { "k": { "const": "clrEventAccessorImpl" }, "kind": { "type": "string", "enum": ["add", "remove", "raise"] }, "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 }, "delegateType": { "$ref": "#/$defs/type" }, "static": { "type": "boolean" }, "invokeRef": { "$ref": "#/$defs/memberRef" }, "combineRef": { "$ref": "#/$defs/memberRef" }, "removeRef": { "$ref": "#/$defs/memberRef" }, "compareExchangeRef": { "$ref": "#/$defs/memberRef" } },
+      "required": ["k", "kind", "localFieldDefinitionSlot", "delegateType", "static"], "additionalProperties": false
     },
     "cirEventAddNode": {
       "type": "object", "x-dotkt-model": { "name": "CirEventAdd", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["clrOwnerResolved", "event", "delegateType", "declarationId", "memberVisibility"], "sourceProperties": { "event": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" }, "declarationId": { "type": "string" }, "memberVisibility": { "type": "string" }, "clrOwnerResolved": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },

@@ -12,6 +12,7 @@
       "fields": [
         {
           "name": "ANSWER",
+          "sourceFieldId": "answer-field",
           "type": { "t": "fqn", "name": "kotlin.String" },
           "static": true,
           "kotlinStatic": true,
@@ -25,12 +26,14 @@
         },
         {
           "name": "NEGATIVE_ZERO",
+          "sourceFieldId": "negative-zero-field",
           "type": { "t": "fqn", "name": "kotlin.Float" },
           "static": true, "kotlinStatic": true, "readOnly": true, "const": true,
           "init": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Float" }, "value": { "encoding": "f32", "bits": -2147483648 } }
         },
         {
           "name": "SMALLEST_DOUBLE",
+          "sourceFieldId": "smallest-double-field",
           "type": { "t": "fqn", "name": "kotlin.Double" },
           "static": true, "kotlinStatic": true, "readOnly": true, "const": true,
           "init": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Double" }, "value": { "encoding": "f64", "bits": 1 } }
@@ -56,6 +59,7 @@
             "k": "staticField",
             "ownerType": { "t": "fqn", "name": "ConstReadProbe" },
             "name": "ANSWER",
+            "sourceFieldId": "answer-field",
             "sty": { "t": "fqn", "name": "kotlin.String" }
           }
         }
@@ -64,12 +68,12 @@
     {
       "name": "readNegativeZero", "static": true, "vis": "public", "params": [],
       "ret": { "t": "fqn", "name": "kotlin.Float" },
-      "body": [{ "k": "return", "value": { "k": "staticField", "ownerType": { "t": "fqn", "name": "ConstReadProbe" }, "name": "NEGATIVE_ZERO", "sty": { "t": "fqn", "name": "kotlin.Float" } } }]
+      "body": [{ "k": "return", "value": { "k": "staticField", "ownerType": { "t": "fqn", "name": "ConstReadProbe" }, "name": "NEGATIVE_ZERO", "sourceFieldId": "negative-zero-field", "sty": { "t": "fqn", "name": "kotlin.Float" } } }]
     },
     {
       "name": "readSmallestDouble", "static": true, "vis": "public", "params": [],
       "ret": { "t": "fqn", "name": "kotlin.Double" },
-      "body": [{ "k": "return", "value": { "k": "staticField", "ownerType": { "t": "fqn", "name": "ConstReadProbe" }, "name": "SMALLEST_DOUBLE", "sty": { "t": "fqn", "name": "kotlin.Double" } } }]
+      "body": [{ "k": "return", "value": { "k": "staticField", "ownerType": { "t": "fqn", "name": "ConstReadProbe" }, "name": "SMALLEST_DOUBLE", "sourceFieldId": "smallest-double-field", "sty": { "t": "fqn", "name": "kotlin.Double" } } }]
     }
   ]
 }

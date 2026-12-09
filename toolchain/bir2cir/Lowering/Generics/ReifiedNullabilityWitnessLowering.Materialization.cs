@@ -7,9 +7,11 @@ using DotKt.Cir;
 
 static partial class ReifiedNullabilityWitnessLowering
 {
-    static BirFieldGet SourceWitnessField(string owner, string name) => new() {
-        OwnerType = new TypeNode.Fqn(owner), Recv = new BirThis(), Name = name,
-    };
+    static BirFieldGet SourceWitnessField(string owner, BirCaptureDescriptor storage) =>
+        LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = new TypeNode.Fqn(owner), Recv = new BirThis(), Name = storage.Name }, storage);
+
+    static BirFieldGet SourceWitnessField(string owner, BirFieldDeclaration storage) =>
+        LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = new TypeNode.Fqn(owner), Recv = new BirThis(), Name = storage.Name }, storage);
 
     static BirNewClosure MaterializeSourceDelegate(BirNewDelegate node, SourceGeneratedTarget target,
         Func<int, TypeNode, IBirExpression> capture, Func<BirGraphValue, SourceWitnessFrame, BirGraphValue> walk)
@@ -23,10 +25,10 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             if (index < 0 || index >= arguments.Length)
                 throw new InvalidOperationException($"bir2cir: nullable-sensitive generated delegate '{node.Method.OrDefault()}' has no type argument at index {index}");
-            var name = Prefix + index;
-            fields.Add(new() { Name = name, Type = KotlinRuntimeTypeWitness.Type });
+            var storage = new BirCaptureDescriptor { Name = Prefix + index, Type = KotlinRuntimeTypeWitness.Type };
+            fields.Add(storage);
             captures.Add(capture(index, arguments[index]));
-            witnesses[index] = SourceWitnessField(target.ClosureName, name);
+            witnesses[index] = SourceWitnessField(target.ClosureName, storage);
         }
         // The old generated target ceases to be a declaration; its independently owned body/parameters become
         // ingredients of this construction. Rebind its own dense method frame, never the caller's arguments.
@@ -74,10 +76,10 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             if (index < 0 || index >= arguments.Length)
                 throw new InvalidOperationException($"bir2cir: nullable-sensitive closure has no type argument at index {index}");
-            var fieldName = SourceWitnessName(index, used);
-            fields.Add(new() { Name = fieldName, Type = KotlinRuntimeTypeWitness.Type });
+            var storage = new BirCaptureDescriptor { Name = SourceWitnessName(index, used), Type = KotlinRuntimeTypeWitness.Type };
+            fields.Add(storage);
             captures.Add(capture(index, arguments[index]));
-            var field = SourceWitnessField(name, fieldName);
+            var field = SourceWitnessField(name, storage);
             if (ClosureSynthesis.HasPreboundFrame(source)) typeWitnesses[index] = field;
             else BindSourceWitness(arguments[index], field, methodWitnesses, typeWitnesses);
         }
@@ -101,11 +103,11 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             if (index < 0 || index >= arguments.Length)
                 throw new InvalidOperationException($"bir2cir: nullable-sensitive SAM has no type argument at index {index}");
-            var fieldName = SourceWitnessName(index, used);
-            fields.Add(new() { Name = fieldName, Type = KotlinRuntimeTypeWitness.Type });
+            var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = KotlinRuntimeTypeWitness.Type };
+            fields.Add(storage);
             captures.Add(capture(index, arguments[index]));
-            AppendSourceWitnessConstructors(source, name, fieldName);
-            var field = SourceWitnessField(name, fieldName);
+            AppendSourceWitnessConstructors(source, name, storage);
+            var field = SourceWitnessField(name, storage);
             if (ClosureSynthesis.HasPreboundFrame(source)) typeWitnesses[index] = field;
             else BindSourceWitness(arguments[index], field, methodWitnesses, typeWitnesses);
         }
@@ -168,17 +170,18 @@ static partial class ReifiedNullabilityWitnessLowering
         var used = fields.Select(field => field.Name.OrDefault()).Where(value => value != null).ToHashSet(StringComparer.Ordinal);
         foreach (var index in indices)
         {
-            var fieldName = SourceWitnessName(index, used);
-            fields.Add(new() { Name = fieldName, Type = KotlinRuntimeTypeWitness.Type });
-            AppendSourceWitnessConstructors(type, name, fieldName);
-            witnesses[index] = SourceWitnessField(name, fieldName);
+            var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = KotlinRuntimeTypeWitness.Type };
+            fields.Add(storage);
+            AppendSourceWitnessConstructors(type, name, storage);
+            witnesses[index] = SourceWitnessField(name, storage);
         }
         type.Fields = fields.ToArray();
         return witnesses;
     }
 
-    static void AppendSourceWitnessConstructors(IBirTypeDeclaration type, string name, string field)
+    static void AppendSourceWitnessConstructors(IBirTypeDeclaration type, string name, BirFieldDeclaration storage)
     {
+        var field = storage.Name.Value;
         var constructors = type.Ctors.OrEmpty();
         if (constructors.Length == 0)
             throw new InvalidOperationException($"bir2cir: nullable-sensitive generated type '{name}' has no constructor");
@@ -190,9 +193,9 @@ static partial class ReifiedNullabilityWitnessLowering
                 ctor.ThisArgs = ctor.ThisArgs.Value.Append<IBirExpression>(new BirLocal { Name = field }).ToArray();
                 ctor.DelegationSig = ctor.DelegationSig.OrEmpty().Append(KotlinRuntimeTypeWitness.Type).ToArray();
             }
-            else ctor.Body = ctor.Body.OrEmpty().Append<IBirStatement>(new BirSetField {
+            else ctor.Body = ctor.Body.OrEmpty().Append<IBirStatement>(LocalFieldDefinitions.Select(new BirSetField {
                 OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = field, Value = new BirLocal { Name = field },
-            }).ToArray();
+            }, storage)).ToArray();
         }
     }
 

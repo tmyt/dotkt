@@ -1250,7 +1250,9 @@ sealed partial class ProjectedCallableEntries
                     .Select(i => (TypeNode)new TypeNode.Tv("type", i))).ToArray()) : f);
             return RuntimeMethodDefinitions.RelocateExecutableOwner(n, field, type, rewritten, copiedMethods);
         }));
-        foreach (var closure in children.Append(copy).OfType<BirClassDefinition>())
+        children.Add(copy);
+        LocalFieldDefinitions.BindProjectedCopies(children);
+        foreach (var closure in children.OfType<BirClassDefinition>())
         {
             classes.Add(closure.Name.Value, closure);
             var helpers = new List<BirFunctionDeclaration>();

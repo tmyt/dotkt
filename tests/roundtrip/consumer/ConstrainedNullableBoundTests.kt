@@ -285,6 +285,7 @@ class ConstrainedNullableBoundTests {
     private class NativeRecord<A>(var item: A) : IMarkedRecord<A> where A : MemoryStream, A : IProjectedMark {
         override fun Read(): A = item
         override fun Write(item: A) { this.item = item }
+        fun readLater(): () -> A = { item }
     }
     private class NativeTag<A> : IMarkedRecordTag<A> where A : MemoryStream, A : IProjectedMark
     private class NestedNativeRecord<A> : INestedMarkedRecord<A, NativeConstraintBox<A>>
@@ -681,8 +682,11 @@ class ConstrainedNullableBoundTests {
         check(exact.item === number)
         val first = MarkedStream<Long>()
         val second = MarkedStream<String>()
+        val exactRecord = NativeRecord(first)
         val record = NativeRecord<MarkedStream<*>>(first)
+        val readLater = record.readLater()
         check(NativeBoxApi.ReplaceRecord<MarkedStream<*>>(record, second) === second && record.item === second)
+        check(readLater() === second && exactRecord.readLater()() === first)
         check(NativeBoxApi.HasRecordTag<MarkedStream<*>>(NativeTag<MarkedStream<*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<*>>(TagFactory<MarkedStream<*>>().tag()))
         check(NativeBoxApi.DispatchNestedRecord<MarkedStream<*>>(TagFactory<MarkedStream<*>>().nestedRecord()))

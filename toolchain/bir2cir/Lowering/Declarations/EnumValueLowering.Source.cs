@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class EnumValueLowering
 {
     internal static bool Apply(BirFileDeclaration file, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, (string Name, string Ordinal)> localRichFields, ISet<string> localBasicEnums,
+        IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> localRichFields, ISet<string> localBasicEnums,
         IReadOnlyDictionary<string, BasicEnumMetadata> localExplicitEnums, IReadOnlyDictionary<string, BasicEnumMetadata> localParseEnums)
     {
         var runtimeLookup = false;
@@ -105,13 +105,18 @@ static partial class EnumValueLowering
     }
 
     static BirFieldGet RichField(IBirExpression receiver, TypeNode.Fqn owner, bool name, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, (string Name, string Ordinal)> localRichFields)
+        IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> localRichFields)
     {
         var result = new TypeNode.Fqn(name ? "kotlin.String" : "kotlin.Int");
         if (owner.DeclarationAssembly == null)
-            return localRichFields.TryGetValue(owner.Name, out var fields)
-                ? new() { OwnerType = BirGraphValue.CopyType(owner), Recv = OptionalField<IBirExpression>.Of(Copy(receiver)),
-                    Name = name ? fields.Name : fields.Ordinal, Ret = result } : null;
+        {
+            if (!localRichFields.TryGetValue(owner.Name, out var fields)) return null;
+            var storage = name ? fields.Name : fields.Ordinal;
+            return LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = BirGraphValue.CopyType(owner), Recv = OptionalField<IBirExpression>.Of(Copy(receiver)),
+                Name = storage.Name, Ret = result,
+            }, storage);
+        }
         return refs.KotlinRichEnumInstanceField(owner, name) is { } field
             ? new() { OwnerType = BirGraphValue.CopyType(owner), Recv = OptionalField<IBirExpression>.Of(Copy(receiver)),
                 Name = field.Name, Ret = result, MemberRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(field)) }

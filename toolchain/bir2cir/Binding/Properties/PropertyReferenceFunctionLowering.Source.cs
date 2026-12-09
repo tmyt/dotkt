@@ -4,29 +4,28 @@ using DotKt.Cir;
 
 static partial class PropertyReferenceFunctionLowering
 {
-    public static IReadOnlyDictionary<(string Owner, string Name), TypeNode> CollectFieldSlots(
+    public static IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> CollectFieldSlots(
         IEnumerable<BirFileDeclaration> roots)
     {
-        var result = new Dictionary<(string Owner, string Name), TypeNode>();
+        var result = new Dictionary<FieldDefinitionIdentity, TypeNode>();
         foreach (var file in roots)
         {
-            Add(file.FileClass.OrDefault(), file.Fields.OrEmpty());
+            Add(file.Fields.OrEmpty());
             foreach (var type in file.Types.OrEmpty().OfType<IBirTypeDeclaration>())
-                Add(type.Name.OrDefault(), type.Fields.OrEmpty());
+                Add(type.Fields.OrEmpty());
         }
         return result;
 
-        void Add(string owner, IEnumerable<BirFieldDeclaration> fields)
+        void Add(IEnumerable<BirFieldDeclaration> fields)
         {
-            if (owner == null) return;
             foreach (var field in fields)
-                if (field.Name.HasValue && field.Type.HasValue)
-                    result[(owner, field.Name.Value)] = BirGraphValue.CopyType(field.Type.Value);
+                if (field.LocalFieldDefinition is { } selected && field.Type.HasValue)
+                    result[selected] = BirGraphValue.CopyType(field.Type.Value);
         }
     }
 
     public static BirFileDeclaration Apply(BirFileDeclaration root,
-        IReadOnlyDictionary<(string Owner, string Name), TypeNode> moduleFields)
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields)
     {
         new SourcePass(root, moduleFields).Apply();
         return root;
@@ -38,17 +37,17 @@ static partial class PropertyReferenceFunctionLowering
     sealed partial class SourcePass
     {
         readonly BirFileDeclaration file;
-        readonly Dictionary<(string Owner, string Name), TypeNode> fields;
+        readonly IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> fields;
         readonly List<BirClassDefinition> adapters = new();
         readonly HashSet<string> typeNames = new(StringComparer.Ordinal);
         readonly string scope;
         int nextAdapter;
 
         internal SourcePass(BirFileDeclaration file,
-            IReadOnlyDictionary<(string Owner, string Name), TypeNode> moduleFields)
+            IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields)
         {
             this.file = file;
-            fields = new(moduleFields);
+            fields = moduleFields;
             scope = string.Concat((file.FileClass.OrDefault() ?? "File")
                 .Select(c => char.IsLetterOrDigit(c) ? c : '_'));
         }
@@ -56,26 +55,13 @@ static partial class PropertyReferenceFunctionLowering
         internal void Apply()
         {
             foreach (var type in file.Types.OrEmpty().OfType<IBirTypeDeclaration>())
-            {
-                if (!type.Name.HasValue) continue;
-                typeNames.Add(type.Name.Value);
-                Index(type.Name.Value, type.Fields.OrEmpty());
-            }
-            Index(file.FileClass.OrDefault(), file.Fields.OrEmpty());
+                if (type.Name.HasValue) typeNames.Add(type.Name.Value);
             foreach (var field in file.Fields.OrEmpty()) ProcessField(field);
             foreach (var method in file.Methods.OrEmpty()) ProcessMethod(method);
             foreach (var type in file.Types.OrEmpty().OfType<IBirTypeDeclaration>()) ProcessType(type);
             StripMarkers(file);
             if (adapters.Count != 0)
                 file.Types = file.Types.OrEmpty().Concat<IBirTypeDeclaration>(adapters).ToArray();
-        }
-
-        void Index(string owner, BirFieldDeclaration[] declarations)
-        {
-            if (owner == null) return;
-            foreach (var field in declarations)
-                if (field.Name.HasValue && field.Type.HasValue)
-                    fields[(owner, field.Name.Value)] = field.Type.Value;
         }
 
         void ProcessType(IBirTypeDeclaration type)
@@ -158,14 +144,14 @@ static partial class PropertyReferenceFunctionLowering
                 case BirSetLocal value when value.Name.HasValue && context.Locals.TryGetValue(value.Name.Value, out var type):
                     Target(value.Value, type, x => value.Value = x); break;
                 case BirSetField value:
-                    Target(value.Value, FieldType(value.OwnerType.OrDefault() ?? value.Type.OrDefault(),
-                        value.Name.OrDefault(), value.MemberType.OrDefault()), x => value.Value = x); break;
+                    Target(value.Value, FieldType(value, value.OwnerType.OrDefault() ?? value.Type.OrDefault(),
+                        value.MemberType.OrDefault(), value.MemberRef.OrDefault()), x => value.Value = x); break;
                 case BirFieldSetExpression value:
-                    Target(value.Value, FieldType(value.OwnerType.OrDefault() ?? value.Type.OrDefault(),
-                        value.Name.OrDefault(), value.MemberType.OrDefault()), x => value.Value = x); break;
+                    Target(value.Value, FieldType(value, value.OwnerType.OrDefault() ?? value.Type.OrDefault(),
+                        value.MemberType.OrDefault(), value.MemberRef.OrDefault()), x => value.Value = x); break;
                 case BirStaticFieldSet value:
-                    Target(value.Value, FieldType(value.OwnerType.OrDefault(), value.Name.OrDefault(),
-                        value.MemberType.OrDefault()), x => value.Value = x); break;
+                    Target(value.Value, FieldType(value, value.OwnerType.OrDefault(),
+                        value.MemberType.OrDefault(), value.FieldRef.OrDefault()), x => value.Value = x); break;
                 case BirReturn value: Target(value.Value, context.Ret, x => value.Value = x); break;
                 case BirReturnExpression value: Target(value.Value, context.Ret, x => value.Value = x); break;
                 case BirArraySet value: Target(value.Value, value.Elem.OrDefault(), x => value.Value = x); break;
@@ -214,11 +200,12 @@ static partial class PropertyReferenceFunctionLowering
             => parameter == null ? null : Substitute(parameter,
                 (owner as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>(), methodArguments ?? Array.Empty<TypeNode>());
 
-        TypeNode FieldType(TypeNode owner, string name, TypeNode memberType)
+        TypeNode FieldType(BirGraphValue operand, TypeNode owner, TypeNode memberType, BirMemberReference reference)
         {
-            if (owner is not TypeNode.Fqn type || name == null || !fields.TryGetValue((type.Name, name), out var slot))
-                return memberType;
-            return type.Args is { Length: > 0 } ? Substitute(slot, type.Args, Array.Empty<TypeNode>()) : slot;
+            if (operand.LocalFieldDefinition is { } selected)
+                return fields.TryGetValue(selected, out var slot) ? CloseParameter(slot, owner, null) : memberType;
+            return memberType ?? (reference?.Kind.OrDefault() == MemberRefNode.Kinds.Field
+                ? CloseParameter(reference.ReturnType.OrDefault(), reference.DeclaringType.OrDefault(), null) : null);
         }
 
         IBirExpression RewriteValue(IBirExpression expression, TypeNode target, Context context)

@@ -17,6 +17,13 @@ fun intFieldBox(): Any = FieldBox(42)
 fun nullableFieldBox(): Any = FieldBox<Int?>(null)
 fun writeRestrictedField(box: RestrictedFieldBox<in String>, value: String) { box.value = value }
 
+object FieldSeed { fun value(): Int = 19 }
+
+inline fun <T> updateField(box: FieldBox<T>, update: (T, Int) -> T): T {
+    box.value = update(box.value, FieldSeed.value())
+    return box.value
+}
+
 @ClrField val topLevelReadOnly: Int = initialValue()
 @ClrField var topLevelWritable: Int = 40
 @ClrField var topLevelRestricted: Int = 41

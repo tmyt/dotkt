@@ -24,15 +24,16 @@ sealed partial class InlineExpansion
         var fields = new List<BirCaptureDescriptor>();
         var values = new List<IBirExpression>();
         var captureNames = new HashSet<string>(StringComparer.Ordinal);
-        string outerName = null;
+        BirCaptureDescriptor outer = null;
         foreach (var capture in carrier.Captures.OrEmpty())
         {
             if (!capture.Name.HasValue || !capture.Type.HasValue) return InlineMaterialization.Refused("MC:capture-no-name-type");
             var name = capture.Name.Value;
-            fields.Add(new BirCaptureDescriptor { Name = name, Type = capture.Type });
+            var field = new BirCaptureDescriptor { Name = name, Type = capture.Type };
+            fields.Add(field);
             if (capture.Outer.OrDefault())
             {
-                outerName = name;
+                outer = field;
                 values.Add(new BirThis());
             }
             else
@@ -41,7 +42,7 @@ sealed partial class InlineExpansion
                 values.Add(Copy(capture.Value.OrDefault()) ?? new BirLocal { Name = name });
             }
         }
-        if (outerName == null && HasThisOutsideSynthClass(invoke)) return InlineMaterialization.Refused("MC:this-outside-synthclass");
+        if (outer == null && HasThisOutsideSynthClass(invoke)) return InlineMaterialization.Refused("MC:this-outside-synthclass");
         var boxed = new HashSet<string>(StringComparer.Ordinal);
         CollectWrittenCaptures(invoke, captureNames, boxed);
         var declaredCells = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
@@ -56,12 +57,12 @@ sealed partial class InlineExpansion
         foreach (var field in fields)
             if (boxed.Contains(field.Name.Value) && !declaredCells.ContainsKey(field.Name.Value) && CaptureTypeHasTv(field.Type.Value))
                 return InlineMaterialization.Refused("MC:boxed-cap-has-tv");
-        var plain = new HashSet<string>(captureNames.Where(name => !boxed.Contains(name)), StringComparer.Ordinal);
-        invoke = (BirValueBlock)RewriteCapturesToFields(invoke, plain, outerName, className);
+        var plain = fields.Where(field => !ReferenceEquals(field, outer) && !boxed.Contains(field.Name.Value))
+            .ToDictionary(field => field.Name.Value, StringComparer.Ordinal);
+        invoke = (BirValueBlock)RewriteCapturesToFields(invoke, plain, outer, className);
         if (boxed.Count != 0)
         {
-            var cells = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-            var elements = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+            var storage = new Dictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, FieldDefinitionIdentity Value)>(StringComparer.Ordinal);
             foreach (var field in fields)
             {
                 var name = field.Name.Value;
@@ -69,12 +70,10 @@ sealed partial class InlineExpansion
                 var element = field.Type.Value;
                 var supplied = declaredCells.TryGetValue(name, out var declaredCell);
                 var cell = supplied ? declaredCell : new TypeNode.Fqn(RefCellNameFor(element));
-                cells[name] = cell;
-                elements[name] = element;
                 field.Type = cell;
-                RequestBox(supplied ? declaredCaptures[name] : null, name, cell, element, !supplied);
+                storage[name] = (field, cell, element, RequestBox(supplied ? declaredCaptures[name] : null, name, cell, element));
             }
-            invoke = (BirValueBlock)RewriteBoxedCaptureInCarrier(invoke, boxed, cells, elements, className);
+            invoke = (BirValueBlock)RewriteBoxedCaptureInCarrier(invoke, storage, className);
         }
         var allowed = InlineLambdaParamNames(carrier);
         CollectDeclaredLocals(invoke, allowed);
@@ -142,12 +141,18 @@ sealed partial class InlineExpansion
         return new BirValueBlock { Stmts = statements.ToArray() };
     }
 
-    static BirGraphValue RewriteCapturesToFields(BirGraphValue node, HashSet<string> names, string outer, string owner)
+    static BirFieldGet ReadCapture(BirCaptureDescriptor field, string owner)
+        => LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = new TypeNode.Fqn(owner), Recv = OptionalField<IBirExpression>.Of(new BirThis()), Name = field.Name,
+        }, field);
+
+    static BirGraphValue RewriteCapturesToFields(BirGraphValue node,
+        IReadOnlyDictionary<string, BirCaptureDescriptor> captures, BirCaptureDescriptor outer, string owner)
     {
-        BirFieldGet Read(string name) => new() { OwnerType = new TypeNode.Fqn(owner), Recv = OptionalField<IBirExpression>.Of(new BirThis()), Name = name };
-        if (node is BirLocal local && local.Name.HasValue && names.Contains(local.Name.Value)) return Read(local.Name.Value);
-        if (outer != null && node is BirThis) return Read(outer);
-        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteCapturesToFields(slot.Value, names, outer, owner)));
+        if (node is BirLocal local && local.Name.HasValue && captures.TryGetValue(local.Name.Value, out var field))
+            return ReadCapture(field, owner);
+        if (outer != null && node is BirThis) return ReadCapture(outer, owner);
+        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteCapturesToFields(slot.Value, captures, outer, owner)));
         return node;
     }
 

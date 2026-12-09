@@ -199,14 +199,15 @@ sealed partial class Emitter
         FieldInfo field;
         if (e.FieldType.HasValue)
         {
-            field = LinkField(e.Owner.OrDefault(), e.Name.OrDefault(), e.MemberRef, out var physical, "field token");
+            field = LinkField(e.Owner.OrDefault(), e.Name.OrDefault(), e.MemberRef, e.LocalFieldDefinitionSlot,
+                null, out var physical, "field token");
             if (!SameEmittedType(physical, MapType(e.FieldType.Value)) || field.DeclaringType.IsGenericTypeDefinition)
                 throw new InvalidOperationException("ilemit: field token does not match its physical field type");
             EmitField(_il, OpCodes.Ldtoken, field);
         }
         else
         {
-            if (e.FieldType.IsNull || e.Owner.IsPresent || e.Name.IsPresent || !e.MemberRef.HasValue)
+            if (e.FieldType.IsNull || e.Owner.IsPresent || e.Name.IsPresent || e.LocalFieldDefinitionSlot.IsPresent || !e.MemberRef.HasValue)
                 throw new InvalidOperationException("ilemit: an open field token must name an external FieldDef");
             field = ResolveMemberRef(e.MemberRef.Value) as FieldInfo
                 ?? throw new InvalidOperationException("ilemit: field token does not name a field");
@@ -614,7 +615,7 @@ sealed partial class Emitter
 
     // §4.2/§4.3 (#187) — the body of a SYNTHESIZED field-like .NET event accessor. bir2cir (ClrEventImplBinding) resolved
     // the concrete delegate `D` off the ref.dll and inserted the `<E>$delegate : D` backing field; ilemit emits pure CLR
-    // codegen from the `clrEventAccessorImpl{kind, name:<field>, delegateType:D}` directive — the C# field-like-event shape:
+    // codegen from the selected FieldDef and delegate type — the C# field-like-event shape:
     //   add/remove -> a lock-free CAS loop (Delegate.Combine/Remove + Interlocked.CompareExchange<D>);
     //   raise      -> `field?.Invoke(args...)` (the null-conditional makes a zero-subscriber raise a safe no-op).
     // The method's trailing `ret` is appended by EmitTrailingRet (all three are void). ilemit knows NO Kotlin here — the
@@ -623,12 +624,12 @@ sealed partial class Emitter
     void EmitClrEventAccessorImpl(CirEventAccessorBody e)
     {
         var kind = e.Kind;
-        var fieldName = e.Name;
         var d = MapType(e.DelegateType);
         var isStatic = e.Static;
-        // S5 (#113): a missing backing field is a bir2cir/kotc synthesis defect — a legible breadcrumb, not an opaque miss.
-        if (_curTi == null || !_curTi.Fields.TryGetValue(fieldName, out var field))
-            throw new InvalidOperationException($"ilemit: clrEventAccessorImpl backing field '{fieldName}' is absent on '{_curTi?.TB?.Name}'; bir2cir ClrEventImplBinding must insert `<E>$delegate`");
+        if (!_localFieldDefinitions.TryGetValue(e.LocalFieldDefinitionSlot, out var selected)
+            || !ReferenceEquals(selected.Owner, _curTi) || selected.Builder.IsStatic != isStatic)
+            throw new InvalidOperationException("ilemit: clrEventAccessorImpl has no selected backing FieldDef in its declaring owner");
+        var field = selected.Builder;
         if (kind == "raise")
         {
             EmitClrEventRaise(field, d, isStatic,

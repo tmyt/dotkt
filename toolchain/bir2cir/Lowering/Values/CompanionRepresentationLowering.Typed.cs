@@ -48,8 +48,15 @@ static partial class CompanionRepresentationLowering
                 : declarationOwnerName + ".$" + sourceName;
             if (!byName.TryAdd(physicalName, companion))
                 throw new InvalidOperationException($"reserved physical companion type identity '{physicalName}' is already declared");
+            var singleton = new BirFieldDeclaration {
+                Name = "$INSTANCE", Type = new TypeNode.Fqn(physicalName), Static = true,
+                DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(semanticName, "companion-singleton"),
+                ReadOnly = true, InitOnly = true, Init = new BirNew {
+                    Type = new TypeNode.Fqn(physicalName), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+                },
+            };
             var association = new Association(declarationOwnerName, ownerName, semanticName, sourceName, visibility,
-                physicalName, hoisted);
+                physicalName, hoisted, singleton);
             if (owner is BirClassDefinition ownerClass) ownerClass.KotlinCompanion = default;
             Materialize(owner, companion, association);
             associations.Add(association);
@@ -113,13 +120,7 @@ static partial class CompanionRepresentationLowering
         companion.Generated = true;
         if (!companion.Mods.HasValue) companion.Mods = new BirModifiers();
         companion.Mods.Value.Object = true;
-        companion.Fields = new[] { new BirFieldDeclaration {
-            Name = "$INSTANCE", Type = new TypeNode.Fqn(association.PhysicalName), Static = true,
-            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(association.SemanticName, "companion-singleton"),
-            ReadOnly = true, InitOnly = true, Init = new BirNew {
-                Type = new TypeNode.Fqn(association.PhysicalName), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-            },
-        } }.Concat(companion.Fields.OrEmpty()).ToArray();
+        companion.Fields = new[] { association.Singleton }.Concat(companion.Fields.OrEmpty()).ToArray();
         companion.CompanionCarrier = new BirCompanionCarrier {
             Owner = association.KotlinOwnerName, Name = association.SourceName, Visibility = association.Visibility,
         };
@@ -131,11 +132,12 @@ static partial class CompanionRepresentationLowering
             Name = association.SourceName, Type = new TypeNode.Fqn(association.PhysicalName), Static = true,
             DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(association.SemanticName, "companion-value"),
             ReadOnly = true, InitOnly = true, Vis = association.Visibility,
-            Init = SingletonLoad(association.PhysicalName),
+            Init = SingletonLoad(association),
         }).ToArray();
     }
 
-    static BirStaticFieldGet SingletonLoad(string name) => SingletonLoad(new TypeNode.Fqn(name));
+    static BirStaticFieldGet SingletonLoad(Association association) => LocalFieldDefinitions.Select(
+        SingletonLoad(new TypeNode.Fqn(association.PhysicalName)), association.Singleton);
     static BirStaticFieldGet SingletonLoad(TypeNode.Fqn owner) => new() {
         OwnerType = owner, Name = "$INSTANCE", Sty = owner,
     };
@@ -148,7 +150,7 @@ static partial class CompanionRepresentationLowering
             foreach (var association in associations)
             {
                 if (node is BirCompanionValue companionValue && companionValue.CompanionType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } named
-                    && named.Name == association.SemanticName) return SingletonLoad(association.PhysicalName);
+                    && named.Name == association.SemanticName) return SingletonLoad(association);
                 var (owner, receiver) = node switch {
                     BirCallInstance value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
                     BirFieldGet value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),

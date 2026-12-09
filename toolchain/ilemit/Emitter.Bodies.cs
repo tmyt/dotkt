@@ -465,23 +465,26 @@ sealed partial class Emitter
                 // A `field` node bir2cir resolved to an external ACCESSOR (member:"accessor") is a getter CALL, not a
                 // direct backing-field lvalue — its address is the materialized rvalue (temp + Ldloca) below, NOT Ldflda on
                 // the private cross-assembly field. Only a genuine direct-field node takes the Ldflda fast path here.
-                if (e.Member.OrDefault() == "accessor") break;
+                if (e.Member.OrDefault() == "accessor")
+                {
+                    RejectFieldSlotOnAccessor(e.LocalFieldDefinitionSlot);
+                    break;
+                }
                 // ECMA-335 `ldflda` over a VALUE-TYPE owner consumes the address of that owner. Loading a nested
                 // struct receiver by value first addresses a temporary copy, so `byref(holder.box.value)` silently
                 // loses the callee's write. Follow the CIR lvalue chain mechanically: a reference owner is a value,
                 // while a value owner is itself another addressable location (`array[i].box.value` recurses through
                 // `ldelema`; `holder.box.value` through the preceding `ldflda`). This is the address twin of the
                 // ordinary field read/write paths, which already make the same owner-type distinction.
-                var field = LinkField(e.OwnerType, e.Name, e.MemberRef, out _, "field address");
+                var field = LinkField(e.OwnerType, e.Name, e.MemberRef, e.LocalFieldDefinitionSlot, false, out _, "field address");
                 if (IsValueType(field.DeclaringType)) EmitAddr(e.Recv);
                 else EmitExpr(e.Recv);
                 EmitField(_il, OpCodes.Ldflda, field);
                 return;
             }
             case CirStaticField e:
-                // An external owner names its field; a field this compilation emits is still found by name, which
-                // is the local axis (#395) rather than a second resolver living on here.
-                EmitField(_il, OpCodes.Ldsflda, LinkField(e.OwnerType, e.Name, e.FieldRef, out _, "static field address"));
+                EmitField(_il, OpCodes.Ldsflda,
+                    LinkField(e.OwnerType, e.Name, e.FieldRef, e.LocalFieldDefinitionSlot, true, out _, "static field address"));
                 return;
             case CirArrayGet e:
                 EmitExpr(e.Array);

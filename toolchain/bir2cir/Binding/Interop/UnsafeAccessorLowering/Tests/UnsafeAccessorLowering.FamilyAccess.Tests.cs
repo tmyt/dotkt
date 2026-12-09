@@ -23,8 +23,9 @@ static partial class UnsafeAccessorLowering
             Method = "read", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, new TypeNode.Tv("type", 0), Array.Empty<TypeNode>()) };
         var invalid = Call(SourceLocal("base"), "method");
         var privateCrossing = Call(new BirThis(), "type", "hidden");
-        var captured = Call(new BirFieldGet { OwnerType = Owner("Capture", "type"),
-            Recv = OptionalField<IBirExpression>.Of(new BirThis()), Name = "outer" }, "type");
+        var capturedReceiver = new BirFieldGet { OwnerType = Owner("Capture", "type"),
+            Recv = OptionalField<IBirExpression>.Of(new BirThis()), Name = "outer" };
+        var captured = Call(capturedReceiver, "type");
         var function = new TypeNode.Fn(false, new TypeNode.Tv("type", 0), new TypeNode[] { new TypeNode.Tv("type", 0) });
         var functionCall = Call(new BirThis(), "type", "transform");
         functionCall.Sig = new TypeNode[] { function }; functionCall.Ret = function;
@@ -48,6 +49,8 @@ static partial class UnsafeAccessorLowering
             Base = Owner("Base", "type"), Methods = new[] { use } };
         var carrier = new BirClassDefinition { Name = "Capture", NestedIn = "Derived", CapturedTypeParams = Parameters(),
             Fields = new[] { new BirFieldDeclaration { Name = "outer", Type = Owner("Derived", "type") } }, Methods = new[] { invoke } };
+        LocalFieldDefinitions.Select(field, baseType.Fields.Value[0]);
+        LocalFieldDefinitions.Select(capturedReceiver, carrier.Fields.Value[0]);
         var root = new BirFileDeclaration { FileClass = "FamilyProbe", Methods = Array.Empty<BirFunctionDeclaration>(), Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Container", Vis = "public" }, baseType, derived, carrier,
             new BirInterfaceDefinition { Name = "Face", TypeParams = Parameters() },

@@ -20,7 +20,7 @@ using DotKt.Cir;
 // handler fn for a new event) and:
 //   * inserts a real backing field `<E>$delegate : D`, or retains the explicit Kotlin policy field;
 //   * rewrites each accessor's param signature to `D` (add/remove) / D.Invoke's params (raise) and its tagged body to a
-//     `clrEventAccessorImpl{kind, name:<field>, delegateType:D}` CIR directive (ilemit emits the CAS loop / raise);
+//     `clrEventAccessorImpl` CIR directive carries the selected local FieldDef (ilemit emits the CAS loop / raise);
 //   * routes custom-policy accessors through ordinary calls to that policy instead of the field-like directives;
 //   * replaces `clrEventBacking` with a type-level `clrEventDecl{name, delegateType:D}` (ilemit emits the `.event` row).
 // The interface MethodImpl wiring is FREE: ilemit's referenced-interface binding pass matches the public-virtual

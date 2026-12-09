@@ -177,8 +177,8 @@ relation; ilemit emits pure CLR codegen):
 - **bir2cir** (new pass `ClrEventImplBinding.cs`, sibling of `ClrEventSubscriptionBinding.cs`): this is
   the Kotlin↔CLR relation. Resolve the interface event off ref.dll → its concrete `EventHandlerType`
   (the delegate `D`) and the interface accessor slot names. Rewrite the backing field to `<E>$delegate : D`,
-  and rewrite each accessor's tagged body into a CIR directive `clrEventAccessorImpl{kind, field:"<E>$delegate",
-  delegateType: clr:D, static:<Boolean>}` carrying the resolved delegate type + the interface `MethodImpl` slot to bind.
+  and rewrite each accessor's tagged body into a CIR directive `clrEventAccessorImpl` carrying the selected local
+  backing FieldDef slot, the resolved delegate type and static flag. Bind the interface `MethodImpl` separately.
   Also stamp a type-level `clrEventDecl{name, field, add, remove, raise, delegateType}` record so
   ilemit emits the `.event` metadata.
 - **ilemit** (`Emitter.ClrInterop.cs`, `EmitClrEventAccessorImpl`): pure CLR codegen — emit the CAS

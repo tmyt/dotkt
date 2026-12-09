@@ -41,9 +41,13 @@ sealed partial class InlineExpansion
                 if (capture.SharedCellType.HasValue)
                 {
                     if (existing.SharedCellType.HasValue
-                        && !TypeNodeDataEquality.Equal(existing.SharedCellType.Value, capture.SharedCellType.Value))
+                        && (!TypeNodeDataEquality.Equal(existing.SharedCellType.Value, capture.SharedCellType.Value)
+                            || !ReferenceEquals(existing.LocalFieldDefinition, capture.LocalFieldDefinition)
+                            || existing.SharedCellStorageId.OrDefault() != capture.SharedCellStorageId.OrDefault()))
                         throw new InvalidOperationException($"inline capture '{name}' has conflicting shared locations");
                     existing.SharedCellType = capture.SharedCellType;
+                    existing.SharedCellStorageId = capture.SharedCellStorageId;
+                    existing.LocalFieldDefinition = capture.LocalFieldDefinition;
                     existing.SharedCellTypeParams = capture.SharedCellTypeParams.HasValue
                         ? capture.SharedCellTypeParams.Value.Select(value => (BirTypeParameter)value.DeepClone()).ToArray()
                         : capture.SharedCellTypeParams;

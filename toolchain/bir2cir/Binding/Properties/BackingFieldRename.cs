@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 // AUTO-PROPERTY BACKING-FIELD RENAME (#228). An ACCESSOR-ROUTED Kotlin property becomes a REAL CLR property (dedicated
 // accessor methods plus explicit links in a `properties` record) and the storage that backs it. kotc names that
 // storage with the KOTLIN identity — the property's own name — because kotc emits Kotlin facts and decides no CLR
@@ -39,34 +36,12 @@ using System.Collections.Generic;
 // Runs GLOBALLY over all staged roots (a `byref(obj.prop)` addresses a sibling file's backing field directly) and in
 // EVERY build — ref, runtime and app agree on the emitted shape. Placed at the end of the global structural phase:
 // after inline splicing, closure/suspend synthesis and inherited-owner binding (so every body that reads the field
-// exists and names its declaring owner), and before per-file type lowering (owner tokens are still Kotlin FQNs).
+// exists and retains its selected storage), and before per-file type lowering.
 static partial class BackingFieldRename
 {
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
 
     // The CLR metadata name for the backing store of property `prop`.
     internal static string Mangle(string prop) => "<" + prop + ">k__BackingField";
-
-    static void Merge(Dictionary<string, Dictionary<string, string>> into, string owner, Dictionary<string, string> map)
-    {
-        if (map == null) return;
-        if (into.TryGetValue(owner, out var existing))
-            foreach (var kv in map) existing[kv.Key] = kv.Value;
-        else into[owner] = map;
-    }
-
-    // Consult the owner first and then its base chain: the nearest field declaration wins, whether or not
-    // it owns a property. null means no declaration of the addressed storage kind exists in the local chain.
-    static string Resolve(string owner, string name, Dictionary<string, Dictionary<string, string>> renames,
-        Dictionary<string, string> bases)
-    {
-        // Depth-bounded so a malformed self-referential base link cannot spin (a real chain is a handful deep).
-        for (var depth = 0; owner != null && depth < 64; depth++)
-        {
-            if (renames.TryGetValue(owner, out var map) && map.TryGetValue(name, out var mangled)) return mangled;
-            owner = bases.TryGetValue(owner, out var b) && b != owner ? b : null;
-        }
-        return null;
-    }
 
 }

@@ -165,8 +165,11 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 			val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
 			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 			val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+			val fieldDeclaration = if (!routed && v != "private") storageDeclarationId(p, "property") else null
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
-				declarationId = if (!routed && v != "private") storageDeclarationId(p, "property") else null,
+				sourceFieldId = sourceFieldId(bf),
+				declarationId = fieldDeclaration,
+				executableFieldId = if (fieldDeclaration == null) executableStorageId(bf) else null,
 				kotlinStatic = true.takeIf { isKotlinStaticProperty(p) }, init = init?.let { BirField.Value(it) } ?: BirField.Null,
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
@@ -819,6 +822,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 		return fresh("__name") to fresh("__ordinal")
 	}
 	val (primaryNameParam, primaryOrdinalParam) = metadataParamNames(primaryCtor)
+	val nameStorage = allocateSourceStorageId()
+	val ordinalStorage = allocateSourceStorageId()
 	// User properties follow the CLR property model exactly like sourceClassDefinition: the access site emits an explicit property
 	// identity and role (there is no rich-enum special case for user props — only name/ordinal route to the
 	// __name/__ordinal fields), so the class must carry real accessors plus a
@@ -863,8 +868,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	// blocks retain their frontend declaration order. Entry subclasses call this constructor before their own instance
 	// initializer expansion, preserving Kotlin's base-before-derived initialization order.
 	val ctorBody = (listOf(
-		BirSetField(TypeNode.Fqn(name), BirThis(), "__name", BirLocal(primaryNameParam)),
-		BirSetField(TypeNode.Fqn(name), BirThis(), "__ordinal", BirLocal(primaryOrdinalParam))) + instanceInitializerStatements(ec))
+		BirSetField(TypeNode.Fqn(name), BirThis(), "__name", BirLocal(primaryNameParam), sourceFieldId = nameStorage),
+		BirSetField(TypeNode.Fqn(name), BirThis(), "__ordinal", BirLocal(primaryOrdinalParam), sourceFieldId = ordinalStorage)) + instanceInitializerStatements(ec))
 	// Per-entry bodies (`PLUS { override fun apply(…)=… }`) become subclasses, but their presence alone does not make
 	// the enum base abstract: a body-less sibling still constructs that base directly. Only an actual abstract member
 	// requires an abstract base; Kotlin then requires every entry to implement it. (T A-109, #279.)
@@ -919,9 +924,9 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	// instance fields: metadata + user props.
 	val fields = (listOf(
 		BirFieldDeclaration("__name", TypeNode.Fqn("kotlin.String"), initOnly = true,
-			declarationId = storageDeclarationId(ec, "enum-name")),
+			declarationId = storageDeclarationId(ec, "enum-name"), sourceFieldId = nameStorage),
 		BirFieldDeclaration("__ordinal", TypeNode.Fqn("kotlin.Int"), initOnly = true,
-			declarationId = storageDeclarationId(ec, "enum-ordinal"))) + userFields).toMutableList()
+			declarationId = storageDeclarationId(ec, "enum-ordinal"), sourceFieldId = ordinalStorage)) + userFields).toMutableList()
 	// per-entry static singleton, init = new <Enum-or-entry-subclass>("NAME", ordinal, <entry ctor args>).
 	val subDefs = ArrayList<BirClassDefinition>()
 	val nameOrd = { i: Int, ent: IrEnumEntry -> listOf(BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString())),
@@ -937,7 +942,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 			subDefs.add(sourceEnumEntrySubclass(sub, name, cc, enumSuperCall(cc)))
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
 				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")))),
-				attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry")))
+				attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry"), sourceFieldId = enumEntryStorageId(ent)))
 		} else {
 			val site = (ent.initializerExpression as? IrExpressionBody)?.expression?.enumEntrySite()
 			if (site == null) {
@@ -959,7 +964,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 				constructorDeclarationId = declarationIdForPhysicalAllocation(selectedCtor))
 			val init = entryPlan.wrap(newEntry, TypeNode.Fqn(name))
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
-				init = BirField.Value(init), attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry")))
+				init = BirField.Value(init), attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry"),
+				sourceFieldId = enumEntryStorageId(ent)))
 		}
 	}
 	// methods: concrete user methods + abstract member decls + toString + values() + valueOf().
@@ -974,9 +980,11 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val declaresToString = (declaredMethods + absMethods).any {
 		!isKotlinStaticFunction(it) && it.name.asString() == "toString" && isAnySlotMethod(it)
 	}
-	val sf = { e: IrEnumEntry -> kotc.bir.BirStaticFieldGet(ownerType = TypeNode.Fqn(name), name = e.name.asString()) }
+	val sf = { e: IrEnumEntry -> BirStaticFieldGet(ownerType = TypeNode.Fqn(name), name = e.name.asString(),
+		sourceFieldId = enumEntryStorageId(e)) }
 	val toStr = BirFunctionDeclaration(emptyList(), TypeNode.Fqn("kotlin.String"),
-		listOf(BirReturn(BirFieldGet(TypeNode.Fqn(name), BirThis(), "__name"))), name = "toString", isStatic = false,
+		listOf(BirReturn(BirFieldGet(TypeNode.Fqn(name), BirThis(), "__name", sourceFieldId = nameStorage))),
+		name = "toString", isStatic = false,
 		isOverride = true, isVirtual = true, objectOverride = true, vis = "public")
 	fun enumApi(kind: IrSyntheticBodyKind, params: List<BirParameter>, ret: TypeNode, body: List<BirStatement>): BirFunctionDeclaration {
 		val declaration = ec.declarations.filterIsInstance<IrSimpleFunction>()
@@ -1105,8 +1113,11 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations
 			else bf.annotations + propertyBindingAnnotations(p))
 		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
-			declarationId = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null,
+			sourceFieldId = sourceFieldId(bf),
+			declarationId = fieldDeclaration,
+			executableFieldId = if (fieldDeclaration == null) executableStorageId(bf) else null,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
@@ -1127,7 +1138,8 @@ private fun BirEmitter.syntheticInstanceStorageFields(klass: IrClass): List<BirF
 		.filter { it.correspondingPropertySymbol == null && !it.isStatic }
 		.map { f ->
 			val visibility = visOf(f)
-			BirFieldDeclaration(f.name.asString(), birType(f.type), vis = visibility.takeUnless { it == "public" }, readOnly = true.takeIf { f.isFinal })
+			BirFieldDeclaration(f.name.asString(), birType(f.type), vis = visibility.takeUnless { it == "public" },
+				readOnly = true.takeIf { f.isFinal }, sourceFieldId = sourceFieldId(f), executableFieldId = executableStorageId(f))
 		}
 
 /** Expand one frontend [IrInstanceInitializerCall] in declaration order. The caller owns constructor delegation and
@@ -1141,7 +1153,8 @@ internal fun BirEmitter.instanceInitializerStatements(klass: IrClass): List<BirS
 					val expression = (initializer as IrExpressionBody).expression
 					sourcePoint(expression)?.let(statements::add)
 					statements.add(withClonedLocalFunctionIds(expression) {
-						BirSetField(TypeNode.Fqn(typeName(klass)), BirThis(), field.name.asString(), expr(expression))
+						BirSetField(TypeNode.Fqn(typeName(klass)), BirThis(), field.name.asString(), expr(expression),
+							sourceFieldId = sourceFieldId(field))
 					})
 				} }
 			}
@@ -1149,7 +1162,8 @@ internal fun BirEmitter.instanceInitializerStatements(klass: IrClass): List<BirS
 				val expression = (initializer as IrExpressionBody).expression
 				sourcePoint(expression)?.let(statements::add)
 				statements.add(withClonedLocalFunctionIds(expression) {
-					BirSetField(TypeNode.Fqn(typeName(klass)), BirThis(), d.name.asString(), expr(expression))
+					BirSetField(TypeNode.Fqn(typeName(klass)), BirThis(), d.name.asString(), expr(expression),
+						sourceFieldId = sourceFieldId(d))
 				})
 			}
 			is IrAnonymousInitializer -> withClonedLocalFunctionIds(d) {
@@ -1336,12 +1350,14 @@ internal fun BirEmitter.innerEnclosingBindings(
 		// A lifted owner stores free lexical values too. An inner declaration reaches those values through the
 		// same enclosing instance, not through its own `this` or a no-longer-live function local.
 		for ((declaration, field) in captureFieldPairs(owner, localClassCaptures[owner].orEmpty()))
-			result.add(declaration to kotc.bir.BirFieldGet(ownerType = birType(owner.defaultType), recv = receiver, name = field, memberVisibility = "private"))
+			result.add(declaration to kotc.bir.BirFieldGet(ownerType = birType(owner.defaultType), recv = receiver, name = field,
+				memberVisibility = "private", sourceFieldId = captureStorageId(owner, declaration)))
 		if (!owner.isInner) break
 		val parent = owner.parent as? IrClass ?: break
 		// This lexical capture is private storage. A carried default can move its read into another module;
 		// bir2cir then selects the access mechanism from this privilege and the referenced field declaration.
-		receiver = kotc.bir.BirFieldGet(ownerType = birType(owner.defaultType), recv = receiver, name = "__outer", outer = true, memberVisibility = "private")
+		receiver = kotc.bir.BirFieldGet(ownerType = birType(owner.defaultType), recv = receiver, name = "__outer", outer = true,
+			memberVisibility = "private", sourceFieldId = parent.thisReceiver?.let { captureStorageId(owner, it) })
 		owner = parent
 	}
 	return result
@@ -1354,7 +1370,8 @@ internal fun BirEmitter.sourceInnerClassDefinition(inner: IrClass): BirClassDefi
 	// chain while rendering the declaration: Leaf.this.__outer reaches Middle, and another __outer reaches Outer.
 	// Each edge is an explicit Kotlin inner relation; bir2cir later supplies the constructed CLR owner TypeSpecs.
 	val saved = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
-	val immediate = kotc.bir.BirFieldGet(ownerType = birType(inner.defaultType), recv = kotc.bir.BirThis(), name = "__outer", outer = true, memberVisibility = "private")
+	val immediate = kotc.bir.BirFieldGet(ownerType = birType(inner.defaultType), recv = kotc.bir.BirThis(), name = "__outer", outer = true,
+		memberVisibility = "private", sourceFieldId = captureStorageId(inner, outerThis))
 	for ((declaration, receiver) in innerEnclosingBindings(inner, immediate)) {
 		saved[declaration] = captureSubst[declaration]
 		captureSubst[declaration] = receiver
@@ -1973,6 +1990,16 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	liftedTypeArgParams[klass] = capturedTpParams.toList()
 	liftedTypeArgNames[klass] = capturedTpParams.map { it.name.asString() }
+	// A capture read names the selected field in this class's own completed type
+	// frame. The enclosing frame still supplies the capture values at construction.
+	val savedClassCaptures = if (captureEnclosingGenerics && captures.isNotEmpty()) {
+		val self = ownerSpec(klass, klass.defaultType)
+		captures.associate { (declaration, name) ->
+			val prior = captureSubst.put(declaration, BirFieldGet(self, BirThis(), name,
+				sourceFieldId = captureStorageId(klass, declaration)))
+			declaration to prior
+		}
+	} else emptyMap()
 	// File-level discovery cannot see member declarations of a lifted local/object class. Register this owner's
 	// complete generic frame first, then emit its inner declarations before any body can construct them.
 	if (captureEnclosingGenerics)
@@ -1989,14 +2016,17 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	val instStorageFields = sourceInstanceStorageFields(klass)
 	val staticPropFields = sourceStaticPropertyFields(klass)
 	// A capturing object literal carries its captured outer values as extra instance fields.
-	val capFields = captures.map { (decl, fname) ->
-		BirFieldDeclaration(fname, captureFieldType(decl), vis = "private", outer = true.takeIf { isExactOuterDeclaration(decl) })
+	val capFields = captures.mapIndexed { slot, (decl, fname) ->
+		BirFieldDeclaration(fname, captureFieldType(decl), vis = "private", outer = true.takeIf { isExactOuterDeclaration(decl) },
+			sourceFieldId = captureStorageId(klass, decl),
+			executableFieldId = storageDeclarationId(klass, "capture:${typeName(klass)}:$slot"))
 	}
 	// `object` singleton: a static `INSTANCE` field initialized to `new Foo()` (run in the .cctor) — same shape
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.
 	val instanceField = if (isObject && !klass.isCompanion)
 		listOf(BirFieldDeclaration("INSTANCE", TypeNode.Fqn(typeName(klass)), isStatic = true,
 			declarationId = storageDeclarationId(klass, "object-instance"),
+			sourceFieldId = objectStorageId(klass), objectSingleton = true,
 			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList()))))
 	else emptyList()
 	val fields = instStorageFields + staticPropFields + capFields + instanceField
@@ -2141,6 +2171,9 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		clrClassAbi = true.takeIf { klass.declaresClrClassAbi() })
 	// Restore the captured-param remap installed at the top.
 	savedCaptureSubst.forEach { (tp, prev) -> if (prev != null) typeArgSubst[tp] = prev else typeArgSubst.remove(tp) }
+	savedClassCaptures.forEach { (declaration, prior) ->
+		if (prior != null) captureSubst[declaration] = prior else captureSubst.remove(declaration)
+	}
 	return result
 }
 
@@ -2203,7 +2236,8 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	}
 	val capAssigns = captures.map { (decl, fname) ->
 		val outer = true.takeIf { isExactOuterDeclaration(decl) }
-		BirSetField(TypeNode.Fqn(typeName(klass)), BirThis(), fname, BirLocal(fname, outer = outer), outer = outer)
+		BirSetField(ownerSpec(klass, klass.defaultType), BirThis(), fname, BirLocal(fname, outer = outer), outer = outer,
+			sourceFieldId = captureStorageId(klass, decl))
 	}
 	// `ctor` as the owner so its defaulted params carry `@KotlinDefault` (the cross-module splice source), exactly as a
 	// carrying function's do — a re-consumed constructor's non-constant default has no other carrier. NOT for a lifted

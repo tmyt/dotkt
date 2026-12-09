@@ -306,6 +306,7 @@ static class ComparableRepresentationLowering
             throw new InvalidOperationException("Comparison contract changed explicit super presence");
         var enumRoot = JsonNode.Parse("""
         {"fileClass":"EnumComparisons","types":[{"name":"RichOrder","kind":"class","interfaces":[],
+          "fields":[{"name":"selectedOrdinalField","type":{"t":"fqn","name":"kotlin.Int"}}],
           "methods":[],"ctors":[{"params":[],"baseArgs":null,"thisArgs":null,"delegationDeclarationId":"replace-base-target","body":[]},
           {"params":[],"baseArgs":null,"thisArgs":[],"delegationSig":[],"delegationDeclarationId":"retain-this-target","body":[]}],
           "richEnum":{"ordinal":"selectedOrdinalField"}}],"methods":[]}

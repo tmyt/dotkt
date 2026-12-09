@@ -562,7 +562,7 @@ static partial class ForeignStarProjectionBinding
         {
             statements.Add(SourceStatement(SourceCall("starProjectionInvocationUnit", new TypeNode[] { outcomeType },
                 new TypeNode.Fqn("void"), SourceLocal(outcome))));
-            result = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" };
+            result = ClrMemberResolution.RequestUnitSingleton();
         }
         else
         {
