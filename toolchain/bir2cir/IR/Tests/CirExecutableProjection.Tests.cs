@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
@@ -154,16 +157,22 @@ static partial class CirDeclarationProjection
         var interopReferences = ReferenceMetadataIndex.Build(new[] {
             typeof(object).Assembly.Location, typeof(System.Numerics.Vector3).Assembly.Location,
         }.Distinct().ToArray());
+        using var eventPe = new PEReader(System.IO.File.OpenRead(typeof(AppDomain).Assembly.Location));
+        var declaredEvent = typeof(AppDomain).GetEvent(nameof(AppDomain.ProcessExit));
+        var eventOwner = new TypeNode.Fqn("System.AppDomain") { Assembly = typeof(AppDomain).Assembly.GetName().Name };
         foreach (var add in new[] { false, true })
         {
-            var accessor = add ? "add_ProcessExit" : "remove_ProcessExit";
+            var selected = add ? declaredEvent.GetAddMethod() : declaredEvent.GetRemoveMethod();
+            var accessor = selected.Name;
+            var key = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(eventPe.GetMetadataReader(),
+                MetadataTokens.MethodDefinitionHandle(selected.MetadataToken & 0xffffff));
             var receiver = new BirLocal { Name = "receiver" };
             var handler = new BirLocal { Name = "handler" };
             BirGraphValue typedOperation = add ? new BirEventAdd {
-                Type = new TypeNode.Fqn("System.AppDomain"), Event = "ProcessExit", Static = false,
+                Type = eventOwner, Event = "DisplayOnly", Static = false, NativeDeclaringOwner = eventOwner, NativeMethodKey = key,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Handler = OptionalField<IBirExpression>.Of(handler), HandlerExact = true,
             } : new BirEventRemove {
-                Type = new TypeNode.Fqn("System.AppDomain"), Event = "ProcessExit", Static = false,
+                Type = eventOwner, Event = "DisplayOnly", Static = false, NativeDeclaringOwner = eventOwner, NativeMethodKey = key,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Handler = OptionalField<IBirExpression>.Of(handler), HandlerExact = true,
             };
             ClrMemberResolution.Apply(typedOperation, interopReferences, new HashSet<string>());
@@ -171,12 +180,22 @@ static partial class CirDeclarationProjection
             var projectedEvent = (ICirExpression)new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectNode(typedOperation);
             using var physicalEvent = JsonDocument.Parse(JsonSerializer.Serialize(projectedEvent, AttributeJson.Options));
             var value = physicalEvent.RootElement;
+            var member = value.GetProperty("memberRef");
+            var parameter = member.GetProperty("parameterTypes").EnumerateArray().Single();
+            var handlerView = value.GetProperty("handler");
             if (value.GetProperty("accessor").GetString() != accessor
                 || value.GetProperty("dispatch").GetString() != "call"
                 || value.GetProperty("handlerExact").GetBoolean() != true
-                || value.GetProperty("memberRef").GetProperty("name").GetString() != accessor)
+                || member.GetProperty("kind").GetString() != "eventAccessor"
+                || member.GetProperty("name").GetString() != accessor
+                || parameter.GetProperty("name").GetString() != "System.EventHandler"
+                || handlerView.GetProperty("k").GetString() != "cast"
+                || handlerView.GetProperty("type").GetProperty("name").GetString() != "System.EventHandler"
+                || handlerView.GetProperty("e").GetProperty("k").GetString() != "local"
+                || handlerView.GetProperty("e").GetProperty("name").GetString() != "handler")
                 throw new InvalidOperationException("Event projection lost its exact physical accessor or handler");
-            foreach (var fact in new[] { "event", "delegateType", DeclarationIdentityBinding.Key, "memberVisibility" })
+            foreach (var fact in new[] { "event", "eventDeclarationId", "nativeDeclaringOwner", "nativeMethodKey",
+                "delegateType", DeclarationIdentityBinding.Key, "memberVisibility" })
                 if (value.TryGetProperty(fact, out _))
                     throw new InvalidOperationException("Event binding source facts reached physical CIR");
         }

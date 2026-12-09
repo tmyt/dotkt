@@ -149,7 +149,7 @@ static partial class RoundtripMetadata
             Lateinit = true, RoundtripMethodBounds = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> { [0] = new[] { sourceType } }),
             ExistentialInnerConstructorFactory = new BirInnerConstructorFactory { Inner = "Probe.Inner", Declaration = "ctor-id", TypeArgs = new[] { -1, 0 } },
             KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
-                Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", Event = "native-event", Inherited = true,
+                Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", EventAdderId = "adder-id", Inherited = true,
             },
             RetKotlinType = sourceType, RetNullableFlags = new[] { 2 }, RetSuspendFnType = sourceType,
             RetCtxFnType = 1, NullableGenericRet = sourceType,
@@ -231,7 +231,7 @@ static partial class RoundtripMetadata
             || MemberPayload(late.Attrs.Value.Single()) != new MemberMetadata(ExtensionCore: "core")
             || method.RoundtripPropertyPlacement.IsPresent || late.RoundtripPropertyPlacement.IsPresent)
             throw new InvalidOperationException("Property placement lost an edge or crossed the CIR boundary");
-        if (member.Accessor != new MemberPropertyAccessor("value", "get", "property", "source", "native-event", true))
+        if (member.Accessor != new MemberPropertyAccessor("value", "get", "property", "source", "adder-id", true))
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");
         PreparationClockSelfTest(sourceType);
         NativePropertyDeltaSelfTest();

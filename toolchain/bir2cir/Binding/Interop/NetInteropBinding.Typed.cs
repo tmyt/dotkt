@@ -152,9 +152,6 @@ static partial class NetInteropBinding
             return ClrMemberResolution.ExactStaticCall(null, refs, enumApi, UnwrapFqn(plan.Owner), args);
         if (plan.Kind == NativeCallKind.Restricted) { call.Retain(plan); return call.Node; }
         var receiver = ValueOnly(call.Receiver);
-        if (plan.Kind == NativeCallKind.Event)
-            return new BirEventGet { Type = plan.Owner, Name = plan.Method, Static = plan.Static,
-                Recv = plan.Static ? default : receiver, Sty = ValueOnly(call.Sty), Ret = ValueOnly(call.Ret) };
         if (plan.Kind == NativeCallKind.EnumName)
             return new BirObjectMethod { Method = "ToString", Recv = receiver };
         if (plan.Kind == NativeCallKind.EnumOrdinal)
@@ -251,12 +248,27 @@ static partial class NetInteropBinding
 
     static BirGraphValue LowerEvent(BirEventGet handle, ReferenceMetadataIndex refs)
     {
-        if (handle.CompanionCall.OrDefault())
+        if (handle.NativeEvent.HasValue)
+        {
+            var selection = handle.NativeEvent.Value;
+            var instance = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(selection.AddKey.Value);
+            if (instance != DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(selection.RemoveKey.Value))
+                throw new InvalidOperationException("bir2cir: selected CLR event accessors disagree about staticness");
+            handle.Static = !instance;
+            if (!instance)
+            {
+                handle.Recv = default;
+                // A receiverless foreign generic retains the existing static
+                // construction policy, but only on the selected definition.
+                if (handle.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner)
+                    handle.Type = CloseStaticOwner(owner, ClrMemberResolution.ResolveOwnerType(owner, refs));
+            }
+        }
+        else if (handle.CompanionCall.OrDefault())
         {
             handle.Static = CompanionEventStatic(refs, handle.Type.OrDefault());
             if (handle.Static.Value) handle.Recv = default;
         }
-        if (handle.Static.OrDefault() && StaticEventOwner(refs, handle.Type.OrDefault()) is { } owner) handle.Type = owner;
         return handle;
     }
 

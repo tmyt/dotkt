@@ -56,6 +56,23 @@ public class ProtectedIntEventSource : ProtectedEventSource<int> {
     public void Fire(int value) => Raise(value);
 }
 
+public interface ISignal<T> { event Action<T> Pulse; }
+
+internal static class SignalSlot<T> { internal static Action<T> Handlers; }
+
+internal interface ICompletedSignal<T> : ISignal<T> {
+    event Action<T> ISignal<T>.Pulse {
+        add => SignalSlot<T>.Handlers += value;
+        remove => SignalSlot<T>.Handlers -= value;
+    }
+}
+
+public sealed class DualSignal : ICompletedSignal<string>, ICompletedSignal<int> {
+    public ISignal<string> StringFace() => this;
+    public void FireInt(int value) => SignalSlot<int>.Handlers?.Invoke(value);
+    public void FireString(string value) => SignalSlot<string>.Handlers?.Invoke(value);
+}
+
 public static class Concurrency {
     public static void CloseMany(Action close) => Parallel.For(0, 64, _ => close());
     public static void DeliverAndClose(Source source, Action close) => Parallel.Invoke(

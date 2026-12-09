@@ -611,6 +611,43 @@ internal fun BirEmitter.nativeDeclarationKey(declaration: org.jetbrains.kotlin.i
 
 internal fun BirEmitter.nativeConstructorKey(ctor: IrFunction) = nativeDeclarationKey(ctor, "constructorKey")
 
+internal fun BirEmitter.selectedClrEvent(property: IrProperty): Pair<IrProperty, kotc.bir.BirNativeEventBinding>? {
+	fun binding(declaration: IrProperty): kotc.bir.BirNativeEventBinding? {
+		val annotation = declaration.annotations.firstOrNull {
+			it.type.classFqName?.asString() == "kotlin.clr.ClrEventDeclaration"
+		} ?: return null
+		fun argument(name: String): String? {
+			val index = annotation.symbol.owner.parameters.indexOfFirst { isValueParameter(it) && it.name.asString() == name }
+			return ((annotation.arguments.getOrNull(index) as? IrConst)?.value as? String)?.takeIf { it.isNotEmpty() }
+		}
+		return kotc.bir.BirNativeEventBinding(requireNotNull(argument("addKey")), requireNotNull(argument("removeKey")),
+			raiseKey = argument("raiseKey"), declaringOwner = argument("declaringOwner"))
+	}
+	fun localEvent(declaration: IrProperty) = clrEventDelegateCall(declaration) != null ||
+		declaration.origin == org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin.DELEGATED_MEMBER
+	val original = property.takeIf { it.isFakeOverride }?.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner
+	// A source declaration or forwarding shell owns new local accessors even
+	// when FIR copies annotations from the event that it implements.
+	if (localEvent(property) || original?.let(::localEvent) == true) return null
+	val projected = binding(property)
+	if (projected != null) {
+		// FIR can copy the event carrier onto a narrower inherited property.
+		// Follow only override edges carrying that identical selection: the
+		// declaration that supplied the carrier owns its generic frame.
+		val origins = HashMap<IrProperty, IrProperty>()
+		fun origin(view: IrProperty): IrProperty = origins.getOrPut(view) {
+			val parents = view.overriddenSymbols.map { it.owner } +
+				view.getter?.overriddenSymbols.orEmpty().mapNotNull { it.owner.correspondingPropertySymbol?.owner }
+			val inherited = parents.distinctBy { it.symbol }.filter { binding(it) == projected }
+				.map(::origin).distinctBy { it.symbol }
+			check(inherited.size <= 1) { "Event selection for '${property.name}' has multiple declaring frames" }
+			inherited.singleOrNull() ?: view
+		}
+		return origin(property) to projected
+	}
+	return original?.takeUnless { it === property }?.let { selectedClrEvent(it) }
+}
+
 internal fun BirEmitter.importedTypeHead(klass: IrClass): TypeNode.Fqn? =
 	clrName(klass)?.let { TypeNode.Fqn(it, classifier = sourceClassifier(klass, it, imported = true),
 		assembly = nativeDeclarationKey(klass, "declaringAssembly"),

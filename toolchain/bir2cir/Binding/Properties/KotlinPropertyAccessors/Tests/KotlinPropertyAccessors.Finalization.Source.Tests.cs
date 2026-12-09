@@ -27,7 +27,7 @@ static partial class KotlinPropertyAccessors
         var unrelatedSetter = Accessor("set", "right-set", "local", "right-set-id", "right-set");
         getter1.PhysicalSlotBridge = false;
         getter1.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
-            Name = "value", Kind = "get", Association = "local", SourceAssociation = "source", Event = "event", Inherited = true,
+            Name = "value", Kind = "get", Association = "local", SourceAssociation = "source", EventAdderId = "adder-id", Inherited = true,
         };
         var receiver = new BirLocal { Name = "receiver" };
         var call = new BirCallInstance { Method = "selected", Recv = receiver, Args = Array.Empty<IBirExpression>(),
@@ -56,7 +56,7 @@ static partial class KotlinPropertyAccessors
             "final phase facts were not consumed on actual declarations and calls");
         var carrier = getter1.KotlinPropertyAccessorCarrier.Value;
         Need(carrier.Name.Value == "value" && carrier.Kind.Value == "get" && carrier.Association.Value == "local"
-            && !carrier.SourceAssociation.IsPresent && !carrier.Event.IsPresent && !carrier.Inherited.IsPresent,
+            && !carrier.SourceAssociation.IsPresent && !carrier.EventAdderId.IsPresent && !carrier.Inherited.IsPresent,
             "collision carrier no longer matches the existing replacement policy");
         Need(ReferenceEquals(roots[0].Methods.Value, methods1) && ReferenceEquals(roots[1].Methods.Value, methods2)
             && ReferenceEquals(roots[0].Properties.Value, propertyVector1) && ReferenceEquals(getter1.Params.Value, parameters)
@@ -97,7 +97,7 @@ static partial class KotlinPropertyAccessors
         // retirement or new refusal when refreshing a method-generic accessor.
         var generic = Accessor("get", "generic", "generic");
         generic.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
-        generic.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts { SourceAssociation = "origin", Event = "event", Inherited = true };
+        generic.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts { SourceAssociation = "origin", EventAdderId = "adder-id", Inherited = true };
         var lateProperty = new BirPropertyDeclaration { Name = "value", Type = text,
             PropertyAssociation = "generic", KotlinAccessors = new[] { "get" } };
         var lateRoot = new BirFileDeclaration { Methods = new[] { generic }, Properties = new[] { lateProperty } };
@@ -105,7 +105,7 @@ static partial class KotlinPropertyAccessors
         Need(ReferenceEquals(lateRoot.Properties.Value.Single(), lateProperty)
             && lateProperty.SelectedPropertyAccessors == new LocalPropertyAccessors(generic.LocalMethodDefinition, null)
             && generic.KotlinPropertyAccessorCarrier.Value.SourceAssociation.Value == "origin"
-            && generic.KotlinPropertyAccessorCarrier.Value.Event.Value == "event" && generic.KotlinPropertyAccessorCarrier.Value.Inherited.Value,
+            && generic.KotlinPropertyAccessorCarrier.Value.EventAdderId.Value == "adder-id" && generic.KotlinPropertyAccessorCarrier.Value.Inherited.Value,
             "late refresh dropped a row or changed shared generic/carrier mutation policy");
 
         var first = Accessor("get", "unallocated-left", "first", "first-id");

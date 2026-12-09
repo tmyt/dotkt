@@ -48,11 +48,16 @@ public annotation class ClrExternal(
     val fieldKey: String = "",
 )
 
-// A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib owns
-// this fact; kotc carries event-member reads, while bir2cir selects the exact native accessors.
+// A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib
+// supplies the MethodSemantics pair and, for an inherited view, the selected declaring application.
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.BINARY)
-public annotation class ClrEventDeclaration
+public annotation class ClrEventDeclaration(
+    val addKey: String,
+    val removeKey: String,
+    val declaringOwner: String = "",
+    val raiseKey: String = "",
+)
 
 // Marks a metadata-only suspend declaration synthesized by dll2klib beside a
 // conforming CLR GetAwaiter pattern. kotc forwards this declaration fact to

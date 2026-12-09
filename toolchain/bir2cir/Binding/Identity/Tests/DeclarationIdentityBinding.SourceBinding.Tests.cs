@@ -67,6 +67,19 @@ static partial class DeclarationIdentityBinding
             new BirNativeInstance { Type = nativeOwner }, new BirGenericStatic { Type = nativeOwner },
             new BirGenericInstance { Type = nativeOwner }, new BirConstrainedCall { Iface = nativeOwner } })
             Require(MissingSelectionRejected(request), $"scoped {((BirGraphNode)request).Tag} cannot enter with only a signature");
+        var eventOwner = new TypeNode.Fqn("Local");
+        var read = new BirEventGet { Type = eventOwner, Name = "DisplayOnly", EventDeclarationId = "local-event" };
+        var forwarder = new BirClrEventForwarder { OwnerType = eventOwner, Name = "DisplayOnly", EventDeclarationId = "forwarding-event",
+            TargetEventDeclarationId = "local-event" };
+        ValidateImportedCallSelections(read, "test");
+        ValidateImportedCallSelections(forwarder, "test");
+        var eventSlot = new BirNativeEventBinding { AddKey = "add", RemoveKey = "remove" };
+        Require(MissingSelectionRejected(read with { EventDeclarationId = default })
+            && MissingSelectionRejected(forwarder with { TargetEventDeclarationId = default })
+            && MissingSelectionRejected(read with { NativeEvent = eventSlot })
+            && MissingSelectionRejected(forwarder with { NativeEvent = eventSlot })
+            && MissingSelectionRejected(read with { Type = nativeOwner }),
+            "every event read and forwarding target requires one selected declaration in the appropriate scope");
         var methods = root.Methods.Value;
         var body = method.Body.Value;
         BindReferenced(root, refs, new HashSet<string>(), deferUnknown: true);
