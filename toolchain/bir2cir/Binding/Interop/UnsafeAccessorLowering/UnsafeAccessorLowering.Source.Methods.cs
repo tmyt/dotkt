@@ -131,8 +131,7 @@ static partial class UnsafeAccessorLowering
         // Keep the original closed signature for the use site only.
         if (native != null) signature = native.ParameterTypes.Value;
         else if (referenced != null) signature = referenced.Parameters;
-        else if (target?.Params.HasValue == true) signature = target.Params.Value.Select(p => p.Type.OrDefault()
-            ?? throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{targetName}' has an untyped parameter")).ToArray();
+        else if (target?.Params.HasValue == true) signature = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         if (context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             edge.Static, scope, signature.Append(declaredReturn))) return node;
         var key = $"{caller.Name}|method|{SourceOpenOwnerKey(owner)}|{targetName}|{edge.Static}|{arity}|"
