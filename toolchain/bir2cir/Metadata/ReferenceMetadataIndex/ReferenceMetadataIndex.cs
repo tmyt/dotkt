@@ -3183,13 +3183,34 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner = null; slot = null; sourceResult = null;
         if (!_declarationById.TryGetValue(id, out var source) || source.IsStatic
             || source.MethodArity != arity || source.ParamCount != parameterCount) return false;
+        sourceResult = source.NullableGenericRet ?? source.SuspendReturnType ?? source.KotlinReturnType ?? source.ReturnTypeNode;
+        return sourceResult != null && TrySelectedStarSlot(receiver, id, arity, parameterCount, out owner, out slot);
+    }
+
+    internal bool TryProjectedMethodSlot(TypeNode.Fqn receiver, MethodInfo selected,
+        out TypeNode.Fqn owner, out MethodInfo slot)
+    {
+        owner = null; slot = null;
+        if (selected.IsStatic || ReadMethodDefinitionId(selected) is not { } id
+            || !TrySelectedStarSlot(receiver, id, selected.GetGenericArguments().Length, selected.GetParameters().Length,
+                out owner, out var binding)) return false;
+        slot = SelectedReferenceMethod(binding);
+        return slot != null;
+    }
+
+    bool TrySelectedStarSlot(TypeNode.Fqn receiver, string id, int arity, int parameterCount,
+        out TypeNode.Fqn owner, out MemberBinding slot)
+    {
+        owner = null; slot = null;
         if (!TryReferenceTypeShape(receiver, out _, out _, out _, out var interfaces)) return false;
         // Reflection's GetInterfaces already includes all transitive interfaces.
         foreach (var application in interfaces.Prepend(receiver))
         {
             if (!TryExistentialSemanticOwner(application, out var semantic)) continue;
             var physicalId = FBoundStarProjectionErasure.ExistentialSlotIdentity(id, semantic);
-            if (_declarationById.TryGetValue(physicalId, out var member) && member.IsPublic && !member.IsStatic
+            var found = TryPublishedMethodDefinition(CallerDefinition(application), physicalId, out var member)
+                || _declarationById.TryGetValue(physicalId, out member);
+            if (found && member.IsPublic && !member.IsStatic
                 && member.MethodArity == arity && member.ParamCount == parameterCount && member.ParamTypeNodes != null
                 && member.ReturnTypeNode != null && MemberIsOn(member, application))
             {
@@ -3197,8 +3218,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 slot = member; owner = BindingOwner(member) ?? application;
             }
         }
-        sourceResult = source.NullableGenericRet ?? source.SuspendReturnType ?? source.KotlinReturnType ?? source.ReturnTypeNode;
-        return slot != null && sourceResult != null;
+        return slot != null;
     }
 
     public bool TryStarProjectionMember(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,

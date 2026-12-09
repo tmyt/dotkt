@@ -209,12 +209,21 @@ static partial class FBoundStarProjectionErasure
                     row.Index == scope.ParameterIndex && row.Bound.Equals(type)) == true) return type;
             if (field == "constraints" && scope.ParameterOwner != null
                 && state.Demand.NativeProofs.IsPhysicalConstraint(scope.ParameterOwner, scope.ParameterIndex, type)) bound = true;
+            // A selected event on an existential receiver dispatches on its
+            // carrier. Its declaring MethodDef remains on the original head.
+            // Close the dispatch source before stars become ordinary object arguments.
+            if (field == "type"
+                && node is (BirEventAdd { NativeMethodKey.HasValue: true } or BirEventRemove { NativeMethodKey.HasValue: true })
+                && type is TypeNode.Fqn { Args: { } eventArguments } eventOwner && eventArguments.Any(IsExistentialArgument)
+                && state.References.TryReferenceExistentialCarrier(eventOwner, out var carrier))
+                return carrier;
             var projectedType = state.Projection.Rewrite(type, bound, preserveConstructedHead:
                 ConstructionHeadSlot(facts, field)
                 || (ArrayComponentTypeSlot(facts, field) || NativeLocationTypeSlot(facts, field)) && PreservesNativeWitnessHead(type, state.Projection)
                 || ExactLexicalTypeSlot(facts, field) && !(facts.ExactOuter && sharedOuter && field != "ownerType")
                 || facts.TypeDefinition && field is "base" or "interfaces"
                 || node is BirFunctionDeclaration && field == "pendingOverrideOwner"
+                || node is BirEventAdd or BirEventRemove && field == "nativeDeclaringOwner"
                 || facts.DeclarationDescriptor && field == "owner", preserveArrayShape: shape,
                 sourceOverrideOwner: node is BirOverride);
             return node is BirTypeParameter row && field == "constraints" && !scope.RepresentationCompanion

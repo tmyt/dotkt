@@ -7,6 +7,8 @@ import MaterializedEvents.ExplicitSource
 import MaterializedEvents.ISource
 import MaterializedEvents.Concurrency
 import MaterializedEvents.ProtectedIntEventSource
+import MaterializedEvents.DualSignal
+import MaterializedEvents.ISignal
 import Eventext.Beacon
 import dotkt.support.events.EventBox
 import dotkt.support.events.LocalSource
@@ -27,7 +29,25 @@ private class ProtectedEventClient : ProtectedIntEventSource() {
     fun bind(handler: (Int) -> Unit) = Changed.subscribe { handler(it) }
 }
 
+private class DelegatingSignal(delegate: ISignal<String>) : ISignal<String> by delegate
+
 class MaterializedEventTests {
+    @TestAttribute
+    fun directAndDelegatedHandlesKeepTheSelectedConstructedEventSlot() {
+        val source = DualSignal()
+        val direct: ClrEvent<System.Action1<String>> = source.Pulse
+        val delegated = DelegatingSignal(source.StringFace()).Pulse
+        for (handle in listOf(direct, delegated)) {
+            var observed = ""
+            val token = handle.subscribe { observed += it }
+            source.FireInt(7)
+            source.FireString("selected")
+            token.close()
+            source.FireString("ignored")
+            assertEquals("selected", observed)
+        }
+    }
+
     @TestAttribute
     fun retainedReceiverIsEvaluatedOnceAndCanOutliveTheRead() {
         val source = Source()
@@ -165,6 +185,13 @@ class MaterializedEventTests {
         direct.close()
         source.Changed(99)
         assertEquals(43, value)
+
+        val projected: GenericSource<*, Int> = source
+        val projectedSubscription = projected.Changed.subscribe(handler)
+        source.Changed(44)
+        projectedSubscription.close()
+        source.Changed(99)
+        assertEquals(44, value)
     }
 
     @TestAttribute

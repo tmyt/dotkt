@@ -42,6 +42,9 @@ static partial class DeclarationIdentityBinding
                 case BirConstrainedCall call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.DeclarationId.HasValue && !call.LocalMethodDefinitionSlot.HasValue:
                     RequireSelectedNativeOwner(call.Iface.OrDefault(), call.Method.OrDefault()); break;
+                case BirEventGet read when read.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
+                    && !read.NativeEvent.HasValue:
+                    throw new InvalidOperationException($"bir2cir: {path}: imported event '{owner.Name}.{read.Name.OrDefault()}' has no selected accessors");
             }
             node.VisitChildren(visit);
 

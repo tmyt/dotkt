@@ -1553,7 +1553,10 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
 				name = "${kind}_$name", isStatic = false, isOverride = false, isVirtual = true, isAbstract = false,
 				objectOverride = false, vis = "public", overrides = overridesFor("event-$kind"))
 
-		forwards.add(BirClrEventForwarder(name, propertyAssociation(p), birType(target.type), expr(target)))
+		val selected = targetCall.symbol.owner.correspondingPropertySymbol?.owner?.let(::selectedClrEvent)
+		val owner = selected?.first?.parent as? IrClass
+		val declarationType = owner?.let { selectedMemberOwner(it, target.type) } ?: birType(target.type)
+		forwards.add(BirClrEventForwarder(name, propertyAssociation(p), declarationType, expr(target), nativeEvent = selected?.second))
 		methods.add(accessor("add"))
 		methods.add(accessor("remove"))
 	}
@@ -1631,13 +1634,16 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction): List<BirStatement> {
 	val property = acc.correspondingPropertySymbol?.owner
 	if (property != null && acc === property.getter && isClrEventProperty(property)) {
-		val declaration = selectedInheritedImplementation(acc)?.correspondingPropertySymbol?.owner ?: property
+		val selected = selectedInheritedImplementation(acc)?.correspondingPropertySymbol?.owner ?: property
+		val event = selectedClrEvent(selected)
+		val declaration = event?.first ?: selected
 		val owner = declaration.parent as IrClass
 		val receiver = acc.parameters.first { it.kind == IrParameterKind.DispatchReceiver }
 		val ownerType = correspondingSupertypeInstantiation(receiver.type, owner)?.let(::birType)
 			?: ownerSpec(owner, receiver.type)
 		val read = BirEventGet(type = ownerType, name = declaration.name.asString(), isStatic = false,
-			recv = BirField.Value(BirThis()), sty = birType(acc.returnType), memberVisibility = visOf(declaration))
+			recv = BirField.Value(BirThis()), sty = birType(acc.returnType), memberVisibility = visOf(declaration),
+			nativeEvent = event?.second)
 		return listOf(BirReturn(read))
 	}
 	val render = {

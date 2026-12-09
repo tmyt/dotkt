@@ -378,21 +378,35 @@ class V:
         if "readonlyOperands" in value and (type(value["readonlyOperands"]) is not int or
                 not 0 <= value["readonlyOperands"] <= 3 or "pairedMember" not in value):
             self.err(f, path + "/readonlyOperands", "expected a two-operand mask on a paired comparison")
-        if not isinstance(value["owner"], str):
-            self.err(f, path + "/owner", "externalMember.owner must be encoded declaration TypeNode text")
+        self.frozen_declaring_type(f, path + "/owner", value["owner"])
+
+    def frozen_declaring_type(self, f, path, value):
+        if not isinstance(value, str):
+            self.err(f, path, "declaring owner must be encoded declaration TypeNode text")
             return
         try:
-            owner = json.loads(value["owner"])
+            owner = json.loads(value)
         except ValueError:
-            self.err(f, path + "/owner", "externalMember.owner must contain valid TypeNode JSON")
+            self.err(f, path, "declaring owner must contain valid TypeNode JSON")
             return
         if not isinstance(owner, dict) or owner.get("t") != "fqn":
-            self.err(f, path + "/owner", "externalMember.owner must contain a named declaration TypeNode")
+            self.err(f, path, "declaring owner must contain a named declaration TypeNode")
             return
         # This schema-declared frozen foreign frame is not a lexical BIR type
         # slot. Validate its contents without substituting source arguments or
         # forbidding the physical types that trusted CLR metadata can state.
-        self.walk(f, owner, path + "/owner/content", role="signature", native_signature=True)
+        self.walk(f, owner, path + "/content", role="signature", native_signature=True)
+
+    def native_event_binding(self, f, path, value):
+        shape = _definitions["birNativeEventBinding"]
+        if not isinstance(value, dict) or not set(shape["required"]) <= set(value) <= set(shape["properties"]):
+            self.err(f, path, "nativeEvent must carry its selected event accessor pair")
+            return
+        for key in shape["required"]:
+            if not isinstance(value[key], str) or not value[key]:
+                self.err(f, path + "/" + key, "expected a nonempty native method key")
+        if "declaringOwner" in value:
+            self.frozen_declaring_type(f, path + "/declaringOwner", value["declaringOwner"])
 
     def physical_scalar(self, f, path, value):
         tag = value.get("a") if isinstance(value, dict) else None
@@ -1133,7 +1147,7 @@ class V:
                     if property_key in o:
                         self.err(f, path, f"{property_key} is a BIR property-accessor fact and must be consumed before CIR")
                 for declaration_key in ("declarationId", "defaultDeclarationId", "declarationSourceName", "explicitClrName",
-                                        "nativeMethodKey", "defaultNativeMethodKey",
+                                        "nativeMethodKey", "defaultNativeMethodKey", "nativeDeclaringOwner",
                                         "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey", "signatureOverrideDeclarations",
                                         "declarationSignatureAllocation"):
                     if declaration_key in o:
@@ -1343,6 +1357,12 @@ class V:
             clr_owner = o.get("k") in CLR_OWNER_KINDS
             for key, val in o.items():
                 p = path + "/" + key
+                if key == "nativeEvent":
+                    forwarder = set(_definitions["birClrEventForwarder"]["required"]) <= set(o) and "/clrEventForwarders[" in path
+                    if not f.endswith(".bir.json") or not (o.get("k") == "clrEventGet" or forwarder):
+                        self.err(f, p, "nativeEvent belongs to a BIR event read or forwarder and must be consumed before CIR")
+                    self.native_event_binding(f, p, val)
+                    continue
                 if key == "externalMember":
                     if not f.endswith(".bir.json") or o.get("k") not in ("callInstance", "callStatic"):
                         self.err(f, p, "externalMember belongs to a BIR member call and must be consumed before CIR")

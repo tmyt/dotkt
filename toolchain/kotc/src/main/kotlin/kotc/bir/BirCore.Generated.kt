@@ -3120,7 +3120,8 @@ data class BirClrEventForwarder(
     val name: String,
     val propertyAssociation: String,
     val ownerType: TypeNode,
-    val recv: BirExpression
+    val recv: BirExpression,
+    val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3133,6 +3134,10 @@ data class BirClrEventForwarder(
         ownerType.writeJson(output)
         if (hasField) output.append(','); hasField = true; output.append("\"recv\":")
         recv.writeJson(output)
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
+        }
         output.append('}')
     }
 }
@@ -3448,10 +3453,31 @@ data class BirNewSuspendLambda(
     }
 }
 
+data class BirNativeEventBinding(
+    val addKey: String,
+    val removeKey: String,
+    val declaringOwner: String? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"addKey\":")
+        TypeNodeJson.writeString(addKey, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"removeKey\":")
+        TypeNodeJson.writeString(removeKey, output)
+        declaringOwner?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declaringOwner\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        output.append('}')
+    }
+}
+
 data class BirEventGet(
     val type: TypeNode,
     val name: String,
     val isStatic: Boolean,
+    val nativeEvent: BirNativeEventBinding? = null,
     val companionCall: Boolean? = null,
     val recv: BirField<BirExpression> = BirField.Absent,
     val sty: TypeNode? = null,
@@ -3461,6 +3487,10 @@ data class BirEventGet(
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"clrEventGet\"")
+        nativeEvent?.let { value ->
+            output.append(",\"nativeEvent\":")
+            value.writeJson(output)
+        }
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)

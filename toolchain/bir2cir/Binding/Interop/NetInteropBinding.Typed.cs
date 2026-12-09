@@ -248,7 +248,16 @@ static partial class NetInteropBinding
 
     static BirGraphValue LowerEvent(BirEventGet handle, ReferenceMetadataIndex refs)
     {
-        if (handle.CompanionCall.OrDefault())
+        if (handle.NativeEvent.HasValue)
+        {
+            var selection = handle.NativeEvent.Value;
+            var instance = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(selection.AddKey.Value);
+            if (instance != DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(selection.RemoveKey.Value))
+                throw new InvalidOperationException("bir2cir: selected CLR event accessors disagree about staticness");
+            handle.Static = !instance;
+            if (!instance) handle.Recv = default;
+        }
+        else if (handle.CompanionCall.OrDefault())
         {
             handle.Static = CompanionEventStatic(refs, handle.Type.OrDefault());
             if (handle.Static.Value) handle.Recv = default;

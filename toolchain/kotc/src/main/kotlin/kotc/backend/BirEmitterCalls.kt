@@ -1040,12 +1040,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	if (callee.isExpressionQuoteIntrinsic())
 		return emitExpressionQuote(call)
 	fun eventOwnerType(p: IrProperty, recv: IrExpression?): TypeNode {
-		val declaration = if (p.isFakeOverride)
-			p.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: p
-		else p
+		val declaration = selectedClrEvent(p)?.first ?: if (p.isFakeOverride)
+			p.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: p else p
 		val declarationOwner = declaration.parent as? IrClass
 			?: error("selected event '${declaration.name}' has no declaring class")
-		if (declaration.getter?.isStaticMethodOfClass == true) return TypeNode.Fqn(typeName(declarationOwner))
+		if (declaration.getter?.isStaticMethodOfClass == true)
+			return importedTypeHead(declarationOwner) ?: TypeNode.Fqn(typeName(declarationOwner))
 		requireNotNull(recv) { "instance event '${declaration.name}' has no receiver" }
 		return if (anonNames.containsKey(declarationOwner)) ownerSpec(declarationOwner, recv.type)
 		else correspondingSupertypeInstantiation(recv.type, declarationOwner, allowCapturedArguments = true)
@@ -1057,13 +1057,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// emitted as a new event declaration, so classify the event from the real Kotlin declaration and close its owner through
 	// the receiver's frontend supertype. Otherwise `Derived().pulse.subscribe { ... }` falls through to an ordinary call of the
 	// deliberately omitted fake getter instead of producing the same event handle as a direct base-typed access.
-	val localEventProp = selectedEventProp?.let { selected ->
+	val nativeEvent = selectedEventProp?.let(::selectedClrEvent)
+	val localEventProp = nativeEvent?.first ?: selectedEventProp?.let { selected ->
 		if (selected.isFakeOverride)
 			selected.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: selected
 		else selected
 	}
 	val localEventOwner = localEventProp?.parent as? IrClass
-	if (localEventProp != null && callee === selectedEventProp.getter
+	if (localEventProp != null && callee === selectedEventProp?.getter
 		&& callee.returnType.classFqName?.asString() == "kotlin.clr.ClrEvent"
 		&& isClrEventProperty(localEventProp)
 		&& localEventOwner != null && !isExternalNetType(localEventOwner)) {
@@ -1074,7 +1075,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val receiver = eventRecv?.let { BirField.Value(expr(it)) } ?: BirField.Absent
 			return BirEventGet(type = eventOwnerType(localEventProp, eventRecv), name = localEventProp.name.asString(),
 				isStatic = isStatic, recv = receiver, sty = birType(call.type),
-				memberVisibility = eventVisibilityFact(localEventProp), overrides = overrideDeclarations(callee))
+				memberVisibility = eventVisibilityFact(localEventProp), overrides = overrideDeclarations(callee),
+				nativeEvent = nativeEvent?.second)
 		}
 	}
 	// RAISE: `handle.invoke(sender, args)` / `handle(sender, args)` (both desugar to `ClrEvent.invoke`). The event handle
@@ -1295,7 +1297,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 				?: classifierHead(staticOwner)
 			if (!isSetter && isClrEventProperty(staticProperty))
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
-					memberVisibility = eventVisibilityFact(staticProperty))
+					memberVisibility = eventVisibilityFact(staticProperty), nativeEvent = selectedClrEvent(staticProperty)?.second)
 			val ret = if (isSetter) null else birType(call.type)
 			// A property whose storage IS its user-visible member — `const`, `@ClrField` — emits no
 			// accessor at all (the declaration side gates on the same [fieldRoutedProperty] rule), so its access is
@@ -1682,9 +1684,13 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// Reading a projected event uses its native identity even when it also fills an ordinary getter slot. bir2cir
 			// materializes a retained handle. Ordinary ClrEvent-valued properties remain ordinary accessor calls.
 			if (callee === prop.getter && isClrEventProperty(prop)) {
-				return BirEventGet(memberType!!, pn, isStatic,
+				val event = selectedClrEvent(prop)
+				val eventOwner = if (event != null && !isStatic && dispatchReceiver(call) != null)
+					eventOwnerType(event.first, dispatchReceiver(call)) else memberType!!
+				return BirEventGet(eventOwner, pn, isStatic,
 					recv = receiver?.let { BirField.Value(it) } ?: BirField.Null, sty = birType(call.type),
-					memberVisibility = eventVisibilityFact(prop), companionCall = companionCall)
+					memberVisibility = eventVisibilityFact(event?.first ?: prop), companionCall = companionCall,
+					nativeEvent = event?.second)
 			}
 			// A non-static property-accessor callInstance carries `virtual` too (moot once bir2cir reshapes it to
 			// clrPropGet/clrPropSet; consistent with the other .NET-interop callInstance nodes — #139).

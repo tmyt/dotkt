@@ -113,6 +113,8 @@ static partial class ClrEventImplBinding
             Slot(add, baseAdd, localBase || baseAdd != null, true);
             Slot(remove, baseRemove, localBase || baseRemove != null, true);
             Slot(raise, baseRaise, localBase || baseRaise != null, false);
+            PublishEventSubscription(add, declarationAssembly, type.Name.Value);
+            PublishEventSubscription(remove, declarationAssembly, type.Name.Value);
             // Physical-only identity is the same scalar event-accessor identity used by late subscriptions.
             var identity = EventAccessorIdentity(declarationAssembly, type.Name.OrDefault(), raise.Name.OrDefault());
             raise.DeclarationId = identity;
@@ -129,9 +131,16 @@ static partial class ClrEventImplBinding
             var remove = FindAccessor(methods, "remove_" + name, "remove");
             if (add == null || remove == null)
                 throw new InvalidOperationException($"bir2cir: delegated clrEvent '{name}' is missing a synthesized add/remove forwarder — kotc synthesis defect");
-            var (delegateType, _) = ResolveDelegate(name, add.Overrides.OrEmpty(), null, refs, forwarder.OwnerType.OrDefault());
-            RewriteForwarder(add, "add", forwarder, delegateType);
-            RewriteForwarder(remove, "remove", forwarder, delegateType);
+            var binding = forwarder.NativeEvent.OrDefault();
+            var owner = forwarder.OwnerType.OrDefault();
+            var declaring = binding == null ? null : ApplySelectedEventOwner(owner, binding);
+            var delegateType = binding == null
+                ? ResolveDelegate(name, add.Overrides.OrEmpty(), null, refs, owner).Delegate
+                : SelectedEventHandlerType(refs, declaring, binding.AddKey.Value);
+            RewriteForwarder(add, "add", forwarder, delegateType, declaring, binding?.AddKey ?? default);
+            RewriteForwarder(remove, "remove", forwarder, delegateType, declaring, binding?.RemoveKey ?? default);
+            PublishEventSubscription(add, declarationAssembly, type.Name.Value);
+            PublishEventSubscription(remove, declarationAssembly, type.Name.Value);
             declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name, DelegateType = Copy(delegateType),
                 SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove), null) });
         }
@@ -141,6 +150,13 @@ static partial class ClrEventImplBinding
     }
 
     static TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
+
+    static void PublishEventSubscription(BirFunctionDeclaration method, string assembly, string owner)
+    {
+        if (!method.DeclarationId.HasValue)
+            method.DeclarationId = EventAccessorIdentity(assembly, owner, method.Name.Value);
+        RoundtripMetadata.PublishPhysicalMethodDefinition(method, method.DeclarationId.Value);
+    }
 
     // This is scalar identity serialization, not a graph/metadata roundtrip.
     static string EventAccessorIdentity(string declarationAssembly, string owner, string name)
@@ -209,7 +225,15 @@ static partial class ClrEventImplBinding
             Kind = kind, DelegateType = Copy(delegateType), Static = isStatic,
         }, field);
 
-    static void RewriteForwarder(BirFunctionDeclaration method, string kind, BirClrEventForwarder forwarder, TypeNode delegateType)
+    static TypeNode SelectedEventHandlerType(ReferenceMetadataIndex refs, TypeNode.Fqn declaring, string key)
+    {
+        var (_, accessor) = ClrMemberResolution.SelectedEventAccessor(refs, declaring, false, key);
+        return SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(
+            refs.DeclarationSignatureSlot(accessor.GetParameters().Single())), declaring.Args ?? []);
+    }
+
+    static void RewriteForwarder(BirFunctionDeclaration method, string kind, BirClrEventForwarder forwarder, TypeNode delegateType,
+        TypeNode.Fqn selectedOwner, OptionalField<string> key)
     {
         if (method.Params.OrEmpty().FirstOrDefault() is { } parameter) parameter.Type = Copy(delegateType);
         var owner = forwarder.OwnerType.OrDefault()
@@ -219,9 +243,11 @@ static partial class ClrEventImplBinding
         var handler = new BirLocal { Name = "value", Sty = Copy(delegateType) };
         IBirExpression operation = kind == "add"
             ? new BirEventAdd { Type = Copy(owner), Event = forwarder.Name, Static = false,
+                NativeMethodKey = key, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                 Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)receiver).DeepClone()),
                 Handler = handler, HandlerExact = true }
             : new BirEventRemove { Type = Copy(owner), Event = forwarder.Name, Static = false,
+                NativeMethodKey = key, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                 Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)receiver).DeepClone()),
                 Handler = handler, HandlerExact = true };
         method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(operation) } };

@@ -156,6 +156,15 @@ static partial class ClrEventImplBinding
         string marker, string actualKind, string expectedKind) => actualName == expectedName
         && statements == 1 && marker == "clrEventAccessor" && actualKind == expectedKind;
 
+    internal static TypeNode.Fqn ApplySelectedEventOwner(TypeNode owner, BirNativeEventBinding binding)
+    {
+        if (owner is not TypeNode.Fqn application)
+            throw new InvalidOperationException("bir2cir: projected CLR event has no nominal source owner");
+        if (!binding.DeclaringOwner.HasValue) return application;
+        return SupertypeGraph.SubstOwnerTvs(binding.DeclaringOwner.Value.Type, application.Args ?? []) as TypeNode.Fqn
+            ?? throw new InvalidOperationException("bir2cir: projected CLR event has no nominal declaring application");
+    }
+
     // The concrete delegate type node for an event + the type nodes of its Invoke's params (raise's signature). For an
     // OVERRIDE (the add_ accessor's `overrides` closure names the interface event slot) the delegate is the interface
     // event's `EventHandlerType`, read off the ref.dll — bir2cir OWNS this resolution (§9). For a NEW event (no override)

@@ -113,8 +113,8 @@ static partial class ClrEventImplBinding
             if (node == null || node is IBirExecutablePayload) return;
             if (scopes.TryGetValue(node, out var scope)) (ownerParameters, methodParameters) = (scope.Owner, scope.Method);
             var (owner, name) = node switch {
-                BirEventAdd value => (value.Type.OrDefault(), value.Event.OrDefault()),
-                BirEventRemove value => (value.Type.OrDefault(), value.Event.OrDefault()),
+                BirEventAdd value when !value.NativeMethodKey.HasValue => (value.Type.OrDefault(), value.Event.OrDefault()),
+                BirEventRemove value when !value.NativeMethodKey.HasValue => (value.Type.OrDefault(), value.Event.OrDefault()),
                 _ => ((TypeNode)null, (string)null),
             };
             var binding = resolver.Resolve(owner, name, variable => {

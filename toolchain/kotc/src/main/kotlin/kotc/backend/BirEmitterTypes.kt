@@ -611,6 +611,28 @@ internal fun BirEmitter.nativeDeclarationKey(declaration: org.jetbrains.kotlin.i
 
 internal fun BirEmitter.nativeConstructorKey(ctor: IrFunction) = nativeDeclarationKey(ctor, "constructorKey")
 
+internal fun BirEmitter.selectedClrEvent(property: IrProperty): Pair<IrProperty, kotc.bir.BirNativeEventBinding>? {
+	fun binding(declaration: IrProperty): kotc.bir.BirNativeEventBinding? {
+		val annotation = declaration.annotations.firstOrNull {
+			it.type.classFqName?.asString() == "kotlin.clr.ClrEventDeclaration"
+		} ?: return null
+		fun argument(name: String): String? {
+			val index = annotation.symbol.owner.parameters.indexOfFirst { isValueParameter(it) && it.name.asString() == name }
+			return ((annotation.arguments.getOrNull(index) as? IrConst)?.value as? String)?.takeIf { it.isNotEmpty() }
+		}
+		return kotc.bir.BirNativeEventBinding(requireNotNull(argument("addKey")), requireNotNull(argument("removeKey")),
+			argument("declaringOwner"))
+	}
+	val projected = binding(property)
+	val original = property.takeIf { it.isFakeOverride }?.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner
+	val inherited = original?.takeUnless { it === property }?.let(::binding)
+	return when {
+		original != null && inherited != null && (projected == null || inherited == projected) -> original to inherited
+		projected != null -> property to projected
+		else -> null
+	}
+}
+
 internal fun BirEmitter.importedTypeHead(klass: IrClass): TypeNode.Fqn? =
 	clrName(klass)?.let { TypeNode.Fqn(it, classifier = sourceClassifier(klass, it, imported = true),
 		assembly = nativeDeclarationKey(klass, "declaringAssembly"),
