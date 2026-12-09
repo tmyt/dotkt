@@ -1,7 +1,11 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class ClrMemberResolution
 {
@@ -69,6 +73,31 @@ static partial class ClrMemberResolution
                 && fieldWrite.MemberRef.Value.Name.Value == "Item1" && statementWrite.MemberRef.Value.Name.Value == "Item1"
                 && ReferenceEquals(fieldWrite.Value.Value, fieldValue) && ReferenceEquals(statementWrite.Value.Value, fieldValue)
                 && ReferenceEquals(field.Recv.Value, tupleReceiver), "field spelling, open declaration slots or actual operands changed");
+
+            using var pe = new PEReader(File.OpenRead(typeof(ValueTuple<,>).Assembly.Location));
+            var itemOne = typeof(ValueTuple<,>).GetField("Item1")!;
+            var key = RawSignatureTypeProvider<object>.FieldKey(pe.GetMetadataReader(),
+                (FieldDefinitionHandle)MetadataTokens.Handle(itemOne.MetadataToken));
+            var selectedOwner = ReferenceMetadataIndex.ClrDefinitionType(itemOne.DeclaringType) with { Args = tuple.Args };
+            var address = new BirFieldGet { OwnerType = selectedOwner, Name = "Item2", Recv = tupleReceiver, NativeFieldKey = key };
+            var store = new BirFieldSetExpression {
+                OwnerType = selectedOwner, Name = "Item2", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
+            };
+            static BirFileDeclaration Document(params IBirStatement[] body) => new() {
+                FileClass = "Caller", Methods = new[] { new BirFunctionDeclaration { Name = "use", Body = body } },
+            };
+            var file = Document(new BirExpressionStatement { Expr = new BirByRefOf { Inner = address } },
+                new BirExpressionStatement { Expr = store });
+            var missing = address with { NativeFieldKey = default };
+            Reject(() => NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = missing }), references));
+            NetInteropBinding.Apply(file, references, preserveKotlinAbi: true);
+            NetInteropBinding.Apply(file, references);
+            Need(address.MemberRef.Value.Name.Value == "Item1"
+                && address.MemberRef.Value.StructurallyEquals(store.MemberRef.Value)
+                && store.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
+                && !address.NativeFieldKey.IsPresent && !store.NativeFieldKey.IsPresent
+                && ReferenceEquals(store.Recv.Value, tupleReceiver) && ReferenceEquals(store.Value.Value, fieldValue),
+                "projected field address or store was reselected by its display name");
 
             var getReference = directProperty.MemberRef.Value;
             var setReference = directPropertySet.MemberRef.Value;

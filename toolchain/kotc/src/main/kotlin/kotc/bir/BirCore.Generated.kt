@@ -1221,7 +1221,8 @@ data class BirFieldGet(
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
-    val memberType: TypeNode? = null
+    val memberType: TypeNode? = null,
+    val nativeFieldKey: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"field\"")
@@ -1276,6 +1277,10 @@ data class BirFieldGet(
             output.append(",\"memberType\":")
             value.writeJson(output)
         }
+        nativeFieldKey?.let { value ->
+            output.append(",\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -1290,7 +1295,8 @@ data class BirStaticFieldGet(
     val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
-    val memberType: TypeNode? = null
+    val memberType: TypeNode? = null,
+    val nativeFieldKey: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"staticField\"")
@@ -1335,6 +1341,10 @@ data class BirStaticFieldGet(
             output.append(",\"memberType\":")
             value.writeJson(output)
         }
+        nativeFieldKey?.let { value ->
+            output.append(",\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -1349,7 +1359,8 @@ data class BirFieldSetExpression(
     val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
-    val memberType: TypeNode? = null
+    val memberType: TypeNode? = null,
+    val nativeFieldKey: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"setFieldExpr\"")
@@ -1390,6 +1401,10 @@ data class BirFieldSetExpression(
             output.append(",\"memberType\":")
             value.writeJson(output)
         }
+        nativeFieldKey?.let { value ->
+            output.append(",\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -1403,7 +1418,8 @@ data class BirStaticFieldSet(
     val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
-    val memberType: TypeNode? = null
+    val memberType: TypeNode? = null,
+    val nativeFieldKey: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"staticFieldSet\"")
@@ -1441,6 +1457,10 @@ data class BirStaticFieldSet(
         memberType?.let { value ->
             output.append(",\"memberType\":")
             value.writeJson(output)
+        }
+        nativeFieldKey?.let { value ->
+            output.append(",\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }
@@ -4520,7 +4540,8 @@ data class BirSetField(
     val sourceFieldId: String? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
-    val memberType: TypeNode? = null
+    val memberType: TypeNode? = null,
+    val nativeFieldKey: String? = null
 ) : BirStatement() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"setField\"")
@@ -4556,6 +4577,10 @@ data class BirSetField(
         memberType?.let { value ->
             output.append(",\"memberType\":")
             value.writeJson(output)
+        }
+        nativeFieldKey?.let { value ->
+            output.append(",\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

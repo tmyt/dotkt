@@ -1232,6 +1232,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     readonly Dictionary<MethodInfo, string> _nativeMethodKeys = new();
+    readonly Dictionary<FieldInfo, string> _nativeFieldKeys = new();
+
+    internal bool MatchesNativeField(FieldInfo field, string key)
+    {
+        if (!_nativeFieldKeys.TryGetValue(field, out var actual))
+        {
+            actual = RawSignatureTypeProvider<object>.FieldKey(_universe.ModuleMetadata(field.Module),
+                (FieldDefinitionHandle)MetadataTokens.Handle(field.MetadataToken));
+            _nativeFieldKeys.Add(field, actual);
+        }
+        return RawSignatureTypeProvider<object>.SameDeclaration(actual, key, _universe.SameDefinition);
+    }
 
     // The portable key records the open CLR owner, physical name and signature.
     internal bool MatchesNativeMethod(MethodInfo method, string key)

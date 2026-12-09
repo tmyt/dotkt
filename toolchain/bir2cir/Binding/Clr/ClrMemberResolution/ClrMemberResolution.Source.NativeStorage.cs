@@ -5,6 +5,29 @@ using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
+    internal static void StampSelectedField(BirGraphValue node, TypeNode owner, BirMemberReference reference)
+    {
+        var selectedOwner = BirGraphValue.CopyType(owner);
+        switch (node)
+        {
+            case BirFieldGet field:
+                field.OwnerType = selectedOwner; field.MemberRef = reference;
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType.Value);
+                break;
+            case BirSetField field:
+                field.OwnerType = selectedOwner; field.MemberRef = reference;
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType.Value);
+                break;
+            case BirFieldSetExpression field:
+                field.OwnerType = selectedOwner; field.MemberRef = reference;
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType.Value);
+                break;
+            case BirStaticFieldGet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
+            case BirStaticFieldSet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
+            case BirLateinitGet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
+        }
+    }
+
     static void ResolveNativeOverrideSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method)
     {
         var owner = method.PendingOverrideOwner.OrDefault() as TypeNode.Fqn;

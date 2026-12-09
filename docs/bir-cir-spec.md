@@ -1487,6 +1487,14 @@ name lookup and visibility. Physical CLR ownership on a projected declaration
 is carried by `kotlin.clr.ClrExternal` and forwarded into BIR without
 reinterpretation.
 
+For projected CLR fields, this carries an opaque `fieldKey` for the selected
+FieldDef. It identifies the scoped declaring type, field name, static/instance
+kind, and open CLR field signature, independently of the metadata row number.
+Field operands carry that key in BIR as `nativeFieldKey`. bir2cir binds it to
+the exact FieldDef and applies the constructed declaring type along the
+receiver's base chain. CIR carries the resulting field reference, not the key.
+Read, write, and managed-address operations use the same binding.
+
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 
 ## 7. Structural validation

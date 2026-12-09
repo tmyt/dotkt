@@ -35,6 +35,11 @@ class NearestProjectedMemberTests {
         check(value.Value == "generic")
         value.Value = "changed"
         check(value.Value == "changed")
+        val boundField = value::Value
+        val unboundField = GenericFieldLeaf::Value
+        unboundField.set(value, "through reference")
+        check(boundField.get() == "through reference")
+        check((value as PropertyBase).Value == 7)
         val number = GenericFieldMiddle(19)
         check(number.Value == 19)
         number.Value = 23

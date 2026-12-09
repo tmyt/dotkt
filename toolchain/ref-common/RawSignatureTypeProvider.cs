@@ -22,6 +22,23 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     public static string ConstructorKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         DeclarationKey(reader, handle, owner: null);
 
+    public static string FieldKey(MetadataReader reader, FieldDefinitionHandle handle)
+    {
+        var field = reader.GetFieldDefinition(handle);
+        var declaring = NominalLeaf(reader, field.GetDeclaringType());
+        var leaves = new List<string> { declaring.Scope, declaring.Name };
+        var provider = new RawSignatureTypeProvider<TContext>((md, type) =>
+        {
+            var (scope, name) = NominalLeaf(md, type);
+            leaves.Add(scope); leaves.Add(name);
+            return "_";
+        });
+        var signature = field.DecodeSignature(provider, default(TContext)!);
+        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(reader.GetString(field.Name)));
+        var kind = (field.Attributes & FieldAttributes.Static) != 0 ? "static" : "instance";
+        return $"{name}:{kind}:{signature}|{JsonSerializer.Serialize(leaves)}";
+    }
+
     public static string MethodKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         MethodKey(reader, handle, NominalLeaf(reader, reader.GetMethodDefinition(handle).GetDeclaringType()));
 

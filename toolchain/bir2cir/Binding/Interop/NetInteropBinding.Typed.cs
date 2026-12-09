@@ -4,13 +4,14 @@ using DotKt.Cir;
 
 static partial class NetInteropBinding
 {
-    internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references)
+    internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references, bool preserveKotlinAbi = false)
     {
         int comparisonSite = 0;
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
+            if (BindProjectedField(node, references) || preserveKotlinAbi) return node;
             var result = node switch {
                 BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
                     => LowerProjectedConversion(call, references),
@@ -31,11 +32,11 @@ static partial class NetInteropBinding
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
                 BirStaticFieldGet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, default,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
-                BirFieldSetExpression field => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
+                BirFieldSetExpression field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
-                BirStaticFieldSet field => LowerField(field, field.OwnerType, field.Name, default, field.Value,
+                BirStaticFieldSet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, field.Value,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
-                BirSetField field => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
+                BirSetField field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
                     false, field.MemberVisibility.OrDefault(), default, default, references, write: true),
                 BirEventGet handle => LowerEvent(handle, references),
                 BirNewSuspendLambda lambda => LowerSuspend(lambda, references),
@@ -217,6 +218,8 @@ static partial class NetInteropBinding
         OptionalField<IBirExpression> receiver, OptionalField<IBirExpression> value, bool companion,
         string visibility, OptionalField<TypeNode> sty, OptionalField<TypeNode> ret, ReferenceMetadataIndex refs, bool write = false)
     {
+        if (UnwrapFqn(owner.OrDefault()) is { Assembly: not null } scoped && refs.ResolveForeignProjectionType(scoped) != null)
+            throw new InvalidOperationException($"Projected CLR field '{scoped.Name}.{name.OrDefault()}' has no selected declaration");
         var plan = SelectField(refs, owner.OrDefault(), name.OrDefault(), null, companion, visibility);
         if (plan == null) return field;
         if (plan.EnumEntry is { } entry)
