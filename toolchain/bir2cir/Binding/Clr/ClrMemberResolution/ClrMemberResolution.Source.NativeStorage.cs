@@ -12,15 +12,15 @@ static partial class ClrMemberResolution
         {
             case BirFieldGet field:
                 field.OwnerType = selectedOwner; field.MemberRef = reference;
-                field.ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType.Value);
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(SignatureValueTypes.Of(reference.ReturnType.Value));
                 break;
             case BirSetField field:
                 field.OwnerType = selectedOwner; field.MemberRef = reference;
-                field.ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType.Value);
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(SignatureValueTypes.Of(reference.ReturnType.Value));
                 break;
             case BirFieldSetExpression field:
                 field.OwnerType = selectedOwner; field.MemberRef = reference;
-                field.ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType.Value);
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(SignatureValueTypes.Of(reference.ReturnType.Value));
                 break;
             case BirStaticFieldGet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
             case BirStaticFieldSet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
@@ -79,6 +79,7 @@ static partial class ClrMemberResolution
             BirFieldGet read => (read.MemberRef.OrDefault(), null),
             BirFieldSetExpression write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
             BirSetField write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
+            BirStaticFieldSet write => (write.FieldRef.OrDefault(), write.Value.OrDefault()),
             _ => default,
         };
         if (selected != null)

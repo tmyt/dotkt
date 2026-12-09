@@ -128,6 +128,14 @@ static partial class ClrMemberResolution
             Resolve(exact);
             Need(ReferenceEquals(exact.MemberRef.Value, exactField) && exact.ResolvedMemberReturn.IsNull
                 && ReferenceEquals(exact.Value.Value, fieldValue), "exact selected family field was rebound or restamped");
+            var fieldSignature = new TypeNode.Mod(true, Type("System.Runtime.CompilerServices.IsVolatile"), exactField.ReturnType.Value);
+            var volatileReference = exactField with { ReturnType = fieldSignature };
+            var volatileRead = new BirFieldGet();
+            StampSelectedField(volatileRead, selectedOwner, volatileReference);
+            Need(ReferenceEquals(volatileRead.MemberRef.Value, volatileReference)
+                && volatileRead.MemberRef.Value.ReturnType.Value == fieldSignature
+                && volatileRead.ResolvedMemberReturn.Value == exactField.ReturnType.Value,
+                "selected field signature modifiers leaked into the type of the value");
             var delegateValue = new BirNewDelegate { Method = "target",
                 FuncType = new TypeNode.Fn(false, Type("void"), Array.Empty<TypeNode>(), Clr: "System.Action") };
             var delegateWrite = new BirFieldSetExpression {

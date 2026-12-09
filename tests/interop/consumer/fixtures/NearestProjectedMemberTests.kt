@@ -44,6 +44,10 @@ class NearestProjectedMemberTests {
         check(number.Value == 19)
         number.Value = 23
         check(number.Value == 23)
+        val projected: GenericFieldMiddle<*> = number
+        check(projected.Value == 23)
+        projected.Number = 31
+        check(projected.Number == 31 && number.Number == 31)
     }
 
     @TestAttribute fun staticFieldHidingPropertyKeepsStaticAccess() {
@@ -52,6 +56,7 @@ class NearestProjectedMemberTests {
         StaticFieldMiddle.Value = "changed"
         check(StaticFieldMiddle.Value == "changed")
         check(StaticPropertyBase.Value == 7)
+        check(StaticFieldMiddle.Missing == null)
     }
 
     @TestAttribute fun staticPropertyHidingFieldKeepsItsAccessor() {

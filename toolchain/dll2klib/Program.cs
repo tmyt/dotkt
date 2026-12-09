@@ -6330,7 +6330,10 @@ internal sealed partial class AssemblyScanner : IDisposable
     private void AttachFieldKey(Property property, NameTable names, TypeDefinitionHandle surfaceOwner,
         MetadataReader reader, FieldDefinitionHandle field)
     {
-        if (SignatureDecoderSeeds.Attributes(reader).OwnsKotlinAbi(reader.GetFieldDefinition(field).GetDeclaringType()))
+        // A Kotlin-authored field keeps its Kotlin ABI in its own projection.
+        // A CLR projection that re-exposes it owns a selected CLR field view.
+        if (_attrs.OwnsKotlinAbi(surfaceOwner)
+            && SignatureDecoderSeeds.Attributes(reader).OwnsKotlinAbi(reader.GetFieldDefinition(field).GetDeclaringType()))
             return;
         var binding = property.PropertyAnnotation.SingleOrDefault(annotation => annotation.Id == names.Class("kotlin.clr.ClrExternal"));
         if (binding == null)

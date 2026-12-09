@@ -2092,63 +2092,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Field-backed CLR properties projected by dll2klib use the same clrPropGet/clrPropSet node as real properties.
     // A selected field and its reached declaring view are distinct facts.
-    public bool TryForeignStarField(TypeNode.Fqn sourceOwner, string sourceName,
-        out MemberRefNode reference, out TypeNode declaringView, out TypeNode declarationType,
-        BirMemberReference selectedReference = null)
-    {
-        reference = null;
-        declaringView = null;
-        declarationType = null;
-        if (sourceOwner?.Args is not { Length: > 0 } ownerArgs || sourceName == null) return false;
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        if (selectedReference != null)
-        {
-            if (selectedReference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
-                || ResolvePhysicalMemberOwner(owner, selectedReference.Assembly.OrDefault()) is not { } definition)
-                return false;
-            var fields = definition.GetFields(flags).Where(field => field.Name == selectedReference.Name.Value
-                && TypeNodeDataEquality.Equal(LinkFieldSignature(field, required: true), selectedReference.ReturnType.Value)).ToArray();
-            if (fields.Length != 1) return false;
-            reference = TypedCirProjection.ProjectMemberReference(selectedReference);
-            declaringView = owner with { Assembly = selectedReference.Assembly.Value };
-            declarationType = SignatureValueTypes.Of(selectedReference.ReturnType.Value);
-            return declarationType != null;
-        }
-
-        var sourceType = ResolveForeignProjectionType(sourceOwner, ownerArgs);
-        if (sourceType == null) return false;
-        var seen = new HashSet<Type>();
-        var frontier = new List<Type> { sourceType };
-        FieldInfo selected = null;
-        while (frontier.Count > 0)
-        {
-            var matches = new List<FieldInfo>();
-            var next = new List<Type>();
-            foreach (var current in frontier)
-            {
-                if (current == null || !seen.Add(current)) continue;
-                try
-                {
-                    matches.AddRange(current.GetFields(flags).Where(field => field.Name == sourceName));
-                    if (current.BaseType != null) next.Add(current.BaseType);
-                    next.AddRange(current.GetInterfaces());
-                }
-                catch { }
-            }
-            if (matches.Count > 1) return false;
-            if (matches.Count == 1) { selected = matches[0]; break; }
-            frontier = next;
-        }
-        if (selected == null || selected.DeclaringType == null) return false;
-        var declaring = selected.DeclaringType;
-        declaringView = ExactDeclaringView(declaring, this);
-        var openDeclaring = ClrMemberReferences.OpenFieldDeclarationOf(selected).DeclaringType;
-        reference = ClrMemberReferences.FieldRefOf(this, null, selected, openDeclaring,
-            openDeclaring.GetGenericArguments().Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-        declarationType = ClrDeclarationMatching.RefTypeOf(this, null, selected.FieldType, scoped: true);
-        return declarationType != null;
-    }
-
     // W1-S2 (#46): resolve a STDLIB-owner clr* member's declaring type off the ref.dll — WITHOUT the `kotlin.*`
     // exclusion that `ResolveNetType` applies (that exclusion keeps NetInteropBinding from reshaping a stdlib call; it
     // does NOT apply to ClrMemberResolution, which runs AFTER substitution and only reflects a member's DECLARED sig).
@@ -2232,10 +2175,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         object raw;
         try { raw = field.GetRawConstantValue(); }
         catch { return false; }
-        if (raw == null) return false;
         type = SlotFacts(field)?.Exact
             ?? TypeNodeOf(field.FieldType);
-        value = LiteralValue(raw);
+        value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
         return type != null && value != null;
     }
 
