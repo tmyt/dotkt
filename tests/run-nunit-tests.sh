@@ -689,6 +689,12 @@ for proj in "${PROJECTS[@]}"; do
 		producer_cir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/DispatchAndCompanion.cir.json"
 		ownership_bir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/NestedOwnership.bir.json"
 		ownership_cir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/NestedOwnership.cir.json"
+		if ! jq -e '[.. | objects | select(.k == "callStatic" and .memberRef.name? == "$ref$invoke"
+			and (.memberRef.returnType.name? | strings | contains("ReferenceEntry$star")))]
+			| length > 0 and all(.[]; .ret == .memberRef.returnType and .ret.assembly == "RoundtripProducer")' \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/NamedInnerConstructorSelectionTests.cir.json" >/dev/null; then
+			echo "  REFERENCED INNER CONSTRUCTOR RETURN LOST ITS SELECTED TYPEDEF"; rc=1
+		fi
 		consumer_cir="$dir/obj/$CONFIGURATION/net10.0/cir/CrossModuleMetadataTests.cir.json"
 		referenced_method_generic_cir="$dir/obj/$CONFIGURATION/net10.0/cir/ReferencedProtectedMethodGenericTests.cir.json"
 		referenced_generic_owner_cir="$dir/obj/$CONFIGURATION/net10.0/cir/ReferencedProtectedGenericOwnerTests.cir.json"

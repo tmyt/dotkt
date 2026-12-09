@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -68,10 +69,15 @@ sealed partial class ReferenceMetadataIndex
         selected.InnerSemanticOwner["probe.Wide.Middle"] = "probe.Wide";
         index._assembliesByName.Add("Selected", new ReferenceAssembly(null, "Selected", "1.0", selected));
         var scoped = new TypeNode.Fqn("probe.Wide`1+Middle`2+Inner`3", wideArguments) { KotlinAssembly = "Selected" };
-        var order = new InnerApplicationOrder(Array.Empty<JsonNode>(), index);
+        var local = new TypeNode.Fqn("probe.Wide.Middle.Inner", [wideArguments[0]]);
+        var order = new InnerApplicationOrder(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = local.Name, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
+        } } }, index);
         if (!order.DeclarationArguments(scoped).SequenceEqual(new[] { 5, 3, 4, 0, 1, 2 }.Select(i => wideArguments[i]))
             || !order.DeclarationArguments(scoped with { KotlinAssembly = null, Assembly = "Selected" }).SequenceEqual(wideArguments))
             throw new InvalidOperationException("Inner application used a namesake's enclosing frame or reordered a CLR TypeSpec");
+        if (!order.DeclarationArguments(local).SequenceEqual(local.Args))
+            throw new InvalidOperationException("A local nested declaration acquired the enclosing frame of a referenced namesake");
         selected.PhysicalTypeShapes[scoped.Name] = new(6, "class", null, []);
         selected.NullableFrames[scoped.Name] = new(6, []);
         selected.NullableFrames["probe.Wide.Middle"] = new(3, []);

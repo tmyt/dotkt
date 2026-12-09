@@ -479,8 +479,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (contract.Declaration != id) continue;
             var member = ManagedReferenceSlot(contract.Owner, contract.Methods);
             var owner = contract.Owner with { Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray() };
-            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, member.ReturnTypeNode,
-                ImportManagedReferenceContract(owner, member, contract.Methods));
+            var reference = ImportManagedReferenceContract(owner, member, contract.Methods);
+            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, reference.Slot.Ret.Value, reference);
             return true;
         }
         if (!TryReferenceExistentialCarrier(semanticOwner, out var carrier)
@@ -3039,13 +3039,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal FBoundStarProjectionErasure.SourceReferenceContract ImportManagedReferenceContract(
         TypeNode.Fqn owner, MemberBinding member, ManagedReferenceMethods methods)
     {
-        var slot = new BirFunctionDeclaration {
-            Name = member.Name, Ret = BirGraphValue.CopyType(member.ReturnTypeNode),
-            Params = member.ParamTypeNodes.Select((type, index) => new BirParameter {
-                Name = "p" + index, Type = BirGraphValue.CopyType(type),
-            }).ToArray(),
-            DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId,
-        };
         // Freeze the exact open slot signatures on the selected MethodDefs.
         // Only their declaring TypeSpec is closed in the caller's frame.
         var declaring = ResolveDeclarationOwner(member);
@@ -3053,7 +3046,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         BirMemberReference Reference(int token) => BirMemberReference.FromPhysical(
             ClrMemberReferences.MethodOnPhysicalOwner(this, null,
                 definitions.Single(method => method.MetadataToken == token), declaring, owner.Args));
-        return new(owner, slot, Reference(methods.Slot), Reference(methods.Invoker));
+        var selectedSlot = Reference(methods.Slot);
+        var slot = new BirFunctionDeclaration {
+            Name = member.Name, Ret = BirGraphValue.CopyType(selectedSlot.ReturnType.Value),
+            Params = member.ParamTypeNodes.Select((type, index) => new BirParameter {
+                Name = "p" + index, Type = BirGraphValue.CopyType(type),
+            }).ToArray(),
+            DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId,
+        };
+        return new(owner, slot, selectedSlot, Reference(methods.Invoker));
     }
 
     public bool TryManagedReferenceContract(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,
@@ -3338,7 +3339,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         physicalOwner = selectedOwner;
         physicalMethod = match.Name;
         physicalParameters = match.ParamTypeNodes;
-        physicalResult = match.ReturnTypeNode;
         physicalTypeArguments = selectedTypeArguments;
         if (selectedSlots != null)
         {
@@ -3346,6 +3346,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 Args = selectedSlots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
             };
             reference = ImportManagedReferenceContract(referenceOwner, match, selectedMethods);
+            physicalResult = reference.Slot.Ret.Value;
             referenceCapturedArity = arguments.Length - match.InnerConstructorTypeArguments.Length;
         }
         else
