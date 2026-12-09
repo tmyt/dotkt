@@ -718,26 +718,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
         // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
         // validator for this physical call shape.
-        var semanticMatches = binding.DeclarationSemanticParams?.Length == callSignature.Count
-            && binding.DeclarationSemanticParams.Select((type, index) =>
-                SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall);
-        // The source descriptor and this call's selected-declaration signature can
-        // sit on opposite sides of frame materialization. Project the preserved
-        // descriptor through its producer-owned frame, including function value
-        // slots; never make different variable indices into matching wildcards.
-        if (!semanticMatches && binding.DeclarationSemanticParams?.Length == callSignature.Count)
-            semanticMatches = MaterializedDeclarationDescribesCall(binding, callSignature);
         // Generated cold entries retain each parameter's trusted type carrier, including suspend
         // function shapes whose CLR value slot is object. Validate those authored facts too;
         // do not treat object as a wildcard for a function or search a sibling overload.
         // A call can already project its scalar slots while retaining function carriers.
         // Validate each position against that exact MethodDef's physical or semantic slot.
-        var parameterCarriersMatch = binding.KotlinParameterTypes?.Length == callSignature.Count
+        bool ParameterCarriersMatch() => binding.KotlinParameterTypes?.Length == callSignature.Count
             && binding.KotlinParameterTypes.Select((type, index) =>
                 SemanticDeclarationDescribesCall(type, callSignature[index])
                 || selectedSignature[index] != null && SelectedSlotMatches(index))
                 .All(matchesCall => matchesCall);
-        var signatureMatches = !requiresParameterValidation || semanticMatches || physicalMatches || parameterCarriersMatch;
+        // The source descriptor and this call's selected-declaration signature can
+        // sit on opposite sides of frame materialization. Project the preserved
+        // descriptor only when no exact physical or retained carrier proof applies.
+        bool SemanticMatches() => binding.DeclarationSemanticParams?.Length == callSignature.Count
+            && (binding.DeclarationSemanticParams.Select((type, index) =>
+                    SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall)
+                || MaterializedDeclarationDescribesCall(binding, callSignature));
+        var signatureMatches = !requiresParameterValidation || physicalMatches || ParameterCarriersMatch() || SemanticMatches();
         if (selectedSignature.Any(type => type == null) || !signatureMatches)
         {
             var semanticText = binding.DeclarationSemanticParams == null ? "absent"
