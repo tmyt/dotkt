@@ -34,7 +34,8 @@ static partial class ExistentialReceiverBinding
                             .Where(type => type != null).Select(BirGraphValue.CopyType).ToArray(),
                         BirGraphValue.CopyType(method.Ret.OrDefault()), method.TypeParams.OrEmpty().Length, identity,
                         method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
-                        identity == null ? null : index.SourceDeclarations.GetValueOrDefault(identity)));
+                        identity == null ? null : index.SourceDeclarations.GetValueOrDefault(identity),
+                        RuntimeMethodDefinitions.IdentityOf(method)));
                 }
                 index.Members[name] = members;
                 index.SemanticOwnerByPhysical[name] = semantic;
@@ -132,7 +133,8 @@ static partial class ExistentialReceiverBinding
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
         if (signature?.Any(type => type == null) == true) signature = null;
         var selected = SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
-            accessor, count, methodArguments.Length, signature, node.DeclarationIdentityFact.OrDefault());
+            accessor, count, methodArguments.Length, signature, node.DeclarationIdentityFact.OrDefault(),
+            authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null);
         if (selected == null)
         {
             // When the base and subclass come from different compilations there need not be a
@@ -176,6 +178,7 @@ static partial class ExistentialReceiverBinding
             default: throw new InvalidOperationException("Unexpected existential receiver operation");
         }
         replacement.DeclarationId = selected.Identity == null ? default : OptionalField<string>.Of(selected.Identity);
+        replacement.LocalMethodDefinition = selected.LocalDefinition;
         replacement.MemberRef = default; replacement.MemberVisibility = default; replacement.MemberOwnerTypeParams = default;
         replacement.OwnerType = BirGraphValue.CopyType(selected.Owner);
         replacement.Method = selected.Method;

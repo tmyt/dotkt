@@ -243,6 +243,7 @@ static partial class CollectionHelperBinding
         preservedPropertyCall.PropertyAccessor = "get";
         if (mutableHelper.Method.Value != "clrMutableIterator" || mutableHelper.TypeArgs.Value[0] != variable
             || readonlyHelper.Method.Value != "iteratorOverEnumerable" || readonlyHelper.TypeArgs.Value[0] != variable
+            || readonlyHelper.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn { Name: "kotlin.collections.Iterator$star", ProducerRelative: true } }
             || Missing(genericIteratorCall, false) != null || Missing(propertyCall, false) != null
             || Missing(preservedPropertyCall, false) != null)
             throw new InvalidOperationException("Undeclared iterator binding lost its source protocol or element");

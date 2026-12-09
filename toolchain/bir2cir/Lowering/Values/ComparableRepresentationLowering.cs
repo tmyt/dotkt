@@ -14,6 +14,10 @@ static class ComparableRepresentationLowering
 {
     static readonly TypeNode Object = new TypeNode.Fqn("kotlin.Any");
     static readonly TypeNode Result = new TypeNode.Fqn("kotlin.Int");
+    static readonly TypeNode.Fqn NativeObject = new("System.Object");
+    static readonly TypeNode.Fqn NativeResult = new("System.Int32");
+    static readonly TypeNode.Fn NativeEnumComparison = new(false, Result, [Object, Object]);
+    static readonly TypeNode.Fn ErasedComparison = new(false, Result, [Object, new TypeNode.Nullable(Object)]);
     static readonly TypeNode Parameter = new TypeNode.Tv("method", 0);
     internal static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild)
     {
@@ -100,17 +104,12 @@ static class ComparableRepresentationLowering
             Type = owner, Method = "CompareTo", Recv = Convert(owner, Read("receiver")),
             ArgTypes = new[] { argument }, Args = new IBirExpression[] { Convert(argument, Read("other")) }, Ret = Result,
         };
-        BirCallStatic CompareNativeEnum() => new() {
-            Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.EnumRuntimeKt"), Method = "kotlinEnumCompareTo",
-            Sig = new[] { Object, Object },
-            Args = new IBirExpression[] { Convert(Object, Read("receiver")), Convert(Object, Read("other")) }, Ret = Result,
-        };
-        BirCallStatic CompareErased() => new() {
-            Owner = new TypeNode.Fqn("kotlin.comparisons.ComparisonsKt"), Method = "clrErasedCompareTo",
-            Sig = new[] { Object, new TypeNode.Nullable(Object) },
-            Args = new IBirExpression[] { Convert(Object, Read("receiver")), Convert(new TypeNode.Nullable(Object), Read("other")) },
-            Ret = Result,
-        };
+        BirCallStatic CompareNativeEnum() => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt",
+            "kotlinEnumCompareTo", NativeEnumComparison, NativeResult, [NativeObject, NativeObject],
+            Convert(Object, Read("receiver")), Convert(Object, Read("other")));
+        BirCallStatic CompareErased() => LocalRuntimeStaticCalls.KotlinCall("kotlin.comparisons.ComparisonsKt",
+            "clrErasedCompareTo", ErasedComparison, NativeResult, [NativeObject, NativeObject],
+            Convert(Object, Read("receiver")), Convert(new TypeNode.Nullable(Object), Read("other")));
         BirConditional FloatingComparison(string primitive, string method, IBirExpression otherwise)
         {
             var floating = new TypeNode.Fqn(primitive);
@@ -207,24 +206,16 @@ static class ComparableRepresentationLowering
                 || !JsonNode.DeepEquals(before, declaration.ToDom()))
                 throw new InvalidOperationException("Source bound carrier/ownership changed for " + declaration.GetType().Name);
         }
-        var boundHelpers = new List<BirCallStatic>();
-        BirFunctionDeclaration typedHelper = null;
-        FaithfulHints.WithHelperBinding(call => {
-            boundHelpers.Add(call);
-            return call with { DeclarationId = "selected:" + call.Method.Value };
-        }, () => typedHelper = Helper("typedComparison", "typed-comparison"));
-        var typedDispatch = (BirConditional)((BirReturn)typedHelper.Body.Value.Single()).Value.Value;
+        var typedHelper = Helper("typedComparison", "typed-comparison");
+        var selectedHelpers = new List<BirCallStatic>();
+        typedHelper.Visit(node => { if (node is BirCallStatic call) selectedHelpers.Add(call); });
         if (typedHelper.DeclarationId.Value != "typed-comparison"
             || typedHelper.TypeParams.Value.Single().Name.Value != "T"
-            || boundHelpers.Count != 2
-            || boundHelpers.Any(call => call.TypeArgs.IsPresent || call.Sig.Value.Length != 2
-                || call.Args.Value.Length != 2 || call.DeclarationId.IsPresent)
-            || ((BirCallStatic)typedDispatch.Then.Value).DeclarationId.Value != "selected:clrDoubleCompare"
-            || ((BirCallStatic)((BirConditional)typedDispatch.Else.Value).Then.Value).DeclarationId.Value
-                != "selected:clrFloatCompare"
-            || FaithfulHints.FloatCall("clrDoubleCompare", new BirLocal { Name = "a" },
-                new BirLocal { Name = "b" }).DeclarationId.IsPresent)
-            throw new InvalidOperationException("Typed comparison construction lost its scoped declaration binding or frame");
+            || selectedHelpers.Count != 4
+            || selectedHelpers.Any(call => call.TypeArgs.IsPresent || call.Args.Value.Length != 2
+                || call.RuntimeStaticSlot is not { RequireLocal: false, ReferenceSignature.Params.Length: 2,
+                    Return: TypeNode.Fqn { Name: "System.Int32" } }))
+            throw new InvalidOperationException("Typed comparison construction lost its exact helper declarations or frames");
         var first = JsonNode.Parse("""
         {"fileClass":"Comparisons","methods":[{"name":"first","static":true,
          "typeParams":[{"name":"T","constraints":[{"t":"fqn","name":"kotlin.Comparable",

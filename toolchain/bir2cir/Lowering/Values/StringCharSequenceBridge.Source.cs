@@ -635,13 +635,17 @@ static partial class StringCharSequenceBridge
     {
         TypeNode T(string name) => new TypeNode.Fqn(name);
         BirLocal Local(string name) => new() { Name = name };
-        BirCallInstance Value() => new() { OwnerType = T(Adapter), Virtual = false, Recv = new BirThis(), Method = "value", Prop = "get", Args = Array.Empty<IBirExpression>() };
         BirFunctionDeclaration Method(string name, TypeNode ret, BirParameter[] parameters, IBirExpression result,
             bool @override = false, bool @virtual = true, bool objectOverride = false) => new() {
             Name = name, Static = false, Override = @override, Virtual = @virtual, Abstract = false,
             ObjectOverride = objectOverride, Vis = "public", Params = parameters, Ret = ret,
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(result) } },
         };
+        var value = Method("value", T("kotlin.String"), Array.Empty<BirParameter>(),
+            new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = "value" }, @virtual: false);
+        value.PropertyName = "value"; value.PropertyAccessor = "get"; value.PropertyAssociation = "string-value";
+        BirCallInstance Value() => new() { OwnerType = T(Adapter), Virtual = false, Recv = new BirThis(), Method = "value", Prop = "get",
+            Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(value) };
         var get = Method("get", T("kotlin.Char"), new[] { new BirParameter { Name = "index", Type = T("kotlin.Int") } },
             new BirNativeInstance { Type = T("System.String"), Method = "get_Chars", ArgTypes = new[] { T("System.Int32") },
                 Ret = T("System.Char"), Recv = Value(), Args = new IBirExpression[] { Local("index") } });
@@ -652,9 +656,6 @@ static partial class StringCharSequenceBridge
             ArgTypes = new[] { T("System.Int32"), T("System.Int32") }, Ret = T("System.String"), Recv = Value(),
             Args = new IBirExpression[] { Local("startIndex"), new BirBinaryOperation { Op = "-", Lhs = Local("endIndex"), Rhs = Local("startIndex") } } }));
         subsequence.Attrs = Array.Empty<BirAttribute>();
-        var value = Method("value", T("kotlin.String"), Array.Empty<BirParameter>(),
-            new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = "value" }, @virtual: false);
-        value.PropertyName = "value"; value.PropertyAccessor = "get"; value.PropertyAssociation = "string-value";
         var length = Method("length", T("kotlin.Int"), Array.Empty<BirParameter>(), new BirPropertyGet {
             Type = T("System.String"), Name = "Length", Ret = T("System.Int32"), Static = false, Recv = Value(),
         }, @override: true);

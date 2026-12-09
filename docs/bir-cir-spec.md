@@ -356,6 +356,15 @@ Notes:
   reference, the type must be a delegate declared in this compilation and
   its own runtime-provided constructor is used. There is no external lookup
   on this local path.
+  BIR `newClosure` is lowered to a `newBoundDelegate` whose receiver allocates the
+  exact local closure constructor. The function pointer names the synthesized
+  method definition on the same applied type; ilemit does not resolve `invoke`
+  by name.
+  Static calls, instance calls, constrained calls and delegate bindings carry exactly one
+  local `localMethodDefinitionSlot` or external `memberRef`. The receiver,
+  constructed declaring type and method arguments are separate from that
+  selection. Materialized local progression loops carry the exact getter
+  slots (`firstSlot`, `lastSlot`, `stepSlot`) under one `accessOwner`.
   **STATUS (#49): the `funcType` slot is FOLDED.** The delegate-view function type on
   `newClosure`/`newDelegate`/`newSam`/`newSuspendLambda`/`newBoundDelegate`/`delegateInvoke` was the LAST
   string-typed type slot (`func:<ret>:<args>` / `sfunc:<ret>:<args>`); kotc now emits it as the structured

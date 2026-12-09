@@ -18,7 +18,7 @@ static class TypedCharSequenceIdentityTests
             Interfaces = new TypeNode[] { contract, independent },
             KotlinSupertypesPre = SourceTypeFacts.Empty.Merge(null, new TypeNode[] { prior }, null) };
         var parameter = new BirParameter { Name = "value", Type = source, KotlinType = source };
-        var call = new BirCallInstance { OwnerType = source, Method = "get", DeclarationId = "source-get", Ret = source,
+        var call = new BirCallInstance { OwnerType = source, Method = "non-authoritative-spelling", DeclarationId = "source-get", Ret = source,
             Recv = new BirLocal { Name = "value", Sty = source }, Args = Array.Empty<IBirExpression>() };
         var other = new BirCallInstance { OwnerType = independent, Method = "read", DeclarationId = "other-read", Args = Array.Empty<IBirExpression>() };
         var otherCharSequence = new BirCallInstance { OwnerType = namesake, Method = "get", DeclarationId = "other-get",
@@ -34,12 +34,13 @@ static class TypedCharSequenceIdentityTests
                 new BirExpressionStatement { Expr = otherCharSequence },
                 new BirExpressionStatement { Expr = ownerless }, new BirExpressionStatement { Expr = nullOwner },
             } };
-        var methods = new[] { method }; owner.Methods = methods;
+        var get = new BirFunctionDeclaration { Name = "get", DeclarationId = "source-get" };
+        var methods = new[] { method, get }; owner.Methods = methods;
         var root = new BirFileDeclaration { FileClass = "CharSequenceIdentity", Types = new IBirTypeDeclaration[] { owner } };
         TypedCharSequenceIdentity.ApplyAll(new[] { root });
         var rewritten = (TypeNode.Fn)method.Ret.Value;
         if (owner.Name.Value != "kotlin.CharSequence" || !ReferenceEquals(owner.Methods.Value, methods)
-            || call.DeclarationId.IsPresent || other.DeclarationId.Value != "other-read"
+            || call.DeclarationId.Value != SharedSyntheticSynthesis.CharSequenceSlotId("get") || other.DeclarationId.Value != "other-read"
             || otherCharSequence.DeclarationId.Value != "other-get"
             || otherCharSequence.OwnerType.Value != namesake || otherCharSequence.Ret.Value != namesake
             || ownerless.OwnerType.IsPresent || !nullOwner.OwnerType.IsNull

@@ -14,13 +14,18 @@ if (args[0] == "consumer")
         var target = targets[i]!;
         var name = "CallOrdered" + i;
         var caller = input["methods"]!.AsArray().Single(method => method!["name"]!.GetValue<string>() == name)!.DeepClone();
-        var expression = caller["body"]![0]!["value"]!;
+        var expression = caller["body"]![0]!["value"]!.AsObject();
+        expression.Remove("localMethodDefinitionSlot");
+        var owner = new JsonObject { ["t"] = "fqn", ["name"] = "OrderedMethods`1", ["assembly"] = "SignatureEmission",
+            ["args"] = new JsonArray(Named("System.Int32")) };
+        expression["owner"] = owner.DeepClone();
+        expression["calleeOwner"] = owner.DeepClone();
         expression["memberRef"] = new JsonObject {
             ["kind"] = "method", ["assembly"] = "SignatureEmission",
-            ["declaringType"] = new JsonObject { ["t"] = "fqn", ["name"] = "OrderedMethods`1", ["assembly"] = "SignatureEmission",
-                ["args"] = new JsonArray(Named("System.Int32")) },
+            ["declaringType"] = owner,
             ["name"] = target["name"]!.DeepClone(), ["genericArity"] = 1, ["callingConvention"] = "static",
-            ["returnType"] = target["ret"]!.DeepClone(), ["parameterTypes"] = expression["sig"]!.DeepClone(),
+            ["returnType"] = target["ret"]!.DeepClone(),
+            ["parameterTypes"] = new JsonArray(target["params"]!.AsArray().Select(parameter => parameter!["type"]!.DeepClone()).ToArray()),
         };
         calls.Add(caller);
     }
@@ -102,7 +107,7 @@ if (args[0] == "generate")
     var overloads = root["methods"]!.AsArray().Where(m => m!["name"]!.GetValue<string>() == "Select").ToArray();
     var constructorRows = new JsonArray();
     var ownerGenericMethods = new JsonArray();
-    var nextMethodSlot = 0;
+    var nextMethodSlot = overloads.Length;
     JsonObject Marker(string name, string? message = null)
     {
         var type = Named(name);
@@ -126,6 +131,7 @@ if (args[0] == "generate")
         });
         var generic = original.DeepClone();
         generic["name"] = "GenericSelect";
+        generic["localMethodDefinitionSlot"] = nextMethodSlot++;
         generic["typeParams"] = TypeParameters("T");
         var variable = new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
         generic["params"]![0]!["type"]!["m"] = new JsonObject {
@@ -136,6 +142,7 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(Call("CallGeneric" + i, Named("ModifiedMethods"), generic,
             new JsonArray(Named("System.Int32"))));
         var ownerGeneric = generic.DeepClone();
+        ownerGeneric["localMethodDefinitionSlot"] = nextMethodSlot++;
         ownerGeneric.AsObject().Remove("typeParams");
         foreach (var parameter in ownerGeneric["params"]![0]!["type"]!["m"]!["args"]!.AsArray())
             parameter!["scope"] = "type";
@@ -143,7 +150,7 @@ if (args[0] == "generate")
         var constructedOwner = Named("GenericMethods");
         constructedOwner["args"] = new JsonArray(Named("System.Int32"));
         root["methods"]!.AsArray().Add(Call("CallOwner" + i, constructedOwner, ownerGeneric));
-        var returnOverload = original.DeepClone();
+        var returnOverload = NewDefinition(original);
         returnOverload["name"] = "ReturnSelect";
         var getterSlot = nextMethodSlot++;
         returnOverload["localMethodDefinitionSlot"] = getterSlot;
@@ -179,6 +186,7 @@ if (args[0] == "generate")
         });
     var combined = ownerGenericMethods[0]!.DeepClone();
     combined["name"] = "Echo";
+    combined["localMethodDefinitionSlot"] = nextMethodSlot++;
     combined["typeParams"] = TypeParameters("U");
     var methodVariable = new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
     combined["params"]![0]!["type"]!["m"]!["args"]![0] = methodVariable.DeepClone();
@@ -281,7 +289,7 @@ if (args[0] == "generate")
     contractEdge["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 });
     foreach (var original in ownerGenericMethods.Where(m => m!["name"]!.GetValue<string>() == "GenericSelect"))
     {
-        var contractMethod = original!.DeepClone();
+        var contractMethod = NewDefinition(original!);
         contractMethod["static"] = false;
         contractMethod["virtual"] = true;
         contractMethod["abstract"] = true;
@@ -289,7 +297,7 @@ if (args[0] == "generate")
         contractMethod["localMethodDefinitionSlot"] = contractSlot;
         contractMethod["body"] = new JsonArray();
         contractMethods.Add(contractMethod);
-        var implementation = original.DeepClone();
+        var implementation = NewDefinition(original!);
         implementation["static"] = false;
         implementation["virtual"] = true;
         implementation["name"] = "Body" + implementationMethods.Count;
@@ -415,6 +423,11 @@ if (args[0] == "generate")
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
     });
+    // Emit the colliding overloads in the opposite order to their call-site
+    // MethodDef slots. Neither declaration order nor the name selects a body.
+    var methods = root["methods"]!.AsArray();
+    methods[0] = overloads[1]!.DeepClone();
+    methods[1] = overloads[0]!.DeepClone();
     var plainBridge = VirtualBody("PlainOverride", Named("System.Int32"), 43);
     plainBridge["clrBaseImpls"] = new JsonArray(new JsonObject {
         ["owner"] = baseType.DeepClone(), ["member"] = "Plain", ["arity"] = 0,
@@ -458,6 +471,7 @@ if (args[0] == "generate")
         target["static"] = true;
         target["virtual"] = false;
         target["typeParams"] = TypeParameters("M");
+        target["localMethodDefinitionSlot"] = nextMethodSlot++;
         orderedMethods.Add(target);
         root["methods"]!.AsArray().Add(Call("CallOrdered" + i, orderedOwner, target, new JsonArray(Named("System.String"))));
     }
@@ -621,14 +635,20 @@ if (contract.GetMethods().Sum(method => (int)method.Invoke(instance, [null])!) !
 Console.WriteLine("PASS: method/constructor/property/field modifiers, generic frames, exact calls and independent bodies");
 
 static JsonObject Named(string name) => new() { ["t"] = "fqn", ["name"] = name };
+static JsonObject NewDefinition(JsonNode original)
+{
+    var clone = original.DeepClone().AsObject();
+    clone.Remove("localMethodDefinitionSlot");
+    return clone;
+}
 static JsonArray TypeParameters(params string[] names) => new(names.Select(name =>
     (JsonNode)new JsonObject { ["name"] = name }).ToArray());
 static JsonObject Call(string name, JsonNode owner, JsonNode method, JsonArray? typeArguments = null)
 {
     var call = new JsonObject {
         ["k"] = "callStatic", ["owner"] = owner.DeepClone(), ["calleeOwner"] = owner.DeepClone(),
-        ["method"] = method["name"]!.DeepClone(), ["calleeRet"] = method["ret"]!.DeepClone(), ["ret"] = method["ret"]!.DeepClone(),
-        ["sig"] = new JsonArray(method["params"]!.AsArray().Select(p => p!["type"]!.DeepClone()).ToArray()),
+        ["method"] = method["name"]!.DeepClone(), ["ret"] = method["ret"]!.DeepClone(),
+        ["localMethodDefinitionSlot"] = method["localMethodDefinitionSlot"]!.DeepClone(),
         ["args"] = new JsonArray(new JsonObject { ["k"] = "const", ["type"] = Named("System.Object"), ["value"] = new JsonObject { ["a"] = "null" } })
     };
     if (typeArguments != null) call["typeArgs"] = typeArguments;

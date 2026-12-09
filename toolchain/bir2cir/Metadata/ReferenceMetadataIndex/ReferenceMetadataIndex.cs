@@ -148,6 +148,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         DeclarationFamilyOf(MemberBinding binding) =>
         (binding.Owner, binding.DeclarationSourceName, binding.MethodArity, binding.IsStatic, binding.ParamCount);
 
+    internal string SelectedSourceMemberName(string id, string owner) =>
+        _declarationById.TryGetValue(id, out var binding) && binding.Owner == owner
+            ? binding.SourcePropertyName ?? binding.DeclarationSourceName ?? binding.SourceMethodName ?? binding.Name
+            : null;
+
     internal TypeNode[] DeclarationSourceParameters(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
@@ -394,6 +399,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal ConstructorInfo SelectConstructorDeclaration(IEnumerable<ConstructorInfo> constructors, string identity) =>
         SelectDeclarationTwin(constructors, ReadMethodDefinitionId, identity);
+
+    internal MethodInfo SelectMethodDeclaration(Type owner, string identity) =>
+        SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags), ReadMethodDefinitionId, identity);
 
     public bool TryDeclarationIdentity(
         string id,
@@ -897,6 +905,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     bool IsLocalEmittedType(string fqn) =>
         _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
+
+    // A same-named application file class is not the compiler runtime.
+    internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
+        (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
+    internal bool EmitsReferenceStdlib => _metadataBuild;
 
     // Foundational REFERENCE-type aliases known to bir2cir directly (the same principle as the foundational
     // kotlin.* -> CLR type map already hardcoded in this file). Listed here so member-call / construction
@@ -1749,15 +1762,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
     }
 
-    // Exact declared Kotlin-source method on a referenced owner, with its physical MethodDef name retained. A
-    // compiler-assigned/explicit CLR spelling can differ from the source member selected by Kotlin; callers that
-    // synthesize a call need both identities and must not reconstruct one from the other.
-    public IEnumerable<(string PhysicalName, TypeNode[] Parameters, TypeNode Return, TypeNode SemanticReturn, bool IsVirtual, bool IsAbstract)>
+    // An originating caller selects a source role on the exact TypeDef. Retain
+    // the row so rendering can link it without searching its physical spelling.
+    internal IEnumerable<MemberBinding>
         AccessibleDeclaredKotlinInstanceMethods(TypeNode.Fqn ownerSpec, string sourceMethodName, int methodArity)
     {
         if (ownerSpec == null || string.IsNullOrEmpty(sourceMethodName)) yield break;
-        if (!TryMembersByBirOwner(ownerSpec.Name, out var members)) yield break;
-        var args = ownerSpec.Args ?? Array.Empty<TypeNode>();
+        if (!TryMembersOnExactOwner(ownerSpec, out var members)) yield break;
         foreach (var member in members)
         {
             if (member.IsStatic || !member.IsPublic
@@ -1765,13 +1776,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 || member.MethodArity != methodArity
                 || member.ParamTypeNodes == null || member.ReturnTypeNode == null)
                 continue;
-            yield return (
-                member.Name,
-                member.ParamTypeNodes.Select(type => SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
-                SupertypeGraph.SubstOwnerTvs(member.ReturnTypeNode, args),
-                SupertypeGraph.SubstOwnerTvs(member.KotlinReturnType ?? member.ReturnTypeNode, args),
-                member.IsVirtual,
-                member.IsAbstract);
+            yield return member;
         }
     }
 
@@ -2886,7 +2891,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return SelectedReferenceMethod(declaration);
     }
 
-    MethodInfo SelectedReferenceMethod(MemberBinding declaration)
+    internal MethodInfo SelectedReferenceMethod(MemberBinding declaration)
     {
         var owner = ResolveDeclarationOwner(declaration);
         return owner?.GetMethods(MemberProbeFlags)

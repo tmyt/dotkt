@@ -71,7 +71,8 @@ static partial class InheritedMemberOwnerBinding
         var types = file.Types.Value; var methods = baseDefinition.Methods.Value; var body = use.Body.Value;
         ApplyAll(new[] { file }, refs);
         Require(idCall.OwnerType.Value == baseText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any })
-            && idCall.Ret.Value == text && !idCall.Sty.IsPresent && idCall.Virtual.Value,
+            && idCall.Ret.Value == text && !idCall.Sty.IsPresent && idCall.Virtual.Value
+            && idCall.LocalMethodDefinition != null && ReferenceEquals(idCall.LocalMethodDefinition, baseMethod.LocalMethodDefinition),
             "selected local ID did not bind current ABI/constructed result/dispatch");
         Require(propertyCall.OwnerType.Value == baseText && propertyCall.Virtual.Value && propertyCall.Ret.Value == text
             && propertyCall.Prop.Value == "get" && propertyCall.Method.Value == "slot"
@@ -102,6 +103,7 @@ static partial class InheritedMemberOwnerBinding
         var oldBase = new BirClassDefinition { Name = "owner.Base", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Method("read", text) } };
         var old = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { oldBase } };
+        idCall.LocalMethodDefinition = null;
         idCall.OwnerType = derivedText; idCall.Sig = new TypeNode[] { any };
         ApplyAll(new[] { old, file }, refs);
         Require(idCall.Sig.Value.SequenceEqual(new TypeNode[] { any }) && idCall.OwnerType.Value == baseText,
@@ -110,14 +112,42 @@ static partial class InheritedMemberOwnerBinding
         var duplicate = Method("unrelated"); duplicate.DeclarationId = "base-read";
         var duplicateType = new BirClassDefinition { Name = "owner.Unrelated", Kind = "class", Methods = new[] { duplicate } };
         file.Types = types.Concat(new IBirTypeDeclaration[] { duplicateType }).ToArray();
+        idCall.LocalMethodDefinition = null;
         idCall.OwnerType = derivedText; idCall.Sig = new TypeNode[] { any };
         ApplyAll(new[] { file }, refs);
-        Require(idCall.OwnerType.Value == derivedText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any }),
+        Require(idCall.OwnerType.Value == derivedText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any })
+            && idCall.LocalMethodDefinition != null && ReferenceEquals(idCall.LocalMethodDefinition, own.LocalMethodDefinition),
             "duplicate declaration identity overrode the current exact own slot");
 
         TestSuperAndOverrideClosure();
         TestInheritedDefault();
+        TestSelectedAbstractObligation();
         Console.WriteLine("[final inherited owner] self-test OK (physical selection, IDs, virtual/super, default carrier, ownership, opaque metadata)");
+
+        void TestSelectedAbstractObligation()
+        {
+            var localOwner = new TypeNode.Fqn("owner.Obligations", new TypeNode[] { text });
+            BirOverride Edge(TypeNode argument) => new() {
+                DeclarationId = "root-slot", Owner = new TypeNode.Fqn("owner.GenericContract", new[] { argument }),
+            };
+            var wanted = Method("physical_slot", tv);
+            wanted.Abstract = true; wanted.FakeOverride = true; wanted.Overrides = new[] { Edge(tv) };
+            var decoy = Method("read", any);
+            decoy.Abstract = true; decoy.FakeOverride = true; decoy.Overrides = new[] { Edge(any) };
+            var definition = new BirInterfaceDefinition { Name = localOwner.Name, Kind = "interface",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { decoy, wanted } };
+            var call = Call(localOwner, "read", any);
+            call.ClrOwnerResolved = true;
+            call.Overrides = new[] { Edge(text) };
+            var user = Method("use");
+            user.Body = new[] { Expr(call) };
+            var graph = new BirFileDeclaration { Methods = new[] { user }, Types = new IBirTypeDeclaration[] { definition } };
+            BindAbstractObligations(new[] { graph });
+            Require(call.OwnerType.Value == localOwner && call.Virtual.Value && call.LocalMethodDefinition != null
+                && ReferenceEquals(call.LocalMethodDefinition, wanted.LocalMethodDefinition)
+                && decoy.LocalMethodDefinition == null,
+                "an abstract obligation was not linked by its selected constructed ancestor slot");
+        }
 
         void TestSuperAndOverrideClosure()
         {
@@ -145,17 +175,30 @@ static partial class InheritedMemberOwnerBinding
             var noSig = new BirCallInstance { OwnerType = new TypeNode.Fqn("hierarchy.Root"), Method = "run", Args = Array.Empty<IBirExpression>() };
             var external = Call(new TypeNode.Fqn("hierarchy.External"), "ToString"); external.Virtual = true;
             var externalOwner = new BirClassDefinition { Name = "hierarchy.External", Kind = "class", Base = any, Methods = Array.Empty<BirFunctionDeclaration>() };
-            var consumer = Method("calls"); consumer.Body = new IBirStatement[] { Expr(super), Expr(interfaceSuper), Expr(ownCall), Expr(nearest), Expr(ambiguous), Expr(noSig), Expr(external) };
+            var selectedOwner = new TypeNode.Fqn("hierarchy.Selected");
+            var selectedMethod = Method("run"); selectedMethod.DeclarationId = "selected-run"; selectedMethod.Virtual = true;
+            var decoy = Method("run"); decoy.Ret = text;
+            var selectedClass = new BirClassDefinition { Name = selectedOwner.Name, Kind = "class",
+                Base = new TypeNode.Fqn("hierarchy.Root"), Methods = new[] { decoy, selectedMethod } };
+            var child = new TypeNode.Fqn("hierarchy.Child");
+            var childClass = new BirClassDefinition { Name = child.Name, Kind = "class", Base = selectedOwner, Methods = Array.Empty<BirFunctionDeclaration>() };
+            var selectedVirtual = Call(child, "run"); selectedVirtual.DeclarationId = "selected-run";
+            var selectedSuper = Call(child, "run"); selectedSuper.DeclarationId = "selected-run"; selectedSuper.Super = true;
+            var consumer = Method("calls"); consumer.Body = new IBirStatement[] { Expr(super), Expr(interfaceSuper), Expr(ownCall), Expr(nearest), Expr(ambiguous), Expr(noSig), Expr(external), Expr(selectedVirtual), Expr(selectedSuper) };
             var graph = new BirFileDeclaration { Methods = new[] { consumer }, Types = new IBirTypeDeclaration[] {
-                root, iface, middle, abstractOwner, far, near, receiverOwner, other, diamond, externalOwner } };
+                root, iface, middle, abstractOwner, far, near, receiverOwner, other, diamond, externalOwner, selectedClass, childClass } };
             ApplyAll(new[] { graph }, refs);
             Require(super.OwnerType.Value == new TypeNode.Fqn("hierarchy.Root") && super.Virtual.HasValue && !super.Virtual.Value
+                && super.LocalMethodDefinition != null && ReferenceEquals(super.LocalMethodDefinition, rootMethod.LocalMethodDefinition)
                 && interfaceSuper.OwnerType.Value == new TypeNode.Fqn("hierarchy.Contract")
-                && !interfaceSuper.Virtual.IsPresent && ownCall.OwnerType.Value == new TypeNode.Fqn("hierarchy.Abstract")
+                && !interfaceSuper.Virtual.OrDefault() && ownCall.OwnerType.Value == new TypeNode.Fqn("hierarchy.Abstract")
                 && nearest.OwnerType.Value == new TypeNode.Fqn("hierarchy.Near") && nearest.Virtual.Value
                 && ambiguous.OwnerType.Value == new TypeNode.Fqn("hierarchy.Diamond") && !ambiguous.Virtual.IsPresent
                 && noSig.Virtual.Value && !noSig.Sig.IsPresent && external.OwnerType.Value == any && external.Virtual.Value,
                 "class-only super, own abstract obligation, nearest override closure, ambiguity or reference selection changed");
+            Require(selectedVirtual.OwnerType.Value == selectedOwner && selectedVirtual.Virtual.Value
+                && selectedSuper.OwnerType.Value == selectedOwner && selectedSuper.Virtual.HasValue && !selectedSuper.Virtual.Value,
+                "a return-only namesake caused a selected local declaration to be replaced by an ancestor");
         }
 
         void TestInheritedDefault()

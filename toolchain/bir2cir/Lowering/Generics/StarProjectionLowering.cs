@@ -11,7 +11,6 @@ using static KotlinRuntimeTypeWitness;
 // classifiers while keeping independent List and Set contracts intact.
 static partial class StarProjectionLowering
 {
-    const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
     static readonly TypeNode Any = new TypeNode.Fqn("kotlin.Any");
     static readonly TypeNode AnyN = new TypeNode.Nullable(Any);
     static readonly TypeNode Bool = new TypeNode.Fqn("kotlin.Boolean");
@@ -229,9 +228,8 @@ static partial class StarProjectionLowering
         MemberCallSubstitution.BindAuthoredHelper(call, refs, context, refs.IsValueType);
         return call;
     }
-    static BirCallStatic Call(string method, IReadOnlyList<TypeNode> signature, TypeNode result, params IBirExpression[] arguments) => new() {
-        Owner = new TypeNode.Fqn(RuntimeOwner), Method = method, Sig = signature.ToArray(), Ret = result, Args = arguments,
-    };
+    static BirCallStatic Call(string method, IReadOnlyList<TypeNode> signature, TypeNode result, params IBirExpression[] arguments)
+        => ForeignStarProjectionBinding.SourceCall(method, signature, result, arguments);
     static BirClassReference ClassRef(string type) => new() { Type = new TypeNode.Fqn(type) };
     static BirConstant ConstInt(int value) => new() { Type = Int, Value = new BirLiteral.IntegerLiteral(value) };
     static BirConstant Null() => new() { Type = AnyN, Value = new BirLiteral.NullLiteral() };

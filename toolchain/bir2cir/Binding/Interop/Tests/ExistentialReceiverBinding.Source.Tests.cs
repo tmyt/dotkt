@@ -71,6 +71,7 @@ static partial class ExistentialReceiverBinding
         Apply(file, index, refs);
         Need(method.Body.Value[0] is BirExpressionStatement { Expr.Value: BirCallInstance write }
             && write.OwnerType.Value == parentType && write.Method.Value == "$star$write"
+            && write.LocalMethodDefinition != null && write.LocalMethodDefinition == setter.LocalMethodDefinition
             && ReferenceEquals(write.Recv.Value, setReceiver) && ReferenceEquals(write.Args.Value.Single(), operand)
             && ReferenceEquals(operand.Stmts.Value.Single(), nested) && ReferenceEquals(nested.Decl.Value, declaration)
             && !set.Recv.IsPresent && !set.Value.IsPresent,
@@ -95,6 +96,13 @@ static partial class ExistentialReceiverBinding
         };
         Need(SelectSlot(ambiguous, refs, new TypeNode.Fqn("Ambiguous"), null, "same", null, 0, 0, null, null) == null,
             "ambiguous physical contracts were guessed or collapsed by return-insensitive identity");
+        var exact = RuntimeMethodDefinitions.IdentityOf(getter);
+        var previous = index.Members["ParentCarrier"][1];
+        index.Members["ParentCarrier"].Insert(0, previous with { LocalDefinition = new MethodDefinitionIdentity() });
+        Need(SelectSlot(index, refs, parentType, parentType, "item", "get", 0, 0, null, null) == null
+            && SelectSlot(index, refs, parentType, parentType, "ignored", null, 0, 0, null, null, exact)?.LocalDefinition == exact,
+            "distinct local definitions were merged by descriptor, or a selected definition was re-searched by source name");
+        index.Members["ParentCarrier"].RemoveAt(0);
         var once = file.DeepClone(); Apply(file, index, refs);
         Need(file.StructurallyEquals(once) && ReferenceEquals(file.Methods.Value.Single(), method), "physical slot use was rebound repeatedly");
         Console.WriteLine("[source existential receiver] self-test OK (same scalar snapshot, exact ID/inheritance/property slots, MOVE/result contexts, field frames and ambiguity)");

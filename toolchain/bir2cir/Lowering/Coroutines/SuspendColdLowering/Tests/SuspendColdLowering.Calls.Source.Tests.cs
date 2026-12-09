@@ -107,6 +107,11 @@ static partial class SuspendColdLowering
             && machine.Methods.Value.Count(method => method.Name.OrDefault() == "$awaitOnDone$2") == 1,
             "await pattern/callback emission duplicated or omitted a physical call");
         var callback = machine.Methods.Value.Single(method => method.Name.OrDefault() == "$awaitOnDone$2");
+        var registration = native.Single(call => call.Method.OrDefault() == "OnCompleted");
+        Require(registration.Args.Value.Single() is BirNewBoundDelegate boundCallback
+            && callback.LocalMethodDefinition != null
+            && ReferenceEquals(boundCallback.LocalMethodDefinition, callback.LocalMethodDefinition),
+            "await registration did not keep the generated callback declaration");
         BirCallStatic success = null;
         callback.Visit(node => { if (node is BirCallStatic call && call.Method.OrDefault() == "success") success = call; });
         Require(success?.DeclarationId.OrDefault() == "result-success" && success.TypeArgs.Value.Length == 1,

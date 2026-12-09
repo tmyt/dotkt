@@ -172,13 +172,15 @@ static partial class CompanionExtensionBinding
             var setterName = parts.Setter?.ExplicitClrName.OrDefault() ?? KotlinPropertyAccessors.PhysicalName(parts.SourceName, "set");
             var getCore = arity == 0 ? getterName : CoreName("get", parts.SourceName);
             var setCore = arity == 0 ? setterName : CoreName("set", parts.SourceName);
-            AddBinding(bindings, Key(semanticOwner, receiver, "get", parts.SourceName), new Binding(getCore, containerName, valueType), semanticOwner, parts.SourceName);
+            AddBinding(bindings, Key(semanticOwner, receiver, "get", parts.SourceName),
+                new Binding(getCore, containerName, valueType, parts.Getter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
             PrepareImplementationAccessor(parts.Getter, getCore, implementations);
             if (arity != 0) implementations.Add(WrapperImplementation(parts.Getter, getterName, getCore, containerName, parameters, frame));
             BirFunctionDeclaration setterSignature = null;
             if (parts.Setter != null)
             {
-                AddBinding(bindings, Key(semanticOwner, receiver, "set", parts.SourceName), new Binding(setCore, containerName, valueType), semanticOwner, parts.SourceName);
+                AddBinding(bindings, Key(semanticOwner, receiver, "set", parts.SourceName),
+                    new Binding(setCore, containerName, valueType, parts.Setter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
                 if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
                 setterSignature = Signature(parts.Setter, setterName, markerSimple, specialName: true);

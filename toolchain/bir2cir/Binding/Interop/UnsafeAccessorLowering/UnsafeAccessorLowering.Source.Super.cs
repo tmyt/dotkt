@@ -186,6 +186,8 @@ static partial class UnsafeAccessorLowering
                         ? ((TypeNode.Fqn)ClrMemberResolution.PhysicalInstanceView(null, context.References, resolvedOwner)).Args : null };
                 instance.MemberRef = member;
             }
+            else if (targetCall is BirCallInstance local && target != null)
+                local.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target);
             if (publishedIdentity == null) DropSourceMemberFacts((BirGraphValue)targetCall);
             if (localEntry != null) ((BirGraphValue)targetCall).MethodWitnessFacts = default;
             var forwarder = new BirFunctionDeclaration {
@@ -203,7 +205,8 @@ static partial class UnsafeAccessorLowering
                 forwarder.DeclarationSourceName = name;
             }
             host.Append(forwarder, context.Transitions);
-            definition = new(name, null, CopySourceTypes(signature), 0, arity);
+            definition = new(name, null, CopySourceTypes(signature), 0, arity,
+                LocalDefinition: RuntimeMethodDefinitions.IdentityOf(forwarder));
             context.Accessors.Add(key, definition);
         }
         var callResult = edge.Stamp ?? edge.DynamicReturn ?? edge.Return ?? result;
@@ -211,6 +214,7 @@ static partial class UnsafeAccessorLowering
             OwnerType = CopySourceType(receiverType), Virtual = false, Recv = OptionalField<IBirExpression>.Of(edge.Receiver),
             Method = definition.EntryName, Sig = CopySourceTypes(definition.Signature), Args = edge.Arguments,
             Ret = CopySourceType(callResult), Sty = CopySourceType(callResult),
+            LocalMethodDefinition = definition.LocalDefinition,
         };
         if (edge.TypeArgs.HasValue) replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
         if (localEntry != null)

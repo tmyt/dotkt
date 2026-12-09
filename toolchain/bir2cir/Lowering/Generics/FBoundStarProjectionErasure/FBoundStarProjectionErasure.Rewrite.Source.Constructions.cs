@@ -31,6 +31,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode result;
         TypeNode[] typeArguments;
         SourceReferenceContract reference = null;
+        MethodDefinitionIdentity localDefinition = null;
         TypeNode.Fqn referenceApplication = null;
         if (local)
         {
@@ -53,6 +54,7 @@ static partial class FBoundStarProjectionErasure
                 .Select(parameter => BirGraphValue.CopyType(FunctionSignatureIdentity.SignatureType(parameter))).ToArray();
             physicalOwner = outer.ErasedName;
             physicalMethod = factory.Slot.Name.OrDefault();
+            localDefinition = RuntimeMethodDefinitions.IdentityOf(factory.Slot);
             parameters = factory.Slot.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray();
             result = factory.Slot.Ret.OrDefault();
             typeArguments = InnerFactoryCallTypeArgumentsSource(factory, innerType.Args ?? Array.Empty<TypeNode>());
@@ -79,6 +81,7 @@ static partial class FBoundStarProjectionErasure
         }
         var replacement = new BirCallInstance {
             OwnerType = new TypeNode.Fqn(physicalOwner), Virtual = true,
+            LocalMethodDefinition = localDefinition,
             Recv = OptionalField<IBirExpression>.Of(arguments[0]), Method = physicalMethod,
             Sig = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(result),
             Args = arguments.Skip(1).ToArray(),
@@ -161,6 +164,7 @@ static partial class FBoundStarProjectionErasure
                     .Select(i => physicalArguments[i]).ToArray();
                 var virtualCall = new BirCallInstance {
                     OwnerType = BirGraphValue.CopyType(innerFactory.Owner), Method = innerFactory.Name, DeclarationId = innerFactoryId,
+                    LocalMethodDefinition = innerFactory.LocalDefinition,
                     Virtual = true, Sig = innerFactory.Parameters.Select(BirGraphValue.CopyType).ToArray(),
                     Recv = OptionalField<IBirExpression>.Of(construction.Args.Value[0]), Args = construction.Args.Value[1..],
                     TypeArgs = methodArgsOnly, Ret = innerFactory.Result,
@@ -168,7 +172,7 @@ static partial class FBoundStarProjectionErasure
                 BirGraphValue innerCall = virtualCall;
                 if (innerFactory.Invoke != null)
                 {
-                    var contract = new SourceReferenceContract(innerFactory.Owner, new BirFunctionDeclaration {
+                    var contract = innerFactory.LocalContract ?? new SourceReferenceContract(innerFactory.Owner, new BirFunctionDeclaration {
                         Name = innerFactory.Name, Params = innerFactory.Parameters.Select(type => new BirParameter { Type = type }).ToArray(),
                         Ret = innerFactory.Result,
                     }, innerFactory.Invoke);
@@ -184,6 +188,7 @@ static partial class FBoundStarProjectionErasure
                 ? ProjectedCallableEntries.CallReferencedFactory(construction, referencedFactory, physicalArguments, state.References)
                 : new BirCallStatic {
                 Owner = new TypeNode.Fqn(factory.Owner), Method = factory.Name, DeclarationId = factoryId,
+                    LocalMethodDefinition = factory.Definition,
                 Sig = signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, methodArgs)).ToArray(),
                 Args = construction.Args, TypeArgs = physicalArguments, Ret = new TypeNode.Fqn(factory.Owner),
             };
@@ -215,19 +220,14 @@ static partial class FBoundStarProjectionErasure
         var systemType = new TypeNode.Fqn("System.Type");
         var constructorType = new TypeNode.Fqn("System.Reflection.ConstructorInfo");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
-        var invocation = new BirCallStatic {
-            Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"), Method = "starProjectionConstruct",
-            Sig = new TypeNode[] { constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any) },
-            Ret = any,
-            Args = new IBirExpression[] {
+        var invocation = ForeignStarProjectionBinding.SourceCall("starProjectionConstruct",
+            [constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any)], any,
                 definition,
                 new BirNewArray { Elem = systemType, Elems = owner.Args.Select((argument, index) => (IBirExpression)new BirClassReference {
                     Type = ProjectedConstructionFallback(SharedProjectedClassWitness(owner, index, state)
                         ?? argument, state.References, locals),
                 }).ToArray() },
-                new BirNewArray { Elem = any, Elems = construction.Args.Value.ToArray() },
-            },
-        };
+                new BirNewArray { Elem = any, Elems = construction.Args.Value.ToArray() });
         ForeignStarProjectionBinding.RequireRuntimeFallback();
         return IsObjectish(result) ? invocation : new BirCast {
             Type = BirGraphValue.CopyType(result), E = OptionalField<IBirExpression>.Of(invocation),

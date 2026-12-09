@@ -44,6 +44,7 @@ static partial class FBoundStarProjectionErasure
                 && invoker.Params.Value[1].Type.Value is TypeNode.ByRef { Of: TypeNode.Tv { I: 0 } }
                 && call.Recv.Value is BirCast { _exactBridgeCast.Value: true }
                 && call.Args.Value.Single() is BirLocal { Name.Value: "p0" }
+                && call.LocalMethodDefinition == selected.Slot.LocalMethodDefinition
                 && definition.Interfaces.Value.OfType<TypeNode.Fqn>().Any(type => type.Name == contract.Owner.Name),
                 "reference invoker boxed/copied its managed argument or lost exact receiver dispatch");
             var receiver = new BirThis();
@@ -65,6 +66,7 @@ static partial class FBoundStarProjectionErasure
             method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(rewritten) } };
             Require(rewritten is BirCallStatic replacement && replacement.Owner.Value == contract.Owner
                 && replacement.CalleeOwner.Value == contract.Owner && replacement.Method.Value == "$ref$invoke"
+                && replacement.LocalMethodDefinition != null && replacement.LocalMethodDefinition == invoker.LocalMethodDefinition
                 && !replacement.DeclarationId.IsPresent && !replacement.OwnerType.IsPresent && !replacement.Virtual.IsPresent
                 && !replacement.MemberOwnerTypeParams.IsPresent && !replacement.MemberVisibility.IsPresent && !replacement.ShapeTypes.IsPresent
                 && ReferenceEquals(replacement.MemberSignature.Value, selectedSignature)

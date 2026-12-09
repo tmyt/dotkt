@@ -46,7 +46,7 @@ static partial class FBoundStarProjectionErasure
         if (reference == null) methods.Add(slot);
         context.Declarations.ProjectedInnerFactories.Add(id, new(reference?.Owner ?? new TypeNode.Fqn(outer.ErasedName),
             slot.Name.Value, frame.Length, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-            slot.Ret.Value, reference?.Invoke));
+            slot.Ret.Value, reference?.Invoke, reference, RuntimeMethodDefinitions.IdentityOf(slot)));
     }
 
     static void MaterializeProjectedInnerFactory(IBirTypeDeclaration outer, BirFunctionDeclaration slot, TypeNode.Fqn slotOwner,
@@ -90,6 +90,7 @@ static partial class FBoundStarProjectionErasure
             }
             bridge.Body = new IBirStatement[] { new BirReturn { Value = new BirCallStatic {
                 Owner = new TypeNode.Fqn(inner.Carrier), Method = factory.Name, TypeArgs = types, Args = args.ToArray(),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(factory),
                 Sig = signature, CalleeParams = signature, Ret = factory.Ret, CalleeRet = factory.Ret,
             } } };
         }

@@ -42,13 +42,27 @@ static partial class ForInLowering
         if (!ReferenceEquals(appFile.Methods.Value[0].Body.Value[0], appConcrete.Fallback.Value))
             throw new InvalidOperationException("App forIn unexpectedly used the stdlib-only subtype fast path");
 
-        // The retained stdlib form states its exact physical accessor contract.
-        RangeForLowering.Apply(file, true, SelectedProgression);
+        // The retained stdlib form selects the real getter declarations even
+        // if unrelated methods use those physical spellings.
+        BirFunctionDeclaration Getter(string role, string name) => new() {
+            Name = name, PropertyName = role, PropertyAccessor = "get", Params = Array.Empty<BirParameter>(),
+            Ret = new TypeNode.Fqn("System.Int32"), Static = false,
+        };
+        var first = Getter("first", "renamedFirst");
+        var last = Getter("last", "renamedLast");
+        var step = Getter("step", "renamedStep");
+        var decoyGetter = new BirFunctionDeclaration { Name = "get_first", Params = Array.Empty<BirParameter>(), Ret = first.Ret };
+        file.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = IntProgressionFqn,
+            Methods = new[] { decoyGetter, step, last, first } } };
+        var selected = RangeForLowering.SelectLocalAccessors(new[] { file });
+        RangeForLowering.Apply(file, SelectedProgression, () => selected);
+        RuntimeMethodDefinitions.BindLocalSlots(new[] { file });
         var stdlibRange = (BirForRange)method.Body.Value[0];
         if (stdlibRange.RangeType.IsPresent || stdlibRange.AccessOwner.Value is not TypeNode.Fqn { Name: "kotlin.ranges.IntProgression" }
-            || stdlibRange.FirstM.Value != KotlinPropertyAccessors.PhysicalName("first", "get")
-            || stdlibRange.LastM.Value != KotlinPropertyAccessors.PhysicalName("last", "get")
-            || stdlibRange.StepM.Value != KotlinPropertyAccessors.PhysicalName("step", "get") || !stdlibRange.Label.IsNull)
+            || !stdlibRange.FirstSlot.HasValue || stdlibRange.FirstSlot.Value != first.LocalMethodDefinitionSlot.Value
+            || !stdlibRange.LastSlot.HasValue || stdlibRange.LastSlot.Value != last.LocalMethodDefinitionSlot.Value
+            || !stdlibRange.StepSlot.HasValue || stdlibRange.StepSlot.Value != step.LocalMethodDefinitionSlot.Value
+            || decoyGetter.LocalMethodDefinitionSlot.IsPresent || !stdlibRange.Label.IsNull)
             throw new InvalidOperationException("Stdlib range realization lost accessor roles or field presence");
         var source = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "makeRange", Args = Array.Empty<IBirExpression>() };
         var appRange = Loop("kotlin.ranges.IntRange");
@@ -56,7 +70,7 @@ static partial class ForInLowering
         appRange.Label = "loop";
         var appRangeFile = File(appRange);
         Apply(appRangeFile, false, SelectsStdlibRanges, SelectsStdlibType);
-        RangeForLowering.Apply(appRangeFile, false, SelectedProgression);
+        RangeForLowering.Apply(appRangeFile, SelectedProgression);
         var block = (BirBlock)appRangeFile.Methods.Value[0].Body.Value[0];
         var captured = (BirVariable)block.Body.Value[0];
         var counted = (BirFor)block.Body.Value[1];

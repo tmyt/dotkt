@@ -23,9 +23,9 @@ static partial class ClrMemberResolution
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.FrozenSourceFact) slot.Replace(Walk(slot.Value));
             });
-            // Explicit-null is an already-present descriptor, not an absent
-            // selection. Preserve this distinction at both physical clocks.
-            if (node is not BirCallInstance call || call.MemberRef.IsPresent
+            // Do not look up an external ancestor once a declaration has
+            // been selected. Explicit-null also remains an authored operand.
+            if (node is not BirCallInstance call || call.LocalMethodDefinition != null || call.MemberRef.IsPresent
                 || call.OwnerType.OrDefault() is not TypeNode.Fqn owner
                 || !call.Method.HasValue || !call.Sig.HasValue || call.Sig.Value.Any(type => type == null)) return node;
             if ((call.SelectedGenericCallable ?? call.DeclarationId.OrDefault()) is string selected && methods.TryGetValue(owner.Name, out var local)

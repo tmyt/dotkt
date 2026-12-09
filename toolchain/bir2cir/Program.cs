@@ -115,6 +115,7 @@ static class Bir2Cir
                 ClrMemberResolution.SourceLocalDelegateTargetsSelfTest();
                 ClrMemberResolution.SourceLocalConstructorsSelfTest();
                 ClrMemberResolution.PhysicalLocalDelegateTargetsSourceSelfTest();
+                LocalRuntimeStaticCalls.SelfTest();
                 ClrMemberResolution.SourceInheritedExternalCallsSelfTest();
                 ClrMemberResolution.NativeCallsSourceSelfTest();
                 ClrMemberResolution.NativeStorageSourceSelfTest();
@@ -505,7 +506,7 @@ sealed class Pipeline
         var localPropertyDeclarations = MemberCallSubstitution.CollectLocalPropertyAccessors(captured);
         genericRepresentations.PrepareSourceLocations(captured);
         var ownership = TypeOwnershipLowering.PrepareOwnershipFacts(captured);
-        TypedCharSequenceIdentity.ApplyAll(captured);
+        TypedCharSequenceIdentity.ApplyAll(captured, refs);
         var forwardedEvents = ClrEventSubscriptionBinding.CollectForwardedOwners(captured);
         var inventory = new TypedModuleInventory(captured);
         // Current local declarations, including file facades, shadow referenced
@@ -583,7 +584,7 @@ sealed class Pipeline
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }
-        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild);
+        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild, references: refs);
         // Published inline bodies retain the selected protocol. Bind its
         // cursor only once the executing type/method owns its actual frame,
         // including captured generic slots moved into a SAM or closure owner.
@@ -596,10 +597,12 @@ sealed class Pipeline
         bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
+        var localProgression = new Lazy<LocalRangeAccessors>(() => RangeForLowering.SelectLocalAccessors(captured));
         foreach (var source in captured)
         {
             ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
-            RangeForLowering.Apply(source, !appBuild, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null));
+            RangeForLowering.Apply(source, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null),
+                appBuild ? null : () => localProgression.Value);
             RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
             RangeConstructionLowering.Apply(source, name => appBuild ? refs.SelectedStdlibKotlinType(name, null) : new TypeNode.Fqn(name));
         }
@@ -705,6 +708,7 @@ sealed class Pipeline
             // before retiring the exact fake override occurrence.
             InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, PublishedKotlinDeclaration);
         }
+        if (!referenceBuild) InheritedMemberOwnerBinding.BindAbstractObligations(captured);
         // Finish every source-use pass before representation/name allocation
         // mutates declarations shared by the module's prepared authorities.
         // Preserve the original per-file alias -> selected ID -> override order.
@@ -727,7 +731,8 @@ sealed class Pipeline
             if (!referenceBuild)
             {
                 KotlinRuntimeTypeWitness.LowerOperations(source, refs);
-                KotlinCollectionClassifierLowering.Apply(source, refs);
+                KotlinCollectionClassifierLowering.Apply(source, refs,
+                    externalRuntime: !refs.OwnsStdlibRuntimeDeclaration(KotlinCollectionClassifierLowering.RuntimeOwner));
             }
             if (appBuild) StarProjectionLowering.Apply(source, refs);
             // Event reads become ordinary handle constructions and callbacks.
@@ -1172,7 +1177,7 @@ sealed class Pipeline
         var referencedValues = FBoundStarProjectionErasure.CarrierProjectionContext.ForReferencedValuesSource(
             carrierRealization, finalCarrierTypes, aliasTransitions);
         if (!referenceBuild)
-            CollectionBclSlotSynthesis.ApplyAll(captured, refs,
+            CollectionBclSlotSynthesis.ApplyAll(captured, refs, substituteStdlibBuild,
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
                 suspendTransitions.PublishMethods);
         foreach (var source in captured)
@@ -1188,10 +1193,10 @@ sealed class Pipeline
             var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,
                 substituteStdlibBuild ? localExistentialOwners : null);
             foreach (var name in KotlinMapStorageSynthesis.ApplyAll(captured, refs, substituteStdlibBuild,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol))
+                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var name in ReadOnlyCollectionStorageSynthesis.ApplyAll(captured, refs,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes))
+                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var adapter in ReverseEnumeratorBridgeSynthesis.ApplyAll(captured, refs,
                          suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, iterationSlots))
@@ -1440,9 +1445,11 @@ sealed class Pipeline
             isNativeReference: owner => refs.ResolveNetType(owner)
                 is { IsValueType: false },
             referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
+        var nativeViews = _options.StdlibMode == BuildStdlibMode.App
+            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, firstMethodSlot: 0);
         foreach (var root in physicalDocuments)
         {
-            if (_options.StdlibMode != BuildStdlibMode.App) BottomCollectionNativeViews.BindOwnedCalls(root);
+            if (nativeViews != null) BottomCollectionNativeViews.BindOwnedCalls(root, nativeViews.ReferenceLinks);
             FunctionSignatureIdentity.Complete(root);
         }
 
@@ -1504,12 +1511,14 @@ sealed class Pipeline
             pendingOutput.Add((lowered, outputName));
         }
 
+        ClosureSynthesis.LowerClosureConstructions(pendingOutput.Select(file => file.Root));
+
         // #220: both stdlib twins define the canonical wide-delegate family. This is a physical CLR declaration,
         // authored directly as CIR after all source-semantic passes have completed; it is not a Kotlin source type
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
-        var nextLocalMethodSlot = 0;
+        var nextLocalMethodSlot = nativeViews?.NextMethodSlot ?? 0;
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
@@ -1522,11 +1531,11 @@ sealed class Pipeline
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, nextLocalMethodSlot++);
-            if (fixedMemberTable != null) nativeViews = nativeViews with {
+            var nativeViewFile = nativeViews.File;
+            if (fixedMemberTable != null) nativeViewFile = nativeViewFile with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
-            physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViews));
+            physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViewFile));
         }
 
         // Model the round-trip attribute-class candidates once per assembly in a synthetic CIR
@@ -1552,7 +1561,7 @@ sealed class Pipeline
         // These declarations already own physical CIR. Include their names in
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
-        RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root), nextLocalMethodSlot);
+        RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs, nextLocalMethodSlot);
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);

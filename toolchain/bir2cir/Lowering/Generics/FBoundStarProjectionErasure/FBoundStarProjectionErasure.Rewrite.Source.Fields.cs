@@ -54,7 +54,7 @@ static partial class FBoundStarProjectionErasure
         if (field.Name.OrDefault() is not string name || field.OwnerType.OrDefault() is not TypeNode.Fqn { Args: { } } owner) return node;
         (Owner Owner, SourceSlot Slot)? canonical = null;
         if (state.Owners.TryGetValue(owner.Name, out var start) && start.Needed)
-            canonical = FindDeclaringSourceOwner(start, name, "get", 0, 0, Array.Empty<TypeNode>(), null, state.Demand, state.Declarations);
+            canonical = FindDeclaringSourceOwner(start, name, "get", 0, 0, Array.Empty<TypeNode>(), null, null, state.Demand, state.Declarations);
         var exact = canonical is { } local && local.Owner.Name == owner.Name
             && IsCanonicalSourceFieldGetter(local.Slot.Declaration, owner.Name, name);
         var generatedExact = generatedEquals && canonical is { } equality && equality.Owner.Name == owner.Name

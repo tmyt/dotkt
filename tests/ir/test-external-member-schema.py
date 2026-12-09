@@ -99,4 +99,12 @@ assert not operand_errors(static_field), "do not reject a possible explicit self
 assert operand_errors(dict(static_field, ownerType=dict(scoped_namesake, name="demo.Absent")))
 assert not operand_errors(dict(static_field, ownerType=namesake)), "an actual local field needs no MemberRef"
 
+local_call = {"k": "callStatic", "owner": namesake, "method": "invoke", "args": []}
+method_ref = dict(field_reference, kind="method", name="invoke", callingConvention="static", parameterTypes=[])
+assert not errors(dict(local_call, localMethodDefinitionSlot=0), "cir")
+assert not errors(dict(local_call, memberRef=method_ref), "cir")
+for malformed in (local_call, dict(local_call, localMethodDefinitionSlot=0, memberRef=method_ref)):
+    assert any("exactly one of localMethodDefinitionSlot or memberRef" in str(e)
+               for e in errors(malformed, "cir")), malformed
+
 print("external declaration schema: typed member payloads and class literal scopes enforce exact placement and shape")

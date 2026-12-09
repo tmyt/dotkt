@@ -60,6 +60,8 @@ static partial class ClrMemberResolution
             var bound = new BirNewBoundDelegate { OwnerType = text, Method = "StartsWith", Sig = new TypeNode[] { declarationText },
                 ArgTypes = new TypeNode[] { text }, Recv = OptionalField<IBirExpression>.Of(boundReceiver),
                 FuncType = new TypeNode.Fn(false, new TypeNode.Fqn("System.Boolean"), new TypeNode[] { text }) };
+            var localBound = (BirNewBoundDelegate)bound.DeepClone();
+            localBound.LocalMethodDefinition = new MethodDefinitionIdentity();
             var argument = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Consumer"), Method = "local",
                 DeclarationId = "local-method", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
             var registration = new BirCallInstance { OwnerType = tokenType, Method = "Register",
@@ -79,10 +81,11 @@ static partial class ClrMemberResolution
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) }),
                 Method = "get_Item", Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
-            var root = File(call, item, generic, direct, bound, registration, stale, selectedLocal, exact, unselected);
+            var root = File(call, item, generic, direct, bound, registration, stale, selectedLocal, exact, unselected, localBound);
             var methods = root.Methods.Value; var body = methods[0].Body.Value; var callArguments = call.Args.Value;
             var saved = new byte[] { 1, 2, 4 }; methods[0].InlineBir = saved;
             ResolveReferencedStaticCalls(root, refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Consumer.kt");
+            Require(!localBound.MemberRef.IsPresent, "reference binding overwrote a selected local delegate target");
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
             Require(call.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text }),
                 "source snapshot selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));

@@ -9,8 +9,13 @@ using DotKt.Toolchain;
 // interface materialization so all three consume the same selected identity.
 static class TypedCharSequenceIdentity
 {
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots)
+    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null)
     {
+        var sourceSlots = roots.SelectMany(root => root.Types.OrEmpty())
+            .Where(type => type.Name.OrDefault() == "kotlin.CharSequence")
+            .SelectMany(type => type.Methods.OrEmpty()).Where(method => method.DeclarationId.HasValue)
+            .ToDictionary(method => method.DeclarationId.Value, method => method.PropertyName.OrDefault()
+                ?? method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault(), StringComparer.Ordinal);
         TypeNode Changed(TypeNode type) => type != null && !TypeNodeDataEquality.Equal(type, RewriteType(type))
             ? BirGraphValue.CopyType(type) : null;
         void Walk(BirGraphValue node)
@@ -25,8 +30,16 @@ static class TypedCharSequenceIdentity
                         (NullableRepresentationViews.TypeFacts(node) ?? SourceTypeFacts.Empty).Merge(baseType, interfaces, null));
             }
             if (node is BirCallInstance call && call.OwnerType.OrDefault() is TypeNode.Fqn ownerType
-                && IsKotlinCharSequence(ownerType))
-                call.DeclarationId = default;
+                && IsKotlinCharSequence(ownerType)
+                && call.DeclarationId.OrDefault() is { } identity)
+            {
+                var slot = sourceSlots.GetValueOrDefault(identity)
+                    ?? references?.SelectedSourceMemberName(identity, "kotlin.CharSequence");
+                // Translate the selected Kotlin declaration to the role that
+                // the canonical interface publishes in both compiler images.
+                if (slot is "length" or "get" or "subSequence")
+                    call.DeclarationId = SharedSyntheticSynthesis.CharSequenceSlotId(slot);
+            }
             node.RewriteTypeFieldsInPlace(RewriteType);
             node.VisitChildren(Walk);
         }

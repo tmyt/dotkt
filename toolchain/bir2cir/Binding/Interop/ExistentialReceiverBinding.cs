@@ -26,23 +26,24 @@ static partial class ExistentialReceiverBinding
 
     internal sealed record Member(string Name, string SourceName, string AccessorKind,
         TypeNode[] Parameters, TypeNode Return, int GenericArity, string DeclarationId = null,
-        TypeNode[] SignatureParameters = null, string SourceDeclarationId = null)
+        TypeNode[] SignatureParameters = null, string SourceDeclarationId = null, MethodDefinitionIdentity LocalDefinition = null)
     {
         public int ParamCount => Parameters.Length;
     }
 
     sealed record SlotSelection(TypeNode.Fqn Owner, string Method, string Identity,
-        TypeNode[] Parameters, TypeNode[] Signature, TypeNode Result);
+        TypeNode[] Parameters, TypeNode[] Signature, TypeNode Result, MethodDefinitionIdentity LocalDefinition);
 
     static SlotSelection SelectSlot(Index index, ReferenceMetadataIndex refs, TypeNode.Fqn receiverType,
         TypeNode.Fqn authoredOwner, string sourceMethod, string accessorKind, int pc, int ga,
-        TypeNode[] authoredSignature, string selectedId)
+        TypeNode[] authoredSignature, string selectedId, MethodDefinitionIdentity selectedDefinition = null)
     {
         string physicalMethod = null;
         string physicalDeclarationId = null;
         TypeNode[] physicalParameters = null;
         TypeNode[] physicalSignature = null;
         TypeNode physicalResult = null;
+        MethodDefinitionIdentity localDefinition = null;
 
         var physicalOwner = receiverType;
 
@@ -58,13 +59,14 @@ static partial class ExistentialReceiverBinding
                     if (!visited.Add(owner)) continue;
                     if (owner.DeclarationAssembly == null && index.Members.TryGetValue(owner.Name, out var members))
                         candidates.AddRange(members
-                            .Where(m => m.ParamCount == pc && m.GenericArity == ga
+                            .Where(m => selectedDefinition != null ? m.LocalDefinition == selectedDefinition
+                                : m.ParamCount == pc && m.GenericArity == ga
                                 && (selectedId != null || m.SourceName == sourceMethod) && m.AccessorKind == accessorKind
                                 && (selectedId == null || m.DeclarationId == selectedId
                                     || m.SourceDeclarationId == selectedId)
                                 && (selectedId != null || SignatureMatches(m.Parameters, authoredSignature)))
                             .Select(member => (owner, member)));
-                    else if (TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
+                    else if (selectedDefinition == null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
                         candidates.Add((referencedOwner, referencedSlot));
                     if (owner.DeclarationAssembly == null && index.Bases.TryGetValue(owner.Name, out var parents)) next.AddRange(parents);
                     else if (refs.TryReferenceTypeShape(owner, out _, out _, out var baseType, out var interfaces))
@@ -90,6 +92,7 @@ static partial class ExistentialReceiverBinding
                 physicalParameters = candidates[0].Slot.Parameters;
                 physicalSignature = candidates[0].Slot.SignatureParameters ?? physicalParameters;
                 physicalResult = candidates[0].Slot.Return;
+                localDefinition = candidates[0].Slot.LocalDefinition;
             }
         }
         bool TryReferenceSlot(TypeNode.Fqn referencedReceiver, out TypeNode.Fqn declaringOwner, out Member slot)
@@ -132,7 +135,7 @@ static partial class ExistentialReceiverBinding
         }
 
         return physicalMethod == null ? null : new(physicalOwner, physicalMethod, physicalDeclarationId,
-            physicalParameters, physicalSignature, physicalResult);
+            physicalParameters, physicalSignature, physicalResult, localDefinition);
     }
 
     static bool SignatureMatches(IReadOnlyList<TypeNode> declaration, IReadOnlyList<TypeNode> call)
@@ -145,7 +148,8 @@ static partial class ExistentialReceiverBinding
     }
 
     static bool SamePhysicalSlot(Member left, Member right) =>
-        left.Name == right.Name
+        left.LocalDefinition != null || right.LocalDefinition != null ? left.LocalDefinition == right.LocalDefinition
+        : left.Name == right.Name
         && left.GenericArity == right.GenericArity
         && Equals(left.Return, right.Return)
         && left.Parameters.SequenceEqual(right.Parameters)

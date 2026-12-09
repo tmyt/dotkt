@@ -42,31 +42,24 @@ static class TypedGenericArrayStorageLowering
         RuntimeCall(refs, "System.Array", method, receiver, result, parameters, arguments);
 
     internal const string RuntimeOwner = "DotKt.Runtime.CompilerServices.ProjectedArrayStorageKt";
-    internal static BirCallStatic Runtime(string method, TypeNode result, TypeNode[] signature, bool external, params IBirExpression[] operands)
-    {
-        var owner = Type(RuntimeOwner);
-        var call = new BirCallStatic { Owner = owner, Method = method, Sig = signature, Ret = result, Args = operands };
-        if (external) call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method",
-            DeclaringType = owner, Name = method, GenericArity = 0, CallingConvention = "static",
-            ParameterTypes = signature, ReturnType = result };
-        return call;
-    }
+    internal static BirCallStatic Runtime(string method, TypeNode result, TypeNode[] signature, params IBirExpression[] operands)
+        => LocalRuntimeStaticCalls.Call(RuntimeOwner, method, result, signature, null, operands);
 
-    internal static BirCast Read(IBirExpression receiver, IBirExpression index, TypeNode result, bool external) => new() {
+    internal static BirCast Read(IBirExpression receiver, IBirExpression index, TypeNode result) => new() {
         Type = result, Sty = result, E = Runtime("readProjectedArray", Type("System.Object"),
-            [Type("System.Array"), Type("System.Int32")], external, receiver, index),
+            [Type("System.Array"), Type("System.Int32")], receiver, index),
     };
 
-    internal static BirCallStatic Store(BirArraySet store, bool external) =>
+    internal static BirCallStatic Store(BirArraySet store) =>
         Runtime("writeProjectedArray", Type("void"), [Type("System.Array"), Type("System.Int32"), Type("System.Object")],
-            external, store.Array.Value, store.Index.Value, new BirCast { Type = Type("System.Object"), E = store.Value });
+            store.Array.Value, store.Index.Value, new BirCast { Type = Type("System.Object"), E = store.Value });
 
     // A vector whose *actual* component is an ordinary non-generic class
     // stores its values directly. A covariantly viewed Derived<T>[] may
     // need logical storage, even when the static Base is locally declared.
     // Evaluate all Kotlin operands before inspecting the runtime vector.
     internal static BirValueBlock PlainClassAccess(IBirExpression receiver, IBirExpression offset,
-        IBirExpression value, TypeNode component, BirTemporaryNames names, bool external)
+        IBirExpression value, TypeNode component, BirTemporaryNames names)
     {
         var vector = new TypeNode.Array(component);
         var array = Var(names.Next("$plainArray$"), Type("System.Array"), receiver);
@@ -78,7 +71,7 @@ static class TypedGenericArrayStorageLowering
         if (value == null)
         {
             direct = new BirArrayGet { Array = ExactVector(), Index = ReadVar(position), Elem = component };
-            projected = Read(ReadVar(array), ReadVar(position), component, external);
+            projected = Read(ReadVar(array), ReadVar(position), component);
         }
         else
         {
@@ -88,7 +81,7 @@ static class TypedGenericArrayStorageLowering
                 Value = new BirCast { Type = component, E = ReadVar(item) } };
             projected = Runtime("writeProjectedArray", Type("void"),
                 [Type("System.Array"), Type("System.Int32"), Type("System.Object")],
-                external, ReadVar(array), ReadVar(position), ReadVar(item));
+                ReadVar(array), ReadVar(position), ReadVar(item));
         }
         var result = value == null ? component : Type("void");
         return new BirValueBlock { Type = result, Stmts = statements.ToArray(), Result = new BirConditional {
@@ -98,7 +91,7 @@ static class TypedGenericArrayStorageLowering
     }
 
     internal static BirGraphValue LowerOperation(BirGraphValue node, ReferenceMetadataIndex refs,
-        BirTemporaryNames names, TypeNode receiverType = null, bool external = false)
+        BirTemporaryNames names, TypeNode receiverType = null)
     {
         if (node is BirArrayGet { SourceClrBoundary: true }) return node;
         var receiver = node switch {
@@ -120,10 +113,10 @@ static class TypedGenericArrayStorageLowering
         if (receiverType is TypeNode.Nullable nullable) receiverType = nullable.Of;
         if (receiverType is not TypeNode.Fqn { Name: "System.Array" }) return node;
         return node switch {
-            BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value, external),
-            BirArraySet value => Store(value, external),
+            BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value),
+            BirArraySet value => Store(value),
             BirArrayLength => (BirGraphValue)Call(refs, "get_Length", receiver, "System.Int32", Array.Empty<string>()),
-            BirForArray value => Loop(value, receiver, refs, names, (a, i) => Read(a, i, value.Elem.Value, external)),
+            BirForArray value => Loop(value, receiver, refs, names, (a, i) => Read(a, i, value.Elem.Value)),
             _ => node,
         };
     }

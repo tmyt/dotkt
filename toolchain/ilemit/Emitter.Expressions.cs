@@ -140,18 +140,18 @@ sealed partial class Emitter
             }
             case CirCallInstance e:
             {
-                var cisig = CallSignature(e.CalleeParams, e.Sig);
                 MethodInfo m0; Type rt;
-                // An external owner names the member (#370); only a method this compilation emits is still found
-                // by signature here, which is the local axis (#395). A resolution failure is now a HARD error: the
-                // former `catch (NotSupportedException) … EmitDynamicCall` fallback (#400) turned an unresolvable
-                // member into a runtime name lookup, which is not a call identity at all.
-                if (e.MemberRef.IsPresent)
+                if (e.LocalMethodDefinitionSlot.IsPresent)
                 {
-                    m0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method");
+                    m0 = LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.OwnerType,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "callInstance");
+                    rt = ReturnTypeOf(m0);
+                }
+                else
+                {
+                    m0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected callInstance method");
                     rt = m0.ReturnType;
                 }
-                else m0 = LinkLocalMethod(e.OwnerType, e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 var m = ApplyTypeArgs(m0, MethodTypeArguments(e.TypeArgs), out var mrt, out var mps);
                 // #108 GUARD (defensive, contract-violation only — never fires on valid CIR). This path pushes the
                 // receiver as a plain value/reference (EmitExpr(recv)) then emits call/callvirt on `m` DIRECTLY. Per
@@ -184,17 +184,20 @@ sealed partial class Emitter
                 // a referenced interface uses its reflected constructed MethodInfo. This does not re-select an
                 // owner or overload; bir2cir has already made both decisions.
                 var ifaceNode = e.Iface;
-                var ccSig = CallSignature(e.CalleeParams, e.Sig);
                 var ccArity = MethodTypeArguments(e.TypeArgs).Length;
                 Type declaredReturn;
                 MethodInfo mi0;
-                if (e.MemberRef.IsPresent)
+                if (e.LocalMethodDefinitionSlot.IsPresent)
                 {
-                    mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "an external constrained-call interface slot");
+                    mi0 = LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, ifaceNode, ccArity,
+                        isStatic: false, "constrainedCall");
                     declaredReturn = ReturnTypeOf(mi0);
                 }
-                else mi0 = LinkLocalMethod(ifaceNode, e.Method,
-                    out declaredReturn, ccSig, ccArity, e.CalleeRet.OrDefault());
+                else
+                {
+                    mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected constrainedCall method");
+                    declaredReturn = ReturnTypeOf(mi0);
+                }
                 // The receiver being a type variable changes the DISPATCH, not the member: a generic member still
                 // needs its `typeArgs` instantiation, exactly as the callInstance arm applies it. Without this a
                 // `fun <R> pick(a: R, b: R): R` called on a `!!T` receiver emitted a callvirt on the generic
@@ -216,25 +219,16 @@ sealed partial class Emitter
             }
             case CirCallStatic e:
             {
-                var name = e.Method;
-                var csig = CallSignature(e.CalleeParams, e.Sig);
-                // owner present -> a static method on that complete physical owner; else a file-class sibling.
-                // #199/#204 — `owner:null` remains the substitution/recognition axis, while mandatory `calleeOwner`
-                // is the exact dispatch axis. Never global-search by method name: a missing/scoped miss is malformed
-                // CIR and must fail loud instead of silently binding another file class's same-simple-name function.
-                // A call into a previously-compiled DotKt assembly is an external member like any other, and the
-                // reference is consulted FIRST: running the search anyway would let a missing or ambiguous
-                // candidate set abort before the answer that was already resolved could be read. A member of THIS
-                // compilation carries no reference, and the search below still answers for it.
-                var arity = MethodTypeArguments(e.TypeArgs).Length;
-                var resolved = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
-                    : e.Owner.HasValue ? LinkLocalMethod(e.Owner.Value, name, out _, csig, arity, e.CalleeRet.OrDefault())
-                    : FindCalleeOwnedStatic(e.CalleeOwner.OrDefault(), "callStatic", name, csig, arity, e.CalleeRet.OrDefault());
-                var mb = ApplyTypeArgs(resolved, MethodTypeArguments(e.TypeArgs), out var srt, out var sps);
+                var typeArgs = MethodTypeArguments(e.TypeArgs);
+                var resolved = e.LocalMethodDefinitionSlot.IsPresent
+                    ? LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef,
+                        e.Owner.OrDefault() ?? e.CalleeOwner.OrDefault(), typeArgs.Length, isStatic: true, "callStatic")
+                    : RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected callStatic method");
+                var mb = ApplyTypeArgs(resolved, typeArgs, out var srt, out var sps);
                 if (e.TypeArgs.IsPresent) EmitArgsTyped(e.Args, sps, mb);
                 else EmitCallArgs(e.Args, mb);
                 EmitMethod(_il, OpCodes.Call, mb);
-                return CoerceReturn(e.Ret, srt);
+                return CoerceReturn(e.Ret, mb == resolved ? ReturnTypeOf(resolved) : srt);
             }
             case CirStaticField e:
             {
@@ -577,12 +571,10 @@ sealed partial class Emitter
             {
                 // Non-capturing lambda: bind the lifted static method into a Func/Action delegate.
                 var ft = MapType(e.FuncType);
-                // #199/#203/#204: calleeOwner selects the exact file class and sig selects its overload. Locally
-                // lifted __lambda/__ctorref/__mref targets carry their synthesizing file class too; no global fallback.
-                var dname = e.Method;
-                var dsig = CallSignature(e.CalleeParams, e.Sig);
-                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
-                    : FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", dname, dsig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                var mb = e.MemberRef.HasValue && !e.LocalMethodDefinitionSlot.IsPresent
+                    ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
+                    : LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.CalleeOwner,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: true, "newDelegate");
                 // A GENERIC lifted lambda (e.g. the comparator inside a generic `sort<T>`) MUST be instantiated with its
                 // typeArgs before Ldftn -- loading the open generic-method-DEFINITION's ftn throws "the method itself or
                 // the containing type is not fully instantiated" at runtime.
@@ -602,9 +594,10 @@ sealed partial class Emitter
                 var boundName = e.Method;
                 if (e.CalleeOwner is not TypeNode.Fqn callee || callee != e.OwnerType)
                     throw new NotSupportedException($"newBoundDelegate target '{SlotName(e.OwnerType)}.{boundName}' is missing or mismatches required calleeOwner");
-                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
-                    : LinkLocalMethod(callee, boundName, out _, CallSignature(e.CalleeParams, e.Sig),
-                        MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                var mb = e.MemberRef.HasValue && !e.LocalMethodDefinitionSlot.IsPresent
+                    ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
+                    : LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, callee,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "newBoundDelegate");
                 MethodInfo boundTarget = e.TypeArgs.IsPresent
                     && e.TypeArgs.Value.Length > 0 && mb.IsGenericMethodDefinition
                         ? ConstructedMethod(mb, e.TypeArgs.Value.Select(MapType).ToArray())
@@ -668,19 +661,6 @@ sealed partial class Emitter
                 // definition, which the constructed type has no token for.
                 EmitDelegateInvoke(_il, ft, RequiredRef<MethodInfo>(e.InvokeRef, "a function-type call"));
                 return FuncRetType(ftNode);
-            }
-            case CirClosure e:
-            {
-                // Capturing lambda: `new Closure(captures)` then bind its `invoke` instance method as a delegate.
-                // ResolveClosure instantiates the closure generic when it captures an enclosing type param (a generic
-                // closure left open -> a TypeLoadException at the newobj); shared with the delegate-arg binding path.
-                var (ctor, invoke) = ResolveClosure(e);
-                foreach (var c in e.Captures) EmitExpr(c);
-                EmitConstructor(_il, OpCodes.Newobj, ctor);  // closure instance is the delegate target
-                EmitMethod(_il, OpCodes.Ldftn, invoke);
-                var ft = MapType(e.FuncType);
-                EmitDelegateCtor(_il, e.DelegateCtorRef);
-                return ft;
             }
             case CirSam e:
             {

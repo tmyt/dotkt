@@ -4,6 +4,12 @@ using DotKt.Cir;
 
 static partial class KotlinHashStorageLowering
 {
+    const string ComparerAlias = "DotKt.Runtime.CompilerServices.NativeHashComparer";
+    static readonly TypeNode ComparerParameter = new TypeNode.Tv("method", 0);
+    static readonly TypeNode.Fn ReferenceComparerSlot = new(false, new TypeNode.Fqn(ComparerAlias, [ComparerParameter]), []);
+    static readonly TypeNode.Fn RuntimeComparerSlot = new(false,
+        new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer`1", [ComparerParameter]), []);
+
     internal static void RequestComparer(BirNewClr construction) => construction.KotlinHashStorageSignature = true;
 
     // Close generated native signatures at their final value-representation
@@ -20,12 +26,10 @@ static partial class KotlinHashStorageLowering
             {
                 construction.KotlinHashStorageSignature = default;
                 var key = ((TypeNode.Fqn)construction.Type.Value).Args[0];
-                var comparer = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.NativeHashComparer", new[] { BirGraphValue.CopyType(key) });
-                var call = new BirCallStatic {
-                    Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinHashComparerKt"),
-                    Method = "kotlinHashComparer", TypeArgs = new[] { BirGraphValue.CopyType(key) }, Sig = Array.Empty<TypeNode>(),
-                    Ret = BirGraphValue.CopyType(comparer), Args = Array.Empty<IBirExpression>(),
-                };
+                var comparer = new TypeNode.Fqn(ComparerAlias, [BirGraphValue.CopyType(key)]);
+                var call = LocalRuntimeStaticCalls.KotlinGenericCall("DotKt.Runtime.CompilerServices.KotlinHashComparerKt",
+                    "kotlinHashComparer", ReferenceComparerSlot, RuntimeComparerSlot, [BirGraphValue.CopyType(key)],
+                    BirGraphValue.CopyType(comparer));
                 construction.ArgTypes = construction.ArgTypes.Value.Append(comparer).ToArray();
                 construction.Args = construction.Args.Value.Append<IBirExpression>(call).ToArray();
             }
