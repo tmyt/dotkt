@@ -177,7 +177,7 @@ static partial class UnsafeAccessorLowering
             // The key already selects the open MethodDef. Read its constraints
             // without resolving the overload again from applied argument types.
             var open = ClrMemberResolution.ResolveOwnerType(resolvedOwner, refs: context.References);
-            var selected = ClrDeclarationMatching.MethodForNativeKey(context.References, open, edge.Method, arity, true, nativeKey);
+            var selected = ClrDeclarationMatching.MethodForNativeKey(context.References, open, arity, true, nativeKey);
             parametersOfTarget = ClrMemberResolution.NativeResolvedMethodTypeParameters(selected, arity).OrDefault();
         }
         var frame = CopySourceParameters(parametersOfTarget, ownerArgs: ownerArgs);

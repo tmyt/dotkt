@@ -113,7 +113,7 @@ static partial class UnsafeAccessorLowering
         {
             var refs = context.References;
             var open = ClrMemberResolution.ResolveOwnerType(owner, refs);
-            var method = ClrDeclarationMatching.MethodForNativeKey(refs, open, targetName, arity, !edge.Static, nativeKey);
+            var method = ClrDeclarationMatching.MethodForNativeKey(refs, open, arity, !edge.Static, nativeKey);
             var physical = ClrMemberResolution.MemberRefOf(null, refs, method, "method", open, owner.Args);
             keyedReference = native = BirMemberReference.FromPhysical(physical);
             owner = ClrMemberResolution.ExactDeclaringOwner(physical);

@@ -224,7 +224,7 @@ cache invalidation. Grouping fields does not permit later writers.
 | Declaration frames / constraints | `ownerArity`, `ownerTypeParams`, `ownerTypeParamDeclarations`, `ownerNullableFrames`, `kotlinConstructorOwnerFrames`, `publicParameterlessConstructibleOwners`, `publicParameterlessConstructiblePhysicalOwners`, `ownerCtorParams`, `ownerTypeParamConstraints`, `ownerTypeParamBounds`, `innerCapturedCount`, `innerSemanticOwner` |
 | Member / constructor / hierarchy identity | `membersByOwner`, `membersByPhysicalOwner`, `methodImplsByBody`, `declarationById`, `declarationFamilyCounts`, `ctorsByOwner`, `aliasConstructorAdaptersByOwner`, `referenceTypeShapes`, `referenceTypeShapesByPhysicalOwner`, `exactPhysicalTypeByDottedName`, `physicalTypeBySemanticName` |
 | Compiler binding facts | `helperTypes`, `restrictsSuspension`, `inlineBacking`, `collectionFactories`; top-level intrinsic and byref bindings belong to the selected declaration |
-| Default / inline payload authority | Index `executablePayloads` delegates to `ReferenceExecutablePayloads` for defaults and selected inline declarations. Construction is the only writer; every query returns an independent graph |
+| Default / inline payload authority | Index `executablePayloads` delegates to `ReferenceExecutablePayloads` for declaration-identified default and inline bodies. Other defaults are read from the selected MethodDef. Construction is the only catalog writer; every query returns an independent graph |
 
 Payload lookup returns source ingredients for the owning splice/admission
 contract, not permission to mutate the stored shared payload. `TypeNode` arrays
@@ -288,23 +288,17 @@ complete the other resolver, metadata-fact and carrier ownership work in #1555.
 
 ### Implemented: imported executable-payload authority
 
-`ReferenceExecutablePayloads` receives only five decoded payload/conflict inputs,
-not the reference index, reflection contexts, other metadata facts, or live
-source/physical declarations. Scan writes finish before these query indexes are
-constructed. Signature/arity/identity/candidate views borrow the same read-only
-decoded templates, preserving the original aggregation behavior without an
-additional capture copy. The catalog has no scan update capability. Its facts live
-with the compilation's reference index; there is no reflection resource to close
-or changing local-membership input to invalidate.
+`ReferenceExecutablePayloads` receives only the decoded maps keyed by declaration
+identity, not a reflection context or live declarations. Scan writes finish before
+the catalog is constructed. The catalog borrows decoded templates for the lifetime
+of the compilation's reference index.
 
 Queries return independent maps/graphs for the existing splice/admission owners.
 Materializing one lookup result cannot change the templates. Mutation of a
 completed scan is not a supported operation to add defensive guarantees for.
-Default signature/relaxed/arity ordering, constructor separation, and stdlib
-ownerless defaults retain their existing policies. Inline payloads use selected
-declaration identities. Scan conflict recording and query comparison share
-`ExecutableBirCodec`'s pure equality helper; this catalog does not interpret expressions,
-select overloads from bodies, or reconstruct declaration identities.
+Both lookup routes use the selected declaration identity. Conflict recording uses
+`ExecutableBirCodec` equality; the catalog does not interpret expressions, select
+overloads, or reconstruct identities.
 
 The local `TypedInlineBirIndex` source snapshots and exact reflected optional
 default readers remain distinct authorities. Source graph construction, mutation

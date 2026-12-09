@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Text;
 using System.Text.Json;
 
 namespace DotKt.Toolchain;
@@ -24,8 +25,22 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     public static string MethodKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         MethodKey(reader, handle, NominalLeaf(reader, reader.GetMethodDefinition(handle).GetDeclaringType()));
 
-    public static string MethodKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name) owner) =>
-        DeclarationKey(reader, handle, owner);
+    public static string MethodKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name) owner)
+    {
+        var name = reader.GetString(handle.Kind switch
+        {
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle).Name,
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)handle).Name,
+            _ => throw new ArgumentException("Expected a method reference or definition.", nameof(handle)),
+        });
+        // Signature equality alone does not identify a method: distinct members
+        // of the same TypeDef can have the same signature. Escape delimiters in
+        // the physical name without depending on its projected Kotlin spelling.
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) + ":" + DeclarationKey(reader, handle, owner);
+    }
+
+    internal static string MethodKeyName(string key) =>
+        Encoding.UTF8.GetString(Convert.FromBase64String(key[..key.IndexOf(':')]));
 
     static string DeclarationKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name)? owner)
     {
