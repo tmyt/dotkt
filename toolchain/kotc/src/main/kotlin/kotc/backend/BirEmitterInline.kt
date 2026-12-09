@@ -131,6 +131,10 @@ internal fun BirEmitter.bodyStatements(body: org.jetbrains.kotlin.ir.IrElement?)
 /** Emit the selected local inline invocation; bir2cir retrieves its body by declaration ID. */
 internal fun BirEmitter.inlineSpliceCallSameModule(call: IrCall): BirCallInline = emitOwnerfulInlineNode(call)
 
+private fun BirEmitter.selectedInlineDeclarationId(call: IrCall, declaration: IrSimpleFunction): String =
+	declarationIdForPhysicalAllocation(call.symbol.owner) ?: declarationIdForPhysicalAllocation(declaration)
+		?: error("Selected inline declaration '${declaration.name}' has no declaration identity")
+
 /** Render one `callInline` argument slot — GRANULARITY trigger (d) of §2.7, shared by the three inline emitters.
  *
  *  A SPLICED LAMBDA is not a value and is never bound. A literal lambda in a non-`noinline` function-typed slot rides
@@ -227,7 +231,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), owner, pc, ga,
-		typeArgs, recvs, arguments, retType,
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
 		semanticOwner = activeSemanticOwner ?: fileClass, companionReceiver = companionReceiver)
 }
 
@@ -360,7 +364,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCa
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), TypeNode.Fqn(fileClass), pc, ga,
-		typeArgs, recvs, arguments, retType,
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
 		semanticOwner = activeSemanticOwner ?: this.fileClass, companionReceiver = companionReceiver)
 }
 
@@ -505,7 +509,8 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, extRecv: IrExpre
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callee.fqNameWhenAvailable?.asString() ?: name), null, pc, ga,
-		typeArgs, recvs, arguments, retType, semanticOwner = activeSemanticOwner ?: fileClass)
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
+		semanticOwner = activeSemanticOwner ?: fileClass)
 }
 
 /** True iff [body] contains an IrReturn TARGETING [target] anywhere other than as the body's LAST top-level

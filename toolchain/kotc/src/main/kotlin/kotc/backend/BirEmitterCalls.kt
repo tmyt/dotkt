@@ -831,6 +831,7 @@ private fun BirEmitter.projectedMemberExtensionPropertyAccess(call: IrCall):
 internal fun BirEmitter.call(call: IrCall): BirExpression {
 	localDelegates[call.symbol.owner]?.let { return localDelegateAccess(call, it) }
 	var rendered = callWithoutDeclarationIdentity(call)
+	if (rendered is BirCallInline) return rendered
 	// A dedicated semantic lowering may consume a frontend declaration while retaining the source spelling.
 	// Do not attach that declaration's identity to the replacement operation.
 	when (val node = rendered) {
@@ -933,7 +934,6 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		return rendered
 	}
 	val id = selectedId ?: declarationIdForPhysicalAllocation(physicalIdentityTarget) ?: return rendered
-	if (rendered is BirCallInline) return rendered.copy(declarationId = id)
 	val semanticMethod = physicalIdentityTarget.correspondingPropertySymbol?.owner?.name?.asString()
 		?: physicalIdentityTarget.name.asString()
 	// Dedicated semantic lowerings may return a different call altogether (`Lazy.getValue` -> `Lazy.value`). The
