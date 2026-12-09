@@ -186,7 +186,6 @@ static partial class KotlinOverrideSlotBridge
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                     slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
                 descriptor.SelectedReferenceMethod = selectedReference;
-                if (slot.ReferenceMember != null && slot.ReferenceMember != slot.DescriptorMember) descriptor.ReferenceMember = slot.ReferenceMember;
                 descriptor = AddSourceImpl(bridge, descriptor, slot.IsInterface);
                 if (!slot.IsInterface && implementation.Source is { } source
                     && source.PendingOverrideOwner.OrDefault() is { } pending

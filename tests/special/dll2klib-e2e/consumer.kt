@@ -54,8 +54,13 @@ import Probe.ReferenceConstraintBox
 import Probe.StructConstraintBox
 import Probe.PointerProbe
 import Probe.PointerBase
+import Probe.ConstrainedEventBase
+import Probe.CovariantReturnBase
+import Probe.InheritingReturnBase
 import kotlin.clr.byref
+import kotlin.clr.ClrEvent
 import kotlin.clr.ClrPointer
+import kotlin.clr.clrEvent
 
 class LocalDefaultConstraintValue {
     val value: Int = 16
@@ -181,6 +186,7 @@ fun consume(): Int {
 }
 
 fun main() {
+    checkSelectedBaseSlots()
     checkStructuralEnumeration()
     checkSuspendingEnumeration()
     checkProgressionIdentity()
@@ -191,6 +197,32 @@ fun main() {
     val generic: IIndependentFace<Int> = both
     check(legacy.ReadLegacy() + generic.ReadValue() == 42)
     println(consume())
+}
+
+private class StreamChunk<T> : System.IO.MemoryStream()
+
+private class ProjectedEventOverride : ConstrainedEventBase<StreamChunk<*>>() {
+    override val Changed: ClrEvent<System.Action> by clrEvent()
+    fun raiseChange() { Changed() }
+}
+
+private class InheritedCovariantOverride : InheritingReturnBase() {
+    override fun Make(): String = "override"
+}
+
+private fun checkSelectedBaseSlots() {
+    val implementation = ProjectedEventOverride()
+    val eventBase: ConstrainedEventBase<StreamChunk<*>> = implementation
+    var count = 0
+    val subscription = eventBase.Changed.subscribe { count++ }
+    implementation.raiseChange()
+    check(count == 1)
+    subscription.close()
+    implementation.raiseChange()
+    check(count == 1)
+
+    val methodBase: CovariantReturnBase = InheritedCovariantOverride()
+    check(methodBase.Make() == "override")
 }
 
 private class KotlinIteratorOverride : SharedIteratorSlot() {

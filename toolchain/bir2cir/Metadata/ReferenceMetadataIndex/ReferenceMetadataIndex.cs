@@ -4841,7 +4841,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         TypeNode[] ownerTypeArguments, string selectedShape,
         out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
         out string physicalMember, out BirTypeParameter[] declarationTypeParams, out bool returnsValue,
-        out TypeNode[] signatureParameters,
+        out TypeNode[] signatureParameters, out MemberBinding selectedMethod,
         bool semanticConstraints = false, string selectedPhysicalMember = null, string selectedDeclarationId = null)
     {
         declaredRet = null;
@@ -4851,6 +4851,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declarationTypeParams = null;
         returnsValue = false;
         signatureParameters = null;
+        selectedMethod = null;
         if (owner == null) return false;
         SlotFact ret;
         SlotFact[] parameters;
@@ -4889,6 +4890,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         returnsValue = declaration.ReturnsValue;
         declarationTypeParams = CloneReferencedTypeParameters(declaration.TypeParams);
         signatureParameters = declaration.SignatureParameters;
+        selectedMethod = declaration.Declaration;
         return declaredRet != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
 
@@ -5023,10 +5025,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (found != SlotLookup.Declared) continue;
             var mret = MapThroughSupertype(sret, super.Args);
             var mps = sps.Select(p => MapThroughSupertype(p, super.Args)).ToArray();
-            var mmethod = smethod == null ? null : new MethodSlotIdentity(smethod.PhysicalMember,
-                KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(smethod.TypeParams, super.Args),
-                smethod.ReturnsValue,
-                smethod.SignatureParameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, super.Args)).ToArray());
+            var mmethod = smethod == null ? null : smethod with {
+                TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(smethod.TypeParams, super.Args),
+                SignatureParameters = smethod.SignatureParameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, super.Args)).ToArray(),
+            };
             if (answers++ == 0)
             {
                 foundRet = mret;
@@ -5036,6 +5038,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             }
             if (!SameSlots(foundRet, foundParams, mret, mps)
                 || !SameMethodIdentity(foundMethod, mmethod)) return SlotLookup.Refused;
+            // Equal slot shapes can describe several distinct inherited rows.
+            // They agree on representation, not on the declaration to link.
+            if (foundMethod?.Declaration is { } first
+                && (mmethod?.Declaration is not { } other || !SameDeclarationBinding(first, other)))
+                foundMethod = foundMethod with { Declaration = null };
         }
         if (answers == 0) return SlotLookup.NotDeclared;
         declaredRet = foundRet;
@@ -5058,7 +5065,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams),
             member.ReturnTypeNode != null
                 && member.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
-            member.SignatureParameters);
+            member.SignatureParameters, member);
 
     static IEnumerable<TypeNode.Fqn> Supertypes(ReferenceTypeShape shape)
     {
@@ -6523,7 +6530,7 @@ readonly record struct SlotFact(TypeNode Node, bool Refused);
 // Exact MethodDef selected together with a nullable-generic slot. TypeParams are kept in the current referenced
 // owner's declaration frame and are mapped through each supertype edge in lockstep with the slot types.
 sealed record MethodSlotIdentity(string PhysicalMember, BirTypeParameter[] TypeParams, bool ReturnsValue,
-    TypeNode[] SignatureParameters);
+    TypeNode[] SignatureParameters, MemberBinding Declaration);
 
 sealed record DeclaringReference(string AssemblyName, string MetadataName, Guid ModuleVersionId)
 {

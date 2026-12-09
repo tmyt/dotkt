@@ -68,6 +68,13 @@ verify_scoped_constructors() (
     fi
     rg -F "Physical declaration identity '$namesake_ctor' selects 0 runtime declarations" "$out/mismatched-attribute.log" >/dev/null \
         || die "mismatched annotation did not reach the selected-constructor boundary"
+    jq -e '.types[] | select(.name == "EventImplementation")
+        | [.methods[].clrBaseImpls[]?.memberRef]
+        | (map(.name) | sort) == ["add_Changed", "raise_Changed", "remove_Changed"]
+          and all(.[]; .assembly == "ScopedConstructorProducer"
+            and .declaringType.name == "scoped.constructor.EventBase`2"
+            and (.declaringType.args | map(.name)) == ["System.Int32", "System.String"])' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "event overrides lost the selected CLR declaration or its inherited frame"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
         --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/consumer-cir/"*.cir.json

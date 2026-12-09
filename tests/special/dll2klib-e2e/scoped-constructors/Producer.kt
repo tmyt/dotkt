@@ -1,6 +1,8 @@
 package scoped.constructor
 
 import System.IO.MemoryStream
+import kotlin.clr.ClrEvent
+import kotlin.clr.clrEvent
 import scoped.contract.ImportedTag
 
 open class Base : MemoryStream()
@@ -38,3 +40,10 @@ interface CovariantSuspendContract {
     suspend fun compute(extra: Iterable<Int>): SuspendResult
     suspend fun compute(extra: Sequence<Int>): SuspendResult
 }
+
+open class EventBase<A, B> {
+    open val Changed: ClrEvent<System.Action1<B>> by clrEvent()
+    fun fireFromBase(value: B) { Changed(value) }
+}
+
+open class EventMiddle<T> : EventBase<Int, T>()
