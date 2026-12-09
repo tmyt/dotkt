@@ -494,6 +494,7 @@ sealed class Pipeline
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);
+        var localIntrinsics = MemberCallSubstitution.CollectLocalTopLevelIntrinsics(captured);
         // Keep the physical placement order explicit. Each pass owns its
         // decisions; late consumers receive the resulting scalar associations.
         GenericStaticOwnerBinding.Materialize(captured);
@@ -700,7 +701,7 @@ sealed class Pipeline
             // Capture it before retiring bound stubs; later event binding uses
             // this same authority even when that accessor no longer emits.
             localEventDeclarations.CaptureSource(source);
-            if (!referenceBuild) MemberStrip.Apply(source, refs, RetireDeclaration);
+            if (!referenceBuild) MemberStrip.Apply(source, refs, localIntrinsics, RetireDeclaration);
             // Inherited interface implementations supply an existing slot, not
             // a second abstract declaration. Preserve their selected source row
             // before retiring the exact fake override occurrence.
@@ -764,7 +765,7 @@ sealed class Pipeline
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds);
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
             charSeqReturnViews[index] = charSeqReturns;
         }
 
@@ -924,7 +925,7 @@ sealed class Pipeline
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, callSignatures.ProjectColdCall);
+            suspendTransitions, callSignatures.ProjectColdCall, SelectedStdlibDeclaration);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.

@@ -2,6 +2,7 @@
 // Owning named and lambda execution is implemented by SourceFunGen and its
 // compilation-scoped SuspendModuleContext; no DOM body engine lives here.
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 static partial class SuspendColdLowering
 {
@@ -55,11 +56,16 @@ static partial class SuspendColdLowering
         TypeNode.Oblivious oblivious => IsSuspendFunctionType(oblivious.Of),
         _ => false,
     };
-    internal static bool IsCoroutineContextRead(string kind, string preservedName, string preservedKind,
-        string method, string propertyKind, int? argumentCount) => kind == "callStatic"
-        && (preservedName == "coroutineContext" && preservedKind == "get"
-            || method == "coroutineContext" && propertyKind == "get")
-        && (argumentCount == null || argumentCount == 0);
+    internal static bool IsCoroutineContextRead(BirCallStatic call,
+        Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration) =>
+        IsSelectedCoroutineGetter(call, selectedStdlibDeclaration, "kotlin.coroutines.ContinuationKt", "coroutineContext");
+
+    static bool IsSelectedCoroutineGetter(BirCallStatic call,
+        Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration, string owner, string property) =>
+        (call.Args.OrDefault()?.Length ?? 0) == 0 && KotlinPropertyAccessors.IsCall(call, property, "get")
+        && call.DeclarationId.OrDefault() is { } id
+        && selectedStdlibDeclaration(id) is { Static: true, ParameterCount: 0 } declaration
+        && declaration.Owner == owner && declaration.Name == property;
 
     const string CoroutineContextFqn = "kotlin.coroutines.CoroutineContext";
     const string ContinuationFqn = "kotlin.coroutines.Continuation";

@@ -97,6 +97,22 @@ static partial class MemberCallSubstitution
             Require(TransformCall(selectedLocal, refs, context) == null
                 && !selectedLocal.Owner.HasValue,
                 "a selected local declaration must not be replaced by a referenced intrinsic of the same name and signature");
+            var authoredBinding = new BirFunctionDeclaration { Name = "sameName", DeclarationId = "local-bound",
+                Params = new[] { new BirParameter { Type = text }, new BirParameter { Type = integer,
+                    Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrRefArgument") } } } },
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic"),
+                    Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Int32.TryParse") } } } } };
+            var authoredNamesake = authoredBinding with { DeclarationId = "local-parse", Attrs = default };
+            var file = new BirFileDeclaration { Methods = new[] { authoredBinding, authoredNamesake } };
+            var localIntrinsics = CollectLocalTopLevelIntrinsics(new[] { file });
+            MemberStrip.Apply(file, refs, localIntrinsics, retired => Require(ReferenceEquals(retired, authoredBinding),
+                "intrinsic retirement must not remove the ordinary local namesake"));
+            Require(ReferenceEquals(file.Methods.Value.Single(), authoredNamesake), "the exact stub was not retired");
+            var localBound = selectedLocal with { DeclarationId = "local-bound" };
+            Require(TransformCall(localBound, refs, context, localIntrinsics) is BirNativeStatic {
+                Method.Value: "TryParse", ArgTypes.Value: [_, TypeNode.ByRef { Of: TypeNode.Fqn { Name: "kotlin.Int" } }]
+            } && TransformCall(selectedLocal, refs, context, localIntrinsics) == null,
+                "retain a local intrinsic's binding and byref vector only for its selected declaration");
             var explicitIntrinsic = selected with { OwnerType = new TypeNode.Fqn("Probe.Functions") };
             Require(TransformCall(explicitIntrinsic, refs, context) is BirNativeStatic { Method.Value: "TryParse" },
                 "an exact declaration intrinsic must remain authoritative with an explicit semantic owner");

@@ -6299,8 +6299,6 @@ sealed class ReferenceDotKtMetadata
     // receive independent graphs through ReferenceExecutablePayloads queries.
     public readonly Dictionary<string, List<BirInlinePayload>> InlinePayloads = new(StringComparer.Ordinal);
     public readonly Dictionary<string, BirInlinePayload> InlinePayloadsByDeclarationId = new(StringComparer.Ordinal);
-    // Top-level fun name -> its @ClrIntrinsic fully-qualified static target ("System.Diagnostics.Stopwatch.GetTimestamp").
-    // A top-level fun is a static method of a file facade; its call site is `callStatic owner=null`.
     // @JvmInline value-class owner FQN -> (its single backing-field getter "get_data", the field's CLR conv token).
     // The class is ERASED to its primitive CLR form, so `get_data()` is the inline unbox: it collapses to the receiver
     // value conv'd to the field's declared type (a `conv`, never a `ldfld data` — the erased primitive has no field).

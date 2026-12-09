@@ -41,7 +41,8 @@ static partial class MemberCallSubstitution
     }
 
     internal static BirGraphValue TransformCall(BirCallStatic node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, false, context);
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
+        => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
 
@@ -59,7 +60,7 @@ static partial class MemberCallSubstitution
     }
 
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
-        CollectionHelperBinding.CollectionSourceContext context)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
     {
         var owner = node.Owner.OrDefault() as TypeNode.Fqn;
         var ownerToken = owner?.Name;
@@ -85,11 +86,14 @@ static partial class MemberCallSubstitution
             if (exactFactory) return null;
             var args = node.Args.OrEmpty();
             var signature = node.Sig.OrEmpty().ToList();
-            if (call.DeclarationReferencedIntrinsic.OrDefault() && node.DeclarationId.HasValue)
+            var id = node.DeclarationId.OrDefault();
+            var localIntrinsic = id == null ? null : localIntrinsics?.GetValueOrDefault(id);
+            if (id != null && (localIntrinsic != null || call.DeclarationReferencedIntrinsic.OrDefault()))
             {
-                var id = node.DeclarationId.Value;
-                if (!refs.TryDeclarationIdentity(id, out _, out _, out var intrinsic, out var byref)
-                    || string.IsNullOrEmpty(intrinsic))
+                var intrinsic = localIntrinsic?.Target;
+                var byref = localIntrinsic?.ByRefParameters;
+                if (localIntrinsic == null && (!refs.TryDeclarationIdentity(id, out _, out _, out intrinsic, out byref)
+                    || string.IsNullOrEmpty(intrinsic)))
                     throw new InvalidOperationException($"bir2cir: selected referenced declaration identity '{id}' lost its intrinsic binding");
                 if (CompilerMetadataIntrinsicValue(intrinsic, refs) is { } metadata) return (BirGraphValue)metadata;
                 var dot = intrinsic.LastIndexOf('.');

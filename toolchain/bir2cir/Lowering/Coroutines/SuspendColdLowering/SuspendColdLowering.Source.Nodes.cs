@@ -58,9 +58,7 @@ static partial class SuspendColdLowering
         BirGraphValue ReplaceCoroutineContextDirect(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
-            if (node is BirCallStatic call && IsCoroutineContextRead("callStatic",
-                call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Method.OrDefault(),
-                call.Prop.OrDefault(), call.Args.HasValue ? call.Args.Value.Length : null))
+            if (node is BirCallStatic call && IsCoroutineContextRead(call, _module.SelectedStdlibDeclaration))
                 return CoroutineContextValue(false);
             node.VisitChildSlots(slot => slot.Replace(ReplaceCoroutineContextDirect(slot.Value)));
             return node;

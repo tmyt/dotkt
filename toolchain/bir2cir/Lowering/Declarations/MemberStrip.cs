@@ -8,18 +8,31 @@ using DotKt.Cir;
 // MEMBER-STRIP (clrName migration) — the member-level mirror of the @ClrTypeAlias type-strip. Once kotc stops reading
 // @ClrIntrinsic it can no longer exclude a bound-stub declaration (the `clrName(it)==null` filters in BirEmitter), so
 // those @ClrIntrinsic-bound members/top-level funs get EMITTED (with throwing TODO bodies). This pass DROPS them: the
-// call sites are substituted to the BCL member by MemberCallSubstitution, so the stub itself must not survive. Matched
-// by FULL SIGNATURE (name + canonical param types) so StringBuilder.append(Char)@ClrIntrinsic is dropped while
-// append(CharSequence?) (rule-3, real body) is kept. For an ALIAS-class owner a member that merely OVERRIDES a
+// call sites are substituted to the BCL member by MemberCallSubstitution, so the stub itself must not survive.
+// Top-level stubs use their exact source bindings. Class members use the reference member signature so
+// StringBuilder.append(Char) is dropped while append(CharSequence?) (rule-3, real body) is kept. For an alias class,
+// a member that merely overrides a
 // @ClrIntrinsic member is ALSO a bound stub (its call substitutes to the BCL), so it is dropped too (else it over-hoists
 // into the rule-3 helper). Runs BEFORE AliasHelperHoist. Never in ref.
 static partial class MemberStrip
 {
     public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
+        IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> topLevelIntrinsics,
         Action<BirFunctionDeclaration> retireActual)
     {
-        if (root.FileClass.HasValue && root.Methods.HasValue)
-            root.Methods = StripFrom(root.Methods.Value, root.FileClass.Value, refs, null, false, retireActual);
+        if (root.Methods.HasValue)
+        {
+            bool IsBound(BirFunctionDeclaration method) =>
+                !method.Abstract.OrDefault() && method.DeclarationId.OrDefault() is { } id && topLevelIntrinsics.ContainsKey(id);
+            var methods = root.Methods.Value;
+            var retired = methods.Where(IsBound).Reverse().ToArray();
+            if (retired.Length != 0)
+            {
+                var retained = methods.Where(method => !IsBound(method)).ToArray();
+                foreach (var stub in retired) retireActual(stub);
+                root.Methods = retained;
+            }
+        }
         foreach (var declaration in root.Types.OrEmpty())
             if (declaration.Name.HasValue)
             {
