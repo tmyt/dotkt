@@ -61,14 +61,8 @@ static class ClrDeclarationMatching
             return parameter.IsGenericType && SafeDef(parameter) == NullableDef(references)
                 && DeclaredSlotMatches(references, nullable.Of, parameter.GetGenericArguments()[0]);
         if (selected is TypeNode.Fn function)
-        {
-            if (!IsDelegateType(parameter) || function.Clr != DelegateFamily(parameter)) return false;
-            var invoke = parameter.GetMethod("Invoke");
-            var delegateParameters = function.DelegateParams;
-            return invoke != null && delegateParameters.Length == invoke.GetParameters().Length
-                && delegateParameters.Select((p, i) => DeclaredSlotMatches(references, p, invoke.GetParameters()[i].ParameterType)).All(match => match)
-                && DeclaredSlotMatches(references, function.Ret, invoke.ReturnType);
-        }
+            return BirTypeLowering.SelectedDelegateCarrier(function, references) is { } carrier
+                && DeclaredSlotMatches(references, carrier, parameter);
         if (selected is not TypeNode.Fqn named) return false;
         var arguments = named.Args ?? Array.Empty<TypeNode>();
         var definition = RefDef(references, named);
@@ -569,7 +563,7 @@ static class ClrDeclarationMatching
     {
         if (IsObjectMlc(p)) return MatchKind.Assignable;
         if (!IsDelegateType(p)) return MatchKind.No;
-        var targetFamily = DelegateFamily(p);
+        var targetFamily = CanonicalDelegateFamily(references, p);
         if (targetFamily != null && fn.Clr != targetFamily) return MatchKind.No;
         MethodInfo invoke; try { invoke = p.GetMethod("Invoke"); } catch { return MatchKind.No; }
         if (invoke == null) return MatchKind.No;
@@ -608,7 +602,8 @@ static class ClrDeclarationMatching
             return new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
         // Kotlin function delegate families stay `fn`, carrying their exact nominal family. Unknown/custom CLR delegates
         // remain FQNs below.
-        if (IsShapeDelegate(t)) return DelegateFn(references, t);
+        if (IsDelegateType(t) && CanonicalDelegateFamily(references, t) is { } family)
+            return DelegateFn(references, t, family);
         TypeNode.Fqn Named(Type definition, TypeNode[] args = null) => scoped
             ? new TypeNode.Fqn(PhysicalTypeName(definition), args) {
                 Assembly = LinkScope(references, definition),
@@ -624,13 +619,17 @@ static class ClrDeclarationMatching
         return Named(t);
     }
 
-    static bool IsShapeDelegate(Type t) => IsDelegateType(t) && DelegateFamily(t) != null;
-
-    internal static string DelegateFamily(Type t)
+    internal static string CanonicalDelegateFamily(ReferenceMetadataIndex references, Type type)
     {
-        Type def;
-        try { def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t; }
-        catch { return null; }
+        var definition = SafeDef(type);
+        var family = DelegateFamily(definition);
+        if (family == null) return null;
+        var wide = family is "DotKt.Runtime.CompilerServices.KAction" or "DotKt.Runtime.CompilerServices.KFunc";
+        return references.CanonicalDelegateDefinition(definition.FullName, wide) == definition ? family : null;
+    }
+
+    static string DelegateFamily(Type def)
+    {
         if (def.Namespace == "System")
         {
             if (def.Name == "Action" || def.Name.StartsWith("Action`", StringComparison.Ordinal)) return "System.Action";
@@ -644,13 +643,13 @@ static class ClrDeclarationMatching
         return null;
     }
 
-    static TypeNode DelegateFn(ReferenceMetadataIndex references, Type t)
+    static TypeNode DelegateFn(ReferenceMetadataIndex references, Type t, string family)
     {
         var invoke = t.GetMethod("Invoke");
         if (invoke == null) return new TypeNode.Fqn(StripArity(Dotted(t.FullName ?? t.Name)));   // defensive: not a real delegate
         var ps = invoke.GetParameters().Select(p => MemberSigOf(references, p.ParameterType)).ToArray();
         var ret = invoke.ReturnType.FullName == "System.Void" ? new TypeNode.Fqn("void") : MemberSigOf(references, invoke.ReturnType);
-        return new TypeNode.Fn(false, ret, ps, null, DelegateFamily(t));
+        return new TypeNode.Fn(false, ret, ps, null, family);
     }
 
     internal static string Dotted(string s) => s.Replace('+', '.');

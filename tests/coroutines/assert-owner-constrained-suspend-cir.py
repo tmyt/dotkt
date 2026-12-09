@@ -40,7 +40,7 @@ assert not any("_ownerConstraintDispatchBounds" in node or "erasedInnerConstrain
 
 for owner_name, source_bound in (
     ("OwnerSuspendSink", {"t": "tv", "scope": "type", "i": 0}),
-    ("OwnerSuspendAnimalSink", {"t": "fqn", "name": "OwnerSuspendAnimal"}),
+    ("OwnerSuspendAnimalSink", {"t": "fqn", "name": "OwnerSuspendAnimal", "producerRelative": True}),
 ):
     methods = {m["name"]: m for m in types[owner_name]["methods"]}
     for name in ("render", "render$dotkt_suspend"):

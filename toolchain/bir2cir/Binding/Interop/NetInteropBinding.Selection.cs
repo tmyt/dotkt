@@ -68,7 +68,8 @@ static partial class NetInteropBinding
                     ? NativeCallKind.ReceiverAsArgument
                 : generic ? NativeCallKind.Generic : NativeCallKind.Method;
             return new(exactStatic ? CloseStaticOwner(ownerType, native) : ownerType, native,
-                DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind);
+                DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind,
+                ClearProperty: property != null);
         }
         if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner)) method = "Invoke";
         var comparableCall = !staticCall && method == "compareTo" && IsComparableSelfCall(native, owner, comparableSignature);

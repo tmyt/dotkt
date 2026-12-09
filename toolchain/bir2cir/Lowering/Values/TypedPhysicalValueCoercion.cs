@@ -22,6 +22,7 @@ static partial class TypedPhysicalValueCoercion
         Func<TypeNode.Fqn, TypeNode.Fqn, bool> referencedCarrier = null, ReferenceMetadataIndex references = null)
     {
         var index = new Index(roots, unitValue) {
+            LocalTypes = localTypes,
             IsValue = isValue, ReferenceBuild = referenceBuild, Declarations = declarations,
             IsReferenceOwner = isReferenceOwner ?? (_ => false),
             IsExistentialOwner = isExistentialOwner ?? (_ => false),
@@ -107,6 +108,7 @@ static partial class TypedPhysicalValueCoercion
                 MemberRef = asReference, Args = new[] { address } };
         }
         internal IReadOnlyDictionary<string, string> LocalCarriers;
+        internal IReadOnlySet<string> LocalTypes;
         internal BirFileDeclaration Document;
         internal BirTemporaryNames ArrayNames;
         internal TypedPhysicalDelegateAdapter DelegateAdapters;
@@ -401,12 +403,26 @@ static partial class TypedPhysicalValueCoercion
         TypeNode[] selected = null, BirGraphValue nativeCall = null, bool nativeExport = false)
     {
         if (values == null || targets == null || values.Length != targets.Length) return;
-        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(Member(nativeCall), index));
-        for (var i = 0; i < values.Length; i++) values[i] = CoerceExpression(values[i], targets[i], scope, index,
-            nativeCall?.SelectedFunctionParameters?[i] is {} function
-                ? Close(function, OwnerArgs(Member(nativeCall)), MethodArgs(nativeCall))
-                : selected?.Length == values.Length ? selected[i] : null,
-            nativeExport);
+        var member = nativeCall == null ? null : Member(nativeCall);
+        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(member, index));
+        for (var i = 0; i < values.Length; i++)
+        {
+            // Use the exact closed operand type, not a property lookup. A
+            // selected setter is an ordinary CLR call at this boundary.
+            if (nativeExport && member?.DeclaringType.OrDefault() is TypeNode.Fqn owner
+                && KotlinEqualityLowering.IsNull(values[i])
+                && SignatureValueTypes.Of(targets[i]) is TypeNode.Fqn slot
+                && slot.Name is not ("System.Nullable" or "System.Nullable`1")
+                && index.IsValue(slot))
+                throw new InvalidOperationException(
+                    $"bir2cir: cannot pass `null` to the value-type platform slot `{owner.Name}.{member.Name.Value}` "
+                    + $"(argument {i + 1}) — a CLR value type has no null representation.");
+            values[i] = CoerceExpression(values[i], targets[i], scope, index,
+                nativeCall?.SelectedFunctionParameters?[i] is {} function
+                    ? Close(function, OwnerArgs(member), MethodArgs(nativeCall))
+                    : selected?.Length == values.Length ? selected[i] : null,
+                nativeExport);
+        }
     }
     static void CoerceArray(IBirExpression[] values, TypeNode target, Scope scope, Index index)
     {
@@ -442,6 +458,13 @@ static partial class TypedPhysicalValueCoercion
             return conditional;
         }
         var got = ExprType(value, scope, index);
+        if (value is IBirExpression operand
+            && NullableTvErasureCallRealign.CoerceForPhysicalNullableSlot(operand, got, target,
+                index.IsValue, index.References) is BirGraphValue nullable)
+        {
+            ClrMemberResolution.BindNullableValueConversion(index.LocalTypes, index.References, nullable);
+            return nullable;
+        }
         if (got != target && NativeCollectionView(value as IBirExpression, target, scope, index) is {} collectionView)
             return collectionView;
         if (value is IBirExpression native && index.DelegateAdapters?.AdaptNominalValue(index.Document, native, got, target,
@@ -500,7 +523,7 @@ static partial class TypedPhysicalValueCoercion
         if (to is TypeNode.Fn { Suspend: false, Clr: not null } destination && from is TypeNode.Fqn physical
             && value is IBirExpression operand && SelectedFunctionResult(value) is { } selected
             && selected.DelegateParams.Length == destination.DelegateParams.Length
-            && BirTypeLowering.DelegateFqnOf(destination) is { } delegateSlot
+            && BirTypeLowering.SelectedDelegateCarrier(destination, index.References) is { } delegateSlot
             && !ClrMemberResolution.SameDelegate(physical, delegateSlot, index.References)
             && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native)
             return Graph(index.DelegateAdapters.AdaptFunctionView(index.Document, operand, selected, delegateSlot, native, nativeSource: true));
@@ -933,7 +956,7 @@ static partial class TypedPhysicalValueCoercion
             var target = invoke.InvokeRef.Value;
             if (!invoke.SourceClrBoundary && index.References != null && invoke.FuncType.OrDefault() is {} view &&
                 MayHoldArray(Close(target.ReturnType.Value, OwnerArgs(target), []), index) &&
-                target.DeclaringType.OrDefault() is TypeNode.Fqn slot)
+                SelectedDeclaringApplication(target) is TypeNode.Fqn slot)
                 invoke.Recv = Field(Cast(ArrayRuntimeCall("kotlinCallbackEntry", Object, [Object, new TypeNode.Fqn("System.Type")],
                     invoke.Recv.Value, new BirClassReference { Type = slot }), view));
             var signature = target.ParameterTypes.Value.Select(t => Close(t, OwnerArgs(target), [])).ToArray();
@@ -1310,7 +1333,7 @@ static partial class TypedPhysicalValueCoercion
                 is { } original ? Field(Expression(original)) : value;
         OptionalField<IBirExpression> ReturnValue(OptionalField<IBirExpression> value) =>
             scope.NativeCallbackReturn is { } fn && value.HasValue
-                ? Field(CoerceExpression(value.Value, BirTypeLowering.DelegateFqnOf(fn), scope, index, fn, nativeExport: true))
+                ? Field(CoerceExpression(value.Value, BirTypeLowering.SelectedDelegateCarrier(fn, index.References), scope, index, fn, nativeExport: true))
                 : Cross(value, scope.Return, scope.NativeArrayReturn);
         switch (node)
         {
@@ -1404,20 +1427,22 @@ static partial class TypedPhysicalValueCoercion
                 BirNativeInstance value => value.Type.OrDefault(),
                 BirPropertyGet value => value.Type.OrDefault(),
                 BirPropertySet value => value.Type.OrDefault(),
-                _ => member.DeclaringType.OrDefault() is TypeNode.Fqn declaring
-                    && member.Assembly.OrDefault() is { Length: > 0 } assembly
-                    ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault(),
+                _ => SelectedDeclaringApplication(member),
             };
             if (target != null) SetReceiver(node, CoerceExpression(receiver, target, scope, index));
         }
     }
+
+    static TypeNode SelectedDeclaringApplication(BirMemberReference member) =>
+        member.DeclaringType.OrDefault() is TypeNode.Fqn declaring && member.Assembly.OrDefault() is { Length: > 0 } assembly
+            ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault();
 
     static void CoerceDelegateArguments(BirDelegateInvoke node, Scope scope, Index index)
     {
         if (!node.InvokeRef.HasValue || !node.Args.HasValue)
             throw new InvalidOperationException("bir2cir: delegate invocation has no resolved argument contract");
         var invoke = node.InvokeRef.Value;
-        if (node.Recv.HasValue) node.Recv = Field(CoerceExpression(node.Recv.Value, invoke.DeclaringType.OrDefault(), scope, index, node.FuncType.OrDefault()));
+        if (node.Recv.HasValue) node.Recv = Field(CoerceExpression(node.Recv.Value, SelectedDeclaringApplication(invoke), scope, index, node.FuncType.OrDefault()));
         var targets = invoke.ParameterTypes.OrDefault()
             ?? throw new InvalidOperationException("bir2cir: delegate invocation has no parameter types");
         var args = node.Args.Value;
@@ -1551,7 +1576,7 @@ static partial class TypedPhysicalValueCoercion
             // until its consuming slot chooses the conversion.
             var slot = FunctionSlot(physical, DeclaredResult(node), index);
             if (Underlying(slot) is TypeNode.Fn { Clr: not null } fn && Underlying(physical) is TypeNode.Fqn named
-                && !ClrMemberResolution.SameDelegate(named, BirTypeLowering.DelegateFqnOf(fn), index.References)) slot = physical;
+                && !ClrMemberResolution.SameDelegate(named, BirTypeLowering.SelectedDelegateCarrier(fn, index.References), index.References)) slot = physical;
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),

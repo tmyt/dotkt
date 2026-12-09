@@ -192,12 +192,12 @@ data class BirQuotedOperation(
 data class BirQuotedCall(
     val owner: TypeNode,
     val name: String,
-    val memberSignature: List<TypeNode>,
-    val memberReturnType: TypeNode,
     val methodTypeArgs: List<TypeNode>,
     val arguments: List<BirQuotedOperation>,
     val property: Boolean? = null,
     val methodKey: String? = null,
+    val declarationId: String? = null,
+    val externalMember: BirExternalMemberBinding? = null,
     val receiver: BirQuotedOperation? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -215,15 +215,14 @@ data class BirQuotedCall(
             if (hasField) output.append(','); hasField = true; output.append("\"methodKey\":")
             TypeNodeJson.writeString(value, output)
         }
-        if (hasField) output.append(','); hasField = true; output.append("\"memberSignature\":")
-        output.append('[')
-        memberSignature.forEachIndexed { index0, item0 ->
-            if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
         }
-        output.append(']')
-        if (hasField) output.append(','); hasField = true; output.append("\"memberReturnType\":")
-        memberReturnType.writeJson(output)
+        externalMember?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
+            value.writeJson(output)
+        }
         if (hasField) output.append(','); hasField = true; output.append("\"methodTypeArgs\":")
         output.append('[')
         methodTypeArgs.forEachIndexed { index0, item0 ->
@@ -4220,6 +4219,17 @@ data class BirEnumValues(
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"enumValues\"")
+        output.append(",\"type\":")
+        type.writeJson(output)
+        output.append('}')
+    }
+}
+
+data class BirEnumEntries(
+    val type: TypeNode
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"enumEntries\"")
         output.append(",\"type\":")
         type.writeJson(output)
         output.append('}')

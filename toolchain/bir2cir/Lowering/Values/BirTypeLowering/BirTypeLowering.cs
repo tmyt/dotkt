@@ -534,20 +534,25 @@ static partial class BirTypeLowering
             || Equal(unit, VoidType, value: true))
             throw new InvalidOperationException("Slot comparison lost the distinction between Unit values and void returns");
         Console.WriteLine("[slot returns] self-test OK (source Unit, nullable Unit, physical Unit value)");
-        var owner = new TypeNode.Fqn("Box", new TypeNode[]
+        var owner = new TypeNode.Fqn("Scope.Outer+Box`1", new TypeNode[]
         {
             new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), Array.Empty<TypeNode>()),
         });
-        var selected = new BirMemberReference { DeclaringType = owner, Name = "selected" };
-        var call = new BirCallInstance { OwnerType = owner, MemberRef = selected };
+        var nestedType = new TypeNode.Fqn("Scope.Outer+Value");
+        var signature = new TypeNode[] { nestedType };
+        var selected = new BirMemberReference { DeclaringType = owner, Assembly = "Selected", Name = "selected",
+            ParameterTypes = signature, ReturnType = nestedType };
+        var call = new BirCallInstance { OwnerType = owner with { Assembly = "Selected" }, MemberRef = selected };
         Apply(new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } },
-        } } }, new PhysicalTypeContext(null));
-        if (call.OwnerType.Value != selected.DeclaringType.Value
-            || selected.DeclaringType.Value is not TypeNode.Fqn
-                { Args: [TypeNode.Fn { Clr: "System.Action" }] }
+        } } }, new PhysicalTypeContext(null, physicalNames: new Dictionary<string, string> {
+            [owner.Name] = "Different.Box`1", [nestedType.Name] = "Different.Value",
+        }));
+        if (selected.DeclaringType.Value is not TypeNode.Fqn
+                { Name: "Scope.Outer+Box`1", Args: [TypeNode.Fn { Clr: "System.Action" }] }
+            || !ReferenceEquals(selected.ParameterTypes.Value, signature) || selected.ReturnType.Value != nestedType
             || selected.Name.Value != "selected" || !ReferenceEquals(call.MemberRef.Value, selected))
-            throw new InvalidOperationException("Selected member owner lost physical function-family lowering");
+            throw new InvalidOperationException("Member reference projection changed the selected declaration, rather than just its caller arguments");
     }
 
     internal static void SelfTestMethodImplMetadata()
@@ -589,6 +594,9 @@ static partial class BirTypeLowering
     // No invocation installs a last-file context for another caller to inherit.
     internal static TypeNode LowerPhysicalType(TypeNode type, PhysicalTypeContext context, bool typeArg)
         => LowerType(type, context, force: false, typeArg);
+
+    internal static bool IsKotlinBuiltinValueVocabulary(string name) =>
+        KotlinAllToClr.ContainsKey(name) || name == "kotlin.Array" || PrimArrayElem.ContainsKey(name);
 
     // CIR admits both the primitive shorthand used by metadata readers (`int`, `bool`, ...) and the corresponding
     // BCL FQN produced by @ClrTypeAlias lowering. ilemit maps each pair to the same System.Type, so an earlier
@@ -663,10 +671,8 @@ static partial class BirTypeLowering
     // A function type kept as a DELEGATE (a `funcType` slot, or a plain fn in a type slot): lower ret (a Unit
     // ret -> void, Action vs Func) + params + receiver; the suspend flag is folded to false (the delegate shape
     // is preserved — the sequence/iterator closure path needs a real Func/Action, not an object-erased SM value).
-    // The physical CLR delegate family is decided HERE and carried explicitly in CIR — INCLUDING the decision that a
-    // given Kotlin function type has no CLR delegate at all, which is this layer's call to make and not ilemit's.
-    // ilemit must not change the nominal ABI based on whether one of the resolved types happens to still be a
-    // TypeBuilder.
+    // Keep the physical function shape for bir2cir's value flow. Its CLR
+    // declaration is selected here in bir2cir and is nominal at the CIR boundary.
     internal static TypeNode LowerFnDelegate(TypeNode.Fn fn, PhysicalTypeContext context, bool force)
     {
         // A function with an explicit CLR family already carries a physical return contract. In particular,
@@ -710,19 +716,34 @@ static partial class BirTypeLowering
         return args.ToArray();
     }
 
-    /// <summary>The constructed delegate a lowered function type is, named.</summary>
-    /// <remarks>The function's explicit CLR family and shared argument order also drive its emitted signature.</remarks>
+    // Unscoped shape for comparisons which do not resolve a CLR declaration.
     internal static TypeNode.Fqn DelegateFqnOf(TypeNode.Fn lowered)
     {
         if (lowered.Clr == null) return null;
-        // DelegateParams is the shared property the EMITTER builds its delegate from — it prepends an extension
-        // receiver so a receiver-lambda and the flat closure bound to it land on the same CLR delegate. Rebuilding
-        // that list here instead is a second implementation of one decision, and the two disagreed.
         var args = DelegateTypeArguments(lowered);
         return args.Length == 0
             ? new TypeNode.Fqn(lowered.Clr)
             : new TypeNode.Fqn(lowered.Clr, args);
     }
+
+    internal static TypeNode.Fqn SelectedDelegateCarrier(TypeNode.Fn lowered, ReferenceMetadataIndex references)
+    {
+        if (lowered.Clr == null) return null;
+        var args = DelegateTypeArguments(lowered);
+        var name = args.Length == 0 ? lowered.Clr : lowered.Clr + "`" + args.Length;
+        var wide = lowered.Clr is "DotKt.Runtime.CompilerServices.KAction" or "DotKt.Runtime.CompilerServices.KFunc";
+        var applied = args.Length == 0 ? null : args;
+        var owner = new TypeNode.Fqn(name, applied);
+        if (wide && references.LocalCanonicalDelegate(owner) != null) return owner;
+        var definition = references.CanonicalDelegateDefinition(name, wide)
+            ?? throw new InvalidOperationException($"No selected canonical delegate '{name}'");
+        return ReferenceMetadataIndex.ClrDefinitionType(definition) with {
+            Assembly = references.LinkAssemblyName(definition.Assembly.GetName().Name), Args = applied,
+        };
+    }
+
+    internal static TypeNode.Fqn SelectedDelegateCarrier(TypeNode result, TypeNode[] parameters,
+        ReferenceMetadataIndex references) => SelectedDelegateCarrier(PhysicalDelegate(result, parameters), references);
 
     // A type declaration is an attribute class iff kotc flagged it `"annotation":true` (the pure-Kotlin "this is an
     // annotation" fact) — bir2cir DERIVES the `: System.Attribute` base from that flag (annotation-base-lowering-to-

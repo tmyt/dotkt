@@ -7,5 +7,6 @@
   <ItemGroup>
     <Compile Include="Native.cs" />
     <Compile Include="HandleNamesakes.cs" />
+    <Reference Include="InlineQuoted" HintPath="$(QuoteArtifacts)/inline/InlineQuoted.dll" />
   </ItemGroup>
 </Project>

@@ -1261,7 +1261,6 @@ sealed partial class ProjectedCallableEntries
         FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, copiedMethods, width, full, Definition, allocate, children,
             RegisterOwnerCopy);
         copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) => {
-            if (n is BirMemberReference && field != "declaringType") return type;
             var rewritten = SourceDeclarationSignature.RewriteType(type, f => f.DeclarationAssembly == null
                 && f.Name == named.Name && f.Args?.Length == args.Length
                 ? new TypeNode.Fqn(copy.Name.Value, f.Args.Concat(Enumerable.Range(args.Length, width)

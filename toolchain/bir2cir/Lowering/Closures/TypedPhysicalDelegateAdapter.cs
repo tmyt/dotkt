@@ -58,13 +58,13 @@ sealed class TypedPhysicalDelegateAdapter
     // a ref store. Give the delegate itself the CLR-facing Invoke at construction.
     internal BirNewClosure WithNativeResult(BirFileDeclaration document, TypeNode.Fn natural, IBirExpression raw)
     {
-        var slot = BirTypeLowering.DelegateFqnOf(natural);
+        var slot = BirTypeLowering.SelectedDelegateCarrier(natural, references);
         var plan = ClrMemberResolution.BoxedDelegateAdapterPlan(natural, natural, references) with { PublishReturn = true };
         var adapter = AdapterClass(document, plan);
         return new BirNewClosure { ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
             LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             Captures = new[] { raw }, FuncType = natural, TypeArgs = plan.Arguments,
-            DelegateCtorRef = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot)) };
+            DelegateCtorRef = ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot) };
     }
 
     internal bool PublishesResult(BirGraphValue node) => node is BirNewClosure closure &&
@@ -91,9 +91,8 @@ sealed class TypedPhysicalDelegateAdapter
             ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
             LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             Captures = new IBirExpression[] { view == null ? Read() : new BirCast { Type = view, E = Read() } }, FuncType = slot,
-            DelegateCtorRef = BirMemberReference.FromPhysical(
-                plan.NominalSource != null ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, slot, constructor: true)
-                    : ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot)),
+            DelegateCtorRef = plan.NominalSource != null ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, slot, constructor: true)
+                : ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot),
         };
         if (plan.Parameters != null || plan.Arguments.Length != 0) adapted.TypeArgs = plan.Arguments.ToArray();
         var obj = new TypeNode.Fqn("System.Object");

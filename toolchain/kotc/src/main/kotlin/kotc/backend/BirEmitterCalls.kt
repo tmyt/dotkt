@@ -981,9 +981,13 @@ private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
 
 internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, arguments: () -> List<BirExpression>): BirExpression? {
 	val owner = declaration.parent as? IrClass ?: return null
+	val property = declaration.correspondingPropertySymbol?.owner
 	if (owner.kind != ClassKind.ENUM_CLASS || declaration.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
+		property?.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
 		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
 	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
+	if (property?.getter === declaration && property.name.asString() == "entries")
+		return kotc.bir.BirEnumEntries(classifierHead(owner))
 	return when (declaration.name.asString()) {
 		"values" -> BirEnumValues(classifierHead(owner))
 		"valueOf" -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
@@ -996,6 +1000,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// by IR identity against the frontend-validated tail-call set installed by `method()`.
 	tailrecCtx?.let { ctx -> if (call in ctx.calls) return tailrecJump(call, ctx) }
 	val callee = call.symbol.owner
+	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// A typeOf operand is a Kotlin type, including nested projections and nullability;
 	// its runtime representation is not the erased class token of a CLR generic argument.
 	if (callee.fqNameWhenAvailable?.asString() == "kotlin.reflect.typeOf"
@@ -1438,9 +1443,6 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// neither skips a bound nor reads the subject early.
 	// The Kotlin<->CLR range relation lives in bir2cir.
 
-	// Enum entries already uses the selected static-property accessor path above. Ordinary same-named
-	// functions and properties must retain their declarations, regardless of their result's type arguments.
-	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// The top-level reified enum intrinsics `enumValues<T>()` / `enumValueOf<T>(name)` / `enumEntries<T>()`
 	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the selected top-level declaration
 	// and its type arguments through the general call path. bir2cir classifies that selected stdlib declaration

@@ -63,6 +63,13 @@ static partial class NetInteropBinding
             MemberVisibility = "protected", DeclarationId = "selected-protected-member",
             Recv = Local("keys"), Args = new IBirExpression[] { Local("item") },
             Sig = new TypeNode[] { text }, Ret = text, Sty = text };
+        var getter = typeof(System.Collections.ObjectModel.KeyedCollection<,>)
+            .GetProperty("Dictionary", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetMethod!;
+        using var getterPe = new PEReader(File.OpenRead(getter.Module.Assembly.Location));
+        var getterKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(getterPe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.EntityHandle(getter.MetadataToken));
+        var protectedProperty = new BirCallInstance { OwnerType = protectedOwner, Method = "Dictionary", Prop = "get",
+            MemberVisibility = "protected", NativeMethodKey = getterKey, Recv = Local("keys"), Args = Array.Empty<IBirExpression>() };
         var method = new BirFunctionDeclaration { Name = "nativeProbe", DeclarationId = "native-probe",
             Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] {
@@ -81,7 +88,7 @@ static partial class NetInteropBinding
                 Statement(new BirCallInstance { OwnerType = decimalType, Method = "unrelatedDisplayName", Recv = operatorReceiver,
                     NativeMethodKey = operatorKey,
                     Args = new IBirExpression[] { operatorArgument }, ArgTypes = new TypeNode[] { decimalType }, Ret = decimalType }),
-                Statement(eventRead), Statement(protectedCall),
+                Statement(eventRead), Statement(protectedCall), Statement(protectedProperty),
             },
         };
         var file = new BirFileDeclaration { FileClass = "NativeProbeKt", Methods = new[] { method },
@@ -115,6 +122,9 @@ static partial class NetInteropBinding
             || protectedCall.Method.Value != "GetKeyForItem" || protectedCall.MemberVisibility.Value != "protected"
             || protectedCall.DeclarationId.Value != "selected-protected-member" || protectedCall.Ret.Value != text)
             throw new InvalidOperationException("Native event binding lost its result stamps or restricted binding changed source declaration facts");
+        if (!ReferenceEquals(At(10), protectedProperty) || protectedProperty.Method.Value != getter.Name
+            || protectedProperty.NativeMethodKey.Value != getterKey || protectedProperty.Prop.IsPresent)
+            throw new InvalidOperationException("A selected protected accessor retained its source label or property classification after binding");
         var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);
         var opaqueFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "carrier", InlineBir = inlineBytes } } };
         Apply(opaqueFile, refs);

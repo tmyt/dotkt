@@ -268,13 +268,18 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   hidden only in the outgoing snapshot, including defaults nested inside it.
   `bir2cir` encodes carriers at their owning capture/metadata boundary and `ilemit` emits the supplied
   attribute applications. The `bir2cir` cross-module splice and `dll2klib` decoders use the same codec.
-- In opaque inline and default executable payloads only, a type with `producerRelative: true`
+- In opaque inline and default executable payloads, a type with `producerRelative: true`
   names an exact TypeDef in the assembly carrying the attribute. The producer binds that metadata name
   from its own type placements; the reference reader replaces the relative scope with the attribute's
   defining assembly before the body is spliced. Types declared by the copied body itself remain local to
   that body, and lexical type variables are not assembly references. Embedded default expressions use the
   same binding. Inline payloads can carry executable `parameterStorage` and `dispatchType` separately
   from `params`, which retain the source signature used for declaration selection.
+- In published Kotlin signatures and hierarchy metadata, `producerRelative: true` instead
+  scopes a semantic classifier to the assembly carrying the attribute. Its Kotlin arguments and
+  classifier path stay semantic; the metadata reader supplies the producer's authority when exposing
+  the type to lowering or projecting it into a KLIB. A consumer's local namesake cannot claim it.
+  The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
@@ -299,10 +304,10 @@ A `Type` is ALWAYS a JSON object with a `t` discriminator. **There is no bare-st
 | `tv` | `scope:"type"\|"method"`, `i:int` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
 | `star` | — | a Kotlin `*` projection; preserved in BIR so bir2cir can choose a provenance-backed CLR existential representation | no CIR form |
 | `projection` | `variance:"in"\|"out"`, `of:T` | a Kotlin use-site `in T` / `out T` projection; preserved in BIR so bir2cir can choose a CLR-safe representation | no CIR form |
-| `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a function type; `suspend` is a flag, `recv` = extension receiver | `func:ret:args`, `sfunc:ret:args` |
+| `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. | `func:ret:args`, `sfunc:ret:args` |
 | `nullable` | `of:T` | `T?` (NRT-annotated nullable, `NullableAttribute`=2) | `nullable:X` |
 | `oblivious` | `of:T` | `T!` — an NRT-*oblivious* flexible type `(T..T?)` (`NullableAttribute`=0); the CLR term, not the Kotlin-consumer "platform" name | the META `!` platform suffix |
-| `array` | `elem:T`, `rank?:1..32` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]` | `array:X` |
+| `array` | `elem:T`, `rank?:1..32`, `sizes?:[int…]`, `lowerBounds?:[int…]` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]`. Exact CLR signatures may carry both ArrayShape vectors; these are not value-flow facts. | `array:X` |
 | `byRef` | `of:T` | a CLR by-ref `ref T` | `byRef:X` |
 | `ptr` | `of:T` | **CIR-only**: a CLR unmanaged pointer `T*`; BIR uses the semantic `kotlin.clr.ClrPointer<T>` vocabulary | no old physical form |
 | `fnPtr` | `cc:byte`, `genericArity:int`, `requiredParams:int`, `ret:T`, `params:[T…]` | **CIR-only**: exact ECMA function-pointer header and callable signature; nested modifiers remain attached to their signature positions | — |
@@ -321,6 +326,8 @@ Notes:
   kotc MUST omit all three physical nodes, and the validator refuses them in BIR. Dropping them is not neutral:
   `T*` degrades to the FQN string `"System.Int32*"`, an identity naming no type; `T[,]` and `T[*]` collapse
   onto `T[]`;
+  explicit array sizes and lower bounds distinguish physical declaration signatures even when the array values
+  have the same rank and element type, including an empty lower-bound vector versus explicit zeros;
   and `void V(in DateTime)` becomes indistinguishable from `void V(DateTime)`, since `modreq(InAttribute)` on
   a by-ref parameter is the only thing separating them. Each is a way for two distinct members to look like
   one, which is exactly what a resolved reference must never allow.
@@ -337,11 +344,11 @@ Notes:
 - `fn` subsumes both plain and suspend function types; the H2 position metadata is just an `fn` with
   `suspend:true` in a param/return/field slot — no separate `sfunc:` token, no `BirTokenToMeta`.
   kotc BIR contains only that Kotlin function shape and MUST omit `clr`. During type lowering bir2cir
-  adds the CIR-only `clr` delegate-family field: `System.Action` for a void return and arity 0–16,
+  records the `clr` delegate family on the lowered shape: `System.Action` for a void return and arity 0–16,
   `System.Func` for a value return and arity 0–16, otherwise
   `DotKt.Runtime.CompilerServices.KAction`/`KFunc`. Arity includes an extension receiver.
-  Every `fn` reaching ilemit MUST carry this field; ilemit realizes that exact nominal delegate type
-  and never chooses a family from TypeBuilder state or assembly names.
+  A physical CIR slot carries the selected nominal CLR type, not an `fn`. Source metadata may still
+  carry `fn` without describing an emitted signature. ilemit never chooses the delegate family.
   The stdlib builds also receive CIR-only `kind:"delegate"` type declarations for the selected wide family.
   Such a declaration carries its exact arity-qualified CLR metadata name, type parameters and variance, `params`,
   and `ret`; ilemit maps that physical declaration to the conventional `MulticastDelegate` `.ctor`/`Invoke`
@@ -351,11 +358,11 @@ Notes:
   bir2cir copies the exact CLR constraint flags of a referenced classifier onto a C# 14 static-extension grouping
   and its implementation wrapper. These are physical CLR facts; kotc does not author them, and ilemit stamps them
   one-to-one alongside the descriptor's structured `constraints`.
-  In CIR, `newBoundDelegate` names its delegate type in `funcType`.
-  Its `delegateCtorRef` identifies an external constructor; without that
-  reference, the type must be a delegate declared in this compilation and
-  its own runtime-provided constructor is used. There is no external lookup
-  on this local path.
+  A CIR delegate construction names the applied delegate type in `funcType` and
+  selects exactly one constructor: `delegateCtorRef` for an external member or
+  `localDelegateCtorIndex` for a definition on that local type. Invoke likewise
+  selects either `invokeRef` or `localDelegateInvokeSlot` on the stated type.
+  Missing references do not select a local member.
   BIR `newClosure` is lowered to a `newBoundDelegate` whose receiver allocates the
   exact local closure constructor. The function pointer names the synthesized
   method definition on the same applied type; ilemit does not resolve `invoke`
@@ -365,21 +372,15 @@ Notes:
   constructed declaring type and method arguments are separate from that
   selection. Materialized local progression loops carry the exact getter
   slots (`firstSlot`, `lastSlot`, `stepSlot`) under one `accessOwner`.
-  **STATUS (#49): the `funcType` slot is FOLDED.** The delegate-view function type on
-  `newClosure`/`newDelegate`/`newSam`/`newSuspendLambda`/`newBoundDelegate`/`delegateInvoke` was the LAST
-  string-typed type slot (`func:<ret>:<args>` / `sfunc:<ret>:<args>`); kotc now emits it as the structured
-  `fn` node (0 `func:`/`sfunc:` strings in the emitted BIR), bir2cir's physical `Delegate` slot role lowers the `fn`
-  node through the shared `LowerFnDelegate` core (suspend→delegate shape kept for the sequence/iterator closure path; a suspend
-  `fn` in a plain type slot still erases to `object`), and ilemit realizes the CIR-selected delegate from the `fn` node
-  (`MapType(Fn)`→`FuncType(Fn)`, `FuncArityOf`/`FuncRetType`/`FuncArgTypes` read the node). The dead
-  `func:`/`sfunc:` STRING-parsing scanners are deleted from the serialized-type paths.
-  **A delegate CONSTRUCTION's `funcType` may also be a named `fqn`.** `newClosure`/`newDelegate` state the delegate
-  they PHYSICALLY build, and a literal lambda whose slot declares a different delegate (a custom .NET delegate, or a
-  construction of the same family whose return the slot widened) is pointed at that slot's delegate by
-  `bir2cir`'s `ClrMemberResolution.DelegateSlots`, which names it directly rather than as a Kotlin function type —
-  a custom delegate has no `fn` spelling at all. `delegateInvoke`, whose reader needs the parameter/return vector,
-  keeps the structured `fn`. A construction carries no `invokeRef`: it names the constructor it runs, and the
-  Invoke its value is called through is stated by the CALL.
+  **A Kotlin function shape and a CLR delegate slot are distinct.** BIR can carry the structured `fn` in
+  `funcType`. bir2cir lowers its shape and selects the exact CLR delegate declaration, including any
+  extension receiver and physical type arguments. A suspend function in an ordinary value slot can erase
+  to `object`; the sequence/iterator closure path still uses a delegate.
+  In CIR the delegate slot uses a nominal `fqn`, with its declaring scope for an external TypeDef.
+  This applies to compiler-selected carriers and user-selected nominal CLR delegates alike.
+  A construction names its constructor; `delegateInvoke` and `newArrayInit` get their callable signature
+  from the selected `invokeRef`, not from the type arguments of the delegate. A same-named delegate in
+  another assembly cannot supply that reference or share its CLR encoding helper.
   A non-literal projected SAM conversion is a BIR `samConvert` expression with its frontend-selected interface
   in `type`, operand function type in `funcType`, and the operand in `e`. The conversion is independent of operand
   replacement during inline expansion, call evaluation and suspension lowering. bir2cir realizes it when the

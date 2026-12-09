@@ -68,6 +68,10 @@ internal sealed class MetadataAttributes
     public bool IsDotKtAssembly => _dotKtAssembly;
 
     public bool IsStandardLibrary => _standardLibrary;
+    // The two CLR stdlib twins share the compiler-supplied KLIB authority.
+    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
+    internal string? ClassifierAssembly => !_md.IsAssembly ? null
+        : _standardLibrary ? StdlibClassifierAssembly : _md.GetString(_md.GetAssemblyDefinition().Name);
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
         && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation

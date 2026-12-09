@@ -165,21 +165,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
 
-    internal TypeNode DeclarationSourceReturn(string id)
-    {
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)
-            || binding.DeclaringReference is not { } producer
-            || (binding.DeclarationSemanticReturn ?? binding.KotlinReturnType) is not { } source)
-            return null;
-        // An unqualified constructed classifier in an authored signature
-        // is relative to the signature's producer, not the consumer's source
-        // module. Keep explicit Kotlin and CLR references as written.
-        var authority = ManagedReferenceCatalog.PhysicalAssemblyName(producer.AssemblyName);
-        return SourceDeclarationSignature.RewriteType(source, classifier =>
-            classifier is { DeclarationAssembly: null, Args.Length: > 0 }
-                ? classifier with { KotlinAssembly = authority }
-                : classifier);
-    }
+    internal TypeNode DeclarationSourceReturn(string id) =>
+        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference != null
+            ? binding.DeclarationSemanticReturn ?? binding.KotlinReturnType : null;
 
     internal TypeNode[] DeclarationOverrideParameters(string id)
     {
@@ -272,19 +260,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
         => ReadMetadataOwner(root, args, openShape, argument => LinkedSlotType(CallerDefinition(argument)));
 
-    static MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
+    MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
         Func<TypeNode.Fqn, Type> definition)
     {
         var arguments = args.Select((argument, index) => {
-            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, type => type switch {
-                TypeNode.Nullable n => new TypeNode.Fqn("System.Nullable`1", [n.Of]),
-                TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
-                _ => null,
-            });
+            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, NominalNativeSlot);
             return openShape ? scoped.WithShape(new TypeNode.Tv("type", index)) : scoped;
         }).ToArray();
         return new(root, NativeSignatureReader.ScopedType.Owner(root, arguments));
     }
+
+    TypeNode.Fqn NominalNativeSlot(TypeNode type) => type switch {
+        TypeNode.Nullable nullable => new TypeNode.Fqn("System.Nullable`1", [nullable.Of]),
+        TypeNode.Fn { Clr: not null } function => BirTypeLowering.SelectedDelegateCarrier(function, this),
+        _ => null,
+    };
 
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(MetadataInterfaceOwner root) => WalkInterfaceOwners([root]);
 
@@ -928,6 +918,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
         (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
     internal bool EmitsReferenceStdlib => _metadataBuild;
+    internal CanonicalDelegateSynthesis.Definitions LocalCanonicalDelegates { get; set; }
+
+    internal CirTypeDeclaration LocalCanonicalDelegate(TypeNode.Fqn owner) =>
+        owner.DeclarationAssembly == null ? LocalCanonicalDelegates?.Types.GetValueOrDefault(owner.Name) : null;
 
     // Foundational REFERENCE-type aliases known to bir2cir directly (the same principle as the foundational
     // kotlin.* -> CLR type map already hardcoded in this file). Listed here so member-call / construction
@@ -1546,6 +1540,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
+    internal Type CanonicalDelegateDefinition(string metadataName, bool wide) =>
+        wide ? ResolveRefTypeIn(metadataName, CompileStdlibName) : _universe.CoreType(metadataName);
+
     internal (HashSet<Type> All, HashSet<Type> Independent)? ForeignCollectionFaces(TypeNode.Fqn owner)
     {
         if (ResolveNetType(owner) is not { } type || ReferenceMetadataReader.IsDotKtEmittedAssembly(type.Assembly))
@@ -1977,7 +1974,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (openDeclaration == null) return false;
         selectedDeclaration = openDeclaration;
-        declarationReturn = DeclarationTypeNode(selected.ReturnType, nominalDelegates: true);
+        declarationReturn = ClrDeclarationMatching.RefTypeOf(this, null, selected.ReturnType, scoped: true);
         // `selected` belongs to MetadataLoadContext. Its System.Void Type is not reference/equality-compatible
         // with the runtime's typeof(void), even though both have the same CLR identity; compare metadata names.
         returnsVoid = selected.ReturnType.FullName == "System.Void";
@@ -2132,7 +2129,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var openDeclaring = ClrMemberReferences.OpenFieldDeclarationOf(selected).DeclaringType;
         reference = ClrMemberReferences.FieldRefOf(this, null, selected, openDeclaring,
             openDeclaring.GetGenericArguments().Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-        declarationType = DeclarationTypeNode(selected.FieldType, nominalDelegates: true);
+        declarationType = ClrDeclarationMatching.RefTypeOf(this, null, selected.FieldType, scoped: true);
         return declarationType != null;
     }
 

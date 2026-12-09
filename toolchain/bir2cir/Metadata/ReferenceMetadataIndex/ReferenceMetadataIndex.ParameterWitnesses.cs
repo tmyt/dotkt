@@ -49,15 +49,6 @@ sealed partial class ReferenceMetadataIndex
         foreach (var (semantic, named) in _physicalTypeBySemanticName)
             if (frames.TryGetValue(named, out var frame)) frames[semantic] = frame;
         var types = CaptureParameterTypes(binding, frames);
-        TypeNode.Fqn ProducerClassifier(TypeNode.Fqn classifier)
-        {
-            if (classifier.DeclarationAssembly != null || binding.DeclaringReference is not { } producer) return classifier;
-            // The MethodDef's logical signature leaves its own classifiers
-            // relative to the producing module. Do not use the consumer's
-            // local types, other references, or the carrier to choose a scope.
-            var relative = classifier with { KotlinAssembly = producer.AssemblyName };
-            return FindSelectedType(relative) != null ? relative : classifier;
-        }
         TypeNode Core(TypeNode type) => type switch {
             TypeNode.Nullable nullable => Core(nullable.Of),
             TypeNode.Oblivious oblivious => Core(oblivious.Of),
@@ -65,8 +56,7 @@ sealed partial class ReferenceMetadataIndex
         };
         return physical.Select((type, index) =>
         {
-            var source = binding.KotlinParameterTypes?.ElementAtOrDefault(index) is { } signature
-                ? SourceDeclarationSignature.RewriteType(signature, ProducerClassifier) : null;
+            var source = binding.KotlinParameterTypes?.ElementAtOrDefault(index);
             if (captureConstruction?.Invoke(source) is { } marker)
                 return (BirTypeLowering.LowerPhysicalType(types.Slot(marker),
                     new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false),

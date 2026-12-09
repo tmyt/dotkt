@@ -121,6 +121,7 @@ internal object BirMessagePack {
             is BirNullableValue -> writeBirNullableValue(value, packer, depth)
             is BirEnumValue -> writeBirEnumValue(value, packer, depth)
             is BirEnumValues -> writeBirEnumValues(value, packer, depth)
+            is BirEnumEntries -> writeBirEnumEntries(value, packer, depth)
             is BirCompanionValue -> writeBirCompanionValue(value, packer, depth)
             is BirClassReference -> writeBirClassReference(value, packer, depth)
             is BirReflectedType -> writeBirReflectedType(value, packer, depth)
@@ -300,7 +301,7 @@ internal object BirMessagePack {
 
     private fun writeBirQuotedCall(value: BirQuotedCall, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(6 + (if (value.property == null) 0 else 1) + (if (value.methodKey == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.property == null) 0 else 1) + (if (value.methodKey == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("name")
@@ -313,14 +314,14 @@ internal object BirMessagePack {
             packer.packString("methodKey")
             MessagePackText.write(packer, child)
         }
-        packer.packString("memberSignature")
-        checkDepth(depth + 1)
-        packer.packArrayHeader(value.memberSignature.size)
-        for (item0 in value.memberSignature) {
-            writeType(item0, packer, depth + 1 + 1)
+        value.declarationId?.let { child ->
+            packer.packString("declarationId")
+            MessagePackText.write(packer, child)
         }
-        packer.packString("memberReturnType")
-        writeType(value.memberReturnType, packer, depth + 1)
+        value.externalMember?.let { child ->
+            packer.packString("externalMember")
+            writeBirExternalMemberBinding(child, packer, depth + 1)
+        }
         packer.packString("methodTypeArgs")
         checkDepth(depth + 1)
         packer.packArrayHeader(value.methodTypeArgs.size)
@@ -3379,6 +3380,15 @@ internal object BirMessagePack {
         packer.packMapHeader(2)
         packer.packString("k")
         packer.packString("enumValues")
+        packer.packString("type")
+        writeType(value.type, packer, depth + 1)
+    }
+
+    private fun writeBirEnumEntries(value: BirEnumEntries, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2)
+        packer.packString("k")
+        packer.packString("enumEntries")
         packer.packString("type")
         writeType(value.type, packer, depth + 1)
     }

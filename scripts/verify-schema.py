@@ -323,7 +323,7 @@ BIR_KINDS = {
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
     "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate",
     "companionValue",                           # #275 BIR-only semantic access; bir2cir resolves the nested carrier.
-    "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
+    "enumValue", "enumBits", "enumName", "enumValues", "enumEntries", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
     "constructorDefinition",
     # §2.7 CALL-EVALUATION PLAN — BIR-only. `callEval` wraps a call in its ordered bindings; `bindRef` is a pure READ
     # of one. bir2cir's CallEvalLowering lowers both (to `var`+`valueBlock`, or to a ctor's `preStmts`) before CIR.
@@ -342,7 +342,7 @@ BIR_KINDS = {
     # kotc-dialect CLR-only-vocab: a .NET event READ (`w.Changed`), the ClrEvent<T> handle. Emitted by kotc (a .NET
     # event has no getter), materialized by bir2cir into a retained ClrEvent value with add/remove callbacks.
     # The dialect node never reaches ilemit/CIR; the ordinary runtime ClrEvent class does.
-    "clrEventGet",
+    "clrEventGet", "expressionQuote",
     # kotc-dialect CLR-only-vocab for the .NET-event IMPLEMENT/RAISE feature (§4.2/§4.3, #187). BIR-only (kotc -> bir2cir):
     #   clrEventBacking  — a per-event `by clrEvent(...)` directive (in a type's `clrEvents`; optional policyField names Kotlin storage; carries the handler
     #                      Kotlin fn type). bir2cir ClrEventImplBinding -> a real `<E>$delegate` field + a `clrEventDecl`.
@@ -609,6 +609,15 @@ class V:
             # in range, not that it is above one.
             if not isinstance(o["rank"], int) or isinstance(o["rank"], bool) or not 1 <= o["rank"] <= 32:
                 self.err(f, path, f"array.rank must be an integer between 1 and 32, got {o['rank']!r}")
+        if t == "array" and ("sizes" in o or "lowerBounds" in o):
+            rank = o.get("rank")
+            for name, low, high in (("sizes", 0, 0x1fffffff), ("lowerBounds", -0x10000000, 0x0fffffff)):
+                values = o.get(name)
+                if (type(rank) is not int or not isinstance(values, list) or len(values) > rank
+                        or any(type(value) is not int or not low <= value <= high for value in values)):
+                    self.err(f, path, f"array.{name} must be a CLR signature vector within its rank")
+            if not declaration_signature and not native_signature and not in_member_ref(path):
+                self.err(f, path, "exact array shape requires a declaration/memberRef signature, not an ordinary type slot")
         if t == "mod" and not isinstance(o.get("req"), bool):
             self.err(f, path, f"mod.req must be bool (true=modreq, false=modopt), got {o.get('req')!r}")
         if t == "fnPtr":
@@ -1132,6 +1141,8 @@ class V:
                     self.err(f, path, "delegationBindings is a BIR call-evaluation plan and must be lowered to preStmts before CIR")
                 if o.get("k") == "companionValue":
                     self.err(f, path, "companionValue is a BIR semantic node and must be lowered before CIR")
+                if o.get("k") == "expressionQuote":
+                    self.err(f, path, "expressionQuote is a BIR operation and must be lowered before CIR")
                 if o.get("k") in ("localFun", "callLocal", "localFunRef"):
                     self.err(f, path, f"{o['k']} is a BIR lexical declaration fact and must be lowered before CIR")
                 for companion_key in ("kotlinCompanion", "companionCaptureOwner", "externalCompanionOwner",
@@ -1357,6 +1368,9 @@ class V:
             if o.get("vis") == "protectedInternal" and f.endswith(".bir.json"):
                 self.err(f, path, "protectedInternal is a bir2cir-authored CIR visibility and must not appear in BIR")
             clr_owner = o.get("k") in CLR_OWNER_KINDS
+            quoted_call = role == "quote" and path.endswith("/call")
+            if quoted_call and ("methodKey" in o) == ("declarationId" in o):
+                self.err(f, path, "a quoted call must carry exactly one selected method declaration")
             for key, val in o.items():
                 p = path + "/" + key
                 if key == "nativeEvent":
@@ -1381,9 +1395,17 @@ class V:
                         self.err(f, p, "eventDeclarationId must select a Kotlin event declaration in BIR")
                     continue
                 if key == "externalMember":
-                    if not f.endswith(".bir.json") or o.get("k") not in ("callInstance", "callStatic"):
+                    if not f.endswith(".bir.json") or not (quoted_call or o.get("k") in ("callInstance", "callStatic")):
                         self.err(f, p, "externalMember belongs to a BIR member call and must be consumed before CIR")
                     self.external_member_binding(f, p, val)
+                    continue
+                if (quoted_call and key in ("methodKey", "declarationId")) or (o.get("k") == "expressionQuote" and key == "parameterName"):
+                    if not isinstance(val, str) or not val:
+                        self.err(f, p, f"{key} must be a nonempty quoted declaration fact")
+                    continue
+                if role == "quote" and path.endswith("/binary") and key == "operator":
+                    if val not in _definitions["birQuotedBinary"]["properties"]["operator"]["enum"]:
+                        self.err(f, p, "unknown quoted binary operator")
                     continue
                 if key == "defaultBir":
                     if (not f.endswith(".bir.json") or not isinstance(val, dict)
@@ -1410,7 +1432,10 @@ class V:
                         self.err(f, p, "a backing annotation association needs a BIR field, getter ID, and field or delegate site")
                     continue
                 child_role = "signature" if role == "signature" and "t" in o else None
-                if key == "ctors" and (path == "" or is_type_decl):
+                if (o.get("k") == "expressionQuote" and key == "tree") or (
+                        role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):
+                    child_role = "quote"
+                elif key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"
                 elif key == "methods" and (path == "" or is_type_decl):
                     child_role = "declaration"

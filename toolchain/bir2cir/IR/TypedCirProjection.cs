@@ -39,12 +39,25 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
 
     internal static MemberRefNode ProjectMemberReference(BirMemberReference value)
     {
+        if (value.LocalDelegateSlot.HasValue)
+            throw new InvalidOperationException("A local delegate member must be projected through its definition slot");
         var member = new MemberRefNode(Require(value.Kind), Require(value.Assembly), Require(value.DeclaringType),
             Require(value.Name), Require(value.GenericArity), Require(value.ReturnType),
             value.CallingConvention.OrDefault(), value.ParameterTypes.OrDefault());
         member.Validate();
         return member;
     }
+
+    static OptionalField<int> ProjectDelegateSlot(OptionalField<BirMemberReference> value, OptionalField<TypeNode> application)
+    {
+        if (value.OrDefault()?.LocalDelegateSlot is not int slot) return default;
+        if (application.OrDefault() is not TypeNode.Fqn owner || owner != value.Value.DeclaringType.OrDefault())
+            throw new InvalidOperationException("A local delegate operand disagrees with the selected declaring application");
+        return slot;
+    }
+
+    static OptionalField<MemberRefNode> ProjectExternalDelegateMember(OptionalField<BirMemberReference> value) =>
+        value.OrDefault()?.LocalDelegateSlot == null ? ProjectOptional(value, ProjectMemberReference, allowNull: false) : default;
 
     bool AdmitAttribute(BirAttribute attribute) => attribute.AttrExternal.OrDefault()
         || attribute.Attr.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } owner && emitted.Contains(owner.Name);

@@ -220,7 +220,8 @@ def csharp_read_value(field, definitions):
         return f"{method}(ref reader)"
     if field.get("type") == "array":
         element = field["items"]
-        return "ReadTypeArrayJson(ref reader)" if "$ref" in element else "ReadStringArrayJson(ref reader)"
+        reader = "Type" if "$ref" in element else {"string": "String", "integer": "Int32"}[element["type"]]
+        return f"Read{reader}ArrayJson(ref reader)"
     return {"string": "reader.GetString()", "integer": "reader.GetInt32()", "boolean": "reader.GetBoolean()"}[
         field.get("type", "string")]
 
@@ -340,7 +341,8 @@ def csharp_json(variants, values, definitions):
         name = definition["x-dotkt-model"]["name"]
         lines += [f"    private static void Write{name}Json(Utf8JsonWriter writer, {name} node)", "    {",
                   *csharp_writer_body(definition, definitions, False, "        "), "    }", ""]
-    for name, element_type, read in [("Type", "TypeNode", "ReadJson(ref reader)"), ("String", "string", "reader.GetString()!")]:
+    for name, element_type, read in [("Type", "TypeNode", "ReadJson(ref reader)"), ("String", "string", "reader.GetString()!"),
+                                     ("Int32", "int", "reader.GetInt32()")]:
         lines += [f"    private static {element_type}[] Read{name}ArrayJson(ref Utf8JsonReader reader)", "    {",
                   "        RequireToken(reader, JsonTokenType.StartArray);", f"        var items = new List<{element_type}>();",
                   "        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)", f"            items.Add({read});",

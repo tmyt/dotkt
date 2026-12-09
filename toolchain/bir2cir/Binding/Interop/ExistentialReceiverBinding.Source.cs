@@ -108,6 +108,9 @@ static partial class ExistentialReceiverBinding
     static BirGraphValue BindSourceCall(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
         Index index, ReferenceMetadataIndex refs, TypeNode expected)
     {
+        // Only the source carrier pass has the override edges needed to replace
+        // a selected CLR MethodDef. Do not substitute this binding by shape.
+        if (node is BirCallInstance native && (native.NativeMethodKey.HasValue || native.ExternalMember.HasValue)) return node;
         var (method, receiver, owner, signature, arguments, methodArguments, name, kind, prop) = node switch {
             BirCallInstance call => (call.Method.OrDefault(), call.Recv.OrDefault(), call.OwnerType.OrDefault(),
                 call.Sig.OrDefault() ?? call.ArgTypes.OrDefault(), call.Args.OrDefault(), call.TypeArgs.OrEmpty(),

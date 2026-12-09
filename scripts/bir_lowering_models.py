@@ -121,6 +121,8 @@ def compose_shapes(definitions):
         if info.get("domain") != "cirExecutable":
             continue
         physical = normalize(shape)
+        physical["properties"] = {name: value for name, value in physical["properties"].items()
+                                  if not value.get("x-dotkt-cir-only")}
         physical["properties"].update(normalize(info.get("sourceProperties", {})))
         physical["properties"].update(normalize(info.get("loweringProperties", {})))
         tag = physical["properties"]["k"]["const"]
@@ -478,7 +480,8 @@ def outputs(root, definitions):
         for field, value in fields:
             model += [f"    public OptionalField<{cs(value)}> {member(field)} {{ get; set; }}"]
         if key == "memberRef":
-            model += ["    internal static BirMemberReference FromPhysical(MemberRefNode source) => new()", "    {"]
+            model += ["    internal int? LocalDelegateSlot { get; init; }",
+                      "    internal static BirMemberReference FromPhysical(MemberRefNode source) => new()", "    {"]
             for index, (field, value) in enumerate(fields):
                 prop = member(field)
                 expression = f"source.{prop}"
@@ -544,10 +547,15 @@ def outputs(root, definitions):
                              prefix=json.dumps(field) + ", ")
                 model += [f"        if ({prop}.HasValue) {{ {body} }}"]
         model += ["    }"]
+        # The open CLR signature was selected from a declaration, not
+        # authored by the source occurrence. Only its owner application
+        # participates in the owning source-type rewrite callbacks.
+        def source_type_slot(field, value):
+            return is_type_slot(value) and (key != "memberRef" or field == "declaringType")
         model += ["    public override void RewriteOwnTypeFieldsInPlace(",
                   "        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)", "    {"]
         for field, value in fields:
-            if is_type_slot(value):
+            if source_type_slot(field, value):
                 prop = member(field)
                 role = value.get("x-dotkt-frame-role", "Lexical")
                 prefix = f"{json.dumps(field)}, BirGenericFrameRole.{role}, "
@@ -561,7 +569,7 @@ def outputs(root, definitions):
             prop = member(field)
             role = value.get("x-dotkt-frame-role", "Lexical")
             prefix = f"{json.dumps(field)}, BirGenericFrameRole.{role}, "
-            if is_type_slot(value):
+            if source_type_slot(field, value):
                 expression = rewrite_type(value, prop + ".Value", prefix=prefix)
                 model += [f"        if ({prop}.HasValue) {prop} = OptionalField<{cs(value)}>.Of({expression});"]
             elif is_child(value):
