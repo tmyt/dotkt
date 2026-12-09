@@ -3930,6 +3930,22 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirEnumEntries ReadBirEnumEntries(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "enumEntries") throw new FormatException(); break;
+                case "type": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirEnumEntries at {source.GetPath()}");
+            }
+        return new BirEnumEntries
+        {
+            Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
+        };
+    }
+
     internal static BirCompanionValue ReadBirCompanionValue(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5931,6 +5947,7 @@ internal static class BirGraphDom
         "nullableValue" => ReadBirNullableValue(source),
         "enumValue" => ReadBirEnumValue(source),
         "enumValues" => ReadBirEnumValues(source),
+        "enumEntries" => ReadBirEnumEntries(source),
         "companionValue" => ReadBirCompanionValue(source),
         "classRef" => ReadBirClassReference(source),
         "typeOf" => ReadBirReflectedType(source),

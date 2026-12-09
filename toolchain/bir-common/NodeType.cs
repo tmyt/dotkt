@@ -200,9 +200,9 @@ public static class NodeType
                 // `spreadConcat`, which flattens its `parts` into one fresh `Array<elem>`.
                 return TypeJson.Read(o["elem"]) is TypeNode ae ? new TypeNode.Array(ae) : null;
             case "enumValues":
-                // `enumValues<T>()` / `T.entries` -> `Array<T>`. `type` is the structured enum type both producers
-                // (kotc's direct `.values()`/`.entries` recognition and EnumIntrinsicLowering's re-emission) clone.
                 return TypeJson.Read(o["type"]) is TypeNode evt ? new TypeNode.Array(evt) : null;
+            case "enumEntries":
+                return TypeJson.Read(o["type"]) is TypeNode enumType ? new TypeNode.Fqn("kotlin.enums.EnumEntries", [enumType]) : null;
             case "methodDefinition": case "constructedMethodInfo": case "constructorDefinition":
                 return TypeJson.Read(o["ret"]);
             case "fieldInfo":

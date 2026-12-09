@@ -17,7 +17,9 @@ import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirTypeOperatorCall
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.unwrapFakeOverrides
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
@@ -25,6 +27,7 @@ import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.IrElement
@@ -48,6 +51,7 @@ object SelectedCallDeclarations {
 	private val ir = mutableMapOf<Key, IrSimpleFunction>()
 	private val adapterCalls = java.util.IdentityHashMap<IrCall, IrSimpleFunction>()
 	private val libraryEnumSymbols = linkedSetOf<FirNamedFunctionSymbol>()
+	private val libraryEnumProperties = linkedSetOf<FirPropertySymbol>()
 	private val libraryEnumDeclarations = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
 	private val referenceOwners = mutableMapOf<Key, ConeKotlinType>()
 	private val irReferenceOwners = mutableMapOf<Key, IrType>()
@@ -56,7 +60,7 @@ object SelectedCallDeclarations {
 
 	fun reset() {
 		source.clear(); ir.clear(); adapterCalls.clear(); referenceOwners.clear(); irReferenceOwners.clear()
-		libraryEnumSymbols.clear(); libraryEnumDeclarations.clear()
+		libraryEnumSymbols.clear(); libraryEnumProperties.clear(); libraryEnumDeclarations.clear()
 		explicitReceiverCasts.clear(); irExplicitReceiverCasts.clear()
 	}
 	internal fun sites() = (source.keys + referenceOwners.keys).map { it.file to it.end }
@@ -75,6 +79,18 @@ object SelectedCallDeclarations {
 	fun explicitReceiverCastAt(file: String?, end: Int, name: String): IrType? =
 		file?.let { irExplicitReceiverCasts[Key(it, end, name, reference = false)] }
 
+	// FIR regenerates enum APIs in library scopes. Unlike an authored KLIB
+	// declaration, a synthesized enum member has no deserialized container.
+	private fun isLibraryEnumMember(symbol: FirCallableSymbol<*>): Boolean {
+		val declaration = symbol.fir
+		if (declaration.origin != FirDeclarationOrigin.Library || declaration.containerSource != null ||
+			!declaration.status.isStatic) return false
+		val owner = symbol.callableId?.classId?.let {
+			declaration.moduleData.session.symbolProvider.getClassLikeSymbolByClassId(it)
+		} as? FirRegularClassSymbol
+		return owner?.fir?.classKind == ClassKind.ENUM_CLASS
+	}
+
 	fun capture(files: List<FirFile>) {
 		for (file in files) {
 			val path = file.sourceFile?.path ?: continue
@@ -82,19 +98,13 @@ object SelectedCallDeclarations {
 				override fun visitElement(element: FirElement) {
 					element.acceptChildren(this)
 					val access = element as? FirQualifiedAccessExpression ?: return
-					val symbol = (access.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
-						as? FirNamedFunctionSymbol ?: return
+					val resolved = (access.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
+					if (resolved is FirPropertySymbol && resolved.name.asString() == "entries" && isLibraryEnumMember(resolved))
+						libraryEnumProperties += resolved
+					val symbol = resolved as? FirNamedFunctionSymbol ?: return
 					val original = symbol.unwrapFakeOverrides()
-					// FIR regenerates these static enum members when deserializing a class; unlike a callable
-					// read from metadata, the regenerated declaration has no deserialized container source.
-					val declaration = original.fir
-					if (declaration.origin == FirDeclarationOrigin.Library && declaration.containerSource == null &&
-						declaration.status.isStatic && original.name.asString() in setOf("values", "valueOf")) {
-						val owner = original.callableId.classId?.let {
-							declaration.moduleData.session.symbolProvider.getClassLikeSymbolByClassId(it)
-						} as? FirRegularClassSymbol
-						if (owner?.fir?.classKind == ClassKind.ENUM_CLASS) libraryEnumSymbols += original
-					}
+					if (original.name.asString() in setOf("values", "valueOf") && isLibraryEnumMember(original))
+						libraryEnumSymbols += original
 					val location = access.source ?: return
 					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess)
 					// FIR2IR can omit an explicit cast on a fake override of Any.toString.
@@ -122,6 +132,10 @@ object SelectedCallDeclarations {
 			ir[key] = components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
 		for (symbol in libraryEnumSymbols)
 			libraryEnumDeclarations += components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
+		for (symbol in libraryEnumProperties) {
+			val property = components.declarationStorage.getIrPropertySymbol(symbol).owner as IrProperty
+			libraryEnumDeclarations += requireNotNull(property.getter)
+		}
 		// Fir2Ir's return/argument-coercion adapters contain calls, but their source expression was a reference.
 		// Associate that reference's chosen declaration with the adapter's forwarding call by IR symbol identity,
 		// before either the adapter body or its reference is serialized. Do not reinterpret a call's return type.

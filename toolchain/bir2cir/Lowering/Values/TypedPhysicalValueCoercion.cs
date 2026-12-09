@@ -401,12 +401,26 @@ static partial class TypedPhysicalValueCoercion
         TypeNode[] selected = null, BirGraphValue nativeCall = null, bool nativeExport = false)
     {
         if (values == null || targets == null || values.Length != targets.Length) return;
-        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(Member(nativeCall), index));
-        for (var i = 0; i < values.Length; i++) values[i] = CoerceExpression(values[i], targets[i], scope, index,
-            nativeCall?.SelectedFunctionParameters?[i] is {} function
-                ? Close(function, OwnerArgs(Member(nativeCall)), MethodArgs(nativeCall))
-                : selected?.Length == values.Length ? selected[i] : null,
-            nativeExport);
+        var member = nativeCall == null ? null : Member(nativeCall);
+        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(member, index));
+        for (var i = 0; i < values.Length; i++)
+        {
+            // Use the exact closed operand type, not a property lookup. A
+            // selected setter is an ordinary CLR call at this boundary.
+            if (nativeExport && member?.DeclaringType.OrDefault() is TypeNode.Fqn owner
+                && KotlinEqualityLowering.IsNull(values[i])
+                && SignatureValueTypes.Of(targets[i]) is TypeNode.Fqn slot
+                && slot.Name is not ("System.Nullable" or "System.Nullable`1")
+                && index.IsValue(slot))
+                throw new InvalidOperationException(
+                    $"bir2cir: cannot pass `null` to the value-type platform slot `{owner.Name}.{member.Name.Value}` "
+                    + $"(argument {i + 1}) — a CLR value type has no null representation.");
+            values[i] = CoerceExpression(values[i], targets[i], scope, index,
+                nativeCall?.SelectedFunctionParameters?[i] is {} function
+                    ? Close(function, OwnerArgs(member), MethodArgs(nativeCall))
+                    : selected?.Length == values.Length ? selected[i] : null,
+                nativeExport);
+        }
     }
     static void CoerceArray(IBirExpression[] values, TypeNode target, Scope scope, Index index)
     {

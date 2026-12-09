@@ -9367,6 +9367,33 @@ internal static partial class BirGraphJson
         };
     }
 
+    internal static BirEnumEntries ReadBirEnumEntries(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "k": Seen(ref seen, 1UL << 1); if (ReadString(ref reader) != "enumEntries") throw new FormatException(); break;
+                case "type":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirEnumEntries
+        {
+            Type = field0,
+        };
+    }
+
     internal static BirCompanionValue ReadBirCompanionValue(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -13878,6 +13905,7 @@ internal static partial class BirGraphJson
         "nullableValue" => ReadBirNullableValue(ref reader),
         "enumValue" => ReadBirEnumValue(ref reader),
         "enumValues" => ReadBirEnumValues(ref reader),
+        "enumEntries" => ReadBirEnumEntries(ref reader),
         "companionValue" => ReadBirCompanionValue(ref reader),
         "classRef" => ReadBirClassReference(ref reader),
         "typeOf" => ReadBirReflectedType(ref reader),

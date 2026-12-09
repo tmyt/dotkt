@@ -323,7 +323,7 @@ BIR_KINDS = {
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
     "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate",
     "companionValue",                           # #275 BIR-only semantic access; bir2cir resolves the nested carrier.
-    "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
+    "enumValue", "enumBits", "enumName", "enumValues", "enumEntries", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
     "constructorDefinition",
     # §2.7 CALL-EVALUATION PLAN — BIR-only. `callEval` wraps a call in its ordered bindings; `bindRef` is a pure READ
     # of one. bir2cir's CallEvalLowering lowers both (to `var`+`valueBlock`, or to a ctor's `preStmts`) before CIR.

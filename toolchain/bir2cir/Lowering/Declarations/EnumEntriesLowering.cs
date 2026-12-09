@@ -15,17 +15,13 @@ static class EnumEntriesLowering
     {
         if (node is IBirExecutablePayload) return node;
         node.VisitChildSlots(child => child.Replace(Apply(child.Value, select, bind)));
-        if (node is not BirCallStatic call || !call.Args.HasValue || call.Args.Value.Length != 0) return node;
-
-        TypeNode enumType = null;
-        if (call.Method.OrDefault() == "entries" && call.Prop.OrDefault() == "get"
-            && call.OwnerType.OrDefault() is TypeNode.Fqn owner
-            && call.Ret.OrDefault() is TypeNode.Fqn { Name: "kotlin.enums.EnumEntries", Args.Length: 1 } result
-            && result.Args[0] is TypeNode.Fqn entry && entry == owner)
-            enumType = entry;
-        else if (call.TypeArgs.OrDefault() is { Length: 1 }
-            && EnumIntrinsicLowering.SelectedOperation(call, select) == EnumIntrinsicLowering.Operation.Entries)
-            enumType = call.TypeArgs.Value[0];
+        var enumType = node switch {
+            BirEnumEntries access => access.Type.Value,
+            BirCallStatic call when call.Args.OrDefault() is { Length: 0 }
+                && call.TypeArgs.OrDefault() is [var selected]
+                && EnumIntrinsicLowering.SelectedOperation(call, select) == EnumIntrinsicLowering.Operation.Entries => selected,
+            _ => null,
+        };
         if (enumType == null) return node;
 
         var entriesType = new TypeNode.Fqn("kotlin.enums.EnumEntries", new[] { enumType });
@@ -87,6 +83,13 @@ static class EnumEntriesLowering
         var overload = Call("provider");
         if (!ReferenceEquals(Apply(overload, Select, _ => throw new InvalidOperationException("The enumEntries provider overload was rewritten")), overload))
             throw new InvalidOperationException("The selected enum entries provider was replaced");
+        var enumType = new TypeNode.Fqn("probe.Enum") { Assembly = "Probe" };
+        var property = new BirCallStatic { OwnerType = enumType, Method = "entries", Prop = "get",
+            Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.enums.EnumEntries", [enumType]),
+            DeclarationId = "ordinary-property" };
+        if (!ReferenceEquals(Apply(property, Select, Bind), property)
+            || Apply(new BirEnumEntries { Type = enumType }, Select, Bind) is not BirValueBlock)
+            throw new InvalidOperationException("Enum entries must follow the selected synthetic declaration, not the call shape");
         Console.WriteLine("[enum entries] self-test OK (lazy cache, source frame, intrinsic identity, provider overload)");
     }
 }

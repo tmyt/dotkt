@@ -120,6 +120,7 @@ internal object BirMessagePack {
             is BirNullableValue -> writeBirNullableValue(value, packer, depth)
             is BirEnumValue -> writeBirEnumValue(value, packer, depth)
             is BirEnumValues -> writeBirEnumValues(value, packer, depth)
+            is BirEnumEntries -> writeBirEnumEntries(value, packer, depth)
             is BirCompanionValue -> writeBirCompanionValue(value, packer, depth)
             is BirClassReference -> writeBirClassReference(value, packer, depth)
             is BirReflectedType -> writeBirReflectedType(value, packer, depth)
@@ -3321,6 +3322,15 @@ internal object BirMessagePack {
         packer.packMapHeader(2)
         packer.packString("k")
         packer.packString("enumValues")
+        packer.packString("type")
+        writeType(value.type, packer, depth + 1)
+    }
+
+    private fun writeBirEnumEntries(value: BirEnumEntries, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2)
+        packer.packString("k")
+        packer.packString("enumEntries")
         packer.packString("type")
         writeType(value.type, packer, depth + 1)
     }

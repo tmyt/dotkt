@@ -21330,6 +21330,47 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
+    internal static BirEnumEntries ReadBirEnumEntries(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 1); if (IrMessagePack.ReadString(ref reader) != "enumEntries") throw new FormatException(); break;
+                case "type":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirEnumEntries
+        {
+            Type = field0,
+        };
+    }
+
+    internal static void WriteBirEnumEntries(ref MessagePackWriter writer, BirEnumEntries value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("enumEntries");
+        if (value.Type.IsPresent)
+        {
+            writer.Write("type");
+            if (value.Type.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Type.Value, depth + 1);
+            }
+        }
+    }
+
     internal static BirCompanionValue ReadBirCompanionValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -31318,6 +31359,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "nullableValue" => ReadBirNullableValue(ref reader),
         "enumValue" => ReadBirEnumValue(ref reader),
         "enumValues" => ReadBirEnumValues(ref reader),
+        "enumEntries" => ReadBirEnumEntries(ref reader),
         "companionValue" => ReadBirCompanionValue(ref reader),
         "classRef" => ReadBirClassReference(ref reader),
         "typeOf" => ReadBirReflectedType(ref reader),
@@ -31442,6 +31484,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             case BirNullableValue node: WriteBirNullableValue(ref writer, node, depth); break;
             case BirEnumValue node: WriteBirEnumValue(ref writer, node, depth); break;
             case BirEnumValues node: WriteBirEnumValues(ref writer, node, depth); break;
+            case BirEnumEntries node: WriteBirEnumEntries(ref writer, node, depth); break;
             case BirCompanionValue node: WriteBirCompanionValue(ref writer, node, depth); break;
             case BirClassReference node: WriteBirClassReference(ref writer, node, depth); break;
             case BirReflectedType node: WriteBirReflectedType(ref writer, node, depth); break;

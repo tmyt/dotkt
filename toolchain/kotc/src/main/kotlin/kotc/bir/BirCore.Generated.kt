@@ -4149,6 +4149,17 @@ data class BirEnumValues(
     }
 }
 
+data class BirEnumEntries(
+    val type: TypeNode
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"enumEntries\"")
+        output.append(",\"type\":")
+        type.writeJson(output)
+        output.append('}')
+    }
+}
+
 data class BirCompanionValue(
     val ownerType: TypeNode,
     val companionType: TypeNode,
