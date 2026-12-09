@@ -2058,12 +2058,17 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	// `object` singleton: a static `INSTANCE` field initialized to `new Foo()` (run in the .cctor) — same shape
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.
-	val instanceField = if (isObject && !klass.isCompanion)
+	val instanceField = if (isObject && !klass.isCompanion) {
+		val constructor = requireNotNull(klass.primaryConstructor) { "object ${typeName(klass)} has no primary constructor" }
+		val constructorId = requireNotNull(declarationIdForPhysicalAllocation(constructor)) {
+			"object ${typeName(klass)} has no primary constructor identity"
+		}
 		listOf(BirFieldDeclaration("INSTANCE", TypeNode.Fqn(typeName(klass)), isStatic = true,
 			declarationId = storageDeclarationId(klass, "object-instance"),
 			sourceFieldId = objectStorageId(klass), objectSingleton = true,
-			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList()))))
-	else emptyList()
+			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList(),
+				constructorDeclarationId = constructorId))))
+	} else emptyList()
 	val fields = instStorageFields + staticPropFields + capFields + instanceField
 	val ctors = klass.declarations.filterIsInstance<IrConstructor>().map { sourceConstructor(klass, it, captures) }
 	// `companion { fun f() }` is a static member of THIS type; every other member is an instance one. The partition
