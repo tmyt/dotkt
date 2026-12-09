@@ -1306,8 +1306,8 @@ sealed class Pipeline
         // literal fields were resolved before source custody completed.
 
         // Inherited owners, their erased call boundaries, constrained dispatch,
-        // late foreign adapters and referenced existential ABI were resolved on
-        // owning BIR. The remaining structural owners consume those exact facts.
+        // and late foreign adapters were resolved on owning BIR. The remaining
+        // structural owners consume those exact facts.
 
         // Source custody and the native transport consumers have finished.
         // Consume their facts without recapturing source eligibility.

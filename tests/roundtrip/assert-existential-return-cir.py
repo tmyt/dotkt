@@ -349,7 +349,7 @@ def assert_referenced_variant_array(stem, carrier_name, minimum_ops):
     if set(calls) != {new_name, write_name}:
         raise SystemExit(f"referenced variant-array calls are incomplete: {calls!r}")
     if (
-        calls[new_name].get("ret") != {"t": "array", "elem": {"t": "fqn", "name": carrier_name}}
+        calls[new_name].get("ret") != carrier
         or calls[new_name].get("memberRef", {}).get("returnType") != carrier
         or calls[new_name].get("memberRef", {}).get("assembly") != "RoundtripProducer"
         or calls[write_name].get("sig") != [carrier]
