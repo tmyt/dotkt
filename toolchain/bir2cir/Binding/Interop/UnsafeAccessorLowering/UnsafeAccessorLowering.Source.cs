@@ -21,7 +21,6 @@ static partial class UnsafeAccessorLowering
         internal BirConstructor[] Constructors => Type?.Ctors.OrEmpty() ?? Array.Empty<BirConstructor>();
         internal BirFieldDeclaration[] Fields => Type == null ? File.Fields.OrEmpty() : Type.Fields.OrEmpty();
         internal BirFunctionDeclaration[] LookupMethods;
-        internal BirConstructor[] LookupConstructors;
         internal BirFieldDeclaration[] LookupFields;
         internal void Append(BirFunctionDeclaration method, SuspendColdLowering.SourceDeclarationTransitions transitions)
         {
@@ -86,10 +85,9 @@ static partial class UnsafeAccessorLowering
         hosts = callers.GroupBy(h => h.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => {
             var occurrences = g.ToArray();
             var methods = occurrences.SelectMany(h => h.Methods).ToArray();
-            var constructors = occurrences.SelectMany(h => h.Constructors).ToArray();
             var fields = occurrences.SelectMany(h => h.Fields).ToArray();
             foreach (var occurrence in occurrences)
-            { occurrence.LookupMethods = methods; occurrence.LookupConstructors = constructors; occurrence.LookupFields = fields; }
+            { occurrence.LookupMethods = methods; occurrence.LookupFields = fields; }
             return occurrences[0];
         }, StringComparer.Ordinal);
         return callers;
@@ -220,21 +218,6 @@ static partial class UnsafeAccessorLowering
             : identity == null ? null : host.LookupMethods.SingleOrDefault(method =>
                 !KotlinPropertyAccessors.IsPhysicalSlotBridge(method) && method.DeclarationId.OrDefault() == identity);
 
-    static T SelectSourceMethod<T>(T[] candidates, TypeNode[] signature, TypeNode[] ownerArgs,
-        Func<T, BirParameter[]> parameters) where T : class
-    {
-        if (candidates.Length == 0) return null;
-        var exact = candidates.Where(candidate => {
-            var declared = parameters(candidate);
-            for (var index = 0; index < declared.Length; index++)
-            {
-                var type = declared[index].Type.OrDefault();
-                if (SourceTypeKey(ownerArgs == null ? type : SubstituteOwnerSlots(type, ownerArgs)) != SourceTypeKey(signature[index])) return false;
-            }
-            return true;
-        }).ToArray();
-        return exact.Length == 1 ? exact[0] : candidates.Length == 1 ? candidates[0] : null;
-    }
     static ReferenceMetadataIndex.SourceUnsafeAccessorMethod SourceReferencedMethod(BirFunctionDeclaration local,
         string id, TypeNode.Fqn owner, string method, int arity, bool isStatic, ReferenceMetadataIndex refs)
     {

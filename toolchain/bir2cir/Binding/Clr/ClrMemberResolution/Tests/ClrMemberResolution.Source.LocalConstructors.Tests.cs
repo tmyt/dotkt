@@ -34,6 +34,10 @@ static partial class ClrMemberResolution
             var byIdentity = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), new TypeNode[] { integer },
                 new BirLocal { Name = "identified", Sty = integer });
             byIdentity.MemberSignature = new TypeNode[] { integer }; byIdentity.ConstructorDeclarationId = "box-generic";
+            var byOrdinal = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), new TypeNode[] { integer },
+                new BirLocal { Name = "projected", Sty = integer });
+            byOrdinal.LocalCtorIndex = 1;
+            byOrdinal.MemberSignature = new TypeNode[] { integer };
             var useSite = Construct(new TypeNode.Fqn("Box", new TypeNode[] { text }), new TypeNode[] { text },
                 new BirLocal { Name = "text", Sty = text });
 
@@ -98,7 +102,7 @@ static partial class ClrMemberResolution
                 } };
             var importedLabel = (BirAttribute)label.DeepClone();
             importedLabel.Attr = new TypeNode.Fqn("Label") { KotlinAssembly = "Foreign" };
-            var body = new IBirStatement[] { Evaluate(selected), Evaluate(byIdentity), Evaluate(useSite), Evaluate(byFunction),
+            var body = new IBirStatement[] { Evaluate(selected), Evaluate(byIdentity), Evaluate(byOrdinal), Evaluate(useSite), Evaluate(byFunction),
                 Evaluate(view), Evaluate(callbackConstruction), Evaluate(outer) };
             var method = new BirFunctionDeclaration { Name = "Use", Params = Array.Empty<BirParameter>(), Ret = unit, Body = body };
             var first = new BirFileDeclaration { FileClass = "Fixture", Methods = new[] { method },
@@ -118,6 +122,7 @@ static partial class ClrMemberResolution
                 && selected.ArgTypes.Value.Single() == integer && useSite.ArgTypes.Value.Single() == text
                 && !selected.MemberSignature.IsPresent && !byIdentity.ConstructorDeclarationId.IsPresent,
                 "selected declaration ID/open signature/use-site owner frame or original ordinal changed");
+            Need(byOrdinal.LocalCtorIndex.Value == 1, "preselected constructor was rebound by its signature");
             Need(byFunction.LocalCtorIndex.Value == 1 && byFunction.ArgTypes.Value.Single() == erased
                 && ReferenceEquals(byFunction.Args.Value[0], functionValue)
                 && textFunctionCtor.Params.Value[0].FunctionSignatureType.Value == textFunction,
@@ -144,15 +149,14 @@ static partial class ClrMemberResolution
             // The common planner must not break ties by declaration order, and
             // a declaration-frame delegation must not accidentally close TVs.
             var ambiguous = new[] {
-                new LocalConstructorCandidate(0, "a", new TypeNode[] { erased }, new TypeNode[] { erased }),
-                new LocalConstructorCandidate(1, "b", new TypeNode[] { erased }, new TypeNode[] { erased }),
+                new LocalConstructorCandidate(0, new TypeNode[] { erased }, new TypeNode[] { erased }),
+                new LocalConstructorCandidate(1, new TypeNode[] { erased }, new TypeNode[] { erased }),
             };
-            Need(SelectLocalConstructors(ambiguous, 1, new TypeNode[] { erased }, null, [], false, true).Length == 2
-                && SelectLocalConstructors(ambiguous, 1, new TypeNode[] { erased }, "b", [], false, true).Single().Index == 1,
-                "exact selection silently chose an ambiguous ordinal or ignored selected identity");
-            var openCandidate = new[] { new LocalConstructorCandidate(0, "open", new TypeNode[] { ownerT }, new TypeNode[] { ownerT }) };
-            Need(SelectLocalConstructors(openCandidate, 1, new TypeNode[] { ownerT }, null, new TypeNode[] { ownerU }, true, false).Length == 1
-                && SelectLocalConstructors(openCandidate, 1, new TypeNode[] { ownerU }, null, new TypeNode[] { ownerU }, true, false).Length == 0,
+            Need(SelectLocalConstructors(ambiguous, 1, new TypeNode[] { erased }, [], false, true).Length == 2,
+                "unselected construction silently chose an ambiguous ordinal");
+            var openCandidate = new[] { new LocalConstructorCandidate(0, new TypeNode[] { ownerT }, new TypeNode[] { ownerT }) };
+            Need(SelectLocalConstructors(openCandidate, 1, new TypeNode[] { ownerT }, new TypeNode[] { ownerU }, true, false).Length == 1
+                && SelectLocalConstructors(openCandidate, 1, new TypeNode[] { ownerU }, new TypeNode[] { ownerU }, true, false).Length == 0,
                 "declaration-frame matching was incorrectly owner-substituted");
             Console.WriteLine("[source local constructors] exact IDs, ordinals, frames, presence, owned views and delegate slots: OK");
         }

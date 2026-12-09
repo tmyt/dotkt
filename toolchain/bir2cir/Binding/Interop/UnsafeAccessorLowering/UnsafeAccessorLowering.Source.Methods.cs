@@ -225,37 +225,42 @@ static partial class UnsafeAccessorLowering
         var visibility = access.MemberVisibility.OrDefault();
         var ownerParameters = access.MemberOwnerTypeParams.OrDefault();
         var native = access.MemberRef.OrDefault();
-        var signature = native?.ParameterTypes.OrDefault() ?? access.MemberSignature.OrDefault() ?? access.ArgTypes.OrEmpty();
+        TypeNode[] signature;
         // Constructor selected signatures remain live for the later constructor binder.
         access.MemberVisibility = default; access.MemberOwnerTypeParams = default; access.MemberMethodTypeParams = default;
         if ((ClrMemberResolution.ExactDeclaringOwner(native) ?? access.Type.OrDefault()) is not TypeNode.Fqn owner) return access;
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return access;
         var id = access.ConstructorDeclarationId.OrDefault();
-        BirConstructor target = null;
         if (host != null)
         {
-            target = id != null ? host.LookupConstructors.SingleOrDefault(c => c.DeclarationId.OrDefault() == id)
-                : access.LocalCtorIndex.HasValue ? host.LookupConstructors[access.LocalCtorIndex.Value]
-                : SelectSourceMethod(host.LookupConstructors.Where(c => c.Params.OrEmpty().Length == signature.Length
-                    && c.Vis.OrDefault() is "private" or "protected").ToArray(), signature, owner.Args, c => c.Params.OrEmpty());
-            if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return access;
+            if (host.Type == null || ClrMemberResolution.SelectedLocalConstructorIndex(host.Type, id, access.LocalCtorIndex) is not int ordinal)
+            {
+                if (visibility is "private" or "protected" or "internal")
+                    throw new InvalidOperationException($"UnsafeAccessor constructor on '{owner.Name}' has no selected local MethodDef");
+                return access;
+            }
+            var target = host.Type.Ctors.Value[ordinal];
+            if (target.Vis.OrDefault() is not ("private" or "protected")) return access;
+            id = target.DeclarationId.OrDefault();
             signature = target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
         }
         else if (visibility is not ("private" or "protected" or "internal")) return access;
-        id = target?.DeclarationId.OrDefault() ?? id;
-        if (target == null && native == null && (id != null || access.ConstructorNativeKey.HasValue))
+        else if (native != null) signature = native.ParameterTypes.Value;
+        else
         {
             var references = context.References;
             var referenced = id != null ? references.SelectedReferenceConstructor(owner, id)
-                : references.SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, references), access.ConstructorNativeKey.Value);
+                : access.ConstructorNativeKey.HasValue
+                    ? references.SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, references), access.ConstructorNativeKey.Value)
+                    : throw new InvalidOperationException($"UnsafeAccessor constructor on '{owner.Name}' has no selected referenced MethodDef");
             if (referenced.IsPublic) return access;
             signature = referenced.GetParameters().Select(context.References.DeclarationSignatureSlot).ToArray();
         }
         var frame = SourceOwnerParameters(host, ownerParameters, owner, context.References);
         var key = $"{caller.Name}|ctor|{SourceOpenOwnerKey(owner)}|" + string.Join(";", signature.Select(SourceTypeKey)) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, null, 0, owner, frame, null,
-            OpenSourceOwner(owner, frame?.Length ?? 0), signature, false, target != null ? id : null, localTarget: target != null);
+            OpenSourceOwner(owner, frame?.Length ?? 0), signature, false, host != null ? id : null, localTarget: host != null);
         return SourceAccessorCall(caller, definition, owner, access.Args.OrEmpty(), owner);
     }
 }

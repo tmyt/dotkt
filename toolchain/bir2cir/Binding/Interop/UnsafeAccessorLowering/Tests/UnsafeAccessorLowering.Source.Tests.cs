@@ -224,10 +224,13 @@ static partial class UnsafeAccessorLowering
         var writeRecv = new BirLocal { Name = "other", Sty = owner };
         var write = new BirSetField { OwnerType = owner, Name = "slot", Recv = OptionalField<IBirExpression>.Of(writeRecv), Value = OptionalField<IBirExpression>.Of(assigned) };
         var ctorArgument = new BirLocal { Name = "ctorArg" };
-        var construction = new BirNew { Type = owner, ConstructorDeclarationId = "storage-ctor", MemberSignature = new TypeNode[] { integer }, Args = new IBirExpression[] { ctorArgument } };
+        var otherParameter = new TypeNode.Fqn("kotlin.String");
+        var construction = new BirNew { Type = owner, LocalCtorIndex = 1,
+            MemberSignature = new TypeNode[] { otherParameter }, Args = new IBirExpression[] { ctorArgument } };
         var caller = new BirFunctionDeclaration { Name = "run", Body = new IBirStatement[] { SourceTestStatement(read), write, SourceTestStatement(construction) } };
         var field = new BirFieldDeclaration { Name = "slot", Type = integer, Vis = "private", Volatile = true };
         var storage = new BirClassDefinition { Name = "Storage", Fields = new[] { field }, Ctors = new[] {
+            new BirConstructor { DeclarationId = "other-ctor", Vis = "private", Params = new[] { SourceParameter("value", otherParameter) } },
             new BirConstructor { DeclarationId = "storage-ctor", Vis = "private", Params = new[] { SourceParameter("value", integer) } } }, Methods = Array.Empty<BirFunctionDeclaration>() };
         var root = new BirFileDeclaration { FileClass = "StorageCaller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { storage } };
         var transitions = new SourceAccessTestTransitions();
@@ -241,6 +244,7 @@ static partial class UnsafeAccessorLowering
         RequireSourceAccess(transitions.Methods.Count == 2 && transitions.Types.Count == 0
             && transitions.Methods[0].NullableErasureOwnershipKnown.Value
             && transitions.Methods[1].UnsafeSignatureTargetDeclarationId.Value == "storage-ctor"
+            && transitions.Methods[1].Params.Value.Single().Type.Value == integer
             && !transitions.Methods[1].UnsafeTargetDeclarationId.IsPresent, "flat accessor identity or append count changed");
         var newClr = new BirNewClr { Type = owner, MemberSignature = OptionalField<TypeNode[]>.Null };
         var retained = new BirNew { Type = owner, MemberSignature = Array.Empty<TypeNode>(), MemberVisibility = "private" };
