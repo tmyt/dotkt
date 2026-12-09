@@ -89,10 +89,6 @@ static partial class DeclarationIdentityBinding
             }
             return (physicalById[id], BirGraphValue.CopyType(result), parameters);
         }
-        TypeNode[] EventSignature(string id) => declarationsById[id].Params.HasValue
-            ? declarationsById[id].Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray()
-            : throw new InvalidOperationException("Local event accessor has no physical parameter signature");
-
         void Rewrite(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
@@ -152,10 +148,6 @@ static partial class DeclarationIdentityBinding
                     if (selected.Parameters != null) call.CalleeParams = selected.Parameters;
                     call.DeclarationId = default; break;
                 }
-                case BirEventAdd call:
-                    call.Accessor = physicalById[id]; call.Sig = EventSignature(id); call.DeclarationId = default; break;
-                case BirEventRemove call:
-                    call.Accessor = physicalById[id]; call.Sig = EventSignature(id); call.DeclarationId = default; break;
             }
         }
         foreach (var root in roots) Rewrite(root);
@@ -163,7 +155,7 @@ static partial class DeclarationIdentityBinding
         {
             if (node is IBirExecutablePayload) return;
             if (node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate
-                    or BirNewBoundDelegate or BirEventAdd or BirEventRemove
+                    or BirNewBoundDelegate
                 && node.DeclarationIdentityFact.OrDefault() is string id)
                 throw new InvalidOperationException($"bir2cir: unresolved frontend declaration identity '{id}'");
             node.VisitChildSlots(slot => RejectUnboundUse(slot.Value));

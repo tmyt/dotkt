@@ -87,7 +87,7 @@ static partial class ClrMemberResolution
     {
         if (owner is not TypeNode.Fqn ownerFqn)
             throw new InvalidOperationException($"bir2cir: clrEvent owner is not a .NET FQN slot ({TypeNode.ToJson(owner)})");
-        if (bindingLocalTypes.Contains(ownerFqn.Name))
+        if (ownerFqn.DeclarationAssembly == null && bindingLocalTypes.Contains(ownerFqn.Name))
             throw new InvalidOperationException($"bir2cir: local clrEvent '{ownerFqn.Name}' reached final member resolution without an exact accessor binding");
         var open = ResolveOwnerType(ownerFqn, refs: bindingReferences) ?? throw new InvalidOperationException(
             $"bir2cir: clrEvent owner '{ownerFqn.Name}' does not resolve to a .NET type");

@@ -132,9 +132,9 @@ static partial class ClrEventImplBinding
     static BirGraphValue BindSourceSubscription(BirGraphValue node, LocalEventBinding binding)
     {
         var add = node is BirEventAdd;
-        var (type, isStatic, receiver, handler) = node switch {
-            BirEventAdd value => (value.Type.OrDefault(), value.Static.OrDefault(), value.Recv, value.Handler),
-            BirEventRemove value => (value.Type.OrDefault(), value.Static.OrDefault(), value.Recv, value.Handler),
+        var (isStatic, receiver, handler) = node switch {
+            BirEventAdd value => (value.Static.OrDefault(), value.Recv, value.Handler),
+            BirEventRemove value => (value.Static.OrDefault(), value.Recv, value.Handler),
             _ => throw new InvalidOperationException("Not an event subscription"),
         };
         var selected = add ? binding.Add : binding.Remove;
@@ -152,9 +152,8 @@ static partial class ClrEventImplBinding
         var result = new TypeNode.Fqn("kotlin.Unit");
         if (isStatic) return new BirCallStatic { Owner = Copy(binding.AccessorOwner), Method = accessor,
             DeclarationId = identity, Sig = signature, Args = arguments, Virtual = false, Ret = result, Sty = Copy(result) };
-        if (type is TypeNode.Tv) return new BirConstrainedCall { Iface = Copy(binding.AccessorOwner), RecvType = Copy(type),
-            Method = accessor, DeclarationId = identity, Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
-            Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };
+        // Keep ordinary dispatch until the receiver's physical constraints are
+        // available; its selected declaration can move to an existential slot.
         return new BirCallInstance { OwnerType = Copy(binding.AccessorOwner), Method = accessor, DeclarationId = identity,
             Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
             Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };

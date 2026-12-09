@@ -100,16 +100,17 @@ static partial class ClrEventImplBinding
             && ReferenceEquals(cast.E.Value, handler) && bound.DeclarationId.Value == baseAdd.DeclarationId.Value
             && bound.Sig.Value is [TypeNode.Mod { Of: TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Tv { Scope: "type", I: 1 }] } }],
             "cross-file constructed owner/delegate/open physical signature/actual identity");
-        Require(constrainedStatement.Expr.Value is BirConstrainedCall { RecvType.Value: TypeNode.Tv { Scope: "method", I: 0 },
-                Iface.Value: TypeNode.Fqn { Name: "Base" }, Method.Value: "remove_Changed", DeclarationId.Value: var selected,
+        Require(constrainedStatement.Expr.Value is BirCallInstance { Recv.Value: var bounded,
+                OwnerType.Value: TypeNode.Fqn { Name: "Base" }, Method.Value: "remove_Changed", DeclarationId.Value: var selected,
                 Virtual.Value: true, Args.Value: [BirCast] }
-            && selected == baseRemove.DeclarationId.Value, "protected constrained subscription must enter the ordinary lexical-access call path");
+            && ReferenceEquals(bounded, constrained.Recv.Value) && selected == baseRemove.DeclarationId.Value,
+            "protected subscription must preserve its receiver and selected declaration for later physical dispatch");
         Require(staticStatement.Expr.Value is BirCallStatic { Owner.Value: TypeNode.Fqn { Name: "StaticOwner" }, Virtual.Value: false,
                 Method.Value: "remove_Changed", Args.Value: [BirCast] }, "private static subscription must not acquire a receiver");
         Require(((BirExpressionStatement)firstClosure.Methods.Value[0].Body.Value[0]).Expr.Value
-                is BirConstrainedCall { Args.Value: [BirCast { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Int" }] } }] }
+                is BirCallInstance { Args.Value: [BirCast { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Int" }] } }] }
             && ((BirExpressionStatement)secondClosure.Methods.Value[0].Body.Value[0]).Expr.Value
-                is BirConstrainedCall { Args.Value: [BirCast { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] } }] },
+                is BirCallInstance { Args.Value: [BirCast { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] } }] },
             "sibling closure frame identity/captured prefix");
         Require(ReferenceEquals(((BirExpressionStatement)caller.Body.Value[3]).Expr.Value, external)
             && ReferenceEquals(external.Handler.Value, externalHandler),

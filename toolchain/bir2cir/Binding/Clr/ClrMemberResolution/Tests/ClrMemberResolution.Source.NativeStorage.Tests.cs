@@ -137,6 +137,11 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(add.Recv.Value, receiver), "event accessor, foreign void or actual handler MOVE changed");
             localTypes.Add("System.AppDomain");
             Reject(() => Resolve(new BirEventAdd { Type = appDomain, Event = "AssemblyLoad" }));
+            var sameName = new BirEventAdd { Type = appDomain with { Assembly = add.MemberRef.Value.Assembly.Value },
+                Event = "AssemblyLoad", Handler = handler, Recv = receiver };
+            Resolve(sameName);
+            Need(sameName.MemberRef.Value.StructurallyEquals(add.MemberRef.Value),
+                "a local namesake must not shadow an already scoped event accessor");
             localTypes.Clear();
 
             var implementation = new BirFunctionDeclaration { Name = "implementationName", PendingOverrideOwner = Type("System.Exception"),
