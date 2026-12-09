@@ -158,15 +158,18 @@ static partial class FBoundStarProjectionErasure
         {
             if (cells is { Count: > 0 }) ExistentialSharedCellAlignment.ApplyAll(roots, cells, localCarriers, state.References);
         }
-        var normalized = new Dictionary<(string Owner, string Identity), TypeNode>();
+        var normalized = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         void Walk(BirGraphSlot slot)
         {
             var node = slot.Value;
             if (node is IBirExecutablePayload) return;
+            // Before inherited-owner binding, an instance owner can still be
+            // the derived receiver. The selected ID already names the base
+            // declaration. An explicitly foreign owner cannot use a local row.
             if (node is BirCallStatic { MemberRef.IsPresent: false } or BirCallInstance { MemberRef.IsPresent: false }
                 && node.DeclarationIdentityFact.OrDefault() is string id
-                && SourceSelectedOwner(node) is TypeNode.Fqn { DeclarationAssembly: null } owner
-                && normalized.TryGetValue((owner.Name, id), out var result))
+                && SourceSelectedOwner(node) is TypeNode.Fqn { DeclarationAssembly: null }
+                && normalized.TryGetValue(id, out var result))
             {
                 var semantic = SourceCarrierExpressionType(node);
                 // This pass publishes sty even if absent. Other result stamps
@@ -212,10 +215,9 @@ static partial class FBoundStarProjectionErasure
                     if (!state.TakeNormalized(method) || !method.Body.HasValue || !method.Params.HasValue
                         || method.DeclarationId.OrDefault() is not string id || !method.Ret.HasValue
                         || !ContainsPhysicalExistential(method.Ret.Value, state.Owners, state.References)) continue;
-                    var key = (owner, id);
-                    if (normalized.TryGetValue(key, out var prior) && prior != method.Ret.Value)
+                    if (normalized.TryGetValue(id, out var prior) && prior != method.Ret.Value)
                         throw new InvalidOperationException($"normalized declaration '{owner}:{id}' has conflicting physical return carriers");
-                    normalized[key] = method.Ret.Value;
+                    normalized[id] = method.Ret.Value;
                     found = true;
                 }
             }

@@ -198,6 +198,13 @@ static partial class FBoundStarProjectionErasure
         var instanceConsumer = Method("instanceConsumer", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(instanceCall) });
         instanceConsumer.Params = new[] { new BirParameter { Name = "factory", Type = factoryType } };
+        var derivedType = new TypeNode.Fqn("DerivedFactory");
+        var inheritedCall = new BirCallInstance { DeclarationId = "instanceProvider", OwnerType = derivedType,
+            Method = "instanceProvider", Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>(),
+            Recv = OptionalField<IBirExpression>.Of(Local("factory", derivedType)) };
+        var inheritedConsumer = Method("inheritedConsumer", logical,
+            new BirReturn { Value = OptionalField<IBirExpression>.Of(inheritedCall) });
+        inheritedConsumer.Params = new[] { new BirParameter { Name = "factory", Type = derivedType } };
         var constructorLocal = Variable("ctor", logical, Local("value", physical));
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { constructorLocal } };
         var owner = new BirClassDefinition { Name = "Box", Kind = "class", Vis = "public",
@@ -216,8 +223,10 @@ static partial class FBoundStarProjectionErasure
             new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("array", logicalArray)) });
         var factory = new BirClassDefinition { Name = "Factory", Kind = "class", Vis = "public",
             Methods = new[] { instanceProvider }, Interfaces = Array.Empty<TypeNode>() };
-        var root = new BirFileDeclaration { FileClass = "Normalization", Types = new IBirTypeDeclaration[] { owner, factory },
-            Methods = new[] { consumer, provider, staticConsumer, staticProvider, importedConsumer, instanceConsumer, arrays } };
+        var derived = new BirClassDefinition { Name = "DerivedFactory", Kind = "class", Vis = "public", Base = factoryType,
+            Methods = Array.Empty<BirFunctionDeclaration>(), Interfaces = Array.Empty<TypeNode>() };
+        var root = new BirFileDeclaration { FileClass = "Normalization", Types = new IBirTypeDeclaration[] { owner, factory, derived },
+            Methods = new[] { consumer, provider, staticConsumer, staticProvider, importedConsumer, instanceConsumer, inheritedConsumer, arrays } };
         var context = SourceSynthesisTestContext(root, refs);
         context.Owners["Box"].Needed = true;
         var state = new SourceRewriteState(context, (_, _) => null);
@@ -243,6 +252,9 @@ static partial class FBoundStarProjectionErasure
             "selected declaration return fixed point, mandatory sty or explicit-null dynRet preservation changed");
         Require(importedCall.Ret.Value == logical && importedCall.DynRet.Value == logical,
             "a static call with a selected external declaration took the return carrier of a local namesake");
+        Require(inheritedCall.Sty.OrDefault() == physical && inheritedCall.Ret.Value == physical
+            && inheritedCall.DynRet.Value == physical && inheritedConsumer.Ret.Value == physical,
+            "a derived receiver lost its selected inherited declaration's normalized return");
         Require(array.Type.Value == physicalArray && element.Type.Value == physical && arrays.Ret.Value == physicalArray
             && element.Init.Value is BirCast { E.Value: BirArrayGet current } && ReferenceEquals(current, read)
             && state.ProjectedRead(read),
