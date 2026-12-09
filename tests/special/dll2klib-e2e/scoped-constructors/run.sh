@@ -27,11 +27,23 @@ verify_scoped_constructors() (
     emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" \
         "$fixture/Producer.kt" "$fixture/Contract.kt" "$fixture/NamesakeDefault.kt"
 
-    printf '%s\n' "$producer" >> "$out/refs.rsp"
+    # Both the operator owner and its Kotlin parameter have a same-named
+    # TypeDef. The source parameter has two arguments, the CLR signature three.
+    compare_module() {
+        local assembly="$1" operand="$2" constants="${3:-}"
+        dotnet build "$fixture/operators/Comparison.csproj" -c Release --nologo -v:q -o "$out" \
+            -p:AssemblyName="$assembly" -p:OperandProducer="$operand" -p:DotKtStdlib="$STDLIB_RT_DLL" \
+            -p:DefineConstants="$constants" -p:BaseIntermediateOutputPath="$out/$assembly-obj/" \
+            -p:MSBuildProjectExtensionsPath="$out/$assembly-obj/"
+    }
+    compare_module ScopedComparisonProducer "$producer"
+    compare_module ScopedComparisonNamesake "$namesake" COMPARISON_DECOY
+    local comparison="$out/ScopedComparisonProducer.dll" comparison_namesake="$out/ScopedComparisonNamesake.dll"
+    printf '%s\n' "$producer" "$comparison" >> "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     # Only the selected producer and contract are visible to Kotlin.
     "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
-        -classpath "$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib" -d "$out/consumer-bir"
+        -classpath "$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib$KLIB_CP_SEP$out/klib/ScopedComparisonProducer.klib" -d "$out/consumer-bir"
     local producer_ctor
     producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
@@ -40,8 +52,15 @@ verify_scoped_constructors() (
           and ([.[] | select(.args[0].k? == "defaultArg")] | length) == 1' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
     local both
-    both="$(refset_join "$frameworks" "$namesake" "$contract" "$producer")"
+    both="$(refset_join "$frameworks" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
+    jq -e '[.. | objects | select(.kind? == "method" and (.name == "op_LessThan" or .name == "op_GreaterThan"))]
+        | length == 4 and (group_by(.name) | map(length)) == [2,2]
+          and all(.[]; .assembly == "ScopedComparisonProducer"
+            and .declaringType.name == "ScopedComparison.OrderValue"
+            and .parameterTypes[1].assembly == "ScopedConstructorProducer"
+            and (.parameterTypes[1].args | map(.name)) == ["System.String", "System.Int32", "System.Object"])' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "projected comparison lost a selected predicate or physical parameter"
     jq -e '[.. | objects | select(.k? == "callStatic" and .memberRef.declaringType.name? == "scoped.constructor.Holder$star")]
         | length == 3 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
         and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1,1]' \
@@ -79,7 +98,7 @@ verify_scoped_constructors() (
             and (.declaringType.args | map(.name)) == ["System.Int32", "System.String"])' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "event overrides lost the selected CLR declaration or its inherited frame"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
-        --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" \
+        --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/consumer-cir/"*.cir.json
     write_runtimeconfig "$out" ScopedConstructorConsumer
     cp "$STDLIB_RT_DLL" "$out/"
