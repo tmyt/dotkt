@@ -19,14 +19,14 @@ static class RuntimeMethodDefinitionProbe
         owner.CreateType();
         helpers.Save(Path.Combine(output, "ExternalMethods.dll"));
 
-        var methodInfo = Fqn("System.Reflection.MethodInfo");
+        var methodInfo = Fqn("System.Reflection.MethodInfo", "System.Runtime");
         var integer = Fqn("System.Int32");
         var text = Fqn("System.String");
         var fromHandle = Reference("System.Runtime", "System.Reflection.MethodBase", "GetMethodFromHandle", 0,
             Fqn("System.Reflection.MethodBase"), Fqn("System.RuntimeMethodHandle"), Fqn("System.RuntimeTypeHandle"));
         JsonObject ReadDefinition(string name, int? slot = null, Type? parameter = null)
         {
-            var operand = new JsonObject { ["k"] = "methodDefinition", ["fromHandleRef"] = fromHandle.DeepClone() };
+            var operand = new JsonObject { ["k"] = "methodDefinition", ["fromHandleRef"] = fromHandle.DeepClone(), ["ret"] = methodInfo.DeepClone() };
             if (slot.HasValue) operand["localMethodDefinitionSlot"] = slot.Value;
             else operand["memberRef"] = Reference("ExternalMethods", "ExternalHelpers", "Visit", 1, integer.DeepClone(),
                 new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 },

@@ -237,6 +237,8 @@ if (args[0] == "generate")
         ["methods"] = ownerGenericMethods, ["interfaces"] = new JsonArray()
     });
     var genericConstructors = new JsonArray();
+    var constructorInfo = Named("System.Reflection.ConstructorInfo");
+    constructorInfo["assembly"] = "System.Runtime";
     const int tagFieldSlot = 0;
     for (var i = 0; i < 2; i++)
     {
@@ -267,9 +269,10 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(new JsonObject {
             ["name"] = "ReadConstructorDefinition" + i, ["static"] = true, ["vis"] = "public",
             ["override"] = false, ["virtual"] = false, ["params"] = new JsonArray(),
-            ["ret"] = Named("System.Reflection.ConstructorInfo"),
+            ["ret"] = constructorInfo.DeepClone(),
             ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
                 ["k"] = "constructorDefinition", ["owner"] = Named("GenericConstructors"), ["localCtorIndex"] = i,
+                ["ret"] = constructorInfo.DeepClone(),
                 ["fromHandleRef"] = new JsonObject {
                     ["kind"] = "method", ["assembly"] = "System.Runtime",
                     ["declaringType"] = Named("System.Reflection.MethodBase"), ["name"] = "GetMethodFromHandle",

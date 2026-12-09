@@ -25150,12 +25150,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         ulong seen = 0;
         OptionalField<MemberRefNode> field0 = default;
         OptionalField<MemberRefNode> field1 = default;
-        OptionalField<int> field2 = default;
+        OptionalField<TypeNode> field2 = default;
+        OptionalField<int> field3 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 3); if (IrMessagePack.ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
@@ -25164,9 +25165,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
                     break;
-                case "localMethodDefinitionSlot":
+                case "ret":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "localMethodDefinitionSlot":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 default: throw new FormatException();
             }
@@ -25176,14 +25181,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         {
             MemberRef = field0,
             FromHandleRef = field1,
-            LocalMethodDefinitionSlot = field2,
+            Ret = field2,
+            LocalMethodDefinitionSlot = field3,
         };
     }
 
     internal static void WriteBirMethodDefinition(ref MessagePackWriter writer, BirMethodDefinition value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("methodDefinition");
         if (value.MemberRef.IsPresent)
@@ -25204,6 +25210,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.FromHandleRef.Value, depth + 1);
             }
         }
+        if (value.Ret.IsPresent)
+        {
+            writer.Write("ret");
+            if (value.Ret.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Ret.Value, depth + 1);
+            }
+        }
         if (value.LocalMethodDefinitionSlot.IsPresent)
         {
             writer.Write("localMethodDefinitionSlot");
@@ -25222,12 +25237,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<MemberRefNode> field0 = default;
         OptionalField<TypeNode[]> field1 = default;
         OptionalField<MemberRefNode> field2 = default;
-        OptionalField<BirTypeParameter[]> field3 = default;
+        OptionalField<TypeNode> field3 = default;
+        OptionalField<BirTypeParameter[]> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "constructedMethodInfo") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "constructedMethodInfo") throw new FormatException(); break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
@@ -25240,9 +25256,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
                     break;
-                case "_resolvedMethodTypeParams":
+                case "ret":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
+                    field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "_resolvedMethodTypeParams":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
                     break;
                 default: throw new FormatException();
             }
@@ -25253,14 +25273,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             MemberRef = field0,
             TypeArgs = field1,
             FromHandleRef = field2,
-            _resolvedMethodTypeParams = field3,
+            Ret = field3,
+            _resolvedMethodTypeParams = field4,
         };
     }
 
     internal static void WriteBirConstructedMethodInfo(ref MessagePackWriter writer, BirConstructedMethodInfo value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("constructedMethodInfo");
         if (value.MemberRef.IsPresent)
@@ -25293,6 +25314,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.FromHandleRef.Value, depth + 1);
+            }
+        }
+        if (value.Ret.IsPresent)
+        {
+            writer.Write("ret");
+            if (value.Ret.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Ret.Value, depth + 1);
             }
         }
         if (value._resolvedMethodTypeParams.IsPresent)
@@ -30276,12 +30306,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<int> field1 = default;
         OptionalField<MemberRefNode> field2 = default;
         OptionalField<MemberRefNode> field3 = default;
-        OptionalField<string> field4 = default;
+        OptionalField<TypeNode> field4 = default;
+        OptionalField<string> field5 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 6); if (IrMessagePack.ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
                 case "owner":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
@@ -30298,9 +30329,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
                     break;
-                case "constructorDeclarationId":
+                case "ret":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "constructorDeclarationId":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -30312,14 +30347,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             LocalCtorIndex = field1,
             MemberRef = field2,
             FromHandleRef = field3,
-            ConstructorDeclarationId = field4,
+            Ret = field4,
+            ConstructorDeclarationId = field5,
         };
     }
 
     internal static void WriteBirConstructorDefinition(ref MessagePackWriter writer, BirConstructorDefinition value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("constructorDefinition");
         if (value.Owner.IsPresent)
@@ -30356,6 +30392,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.FromHandleRef.Value, depth + 1);
+            }
+        }
+        if (value.Ret.IsPresent)
+        {
+            writer.Write("ret");
+            if (value.Ret.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Ret.Value, depth + 1);
             }
         }
         if (value.ConstructorDeclarationId.IsPresent)

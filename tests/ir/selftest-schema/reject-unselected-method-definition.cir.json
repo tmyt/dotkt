@@ -7,6 +7,7 @@
       "k": "return",
       "expr": {
         "k": "methodDefinition",
+        "ret": { "t": "fqn", "name": "System.Reflection.MethodInfo", "assembly": "System.Runtime" },
         "fromHandleRef": {
           "kind": "method",
           "assembly": "System.Runtime",

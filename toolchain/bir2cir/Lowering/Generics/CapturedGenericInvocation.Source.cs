@@ -680,7 +680,7 @@ static partial class CapturedGenericInvocation
                 CaptureOwners(rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values) };
             var runtimeCall = RuntimeCall(runtimeMethod, runtimeArguments, returnsVoid && receiverPlan == null, refs);
             ForeignStarProjectionBinding.RequireRuntimeFallback();
-            var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, RuntimeSignature.Length - 1);
+            var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, runtimeArguments.Length - 1);
             return returnsVoid || result == null || IsObject(result) ? (BirGraphValue)invocation : Cast(result, invocation);
         }
 
@@ -688,7 +688,8 @@ static partial class CapturedGenericInvocation
         {
             var result = unit ? new TypeNode.Fqn("void") : Object;
             if (refs.OwnsStdlibRuntimeDeclaration(RuntimeOwner))
-                return LocalRuntimeStaticCalls.Call(RuntimeOwner, name, result, RuntimeSignature, false, arguments);
+                return LocalRuntimeStaticCalls.Call(RuntimeOwner, name, result,
+                    RuntimeSignature(BirNodeType.Of((BirGraphNode)arguments[0])), false, arguments);
             // Select through the trusted reference twin's alias vocabulary;
             // the runtime twin's physical storage is not a new overload policy.
             var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");

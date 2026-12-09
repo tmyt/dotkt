@@ -2331,9 +2331,10 @@
         "k": { "const": "methodDefinition" },
         "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
         "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "ret": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Value", "description": "Selected CLR type of the result after casting the handle conversion." },
         "localMethodDefinitionSlot": { "type": "integer" }
       },
-      "required": ["k", "fromHandleRef"],
+      "required": ["k", "fromHandleRef", "ret"],
       "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }],
       "additionalProperties": false
     },
@@ -2345,9 +2346,10 @@
         "k": { "const": "constructedMethodInfo" },
         "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
         "typeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-physical-role": "GenericArgument" },
-        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "ret": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Value", "description": "Selected CLR type of the result after casting the handle conversion." }
       },
-      "required": ["k", "memberRef", "typeArgs", "fromHandleRef"], "additionalProperties": false
+      "required": ["k", "memberRef", "typeArgs", "fromHandleRef", "ret"], "additionalProperties": false
     },
     "cirFieldInfo": {
       "type": "object", "x-dotkt-model": { "name": "CirFieldInfo", "domain": "cirExecutable", "roles": ["expression"] },
@@ -3387,9 +3389,10 @@
         "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
         "localCtorIndex": { "type": "integer", "minimum": 0 },
         "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
-        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "ret": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Value", "description": "Selected CLR type of the result after casting the handle conversion." }
       },
-      "required": ["k", "fromHandleRef"],
+      "required": ["k", "fromHandleRef", "ret"],
       "oneOf": [{ "required": ["owner", "localCtorIndex"], "not": { "required": ["memberRef"] } }, { "required": ["memberRef"], "not": { "anyOf": [{ "required": ["owner"] }, { "required": ["localCtorIndex"] }] } }],
       "additionalProperties": false
     }

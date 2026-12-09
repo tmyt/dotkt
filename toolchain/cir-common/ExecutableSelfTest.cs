@@ -93,11 +93,12 @@ public static class ExecutableSelfTest
             new TypeNode.Fqn("System.Reflection.MethodBase"), "GetMethodFromHandle", 0,
             new TypeNode.Fqn("System.Reflection.MethodBase"), "static",
             [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]);
+        var methodInfo = new TypeNode.Fqn("System.Reflection.MethodInfo") { Assembly = "System.Runtime" };
         CheckBinary(new CirExpressionStatement {
-            Expr = new CirMethodDefinition { FromHandleRef = convertHandle, LocalMethodDefinitionSlot = 0 },
+            Expr = new CirMethodDefinition { FromHandleRef = convertHandle, Ret = methodInfo, LocalMethodDefinitionSlot = 0 },
         });
         CheckBinary(new CirExpressionStatement {
-            Expr = new CirMethodDefinition { FromHandleRef = convertHandle, MemberRef = convertHandle },
+            Expr = new CirMethodDefinition { FromHandleRef = convertHandle, Ret = methodInfo, MemberRef = convertHandle },
         });
         foreach (var malformed in new[] {
             """{"k":"const","type":{"t":"fqn","name":"System.Single"},"value":{"a":"f32"}}""",
