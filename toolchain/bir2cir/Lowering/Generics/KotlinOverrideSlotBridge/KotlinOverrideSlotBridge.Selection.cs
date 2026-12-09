@@ -420,6 +420,12 @@ static partial class KotlinOverrideSlotBridge
                 bool[] refused;
                 var physicalProjection = !suspendValues && accessorKind == null
                     && impl.SuspendSourceParametersPresent ? ownName : null;
+                if (phase == Phase.PhysicalBridges && supIsInterface && physicalProjection != null
+                    && refs.SelectedReferenceMethod(o.PhysicalDeclarationId ?? o.DeclarationId) is { } projectedMethod)
+                {
+                    if (refs.ResolveNetType(spec) != projectedMethod.DeclaringType) continue;
+                    nativeInterfaceSlot = projectedMethod;
+                }
                 var bindingReturn = impl.Return;
                 if (!suspendValues && physicalProjection == null)
                 {
@@ -475,9 +481,11 @@ static partial class KotlinOverrideSlotBridge
                 else if (suspendValues)
                 {
                     var suspendDeclaration = selectedClassDeclaration;
-                    if (accessorKind != null || suspendDeclaration == null && !refs.TrySelectedOverrideDeclarationByShape(
+                    var selectedId = o.PhysicalDeclarationId ?? o.DeclarationId;
+                    if (accessorKind != null || suspendDeclaration == null && (selectedId == null || !refs.TrySelectedOverrideDeclarationByShape(
                         spec, member, null, methodArity, implementationSignature, supArgs,
-                        MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: true, out suspendDeclaration, semanticConstraints: false, selectedDeclarationId: null))
+                        MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: true,
+                        out suspendDeclaration, semanticConstraints: false, selectedDeclarationId: selectedId)))
                         continue;
                     if (!suspendDeclaration.IsOverridable) continue;
                     // The hot MethodDef states the completion type. Retain the logical result

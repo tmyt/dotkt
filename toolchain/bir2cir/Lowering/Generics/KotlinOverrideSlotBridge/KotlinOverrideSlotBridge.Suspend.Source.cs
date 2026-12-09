@@ -66,6 +66,9 @@ static partial class KotlinOverrideSlotBridge
             void Fill(SelectedSlot slot)
             {
                 var implementation = slot.Implementation;
+                var selectedInterface = slot.IsInterface && slot.Referenced
+                    ? slot.NativeInterfaceMethod ?? refs.SelectedReferenceMethod(slot.SelectedReferencedDeclarationId)
+                    : null;
                 inherited.TryGetValue(implementation, out var selectedBody);
                 if (selectedBody != null && !slot.IsInterface) return;
                 var reimplements = slot.IsInterface && definition.Kind == "class"
@@ -127,6 +130,7 @@ static partial class KotlinOverrideSlotBridge
                     implementation.SetVirtual();
                     var exact = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                         slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
+                    exact.SelectedNativeInterface = selectedInterface;
                     if (slot.Signature == null)
                         for (var at = 0; at < implementation.Parameters.Length; at++)
                             if (implementation.Parameters[at].Signature is { } discriminator)
@@ -178,6 +182,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                     slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
+                descriptor.SelectedNativeInterface = selectedInterface;
                 if (slot.ReferenceMember != null && slot.ReferenceMember != slot.DescriptorMember) descriptor.ReferenceMember = slot.ReferenceMember;
                 descriptor = AddSourceImpl(bridge, descriptor, slot.IsInterface);
                 if (!slot.IsInterface && implementation.Source is { } source

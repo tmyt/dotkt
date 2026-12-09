@@ -1,5 +1,6 @@
 using static ReferenceMetadataReader;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Text;
@@ -517,9 +518,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (id == null || !_declarationById.TryGetValue(id, out var binding) || binding.IsStatic
             || (requireOverridable && (!binding.IsVirtual || binding.IsFinal))) return false;
         var owner = binding.DeclarationPhysicalOwner ?? binding.Owner;
+        var method = SelectedReferenceMethod(binding);
+        var signature = method == null ? null : LinkMethodSignature(method, required: true);
         declaration = new ReferencedDeclarationSlot(owner, binding.Name, binding.MethodArity,
-            binding.SignatureParameters ?? throw new InvalidOperationException($"Declaration '{id}' has no signature parameters"),
-            binding.SignatureReturn ?? throw new InvalidOperationException($"Declaration '{id}' has no signature return"),
+            signature?.Parameters ?? binding.SignatureParameters ?? throw new InvalidOperationException($"Declaration '{id}' has no signature parameters"),
+            signature?.Return ?? binding.SignatureReturn ?? throw new InvalidOperationException($"Declaration '{id}' has no signature return"),
             _ownerKindByPhysicalOwner[owner] == "interface", binding.SignatureAllocated);
         return true;
     }
@@ -4118,6 +4121,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Constraint comparison and value-slot transport are separate roles.
         // The early suspend bridge still consumes the source projection.
         var selectedMethod = physicalValueSignature ? SelectedReferenceMethod(match) : null;
+        // The early suspend bridge still uses the logical result, but its
+        // custom modifiers already belong to the selected CLR MethodDef.
+        var signatureMethod = selectedMethod ?? (selectedSuspend && !semanticConstraints && selectedDeclarationId != null
+            ? SelectedReferenceMethod(match) : null);
+        var signatureParameters = signatureMethod == null ? PhysicalDeclarationSignature(match).Parameters
+            : LinkMethodSignature(signatureMethod, required: true).Parameters;
         var physical = physicalValueSignature ? PhysicalOverrideValueSignature(match, selectedMethod)
             : (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode);
         declaration = new ReferencedMethodDeclaration(
@@ -4131,7 +4140,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 : match.NullableGenericRet ?? match.KotlinReturnType ?? match.ReturnTypeNode,
             CloneReferencedTypeParameters(match.MethodTypeParams), match.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
             match.IsVirtual, physical.Parameters, physical.Return, match.NullableFrame,
-            PhysicalDeclarationSignature(match).Parameters, match.DeclarationId)
+            signatureParameters, match.DeclarationId)
         { MetadataToken = match.MetadataToken, PhysicalDeclaration = selectedMethod, IsFinal = match.IsFinal,
             KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
             QueryParameterBound = index => QueryParameterBound(match, owner.Name, index) };
@@ -6011,19 +6020,25 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             DeclarationIdentityCodec.Encode(new("function-slot", "accept")), 0, constructor: false);
         if (!allocatedIdentity.SignatureAllocated || unallocatedIdentity.SignatureAllocated)
             throw new InvalidOperationException("Declaration signature allocation lost its explicit owning role");
+        var signatureFixture = Directory.CreateTempSubdirectory("dotkt-signature-allocation-");
+        try
         {
-            // Model DotKt allocation metadata on a real reference MethodDef,
-            // so the constructed owner and slot token can actually be resolved.
-            var index = nativeDescriptors;
-            var slot = typeof(System.Collections.IList).GetMethod("Remove");
+            const string scope = "SignatureAllocation";
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+            var face = assembly.DefineDynamicModule(scope).DefineType("AllocatedSlot",
+                TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            face.DefineMethod("Accept", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract,
+                CallingConventions.HasThis, typeof(void), null, null, [typeof(object)], null, [[typeof(ObsoleteAttribute)]]);
+            face.CreateType();
+            var path = Path.Combine(signatureFixture.FullName, scope + ".dll");
+            assembly.Save(path);
+            using var index = Build([typeof(object).Assembly.Location, path]);
+            var slot = index.ResolveRefTypeIn("AllocatedSlot", scope).GetMethod("Accept");
             var slotOwner = slot.DeclaringType.FullName;
             index._ownerKindByPhysicalOwner[slotOwner] = "interface";
-            var signature = new TypeNode.Mod(false, new TypeNode.Fqn("ExistingFunctionIdentity"),
-                new TypeNode.Fqn("System.Object"));
             var binding = new MemberBinding(slotOwner, slot.Name, 1, null, slot.IsAbstract, slot.IsStatic,
                 IsVirtual: slot.IsVirtual, MetadataToken: slot.MetadataToken) {
                 DeclaringReference = DeclaringReference.Of(slot.DeclaringType),
-                SignatureParameters = new TypeNode[] { signature }, SignatureReturn = new TypeNode.Fqn("void"),
             };
             index._declarationById["referenced-slot"] = binding;
             var implementation = new BirFunctionDeclaration { Name = "accept", DeclarationId = "implementation",
@@ -6042,9 +6057,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             index._declarationById["referenced-slot"] = binding with { SignatureAllocated = true };
             DeclarationSignatureIdentity.BindSelectedOverridesSource(new[] { root }, plan, index, _ => false,
                 (_, _, _) => { }, _ => { }, _ => { });
-            if (owner.Methods.Value.Length != 2 || owner.Methods.Value[1].ClrInterfaceImpls.Value.Length != 1)
+            if (owner.Methods.Value.Length != 2
+                || owner.Methods.Value[1].ClrInterfaceImpls.OrEmpty().SingleOrDefault() is not { } descriptor
+                || descriptor.SelectedNativeInterface != slot
+                || descriptor.Params.Value.Single() is not TypeNode.Mod { M: TypeNode.Fqn { Name: "System.ObsoleteAttribute" } })
                 throw new InvalidOperationException("A referenced signature allocation lost its explicit slot obligation");
         }
+        finally { signatureFixture.Delete(recursive: true); }
         SelfTestSourceHierarchyFrames();
         {
             var index = Build(Array.Empty<string>());

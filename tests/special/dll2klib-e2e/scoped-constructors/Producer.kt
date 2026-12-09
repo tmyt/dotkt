@@ -13,3 +13,10 @@ class Holder<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {
     constructor(marker: Int) { chosen = "$marker" }
     override fun toString(): String = chosen
 }
+
+interface SuspendParent<T> {
+    suspend fun <R : Any> pick(value: T, extra: Iterable<R>): Any
+    suspend fun <R : Any> pick(value: T, extra: Sequence<R>): Any
+}
+
+interface SuspendChild<T> : SuspendParent<T>

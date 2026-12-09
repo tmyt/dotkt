@@ -225,11 +225,17 @@ static partial class SuspendColdLowering
                             descriptor.SelectedNativeInterface = coldSlot;
                             descriptor.Member = coldSlot.Name;
                             descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
+                            UsePhysicalSignature(descriptor, coldSlot);
                         }
-                        else descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
-                        descriptor.Params = descriptor.Params.OrEmpty().Append(ContAny()).ToArray();
-                        descriptor.Ret = AnyTn;
+                        else
+                        {
+                            descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
+                            descriptor.Params = descriptor.Params.OrEmpty().Append(ContAny()).ToArray();
+                            descriptor.Ret = AnyTn;
+                        }
                     }
+                    else if (descriptor.SelectedNativeInterface is { } taskSlot)
+                        UsePhysicalSignature(descriptor, taskSlot);
                     else if (_m.ExistentialCallable == ExistentialCallableRole.Forwarder)
                     {
                         // The generated forwarder implements its paired carrier slot
@@ -246,6 +252,14 @@ static partial class SuspendColdLowering
                     descriptor.DotktValueReturn = default;
                 }
                 return descriptors;
+
+                void UsePhysicalSignature(BirMethodImpl descriptor, System.Reflection.MethodInfo selected)
+                {
+                    var signature = _module.References.LinkMethodSignature(selected, required: true);
+                    var arguments = ((TypeNode.Fqn)descriptor.Owner.Value).Args ?? [];
+                    descriptor.Params = signature.Parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray();
+                    descriptor.Ret = SupertypeGraph.SubstOwnerTvs(signature.Return, arguments);
+                }
             }
         }
     }
