@@ -63,32 +63,9 @@ static partial class NetInteropBinding
             }
     }
 
-    // The INVERSE of dll2klib's OPERATOR_NAMES (dll2klib Program.cs): a Kotlin `operator fun` name -> the .NET `op_X`
-    // static-method slot. kotc emits the Kotlin identity; this pass reconstructs the .NET operator off the refs.
-    static readonly Dictionary<string, string> OperatorToNet = new(StringComparer.Ordinal)
-    {
-        ["plus"] = "op_Addition",
-        ["minus"] = "op_Subtraction",
-        ["times"] = "op_Multiply",
-        ["div"] = "op_Division",
-        ["rem"] = "op_Modulus",
-        ["unaryMinus"] = "op_UnaryNegation",
-        ["unaryPlus"] = "op_UnaryPlus",
-        ["inc"] = "op_Increment",
-        ["dec"] = "op_Decrement",
-    };
-
     // True iff the resolved owner is a .NET `enum` type (#107) — its members (name/ordinal) bind to the CLR enum
     // semantics rather than the plain property-accessor path. IsEnum is available on a MetadataLoadContext type.
     static bool IsNetEnum(Type type) { try { return type.IsEnum; } catch { return false; } }
-
-    // True iff the .NET type declares `name` as a public static method (a `op_X` operator is a public static special
-    // method on the declaring type). Guards against rewriting a Kotlin `plus` on a .NET type that has no such operator.
-    static bool DeclaresPublicStaticMethod(Type type, string name)
-    {
-        try { return type.GetMethods(BindingFlags.Public | BindingFlags.Static).Any(m => m.Name == name); }
-        catch { return false; }
-    }
 
     // The .NET DEFAULT INDEXED PROPERTY's `get_`/`set_` accessor slot name (A2 step 4). kotc's old hardcode was always
     // `get_Item`/`set_Item`; reflecting the type's `DefaultMemberAttribute` (which `[IndexerName("X")]` sets) honors a

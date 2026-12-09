@@ -138,8 +138,8 @@ static partial class NetInteropBinding
             MarkSourceReferenceOperands(operands, signatureBeforeBinding);
         if (call.ExternalMember.HasValue)
         {
-            if (!call.Static) return LowerSelectedExternalMember(call, refs);
-            BindProjectedStaticFrame(call);
+            if (call.Static) BindProjectedStaticFrame(call);
+            else if (BindProjectedInstanceFrame(call, refs) is { } constrained) return constrained;
         }
         var args = call.Arguments.OrEmpty();
         var signatures = SelectSignatures(call.ArgumentTypes.OrDefault(), call.Shapes.OrDefault(), call.Signature.OrDefault());
@@ -193,8 +193,9 @@ static partial class NetInteropBinding
                 Recv = plan.Static ? default : receiver, Value = args.Length == 0 ? default : OptionalField<IBirExpression>.Of(args[0]),
                 Sty = sty, Super = plan.Static ? default : super,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
-        if (plan.Kind == NativeCallKind.Operator)
+        if (plan.Kind == NativeCallKind.ReceiverAsArgument)
             return new BirNativeStatic { Type = plan.Owner, Method = plan.Method,
+                NativeMethodKey = call.NativeMethodKey,
                 ArgTypes = new[] { BirGraphValue.CopyType(plan.Owner) }.Concat(signatures.Operator).ToArray(),
                 Args = new[] { call.Receiver.OrDefault() }.Concat(args).ToArray(), Ret = call.Ret, Sty = sty, SuspendCall = suspend,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };

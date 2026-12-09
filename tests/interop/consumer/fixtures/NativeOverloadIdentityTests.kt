@@ -3,6 +3,7 @@ import NativeOverloadIdentity.ISlot
 import NativeOverloadIdentity.IReverseSlot
 import NativeOverloadIdentity.Selection
 import NativeOverloadIdentity.CompletedSlot
+import NativeOverloadIdentity.DualCompletedSlot
 import NativeOverloadIdentity.GenericCompletedSlot
 import NativeOverloadIdentity.ClassSlot
 import NativeOverloadIdentity.IIndexedSlot
@@ -144,6 +145,14 @@ class NativeOverloadIdentityTests {
         check(bound("bound") == "bound")
         check(unbound(value, "unbound") == "unbound")
         check(generic("generic-ref", "marker") == "generic-ref")
+        val dual = DualCompletedSlot()
+        check(dual.Mirror("string-slot") == "string-slot")
+        check(dual.Mirror(17L) == 17L)
+        check(dual.GenericMirror(19L, "marker") == 19L)
+        val boundLong: (Long) -> Long = dual::Mirror
+        val unboundString: (DualCompletedSlot, String) -> String = DualCompletedSlot::Mirror
+        check(boundLong(23L) == 23L)
+        check(unboundString(dual, "string-ref") == "string-ref")
     }
 
     @TestAttribute fun indexerOperatorsKeepTheSelectedDeclaration() {

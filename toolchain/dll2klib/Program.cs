@@ -1278,6 +1278,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private sealed record LocalInterfaceInstance(
         ResolvedTypeDefinition Definition,
         KType Type,
+        TypeNode.Fqn NativeType,
         PublicTypeSurface Surface,
         int Depth);
 
@@ -1293,7 +1294,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         string SlotKey,
         bool IsAbstract,
         int Depth,
-        bool IsExplicit)
+        bool IsExplicit,
+        TypeNode.Fqn? NativeOwner = null)
     {
         public MetadataReader Reader => Interface.Reader;
     }
@@ -2086,6 +2088,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ReturnType = ProjectReturn(methodHandle, method, signature.ReturnType, names, signatures, context),
                 ValueParameter = { parameters.Skip(1) },
             };
+            AttachMethodKey(function, names, handle, methodHandle);
             ApplySourceFunctionPriority(function,
                 _attrs.KotlinMemberFlags(methodHandle), names);
             result.Function.Add(function);
@@ -2295,6 +2298,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     signatures,
                     typeContext,
                     sourceArguments: [],
+                    sourceNativeArguments: null,
                     sourceArgumentSurface: default,
                     sourceDefinitionPath: null,
                     names,
@@ -2302,6 +2306,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     out var declarationOwner,
                     out var declarationHandle,
                     out var declarationArguments,
+                    out var nativeOwner,
                     out var declarationSignatures))
             {
                 var declarationReader = declarationOwner.Reader;
@@ -2347,10 +2352,11 @@ internal sealed partial class AssemblyScanner : IDisposable
                     associationKey,
                     AssemblySimpleName(declarationReader) + ":" +
                         MetadataTokens.GetRowNumber(declarationHandle) + ":" +
-                        string.Join(",", declarationArguments.Select(TypeKey)),
+                        TypeNode.ToJson(nativeOwner),
                     IsAbstract: (body.Attributes & MethodAttributes.Abstract) != 0,
                     Depth: 0,
-                    IsExplicit: !isInterface));
+                    IsExplicit: !isInterface,
+                    NativeOwner: nativeOwner));
                 continue;
             }
             var declarationName = implementation.MethodDeclaration.Kind switch
@@ -2631,10 +2637,17 @@ internal sealed partial class AssemblyScanner : IDisposable
         foreach (var inherited in surfacedImplementations.Where(item => item.AccessorKind == 0))
         {
             var function = InheritedFunction(inherited, inherited.Name, kotlinFlags: 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
-            if (!_attrs.IsDotKtAssembly && (NeedsInheritedGenericKey(inherited.Reader, inherited.Declaration)
-                    || function.ValueParameter.Any(parameter => (parameter.Flags & (1 << 1)) != 0)))
-                AddStringAnnotationArgument(ExternalMethodBinding(function, names, handle), names,
-                    "methodKey", RawSignatureTypeProvider.MethodKey(inherited.Reader, inherited.Declaration));
+            if (!_attrs.IsDotKtAssembly)
+            {
+                // MethodDef alone cannot distinguish two constructions of one interface.
+                // The MethodImpl selected both; preserve them together on the Kotlin view.
+                var methodBinding = ExternalMethodBinding(function, names, handle);
+                AddStringAnnotationArgument(methodBinding, names, "methodKey",
+                    RawSignatureTypeProvider.MethodKey(inherited.Reader, inherited.Declaration));
+                AddStringAnnotationArgument(methodBinding, names, "memberOwner", TypeNode.ToJson(inherited.NativeOwner!));
+                AddStringAnnotationArgument(methodBinding, names, "memberName",
+                    inherited.Reader.GetString(inherited.Reader.GetMethodDefinition(inherited.Declaration).Name));
+            }
             if (inherited.IsExplicit)
             {
                 var shape = FunctionShapeKey(function, names);
@@ -2963,6 +2976,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             Visit(new LocalInterfaceInstance(
                 definition,
                 signatures.DecodeEntity(entity, classContext, platform: false),
+                NativeInterfaceApplication(_md, entity, definition, null),
                 surface,
                 0));
         }
@@ -2993,6 +3007,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         instanceSignatures,
                         hiddenContext,
                         hiddenArguments,
+                        instance.NativeType.Args,
                         instance.Surface.TypeArguments,
                         instance.Definition.DefinitionPath,
                         names,
@@ -3000,6 +3015,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         out var declarationOwner,
                         out var declarationHandle,
                         out var declarationArguments,
+                        out var nativeOwner,
                         out var declarationSignatures))
                     continue;
                 var declarationReader = declarationOwner.Reader;
@@ -3014,7 +3030,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     continue;
                 var slotKey = AssemblySimpleName(declarationReader) + ":" +
                     MetadataTokens.GetRowNumber(declarationHandle) + ":" +
-                    string.Join(",", declarationArguments.Select(TypeKey));
+                    TypeNode.ToJson(nativeOwner);
                 candidates.Add(new InheritedDefaultImplementation(
                     declarationOwner,
                     declarationHandle,
@@ -3032,7 +3048,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     slotKey,
                     (body.Attributes & MethodAttributes.Abstract) != 0,
                     instance.Depth,
-                    IsExplicit: false));
+                    IsExplicit: false,
+                    NativeOwner: nativeOwner));
             }
         }
 
@@ -3051,7 +3068,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var reader = instance.Definition.Reader;
             var handle = instance.Definition.Handle;
             var key = AssemblySimpleName(reader) + ":" + MetadataTokens.GetRowNumber(handle) + ":" +
-                TypeKey(instance.Type);
+                TypeNode.ToJson(instance.NativeType);
             if (visited.TryGetValue(key, out var previousDepth) && previousDepth <= instance.Depth) return;
             visited[key] = instance.Depth;
             instances.Add(instance);
@@ -3077,11 +3094,21 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Visit(new LocalInterfaceInstance(
                     parentDefinition,
                     SubstituteTypeParameters(parentType, arguments),
+                    NativeInterfaceApplication(reader, parentEntity, parentDefinition, instance.NativeType.Args),
                     _publicTypeCatalog.Surface(reader, parentEntity, instance.Surface.TypeArguments),
                     instance.Depth + 1));
             }
         }
 
+    }
+
+    private static TypeNode.Fqn NativeInterfaceApplication(MetadataReader reader, EntityHandle entity,
+        ResolvedTypeDefinition definition, TypeNode[]? arguments)
+    {
+        static TypeNode.Fqn Nominal(string scope, string name) => new(name) { Assembly = new AssemblyName(scope).Name };
+        var application = (TypeNode.Fqn)NativeSignatureReader.Type(reader, entity, arguments, Nominal);
+        var (scope, name) = NativeSignatureReader.NominalLeaf(definition.Reader, definition.Handle);
+        return Nominal(scope, name) with { Args = application.Args };
     }
 
     private bool TryResolvePublicInterfaceDeclaration(
@@ -3090,6 +3117,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder sourceSignatures,
         GenericContext sourceContext,
         ImmutableArray<KType> sourceArguments,
+        TypeNode[]? sourceNativeArguments,
         ImmutableArray<bool> sourceArgumentSurface,
         string? sourceDefinitionPath,
         NameTable names,
@@ -3097,11 +3125,13 @@ internal sealed partial class AssemblyScanner : IDisposable
         out ResolvedTypeDefinition declarationOwner,
         out MethodDefinitionHandle declarationHandle,
         out ImmutableArray<KType> declarationArguments,
+        out TypeNode.Fqn nativeOwner,
         out SignatureDecoder declarationSignatures)
     {
         declarationOwner = null!;
         declarationHandle = default;
         declarationArguments = [];
+        nativeOwner = null!;
         declarationSignatures = null!;
 
         EntityHandle owner;
@@ -3141,6 +3171,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             .Select(argument => argument.Type!.Clone())
             .ToImmutableArray();
         declarationOwner = resolvedOwner;
+        nativeOwner = NativeInterfaceApplication(reader, owner, resolvedOwner, sourceNativeArguments);
         var declarationReader = resolvedOwner.Reader;
         declarationSignatures = DecoderFor(
             declarationReader, names, currentSignatures, resolvedOwner.DefinitionPath).ForDeclaration(resolvedOwner.Handle);
@@ -6082,18 +6113,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (!_attrs.OwnsKotlinAbi(owner))
             AddStringAnnotationArgument(ExternalMethodBinding(function, names, owner), names,
                 "methodKey", RawSignatureTypeProvider.MethodKey(_md, method));
-    }
-
-    private static bool NeedsInheritedGenericKey(MetadataReader reader, MethodDefinitionHandle method)
-    {
-        var declaration = reader.GetMethodDefinition(method);
-        var parameters = declaration.GetGenericParameters();
-        if ((declaration.Attributes & MethodAttributes.Static) != 0 || parameters.Count == 0) return false;
-        // An unconstrained interface declaration is a real slot too. An inherited
-        // view on a derived interface has no new MethodDef or constraint rows.
-        return (reader.GetTypeDefinition(declaration.GetDeclaringType()).Attributes & TypeAttributes.Interface) != 0
-            || parameters.Any(p => (reader.GetGenericParameter(p).Attributes &
-                (GenericParameterAttributes.SpecialConstraintMask | GenericParameterAttributes.AllowByRefLike)) != 0);
     }
 
     private static void AddStringAnnotationArgument(

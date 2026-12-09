@@ -57,3 +57,4 @@ internal interface IHiddenCompletedSlot<T> : ICompletedSlot<T>
 
 public sealed class CompletedSlot : IHiddenCompletedSlot<string> { }
 public sealed class GenericCompletedSlot<A, B> : IHiddenCompletedSlot<B> { }
+public sealed class DualCompletedSlot : IHiddenCompletedSlot<string>, IHiddenCompletedSlot<long> { }

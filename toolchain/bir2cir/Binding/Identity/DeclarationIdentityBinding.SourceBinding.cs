@@ -24,9 +24,10 @@ static partial class DeclarationIdentityBinding
                         && staticOwner.DeclarationAssembly != null)
                         MissingSelection(staticOwner, call.Method.OrDefault());
                     break;
-                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner
+                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
                     && !call.Prop.HasValue && !call.PropertyAccessor.HasValue
                     && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                    && !call.ExternalMember.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue):
                     MissingSelection(owner, call.Method.OrDefault());

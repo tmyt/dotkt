@@ -3,7 +3,7 @@ using DotKt.Bir;
 
 static partial class NetInteropBinding
 {
-    enum NativeCallKind { Restricted, Event, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, Operator, Method }
+    enum NativeCallKind { Restricted, Event, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
         bool ClearProperty = false, MethodInfo EnumApi = null);
     sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted, FieldInfo EnumEntry = null);
@@ -60,10 +60,12 @@ static partial class NetInteropBinding
         if (native == null) return null;
         if (nativeMethodKey != null && property == null)
         {
-            // These are ordinary methods selected by the frontend, not
-            // property/operator views inferred from a mutable display name.
+            // A projected member view can consume its receiver as the first
+            // operand of an already selected static CLR declaration.
             var exactStatic = companionStatic ?? staticCall;
             var exactKind = visibility is "private" or "protected" or "internal" ? NativeCallKind.Restricted
+                : !exactStatic && !DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(nativeMethodKey)
+                    ? NativeCallKind.ReceiverAsArgument
                 : generic ? NativeCallKind.Generic : NativeCallKind.Method;
             return new(exactStatic ? CloseStaticOwner(ownerType, native) : ownerType, native,
                 DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind);
@@ -98,9 +100,6 @@ static partial class NetInteropBinding
                 return new(ownerType, native, method, isStatic, property == "get" ? NativeCallKind.PropertyGet : NativeCallKind.PropertySet);
             method = KotlinPropertyAccessors.PhysicalName(method, property);
         }
-        if (!isStatic && method != null && OperatorToNet.TryGetValue(method, out var nativeOperator)
-            && DeclaresPublicStaticMethod(native, nativeOperator))
-            return new(ownerType, native, nativeOperator, false, NativeCallKind.Operator);
         if (!isStatic && method == "compareTo" && DeclaresPublicMethodNamed(native, "CompareTo") && comparableCall) method = "CompareTo";
         return new(ownerType, native, method, isStatic, NativeCallKind.Method);
     }

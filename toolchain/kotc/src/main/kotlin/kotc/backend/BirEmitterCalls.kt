@@ -858,7 +858,7 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val selectedId = declarationIdForPhysicalAllocation(selectedTarget)
 	val identityTarget = if (selectedTarget.isFakeOverride && selectedId == null)
 		selectedTarget.resolveFakeOverride() else selectedTarget
-	val externalMember = clrExternalMember(selectedTarget) ?: identityTarget?.let { clrExternalMember(it) }
+	val (externalMemberSource, externalMember) = selectedExternalMember(selectedTarget, identityTarget) ?: (null to null)
 	val keyDeclaration = kotc.frontend.SelectedCallDeclarations.forCall(call, sourcePathOf(call))
 	val methodKey = if (keyDeclaration != null) nativeDeclarationKey(keyDeclaration, "methodKey")
 		else nativeDeclarationKey(selectedTarget, "methodKey")
@@ -879,8 +879,14 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		rendered = rendered.copy(externalMember = externalMember)
 	if (externalMember != null && rendered is BirCallInstance && rendered.method == selectedTarget.name.asString()) {
 		val receiver = dispatchReceiver(call) ?: error("Selected external instance member has no receiver")
+		val declaration = requireNotNull(externalMemberSource)
+		val projectedKey = nativeDeclarationKey(declaration, "methodKey")
+		// The projected slot owns the physical application; an ordinary IR override
+		// edge can refer to another construction of the same open interface.
 		rendered = rendered.copy(ownerType = externalMemberDeclarationOwner(
-			identityTarget ?: error("Selected external member has no declaration"), receiver.type), externalMember = externalMember)
+			declaration, receiver.type), externalMember = externalMember,
+			nativeMethodKey = projectedKey ?: rendered.nativeMethodKey,
+			overrides = rendered.overrides.takeUnless { projectedKey != null })
 	}
 	// A reference-KLIB override can lack its own physical declaration identity while still selecting a valid method by
 	// name/signature. Its inherited default belongs to a different declaration and must be carried independently of
@@ -1694,10 +1700,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// lowering is a deferred downstream layer). No coroutine ABI (Task<T>) is baked here.
 		val ret = inMemberDeclarationFrame(callee) { birType(callee.returnType) }
 		val suspension = sourceCallSuspension(callee)
-		// A .NET operator (`Vec2 + Vec2` -> op_Addition) is emitted here as the PLAIN Kotlin operator identity
-		// (`callInstance method="plus" recv:<a> args:[<b>]`); bir2cir's NetInteropBinding resolves the owner off
-		// the .NET refs, confirms the CLR type declares the `op_X` static, and reshapes it to a `clrStatic op_X`
-		// with the receiver prepended. No `op_` naming / receiver-prepend here (layer purity — CLR knowledge is bir2cir's).
+		// A projected CLR operator keeps its Kotlin receiver and operands. The selected declaration key
+		// attached by call() lets bir2cir project the actual CLR calling convention without using its Kotlin name.
 		// A .NET extension method `static M(this T self, …)` exposed as a Kotlin extension `fun T.m()` on a @Clr
 		// object: it's a STATIC call whose first argument is the extension receiver.
 		val extRecv = extensionReceiver(call)

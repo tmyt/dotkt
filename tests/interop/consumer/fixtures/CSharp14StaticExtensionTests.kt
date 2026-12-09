@@ -9,6 +9,8 @@ class CSharp14StaticExtensionTests {
         assertEquals(84, Beta.Answer())
         assertEquals(3, Alpha.Select(3))
         assertEquals("selected", Alpha.Select("selected"))
+        val echo: (String) -> String = Alpha::Echo
+        assertEquals("referenced", echo("referenced"))
         assertEquals("alpha", Alpha.Label)
         Alpha.Mutable = 9
         assertEquals(9, Alpha.Mutable)

@@ -1,8 +1,12 @@
 using System.Buffers;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class NetInteropBinding
 {
@@ -14,10 +18,14 @@ static partial class NetInteropBinding
     static void SelectedExternalMemberSelfTest()
     {
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        using var pe = new PEReader(System.IO.File.OpenRead(typeof(IComparable<>).Assembly.Location));
+        var method = typeof(IComparable<>).GetMethod("CompareTo")!;
+        var key = RawSignatureTypeProvider<object>.MethodKey(pe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var stringType = new TypeNode.Fqn("System.String");
         var intType = new TypeNode.Fqn("System.Int32");
         BirCallInstance Selected(TypeNode.Fqn declarationOwner, TypeNode argument) => new() {
-            OwnerType = declarationOwner, Method = "compareTo", Ret = intType, Sty = intType,
+            OwnerType = declarationOwner, Method = "compareTo", Ret = intType, Sty = intType, NativeMethodKey = key,
             Recv = new BirLocal { Name = "actualReceiver" }, Args = new IBirExpression[] { new BirLocal { Name = "actualArgument" } },
             ExternalMember = new BirExternalMemberBinding { Member = "CompareTo",
                 Owner = SourceDeclarationType.Create(new TypeNode.Fqn("System.IComparable`1", new[] { argument })) },
@@ -31,6 +39,7 @@ static partial class NetInteropBinding
             var receiver = original.Recv.Value;
             var arguments = original.Args.Value;
             Apply(file, refs);
+            ClrMemberResolution.Apply(file, refs, null);
             var result = (BirGraphValue)((BirReturn)file.Methods.Value[0].Body.Value[0]).Value.Value;
             var (recv, args, member, ret, sty) = result switch {
                 BirConstrainedCall value => (value.Recv.Value, value.Args.Value, value.MemberRef.Value, value.Ret.Value, value.Sty.Value),
@@ -85,5 +94,9 @@ static partial class NetInteropBinding
         catch (InvalidOperationException) { rejected = true; }
         if (!rejected || !pending.ExternalMember.HasValue)
             throw new InvalidOperationException("Static-call authoring silently discarded a selected external declaration");
+        pending.NativeMethodKey = default;
+        try { Apply(File(pending), refs); }
+        catch (InvalidOperationException error) when (error.Message == "Projected CLR instance call has no selected MethodDef") { return; }
+        throw new InvalidOperationException("Projected CLR instance binding reselected a method without its key");
     }
 }

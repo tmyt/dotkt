@@ -729,7 +729,9 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	val memberDeclarationIdentity = selectedDeclarationId
 		?: declarationIdForPhysicalAllocation(physicalIdentityDeclaration) ?: declarationIdForPhysicalAllocation(fn)
 	val flagsOperation = clrFlagsOperation(fn)
-	val externalMember = clrExternalMember(physicalIdentityDeclaration) ?: clrExternalMember(fn)
+	val (projectedDeclaration, externalMember) = selectedExternalMember(identityDeclaration, physicalIdentityDeclaration)
+		?: selectedExternalMember(fn, null) ?: (null to null)
+	val projectedMethodKey = projectedDeclaration?.let { nativeDeclarationKey(it, "methodKey") }
 	// A suspend function reference (`::suspendFn`, typed KSuspendFunctionN) -> a `newSuspendLambda` ADAPTER: the
 	// suspend lambda `{ args -> target(args) }` whose body is a suspendCall to the target. A plain `newDelegate`
 	// cannot carry the cold-suspend protocol (bir2cir has no suspend-delegate lowering; it DOES build a SuspendLambda
@@ -826,6 +828,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 					?: error("validated top-level function reference lost its type arguments in its lifted method frame")
 				val call = enumApiInvocation(physicalIdentityDeclaration) { arguments }
 					?: BirCallStatic(owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
+					nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
 					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret,
 					calleeOwner = calleeOwnerType(fn), companionReceiver = companionReceiver, declarationId = declarationIdentity)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
@@ -929,11 +932,12 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				}
 				val arguments = regs.map { BirLocal(it.name.asString()) }
 				val liftedOwner = if (externalMember != null)
-					externalMemberDeclarationOwner(physicalIdentityDeclaration, boundRecv.type)
+					externalMemberDeclarationOwner(requireNotNull(projectedDeclaration), boundRecv.type)
 					else importedTypeHead(ownerClass) ?: ownerSpec(ownerClass, boundRecv.type)
 				val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 					?: error("validated companion function reference lost its type arguments in its lifted method frame")
 				val rawCall = BirCallInstance(ownerType = liftedOwner, virtual = virtual, recv = adapterReceiver,
+					nativeMethodKey = projectedMethodKey,
 					method = fn.name.asString(), sig = overloadSignature(fn), typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() },
 					args = arguments, anySlot = true.takeIf { isAnySlotMethod(fn) }, declarationId = memberDeclarationIdentity,
 					externalMember = externalMember)
@@ -980,14 +984,16 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val typeArgs = liftedTypeArguments(freeTps)
 		val receiverStorage = closureCaptureStorage("__recv", selfT)
 		val recv = receiverStorage.readClosureCapture(TypeNode.Fqn(cname, typeArgs), sty = selfT)
-		val declaration = selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
+		val declaration = projectedDeclaration?.takeIf { projectedMethodKey != null }
+			?: selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 		val declarationOwner = declaration.parent as? IrClass
 		val externalDeclaration = declarationOwner?.let { isExternalNetType(it) } == true
 		val signature = overloadSignature(if (externalDeclaration) declaration else fn)
 		val callOwner = if (externalDeclaration) selectedMemberOwner(declarationOwner!!, boundRecv.type) else owner
 		val resultType = resolvedFuncType.ret
 		val overrideTarget = if (externalDeclaration) declaration else fn
-		val overrideFacts = inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
+		val overrideFacts = if (projectedMethodKey != null) null
+			else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
 		val rawCall = if (!isExternalNetType(ownerClass) || memberDeclarationIdentity != null)
 			BirCallInstance(ownerType = callOwner, virtual = virtual, recv = recv, method = fn.name.asString(),
 				nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"),
@@ -1035,22 +1041,24 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val virtual = fn.modality != Modality.FINAL || fn.overriddenSymbols.isNotEmpty()
 			val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 				?: error("validated function reference lost its type arguments while entering its lifted method frame")
-			val target = selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
+			val target = projectedDeclaration?.takeIf { projectedMethodKey != null }
+				?: selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 			val targetOwner = target.parent as? IrClass
 			val externalTarget = targetOwner?.let { isExternalNetType(it) } == true
 			val selectedOwner = if (externalTarget) {
 				val receiverType = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
-				val constructed = kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
+				if (projectedMethodKey != null) externalMemberDeclarationOwner(target, receiverType)
+				else (kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
 					sourcePathOf(node), node.endOffset, fn.name.asString(),
 				) ?: correspondingSupertypeInstantiation(
 					receiverType, targetOwner!!, allowCapturedArguments = true,
-				) ?: error("No selected reference owner for ${target.name} on $receiverType")
-				birType(constructed)
+				))?.let(::birType) ?: error("No selected reference owner for ${target.name} on $receiverType")
 			} else selfT
 			val signature = overloadSignature(if (externalTarget) target else fn)
 			val resultType = liftedFnType.ret
 			val overrideTarget = if (externalTarget) target else fn
-			val overrideFacts = inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
+			val overrideFacts = if (projectedMethodKey != null) null
+				else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
 			val callE = BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = BirLocal("__self"),
 				method = fn.name.asString(), sig = signature, typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() },
 				nativeMethodKey = nativeDeclarationKey(target, "methodKey"),
@@ -1073,10 +1081,12 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val declaration = withLiftedMethodFrame(freeTps) {
 			val liftedFuncType = birType(node.type) as TypeNode.Fn
 			val selfT = liftedFuncType.params.first()
-			val target = selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
+			val target = projectedDeclaration?.takeIf { projectedMethodKey != null }
+				?: selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 			val targetOwner = target.parent as IrClass
 			val receiverType = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
-			val selectedOwner = (kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
+			val selectedOwner = if (projectedMethodKey != null) externalMemberDeclarationOwner(target, receiverType)
+			else (kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
 				sourcePathOf(node), node.endOffset, fn.name.asString(),
 			) ?: correspondingSupertypeInstantiation(receiverType, targetOwner, allowCapturedArguments = true))
 				?.let { birType(it) } ?: error("No selected reference owner for ${target.name} on $receiverType")
@@ -1087,7 +1097,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: error("validated .NET method reference lost its type arguments in its lifted method frame")
 			val call = BirCallInstance(ownerType = selectedOwner, method = fn.name.asString(), sig = overloadSignature(target),
 				nativeMethodKey = nativeDeclarationKey(target, "methodKey"),
-				overrides = inMemberDeclarationFrame(target) { overrideDeclarations(target) },
+				overrides = if (projectedMethodKey != null) null else inMemberDeclarationFrame(target) { overrideDeclarations(target) },
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = regs.map { birType(it.type) },
 				ret = liftedFuncType.ret, recv = BirLocal("__self"), args = arguments,
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember,
