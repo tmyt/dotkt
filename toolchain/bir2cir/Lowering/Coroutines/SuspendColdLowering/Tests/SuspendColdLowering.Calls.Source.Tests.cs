@@ -6,7 +6,18 @@ static partial class SuspendColdLowering
 {
     internal static void CallsSourceSelfTest()
     {
-        var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+        var runtimeTypes = new HashSet<string> { ContinuationImplFqn, "kotlin.Result" };
+        references.SetLocalEmittedTypes(runtimeTypes);
+        references.CaptureCompilerRuntimeConstructors([new BirFileDeclaration {
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+                Name = ContinuationImplFqn,
+                Ctors = new[] {
+                    new BirConstructor { Primary = true, DeclarationId = "continuation-primary" },
+                    new BirConstructor { Primary = false, DeclarationId = "continuation-completion" },
+                },
+            } },
+        }]);
         using var callSignatures = new ReferencedCallSignatures();
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
@@ -18,7 +29,7 @@ static partial class SuspendColdLowering
             Ret = text, Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = SourceOperandField(expression) } },
         };
         SuspendModuleContext Context(BirFileDeclaration file, SourceDeclarationSignatures signatures = null) => new(
-            new[] { file }, references, new HashSet<string> { ContinuationImplFqn, "kotlin.Result" }, false,
+            new[] { file }, references, runtimeTypes, false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
             _ => false, signatures, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall);
 
@@ -52,6 +63,9 @@ static partial class SuspendColdLowering
             && !ReferenceEquals(cold.MemberMethodTypeParams.Value[0], methodParameter),
             "selected physical signature/frame snapshot lost witness, completion or independent metadata");
         var machine = (BirClassDefinition)output.Types.Single();
+        Require(machine.Base.Value is TypeNode.Fqn { Name: ContinuationImplFqn, DeclarationAssembly: null }
+            && machine.Ctors.Value.Single().DelegationDeclarationId.OrDefault() == "continuation-completion",
+            "named state machine did not use its runtime's completion-only constructor declaration");
         Require(machine.Fields.Value.Single(field => field.Name.Value == "__aw$1").Type.Value == text,
             "awaited instantiated result type changed");
         // This fixture emits ContinuationImpl locally, so the runtime original

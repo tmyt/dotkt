@@ -1,4 +1,6 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
 using DotKt.Toolchain;
 using System.Reflection;
 using static ReferenceMetadataReader;
@@ -52,6 +54,33 @@ sealed partial class ReferenceMetadataIndex
         MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
             .Where(constructor => !constructor.IsStatic)
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
+
+    ILookup<(string Owner, bool Primary), string> _compilerRuntimeSourceConstructors;
+    readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
+
+    internal void CaptureCompilerRuntimeConstructors(IEnumerable<BirFileDeclaration> roots)
+    {
+        if (!CompilesStdlib) return;
+        _compilerRuntimeSourceConstructors = roots.SelectMany(root => root.Types.OrEmpty())
+            .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
+                .Select(ctor => (Key: (owner.Name.OrDefault(), ctor.Primary.OrDefault()), Identity: ctor.DeclarationId.Value)))
+            .ToLookup(row => row.Key, row => row.Identity);
+    }
+
+    // Compiler recipes name a stdlib constructor role, not a candidate in an
+    // application's overload set. Select once on that authority and carry the
+    // resulting row through all later delegation and representation passes.
+    internal (TypeNode.Fqn Owner, string Identity) CompilerRuntimeConstructor(string name, bool primary = true)
+    {
+        var key = (name, primary);
+        if (_compilerRuntimeConstructors.TryGetValue(key, out var selected)) return selected;
+        var owner = CompilerRuntimeDeclaration(name);
+        var identity = owner.DeclarationAssembly == null
+            ? _compilerRuntimeSourceConstructors?[key].Single()
+            : CompileStdlibName == null ? null : MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
+                .Where(row => !row.IsStatic).Select(row => ReadKotlinConstructorId(row, primary)).Single(id => id != null);
+        return _compilerRuntimeConstructors[key] = (owner, identity);
+    }
 
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.

@@ -1539,7 +1539,11 @@ static class ReferenceMetadataReader
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
     internal static string ReadPrimaryConstructorId(ConstructorInfo declaration) =>
-        DeclarationIdentityRecord(declaration) is { PhysicalOnly: false, ConstructorPrimary: true } identity ? identity.Id : null;
+        ReadKotlinConstructorId(declaration, primary: true);
+
+    internal static string ReadKotlinConstructorId(ConstructorInfo declaration, bool primary) =>
+        DeclarationIdentityRecord(declaration) is { PhysicalOnly: false } identity && identity.ConstructorPrimary == primary
+            ? identity.Id : null;
 
     internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 

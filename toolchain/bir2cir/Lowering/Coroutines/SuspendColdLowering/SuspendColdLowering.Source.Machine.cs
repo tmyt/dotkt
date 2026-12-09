@@ -56,12 +56,18 @@ static partial class SuspendColdLowering
             var baseSignature = new List<TypeNode>();
             if (lambda) { baseArguments.Add(IntConst(_arity)); baseSignature.Add(IntTn); }
             baseArguments.Add(Local(CompletionParameter)); baseSignature.Add(NullableContAny());
+            var baseName = lambda ? _restrictedBase ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn : ContinuationImplFqn;
+            var delegation = baseSignature.ToArray();
+            // Named machines use ContinuationImpl's completion-only secondary;
+            // lambda machines use the (arity, completion) primary.
+            var selectedBase = _module.References.CompilerRuntimeConstructor(baseName, primary: lambda);
             var type = new BirClassDefinition {
                 Name = _smType, Kind = "class", Generated = true, Abstract = false, Vis = "public",
-                Base = new TypeNode.Fqn(lambda ? _restrictedBase ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn : ContinuationImplFqn),
+                Base = selectedBase.Owner,
                 Interfaces = Array.Empty<TypeNode>(), Fields = fields,
                 Ctors = new[] { new BirConstructor { Params = parameters.ToArray(), BaseArgs = baseArguments.ToArray(),
-                    DelegationSig = baseSignature.ToArray(), ThisArgs = OptionalField<IBirExpression[]>.Null,
+                    DelegationSig = delegation, ThisArgs = OptionalField<IBirExpression[]>.Null,
+                    DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
                     Vis = "public", Body = assignments.ToArray() } },
                 Methods = methods.ToArray(), Properties = Array.Empty<BirPropertyDeclaration>(), Attrs = Array.Empty<BirAttribute>(),
             };
