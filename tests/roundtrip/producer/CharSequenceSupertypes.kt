@@ -23,6 +23,12 @@ class DerivedText(value: String = "base") : Base<CharSequence>(value)
 
 class TextReader<T : CharSequence?>(val value: T) { fun lengthOrZero() = value?.length ?: 0 }
 
+class SequenceConstructorOuter<A>(val marker: Int) {
+    inner class Entry<B>(val outerSlot: A, val innerSlot: B)
+}
+
+fun selectedSequenceOuter(): SequenceConstructorOuter<CharSequence?> = SequenceConstructorOuter(42)
+
 class UnchangedText : Slot<String> {
     override fun read(): String = "unchanged"
 }

@@ -3260,25 +3260,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // generic arguments nor erasing function signatures may reopen overload selection. The method name is output.
     public bool TryExistentialInnerConstructorFactory(TypeNode.Fqn semanticOuter, TypeNode.Fqn innerType,
         string constructorDeclaration,
-        out string physicalOwner, out string physicalMethod, out TypeNode[] physicalParameters,
+        out TypeNode.Fqn physicalOwner, out string physicalMethod, out TypeNode[] physicalParameters,
         out TypeNode physicalResult, out TypeNode[] physicalTypeArguments,
+        out BirMemberReference linkedSlot,
         out FBoundStarProjectionErasure.SourceReferenceContract reference, out int referenceCapturedArity)
     {
-        physicalOwner = physicalMethod = null;
+        physicalOwner = null;
+        physicalMethod = null;
         physicalParameters = null;
         physicalResult = null;
         physicalTypeArguments = null;
+        linkedSlot = null;
         reference = null;
         referenceCapturedArity = 0;
-        if (semanticOuter == null || innerType == null || constructorDeclaration == null
+        if (semanticOuter?.DeclarationAssembly == null || innerType?.DeclarationAssembly == null || constructorDeclaration == null
+            || FindSelectedType(innerType) is not { } innerDefinition
             || !TryReferenceExistentialCarrier(semanticOuter, out var owner)) return false;
         var arguments = innerType.Args ?? Array.Empty<TypeNode>();
-        bool DescribesInnerClassifier(MemberBinding member)
-        {
-            if (member.InnerConstructorOwner == innerType.Name) return true;
-            return TryExactPhysicalTypeName(member.InnerConstructorOwner, arguments.Length, out var exact)
-                && exact == innerType.Name;
-        }
+        bool DescribesInnerClassifier(MemberBinding member) => member.DeclaringReference is { } origin
+            && FindSelectedType(new TypeNode.Fqn(member.InnerConstructorOwner, arguments) {
+                KotlinAssembly = origin.AssemblyName,
+            }) == innerDefinition;
         bool TryFactoryTypeArguments(MemberBinding member, out TypeNode[] methodArguments)
         {
             methodArguments = null;
@@ -3333,7 +3335,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             SelectFactories(contract.Owner, contract.Slots, [ManagedReferenceSlot(contract.Owner, contract.Methods)], contract.Methods);
         if (candidates.Count != 1) return false;
         var (match, selectedTypeArguments, selectedOwner, selectedSlots, selectedMethods) = candidates[0];
-        physicalOwner = selectedOwner.Name;
+        physicalOwner = selectedOwner;
         physicalMethod = match.Name;
         physicalParameters = match.ParamTypeNodes;
         physicalResult = match.ReturnTypeNode;
@@ -3345,6 +3347,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             };
             reference = ImportManagedReferenceContract(referenceOwner, match, selectedMethods);
             referenceCapturedArity = arguments.Length - match.InnerConstructorTypeArguments.Length;
+        }
+        else
+        {
+            var declaring = ResolveDeclarationOwner(match);
+            var method = MetadataDeclaredMembers.Methods(declaring).Single(row => row.MetadataToken == match.MetadataToken);
+            var link = ClrMemberReferences.MethodOnPhysicalOwner(this, null, method, declaring, selectedOwner.Args ?? []);
+            linkedSlot = BirMemberReference.FromPhysical(link);
+            physicalResult = link.ReturnType;
         }
         return true;
     }

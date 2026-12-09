@@ -58,6 +58,10 @@ static partial class FBoundStarProjectionErasure
             Require(baseline.Sig.Value.Single() is TypeNode.Tv { Scope: "method", I: 0 }
                 && baseline.CalleeParams.Value.SequenceEqual(factory.Slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType)),
                 "an unmodified inner factory lost its selected method-frame signature");
+            var scoped = (BirNew)construction.DeepClone();
+            scoped.Type = ((TypeNode.Fqn)construction.Type.Value) with { KotlinAssembly = "OtherProducer" };
+            Require(ReferenceEquals(BindStarInnerConstructionSource(scoped, null, null, state), scoped),
+                "a selected external inner constructor must not use an identically named local factory");
             var selectedSignature = new TypeNode.Fqn("System.Collections.Generic.List`1",
                 new TypeNode[] { new TypeNode.Tv("method", 0) });
             factory.Slot.Params.Value[0].Type = new TypeNode.Fqn("System.Object");
