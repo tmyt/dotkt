@@ -1233,12 +1233,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// lambda -> a spliceable carrier, a noinline lambda -> a real delegate temp. No escape analysis. Gated via
 	// `callNeedsSplice` so the suspendCoroutine* intrinsic carve-out is respected here too. (A lambda-less inline call —
 	// or a carved-out intrinsic — falls through to the ordinary member-call path.)
-	// #87: route inline-splice on the RESOLVED declaration. An INHERITED inline member is a fake override with
-	// `body == null`, so a raw `callee.body != null` test would misroute a SAME-module inherited inline call to the
-	// cross-module member path below (747). The real declaration carries the body iff it is same-module (kotc holds
-	// bodies only for this-run decls; a cross-module base's real decl is also body-less), so routing on `inlineDecl`
-	// sends a same-module inherited inline fn to the same-module splice path and a cross-module one to the cross-module
-	// path — each matching where emitOwnerfulInlineNode now keys the [KotlinInline] owner (the real declaring class).
+	// An inherited inline member may be a bodyless fake override even within the
+	// same module. Use its real declaration to classify the call and its owner.
 	val inlineDecl = callee.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
 	if (inlineDecl.body != null && callNeedsSplice(call)) return inlineSpliceCallSameModule(call)
 	// Imported inline members must retain splice semantics before any ordinary
