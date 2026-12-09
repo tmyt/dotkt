@@ -1,6 +1,7 @@
 package roundtriptests.charsequencepolymorphic
 
 import NUnit.Framework.TestAttribute
+import roundtrip.charsequencesupertypes.selectedSequenceOuter
 import roundtriptests.builderconstruction.checkBuilderConstructorSnapshot
 
 private class ConstructorValue<T>(val source: T)
@@ -35,5 +36,14 @@ class CharSequenceConstructorTests {
             override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = this
         }
         check(ConstructorText(custom).source === custom)
+
+        // Infer the referenced receiver; the local namesake must not supply its inner factory.
+        val outer = selectedSequenceOuter()
+        val imported = outer.Entry<Int>("abc", 17)
+        val missing = outer.Entry<Int>(null, 18)
+        val unchanged = outer.Entry<Int>(custom, 19)
+        check(imported.outerSlot?.length == 3 && imported.innerSlot == 17)
+        check(missing.outerSlot == null && missing.innerSlot == 18)
+        check(unchanged.outerSlot === custom && unchanged.innerSlot == 19)
     }
 }

@@ -179,7 +179,7 @@ static partial class FBoundStarProjectionErasure
             // An inner still captures its actual enclosing instance. Where
             // that declaration has two implementations, store the common
             // Kotlin carrier rather than asserting one exact CLR TypeDef.
-            var sharedOuter = type is TypeNode.Fqn o && state.SharedOuters.Contains(o.Name);
+            var sharedOuter = type is TypeNode.Fqn o && IsLocalSharedOuter(o, state);
             if (field == "typeArgs") return RewriteSourceMethodArgument(node, type, index, state, bound, shape);
             if (field is "argTypes" or "memberSignature" && SourceArguments(node) is { } arguments)
                 return state.Projection.Rewrite(type, bound,
@@ -444,8 +444,17 @@ static partial class FBoundStarProjectionErasure
 
     static bool IsSourceInnerOuterSlot(BirGraphValue node, int index, SourceRewriteState state)
         => index == 0 && node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner
-            && (state.Definition(owner.Name)?.Mods.OrDefault()?.Inner.OrDefault() == true
-                || state.References.TryInnerSemanticOwner(owner.Name, out _));
+            && (LocalInnerDeclaration(owner, state) != null || IsReferencedInnerDeclaration(owner, state));
+
+    static IBirTypeDeclaration LocalInnerDeclaration(TypeNode.Fqn owner, SourceRewriteState state)
+        => owner.DeclarationAssembly == null && state.Definition(owner.Name) is { } declaration
+            && declaration.Mods.OrDefault()?.Inner.OrDefault() == true ? declaration : null;
+
+    static bool IsReferencedInnerDeclaration(TypeNode.Fqn owner, SourceRewriteState state)
+        => owner.KotlinAssembly != null && state.References.TryInnerCapturedOwner(owner, out _, out _);
+
+    static bool IsLocalSharedOuter(TypeNode.Fqn owner, SourceRewriteState state)
+        => owner.DeclarationAssembly == null && state.SharedOuters.Contains(owner.Name);
 
     static (TypeNode Type, IBirExpression Operand, bool Exact) SourceRuntimeOperation(BirGraphValue node) => node switch {
         BirCast value => (value.Type.OrDefault(), value.E.OrDefault(), value._exactBridgeCast.OrDefault()),

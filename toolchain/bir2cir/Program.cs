@@ -869,8 +869,8 @@ sealed class Pipeline
             .ToDictionary(owner => owner.Name, owner => owner.ErasedName, StringComparer.Ordinal);
         refs.SetLocalCarrierBindings(localExistentialOwners);
         ExistentialCaptureAlignment.ApplyAll(captured, localExistentialOwners, refs, isValueFqn, genericRepresentations,
-            (owner, field, position, arity, storage) => NullableTvErasureCallRealign.RebindGeneratedCapture(
-                nullableDeclarations, owner, field, position, arity, storage));
+            (owner, field, position, constructorSlot, storage) => NullableTvErasureCallRealign.RebindGeneratedCapture(
+                nullableDeclarations, owner, field, position, constructorSlot, storage));
         void BindBridgeMethods(IBirTypeDeclaration owner, IReadOnlyList<BirFunctionDeclaration> appended)
         {
             foreach (var method in appended)

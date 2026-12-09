@@ -16,15 +16,13 @@ static partial class FBoundStarProjectionErasure
         if (signature is not { Length: > 0 } || signature[0] is not TypeNode.Fqn selectedOuter) return node;
         var suppliedOuter = SourceCarrierExpressionType(arguments[0] as BirGraphValue);
         var exact = arguments[0] is BirThis or BirNew || SourceExactOuter((BirGraphValue)arguments[0])
-            && !state.SharedOuters.Contains(selectedOuter.Name);
+            && !IsLocalSharedOuter(selectedOuter, state);
         var variant = !exact && state.Projection.RequiresKotlinValueCarrier(selectedOuter);
         if (!variant && (suppliedOuter == null || !ContainsExistential(suppliedOuter, existentialTypes, existentialMethods))) return node;
-        var innerDefinition = state.Definition(innerType.Name);
-        var local = innerDefinition?.Mods.OrDefault()?.Inner.OrDefault() == true;
-        var referenced = state.References.TryInnerSemanticOwner(innerType.Name, out var referencedOuter);
-        if (!local && !referenced) return node;
+        var innerDefinition = LocalInnerDeclaration(innerType, state);
+        if (innerDefinition == null && !IsReferencedInnerDeclaration(innerType, state)) return node;
 
-        string physicalOwner;
+        TypeNode.Fqn physicalOwner;
         string physicalMethod;
         TypeNode[] parameters;
         TypeNode[] declarationParameters = null;
@@ -32,27 +30,27 @@ static partial class FBoundStarProjectionErasure
         TypeNode[] typeArguments;
         SourceReferenceContract reference = null;
         MethodDefinitionIdentity localDefinition = null;
+        BirMemberReference referencedSlot = null;
         TypeNode.Fqn referenceApplication = null;
-        if (local)
+        if (innerDefinition != null)
         {
             var declaredOuter = innerDefinition.SemanticOwner.OrDefault();
             if (declaredOuter == null || !LocalDeclarationReachesSource(selectedOuter.Name, declaredOuter, state)
                 || !state.Owners.TryGetValue(declaredOuter, out var outer)
                 || !state.Owners.TryGetValue(innerType.Name, out var inner) || !outer.Needed || !inner.Needed)
                 throw new InvalidOperationException($"bir2cir: local inner construction '{innerType.Name}' has no exact existential owner '{selectedOuter.Name}<*>'");
-            var identity = construction.ConstructorDeclarationId.OrDefault();
-            var matches = innerDefinition.Ctors.OrEmpty().Where(constructor => constructor.Params.OrEmpty().Length == arguments.Length
-                && constructor.DeclarationId.OrDefault() == identity).ToArray();
-            if (matches.Length != 1) throw new InvalidOperationException(
-                $"bir2cir: star-projected inner construction '{inner.Name}' resolves to {matches.Length} exact local constructors");
-            var original = state.Demand.Preparation.Bindings.GetCapturedSource(matches[0]);
+            if (ClrMemberResolution.SelectedLocalConstructorIndex(innerDefinition,
+                construction.ConstructorDeclarationId.OrDefault(), construction.LocalCtorIndex) is not int constructorSlot
+                || innerDefinition.Ctors.Value[constructorSlot].Params.OrEmpty().Length != arguments.Length)
+                throw new InvalidOperationException($"bir2cir: star-projected inner construction '{inner.Name}' has no selected local constructor with the supplied operands");
+            var original = state.Demand.Preparation.Bindings.GetCapturedSource(innerDefinition.Ctors.Value[constructorSlot]);
             var factory = state.Declarations.InnerFactories(outer)[original];
             // The factory is an authored physical declaration. Its selected
             // signature stays live until this call binds; only original method
             // matching uses the independently frozen source signatures.
             declarationParameters = factory.Slot.Params.OrEmpty()
                 .Select(parameter => BirGraphValue.CopyType(FunctionSignatureIdentity.SignatureType(parameter))).ToArray();
-            physicalOwner = outer.ErasedName;
+            physicalOwner = new TypeNode.Fqn(outer.ErasedName);
             physicalMethod = factory.Slot.Name.OrDefault();
             localDefinition = RuntimeMethodDefinitions.IdentityOf(factory.Slot);
             parameters = factory.Slot.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray();
@@ -66,19 +64,20 @@ static partial class FBoundStarProjectionErasure
         {
             if (!state.References.TryExistentialInnerConstructorFactory(selectedOuter, innerType,
                 construction.ConstructorDeclarationId.OrDefault(), out physicalOwner, out physicalMethod, out parameters,
-                out result, out typeArguments, out reference, out var capturedArity))
+                out result, out typeArguments, out referencedSlot, out reference, out var capturedArity))
                 throw new InvalidOperationException($"bir2cir: referenced inner construction '{innerType.Name}' through star-projected outer "
-                    + $"'{referencedOuter}<*>' has no exact existential constructor factory");
+                    + $"'{selectedOuter.Name}<*>' has no exact existential constructor factory");
             if (reference != null)
                 referenceApplication = selectedOuter with { Args = innerType.Args.Take(capturedArity).ToArray() };
         }
         var replacement = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn(physicalOwner), Virtual = true,
+            OwnerType = physicalOwner, Virtual = true,
             LocalMethodDefinition = localDefinition,
             Recv = OptionalField<IBirExpression>.Of(arguments[0]), Method = physicalMethod,
             Sig = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(result),
             Args = arguments.Skip(1).ToArray(),
         };
+        if (referencedSlot != null) replacement.MemberRef = referencedSlot;
         if (typeArguments is { Length: > 0 })
         {
             replacement.TypeArgs = typeArguments.Select(BirGraphValue.CopyType).ToArray();

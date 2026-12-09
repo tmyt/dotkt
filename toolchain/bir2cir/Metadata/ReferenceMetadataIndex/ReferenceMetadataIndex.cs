@@ -479,8 +479,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (contract.Declaration != id) continue;
             var member = ManagedReferenceSlot(contract.Owner, contract.Methods);
             var owner = contract.Owner with { Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray() };
-            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, member.ReturnTypeNode,
-                ImportManagedReferenceContract(owner, member, contract.Methods));
+            var reference = ImportManagedReferenceContract(owner, member, contract.Methods);
+            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, reference.Slot.Ret.Value, reference);
             return true;
         }
         if (!TryReferenceExistentialCarrier(semanticOwner, out var carrier)
@@ -818,7 +818,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
     // ownerFqn -> declared parameter count -> the ctor declarations of that arity (#86 D1). A list, because a
     // same-arity overload set must be REFUSED rather than resolved by arity alone.
-    readonly Dictionary<string, Dictionary<int, List<CtorBinding>>> _ctorsByOwner = new(StringComparer.Ordinal);
     readonly Dictionary<(Module Module, int Token), BirConstructorAdapterPayload> _aliasConstructorAdapters = new();
 
     internal BirConstructorAdapterPayload SelectedAliasConstructorAdapter(TypeNode.Fqn owner, string identity)
@@ -1128,23 +1127,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     _methodImplsByBody[key] = implementations = new List<MethodImplBinding>();
                 implementations.Add(implementation);
             }
-            foreach (var c in asm.DotKt.CtorBindings)
-            {
-                if (c.DeclarationId is { } id && c.DeclaringReference is { } declaration
-                    && !_constructorOwnerById.TryAdd(id, declaration) && _constructorOwnerById[id] != declaration)
+            foreach (var (id, declaration) in asm.DotKt.ConstructorOwners)
+                if (!_constructorOwnerById.TryAdd(id, declaration) && _constructorOwnerById[id] != declaration)
                     _conflictingConstructorOwners.Add(id);
-                AddCtor(c.Owner, c);
-                if (c.PhysicalOwner != c.Owner) AddCtor(c.PhysicalOwner, c);
-
-                void AddCtor(string owner, CtorBinding binding)
-                {
-                    if (!_ctorsByOwner.TryGetValue(owner, out var byArity))
-                        _ctorsByOwner[owner] = byArity = new Dictionary<int, List<CtorBinding>>();
-                    if (!byArity.TryGetValue(binding.ParamCount, out var ctors))
-                        byArity[binding.ParamCount] = ctors = new List<CtorBinding>();
-                    ctors.Add(binding);
-                }
-            }
             foreach (var kv in asm.DotKt.TypeShapes) _referenceTypeShapes.TryAdd(kv.Key, kv.Value);
             foreach (var kv in asm.DotKt.PhysicalTypeShapes)
             {
@@ -3054,13 +3039,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal FBoundStarProjectionErasure.SourceReferenceContract ImportManagedReferenceContract(
         TypeNode.Fqn owner, MemberBinding member, ManagedReferenceMethods methods)
     {
-        var slot = new BirFunctionDeclaration {
-            Name = member.Name, Ret = BirGraphValue.CopyType(member.ReturnTypeNode),
-            Params = member.ParamTypeNodes.Select((type, index) => new BirParameter {
-                Name = "p" + index, Type = BirGraphValue.CopyType(type),
-            }).ToArray(),
-            DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId,
-        };
         // Freeze the exact open slot signatures on the selected MethodDefs.
         // Only their declaring TypeSpec is closed in the caller's frame.
         var declaring = ResolveDeclarationOwner(member);
@@ -3068,7 +3046,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         BirMemberReference Reference(int token) => BirMemberReference.FromPhysical(
             ClrMemberReferences.MethodOnPhysicalOwner(this, null,
                 definitions.Single(method => method.MetadataToken == token), declaring, owner.Args));
-        return new(owner, slot, Reference(methods.Slot), Reference(methods.Invoker));
+        var selectedSlot = Reference(methods.Slot);
+        var slot = new BirFunctionDeclaration {
+            Name = member.Name, Ret = BirGraphValue.CopyType(selectedSlot.ReturnType.Value),
+            Params = member.ParamTypeNodes.Select((type, index) => new BirParameter {
+                Name = "p" + index, Type = BirGraphValue.CopyType(type),
+            }).ToArray(),
+            DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId,
+        };
+        return new(owner, slot, selectedSlot, Reference(methods.Invoker));
     }
 
     public bool TryManagedReferenceContract(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,
@@ -3275,25 +3261,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // generic arguments nor erasing function signatures may reopen overload selection. The method name is output.
     public bool TryExistentialInnerConstructorFactory(TypeNode.Fqn semanticOuter, TypeNode.Fqn innerType,
         string constructorDeclaration,
-        out string physicalOwner, out string physicalMethod, out TypeNode[] physicalParameters,
+        out TypeNode.Fqn physicalOwner, out string physicalMethod, out TypeNode[] physicalParameters,
         out TypeNode physicalResult, out TypeNode[] physicalTypeArguments,
+        out BirMemberReference linkedSlot,
         out FBoundStarProjectionErasure.SourceReferenceContract reference, out int referenceCapturedArity)
     {
-        physicalOwner = physicalMethod = null;
+        physicalOwner = null;
+        physicalMethod = null;
         physicalParameters = null;
         physicalResult = null;
         physicalTypeArguments = null;
+        linkedSlot = null;
         reference = null;
         referenceCapturedArity = 0;
-        if (semanticOuter == null || innerType == null || constructorDeclaration == null
+        if (semanticOuter?.DeclarationAssembly == null || innerType?.DeclarationAssembly == null || constructorDeclaration == null
+            || FindSelectedType(innerType) is not { } innerDefinition
             || !TryReferenceExistentialCarrier(semanticOuter, out var owner)) return false;
         var arguments = innerType.Args ?? Array.Empty<TypeNode>();
-        bool DescribesInnerClassifier(MemberBinding member)
-        {
-            if (member.InnerConstructorOwner == innerType.Name) return true;
-            return TryExactPhysicalTypeName(member.InnerConstructorOwner, arguments.Length, out var exact)
-                && exact == innerType.Name;
-        }
+        bool DescribesInnerClassifier(MemberBinding member) => member.DeclaringReference is { } origin
+            && FindSelectedType(new TypeNode.Fqn(member.InnerConstructorOwner, arguments) {
+                KotlinAssembly = origin.AssemblyName,
+            }) == innerDefinition;
         bool TryFactoryTypeArguments(MemberBinding member, out TypeNode[] methodArguments)
         {
             methodArguments = null;
@@ -3348,10 +3336,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             SelectFactories(contract.Owner, contract.Slots, [ManagedReferenceSlot(contract.Owner, contract.Methods)], contract.Methods);
         if (candidates.Count != 1) return false;
         var (match, selectedTypeArguments, selectedOwner, selectedSlots, selectedMethods) = candidates[0];
-        physicalOwner = selectedOwner.Name;
+        physicalOwner = selectedOwner;
         physicalMethod = match.Name;
         physicalParameters = match.ParamTypeNodes;
-        physicalResult = match.ReturnTypeNode;
         physicalTypeArguments = selectedTypeArguments;
         if (selectedSlots != null)
         {
@@ -3359,7 +3346,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 Args = selectedSlots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
             };
             reference = ImportManagedReferenceContract(referenceOwner, match, selectedMethods);
+            physicalResult = reference.Slot.Ret.Value;
             referenceCapturedArity = arguments.Length - match.InnerConstructorTypeArguments.Length;
+        }
+        else
+        {
+            var declaring = ResolveDeclarationOwner(match);
+            var method = MetadataDeclaredMembers.Methods(declaring).Single(row => row.MetadataToken == match.MetadataToken);
+            var link = ClrMemberReferences.MethodOnPhysicalOwner(this, null, method, declaring, selectedOwner.Args ?? []);
+            linkedSlot = BirMemberReference.FromPhysical(link);
+            physicalResult = link.ReturnType;
         }
         return true;
     }
@@ -4815,36 +4811,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return a.Node == null || a.Node.Equals(b.Node);
     }
 
-    // The same for a CONSTRUCTOR, keyed by owner + declared parameter count (a ctor has no name). A same-arity overload
-    // set is refused for the same reason a same-shape method set is.
-    public bool TryNullableGenericCtorSlot(string ownerFqn, int argCount, out TypeNode[] declaredParams,
-        out bool[] paramsRefused)
-    {
-        declaredParams = null;
-        paramsRefused = null;
-        if (ownerFqn == null) return false;
-        var lookupOwner = HasExactOwnerPunctuation(ownerFqn) ? ownerFqn : BareOwnerFqn(ownerFqn);
-        if (!_ctorsByOwner.TryGetValue(lookupOwner, out var byArity))
-        {
-            if (HasExactOwnerPunctuation(ownerFqn)) return false;
-            var matches = _ctorsByOwner.Where(kv => DottedFqn(kv.Key) == lookupOwner).Take(2).ToList();
-            if (matches.Count != 1) return false;
-            byArity = matches[0].Value;
-        }
-        if (!byArity.TryGetValue(argCount, out var ctors) || ctors.Count != 1) return false;
-        var ctor = ctors[0];
-        if (ctor.ParamTypeNodes == null || ctor.ParamTypeNodes.Length != argCount) return false;
-        var explicitNullableFrame = _ownerNullableFrames.ContainsKey(ctor.Owner)
-            || _ownerNullableFrames.ContainsKey(lookupOwner);
-        var facts = new SlotFact[argCount];
-        for (var i = 0; i < argCount; i++)
-            facts[i] = explicitNullableFrame ? new SlotFact(Canonical(ctor.ParamTypeNodes[i]), false)
-                : DeclaredSlot(ctor.NullableGenericParams?[i], ctor.ParamTypeNodes[i]);
-        declaredParams = facts.Select(f => f.Node).ToArray();
-        paramsRefused = facts.Select(f => f.Refused).ToArray();
-        return facts.Any(f => f.Node != null || f.Refused);
-    }
-
     // ONE slot's declaration. Still a SlotFact rather than a bare TypeNode, because a REFUSAL is a fact of its own and
     // has to travel as one: the physical declaration is not a substitute for a refused carrier — that is the same
     // erasure spelled WITHOUT the evidence that it was one — and neither is the call's own descriptor, which is that
@@ -6134,7 +6100,7 @@ sealed class ReferenceDotKtMetadata
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape
     public readonly List<MethodImplBinding> MethodImplBindings = new();                   // trusted exact accessor bridge -> CLR slot
-    public readonly List<CtorBinding> CtorBindings = new();                               // per-ctor declaration shape (#86 D1)
+    public readonly List<(string Identity, DeclaringReference Owner)> ConstructorOwners = new();
     public readonly Dictionary<ReferenceMetadataReader.OwnerTypeIdentity, ReferenceTypeShape> TypeShapes = new();
     public readonly Dictionary<string, ReferenceTypeShape> PhysicalTypeShapes = new(StringComparer.Ordinal);
     public readonly Dictionary<ReferenceMetadataReader.OwnerTypeIdentity, string> ExactPhysicalTypeByDottedName = new();
@@ -6252,15 +6218,3 @@ sealed record ReferencedMethodImpl(MethodInfo SourceDeclaration, TypeNode.Fqn De
 // companion rewrite prevents a later name+arity lookup from silently selecting a different overload.
 sealed record ExactClrMemberBinding(string Intrinsic, int PropertyAccess, string PropertyName,
     bool Conv, TypeNode ConvTo, int[] ByrefPositions, int CountStart, int CountEnd);
-
-// A referenced CONSTRUCTOR's declaration shape. A `new` is a call whose declaration is the owner's constructor, so the
-// nullable-generic realign types its arguments exactly as it types a method call's — and a ctor has no name of its own,
-// so the key is owner + declared parameter count. `ParamTypeNodes` is the physical CLR signature with generic
-// parameters retained; `NullableGenericParams[i]` is the pre-erasure slot metadata of that parameter
-// when it has one.
-sealed record CtorBinding(string Owner, string PhysicalOwner, int ParamCount, TypeNode[] ParamTypeNodes,
-    TypeNode[] NullableGenericParams)
-{
-    public string DeclarationId { get; init; }
-    public DeclaringReference DeclaringReference { get; init; }
-}
