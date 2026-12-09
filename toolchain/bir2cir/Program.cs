@@ -598,13 +598,14 @@ sealed class Pipeline
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
         var localProgression = new Lazy<LocalRangeAccessors>(() => RangeForLowering.SelectLocalAccessors(captured));
+        var rangeConstructors = RangeConstructionLowering.SelectConstructors(captured, refs, local: !appBuild);
         foreach (var source in captured)
         {
             ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
             RangeForLowering.Apply(source, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null),
                 appBuild ? null : () => localProgression.Value);
             RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
-            RangeConstructionLowering.Apply(source, name => appBuild ? refs.SelectedStdlibKotlinType(name, null) : new TypeNode.Fqn(name));
+            RangeConstructionLowering.Apply(source, rangeConstructors);
         }
         var enumRuntimeLookup = false;
         foreach (var source in captured)

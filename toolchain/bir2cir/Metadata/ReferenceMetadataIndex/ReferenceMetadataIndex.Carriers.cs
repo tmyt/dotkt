@@ -48,6 +48,11 @@ sealed partial class ReferenceMetadataIndex
         TryPublishedMethodDefinition(ResolveRefTypeIn(declaringType, CompileStdlibName), id, out var selected)
             ? SelectedReferenceMethod(selected) : null;
 
+    internal string SelectedPrimaryConstructorId(TypeNode.Fqn owner) =>
+        MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
+            .Where(constructor => !constructor.IsStatic)
+            .Select(ReadPrimaryConstructorId).Single(id => id != null);
+
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.
     string CarrierFactScope(TypeNode.Fqn owner)

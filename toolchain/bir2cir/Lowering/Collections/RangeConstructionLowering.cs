@@ -6,8 +6,26 @@ using DotKt.Cir;
 // eligible endpoints; user range operators remain ordinary method calls.
 static class RangeConstructionLowering
 {
-    public static BirFileDeclaration Apply(BirFileDeclaration root, System.Func<string, TypeNode.Fqn> rangeType)
-        => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, rangeType));
+    internal static Func<string, (TypeNode.Fqn Owner, string ConstructorId)> SelectConstructors(
+        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, bool local)
+    {
+        var owners = local ? roots.SelectMany(root => root.Types.OrEmpty())
+            .ToLookup(type => type.Name.OrDefault(), StringComparer.Ordinal) : null;
+        var selected = new Dictionary<string, (TypeNode.Fqn Owner, string ConstructorId)>(StringComparer.Ordinal);
+        return name => {
+            if (selected.TryGetValue(name, out var constructor)) return constructor;
+            var owner = local ? new TypeNode.Fqn(name) : references.SelectedStdlibKotlinType(name, null);
+            var id = local
+                ? owners[name].Single().Ctors.OrEmpty().Single(ctor => ctor.Primary.OrDefault()).DeclarationId.Value
+                : references.SelectedPrimaryConstructorId(owner);
+            constructor = (owner, id);
+            selected.Add(name, constructor);
+            return constructor;
+        };
+    }
+
+    public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select)
+        => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, select));
 
     internal static string IntrinsicRange(BirCallInstance call, Func<string, string, bool> selectsStdlibMember = null)
     {
@@ -26,7 +44,7 @@ static class RangeConstructionLowering
         };
     }
 
-    static BirGraphValue Rewrite(BirGraphValue node, System.Func<string, TypeNode.Fqn> rangeType)
+    static BirGraphValue Rewrite(BirGraphValue node, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select)
     {
         if (node is not BirCallInstance call || IntrinsicRange(call) is not { } range || !call.Recv.HasValue
             || call.Args.OrDefault() is not { Length: 1 } args) return node;
@@ -44,7 +62,8 @@ static class RangeConstructionLowering
                     Value = new BirLiteral.IntegerLiteral(1),
                 }),
             };
-        return new BirNew { Type = rangeType(range),
+        var target = select(range);
+        return new BirNew { Type = target.Owner, ConstructorDeclarationId = target.ConstructorId,
             ArgTypes = new TypeNode[] { endpoint, endpoint }, Args = new[] { call.Recv.Value, end } };
     }
 }

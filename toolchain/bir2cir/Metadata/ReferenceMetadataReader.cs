@@ -1566,6 +1566,9 @@ static class ReferenceMetadataReader
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
+    internal static string ReadPrimaryConstructorId(ConstructorInfo declaration) =>
+        DeclarationIdentityRecord(declaration) is { PhysicalOnly: false, ConstructorPrimary: true } identity ? identity.Id : null;
+
     internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
     internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
