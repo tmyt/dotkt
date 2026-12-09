@@ -7,6 +7,20 @@ static partial class ClrMemberResolution
 {
     internal enum OperandBinding { ExactNative, FinalSlot }
 
+    // Bridge guards compare already-constructed CLR delegates. Select the
+    // framework declaration here, where this operation is authored.
+    internal static BirCallInstance DelegateTargetEquals(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+        IBirExpression receiver, IBirExpression argument)
+    {
+        var owner = refs.CoreType("System.Delegate");
+        var parameter = refs.CoreType("System.Object");
+        var method = owner?.GetMethod("Equals", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
+            null, [parameter], null)
+            ?? throw new InvalidOperationException("The target framework has no Delegate.Equals(object) declaration");
+        return ExactInstanceCall(localTypes, refs, method, new TypeNode.Fqn(owner.FullName),
+            receiver, [argument], OperandBinding.FinalSlot);
+    }
+
     internal static BirCallStatic ExactStaticCall(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, MethodInfo method,
         TypeNode.Fqn declaringOwner, IReadOnlyList<IBirExpression> arguments, OperandBinding operands = OperandBinding.ExactNative)
     {

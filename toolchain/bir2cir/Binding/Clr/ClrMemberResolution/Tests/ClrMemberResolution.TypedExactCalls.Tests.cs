@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -118,6 +119,28 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(otherCast.E.Value, other) && Occurrences(otherCall, (BirGraphValue)other) == 1,
                 "protected this must remain lexical while a non-this receiver is cast exactly once");
         }
+        var scratch = Directory.CreateTempSubdirectory("dotkt-delegate-owner-");
+        try
+        {
+            var core = typeof(object).Assembly;
+            var decoy = new PersistedAssemblyBuilder(new AssemblyName("DelegateNamesake"), core);
+            decoy.DefineDynamicModule("DelegateNamesake").DefineType("System.Delegate", TypeAttributes.Public).CreateType();
+            var namesake = Path.Combine(scratch.FullName, "DelegateNamesake.dll");
+            decoy.Save(namesake);
+            var left = new BirLocal { Name = "left" };
+            var right = new BirLocal { Name = "right" };
+            using var baseline = ReferenceMetadataIndex.Build([core.Location]);
+            using var withNamesake = ReferenceMetadataIndex.Build([namesake, core.Location]);
+            var expected = DelegateTargetEquals(null, baseline, left, right);
+            var actual = DelegateTargetEquals(null, withNamesake, left, right);
+            Require(actual.MemberRef.Value.StructurallyEquals(expected.MemberRef.Value)
+                && actual.MemberRef.Value.Assembly.Value == core.GetName().Name
+                && actual.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.Delegate" }
+                && actual.Recv.Value is BirCast cast && ReferenceEquals(cast.E.Value, left)
+                && ReferenceEquals(actual.Args.Value.Single(), right),
+                "the compiler-authored delegate target comparison changed with a same-named CLR type");
+        }
+        finally { scratch.Delete(recursive: true); }
         Console.WriteLine("[typed exact CLR calls] self-test OK (real MethodDefs, open/closed signatures, argument copies, receiver-once, protected metadata and exact optional presence)");
     }
 }
