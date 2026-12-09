@@ -144,6 +144,7 @@
     },
     {
       "name": "mutableSource",
+      "declarationId": "fixture:collection-view-value-flow:mutableSource",
       "static": true,
       "params": [
         {
@@ -164,6 +165,7 @@
     },
     {
       "name": "readonlySource",
+      "declarationId": "fixture:collection-view-value-flow:readonlySource",
       "static": true,
       "params": [
         {
@@ -630,6 +632,7 @@
             "k": "callStatic",
             "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
             "method": "mutableSource",
+            "declarationId": "fixture:collection-view-value-flow:mutableSource",
             "sig": [
               {
                 "t": "fqn",
@@ -657,6 +660,7 @@
             "k": "callStatic",
             "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
             "method": "readonlySource",
+            "declarationId": "fixture:collection-view-value-flow:readonlySource",
             "sig": [
               {
                 "t": "fqn",
