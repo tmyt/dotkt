@@ -110,7 +110,7 @@ static partial class DeclarationRename
                 && refs.TryProjectedIndexerSlot(owner, marker.Member, callable.MethodArity, callable.Signature,
                     out var indexer, out var indexerReturn)) return (owner, indexer, indexerReturn);
             if (!callable.Declaration || callable.Signature == null
-                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind,
+                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId,
                     out _, out var property, out var accessor, out var result)
                 || !HasOverridableAccessor(native, property, marker.Kind)) continue;
             return (owner, accessor, result);
@@ -120,13 +120,14 @@ static partial class DeclarationRename
         foreach (var marker in overrides)
         {
             var owner = marker.Owner;
-            if (refs.TryResolveClrOwner(owner.Name, out var bcl, out var kind) && kind == "class"
+            if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true } native
                 && callable.Declaration && callable.Signature != null
-                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind,
+                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId,
                     out _, out var property, out var accessor, out var result)
-                && refs.ResolveNetType(bcl) is { } native && HasOverridableAccessor(native, property, marker.Kind))
+                // Exact alias selection has already checked the selected MethodDef.
+                && (marker.DeclarationId != null || HasOverridableAccessor(native, property, marker.Kind)))
             {
-                return (new TypeNode.Fqn(bcl, owner.Args), accessor, result);
+                return (ReferenceMetadataIndex.ClrDefinitionType(native) with { Args = owner.Args }, accessor, result);
             }
         }
         return null;

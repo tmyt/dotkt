@@ -44,7 +44,8 @@ static partial class OpaqueCarrierTypeBinding
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null,
         IReadOnlyDictionary<string, string> sourceAliases = null,
-        IReadOnlyList<CompanionRepresentationLowering.Association> localCompanions = null)
+        IReadOnlyList<CompanionRepresentationLowering.Association> localCompanions = null,
+        Action<BirGraphValue> publishField = null)
     {
         var facades = roots.Where(root => root.FileClass.HasValue).Select(root => root.FileClass.Value)
             .ToHashSet(StringComparer.Ordinal);
@@ -84,7 +85,7 @@ static partial class OpaqueCarrierTypeBinding
                 if (payloadTypes.Count > 0 && method.InlineBir.HasValue && method.InlineBir.Value.Length > 0)
                 {
                     var payload = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
-                    BindExecutablePayload(payload, payloadTypes);
+                    BindExecutablePayload(payload, payloadTypes, publishField: publishField);
                     method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);
                 }
                 if (physical.Count > 0) method.SuspendResult = Map(method.SuspendResult, Local);
@@ -93,12 +94,12 @@ static partial class OpaqueCarrierTypeBinding
             {
                 if (attributeType.Name == DefaultBirCarrier.AttributeName)
                     DefaultBirCarrier.Rewrite(attribute, expression => {
-                        if (payloadTypes.Count > 0) BindExecutablePayload((BirGraphValue)expression, payloadTypes);
+                        if (payloadTypes.Count > 0) BindExecutablePayload((BirGraphValue)expression, payloadTypes, publishField: publishField);
                         MaterializedBirPayload.HideSourceSpans((BirGraphValue)expression);
                         return expression;
                     });
                 else if (attributeType.Name == ConstructorAdapterCarrier.AttributeName && payloadTypes.Count > 0)
-                    ConstructorAdapterCarrier.Rewrite(attribute, payload => BindExecutablePayload(payload, payloadTypes));
+                    ConstructorAdapterCarrier.Rewrite(attribute, payload => BindExecutablePayload(payload, payloadTypes, publishField: publishField));
             }
             RewriteSourceRecords(node, Source);
             node.VisitChildren(Walk);

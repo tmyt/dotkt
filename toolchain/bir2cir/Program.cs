@@ -403,7 +403,7 @@ sealed class Pipeline
             }
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
-        var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured);
+        var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured, out var publishExecutableField);
         for (var index = 0; index < captured.Length; index++)
         {
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
@@ -977,7 +977,7 @@ sealed class Pipeline
                 && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
         OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases,
-            companionRepresentations.Associations);
+            companionRepresentations.Associations, publishExecutableField);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);
@@ -990,7 +990,6 @@ sealed class Pipeline
             GenericDelegateInstantiation.ApplyAll(captured);
         }
         GenericStaticOwnerBinding.ApplyAll(captured, refs);
-        VolatileFieldLowering.ApplyAll(captured, refs);
         ConstFieldLowering.ApplyAll(captured, refs, referenceBuild);
 
         if (!referenceBuild)
@@ -1568,6 +1567,7 @@ sealed class Pipeline
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
         RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs, nextLocalMethodSlot);
+        VolatileFieldLowering.ApplyAll(pendingOutput.Select(file => file.Root));
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))

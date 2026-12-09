@@ -214,7 +214,9 @@ static partial class ClosureSynthesis
 
     static BirClassDefinition BuildClosureClass(BirClosureDefinition source)
     {
-        var self = new TypeNode.Fqn(source.Name.OrDefault());
+        var parameters = source.TypeParams.OrEmpty();
+        var self = new TypeNode.Fqn(source.Name.OrDefault(), parameters.Length == 0 ? null
+            : parameters.Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         var fields = source.Fields.OrEmpty();
         var body = source.Body.OrEmpty().Select(statement => (IBirStatement)((BirGraphValue)statement).DeepClone()).ToArray();
         var storage = fields.Select(field => new BirFieldDeclaration {
@@ -228,6 +230,7 @@ static partial class ClosureSynthesis
         };
         var declaration = new BirClassDefinition {
             Name = source.Name, Kind = "class", Generated = true, SemanticOwner = source.SemanticOwner,
+            TypeParams = source.TypeParams,
             OuterTypeParamCount = source.OuterTypeParamCount, OuterTypeParamOffset = source.OuterTypeParamOffset,
             KotlinSupertypesPre = source.KotlinSupertypesPre,
             Base = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinClosureTarget"), Interfaces = Array.Empty<TypeNode>(),
@@ -246,7 +249,6 @@ static partial class ClosureSynthesis
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
         LocalFieldDefinitions.BindMaterializedStorage(declaration, fields.Zip(storage, (capture, field) => ((BirGraphValue)capture, field)));
-        if (source.TypeParams.OrEmpty().Length != 0) declaration.TypeParams = source.TypeParams;
         return declaration;
     }
 }

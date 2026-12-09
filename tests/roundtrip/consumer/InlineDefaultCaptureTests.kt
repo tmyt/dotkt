@@ -48,6 +48,9 @@ class InlineDefaultCaptureTests {
         check(sameModuleEarlyDefault() == 42)
         check(importedEarlyDefault() == 53)
         check(inlineDefaultCall({ 61 }) == 61)
+        check(capturedCellDefault() == 42)
+        check(capturedCellDefault(7) == 7)
+        check(CapturedEnclosing(7).Member("member").defaults() == "member:7")
     }
 
     @TestAttribute

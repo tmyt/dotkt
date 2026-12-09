@@ -246,9 +246,11 @@ static partial class ClrEventImplBinding
         var owner = new TypeNode.Fqn(type.Name.OrDefault(), ownerArguments.Length == 0 ? null : ownerArguments);
         var isStatic = add.Static.OrDefault();
         IBirExpression Receiver() => isStatic
-            ? new BirStaticFieldGet { OwnerType = Copy(owner), Name = fieldName, Sty = Copy(policyType) }
-            : new BirFieldGet { OwnerType = Copy(owner), Name = fieldName, Sty = Copy(policyType),
-                Recv = new BirThis { Sty = Copy(owner) } };
+            ? LocalFieldDefinitions.Select(new BirStaticFieldGet {
+                OwnerType = Copy(owner), Name = field.Name, Sty = Copy(policyType) }, field)
+            : LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = Copy(owner), Name = field.Name, Sty = Copy(policyType),
+                Recv = new BirThis { Sty = Copy(owner) } }, field);
         BirCallInstance Call(string name, TypeNode parameter, IBirExpression argument)
         {
             var declaration = refs.AuthoredKotlinHelper("kotlin.clr.ClrEventPolicy", name, 0, new[] { parameter }, isStatic: false);

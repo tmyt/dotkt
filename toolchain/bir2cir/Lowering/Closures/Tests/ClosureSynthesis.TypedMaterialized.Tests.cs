@@ -40,7 +40,8 @@ static partial class ClosureSynthesis
         source.OuterTypeParamCount = 1;
         source.OuterTypeParamOffset = 1;
         source.Fields = new[] { new BirCaptureDescriptor { Name = "captured", Type = lexical, Outer = true, SourceFieldId = "capture-id" } };
-        var read = new BirFieldGet { Name = "captured", Recv = new BirThis(), SourceFieldId = "capture-id" };
+        var read = new BirFieldGet { Name = "captured", Recv = new BirThis(), SourceFieldId = "capture-id",
+            OwnerType = new TypeNode.Fqn(source.Name.Value, [lexical]) };
         var referenced = new BirCallStatic { Method = "selected", Ret = lexical, Sig = new TypeNode[] { lexical } };
         source.Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = inner },
@@ -74,6 +75,9 @@ static partial class ClosureSynthesis
         if (declaration.Fields.Value.Single().Type.Value != dense || stamped.Sty.Value != dense || !stamped.Outer.Value
             || formal.Ret.Value != dense || formal.Sig.Value.Single() != lexical
             || !assignment.Outer.Value || !((BirLocal)assignment.Value.Value).Outer.Value
+            || assignment.OwnerType.OrDefault() is not TypeNode.Fqn { Name: "TypedMaterialized.Outer", Args: [var capturedParameter, var repeatedParameter] }
+            || capturedParameter != dense || repeatedParameter != new TypeNode.Tv("type", 1)
+            || stamped.OwnerType.Value != assignment.OwnerType.Value
             || fieldIdentity == null || stamped.LocalFieldDefinition != fieldIdentity || assignment.LocalFieldDefinition != fieldIdentity
             || declaration.OuterTypeParamOffset.Value != 1 || declaration.SemanticOwner.Value != "TypedMaterialized.Owner"
             || outer.TypeArgs.Value[0] != lexical || read.Sty.IsPresent

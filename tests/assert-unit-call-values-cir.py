@@ -3,6 +3,9 @@
 import json
 import sys
 
+UNIT_VALUE = {"t": "fqn", "name": "kotlin.Unit"}
+UNIT_STORAGE_OWNER = {**UNIT_VALUE, "assembly": "DotKt.Stdlib"}
+
 
 def objects(value):
     if isinstance(value, dict):
@@ -16,7 +19,7 @@ def objects(value):
 
 def unit_read(node):
     return (node.get("k") == "staticField" and node.get("name") == "INSTANCE"
-            and node.get("ownerType") == {"t": "fqn", "name": "kotlin.Unit"})
+            and node.get("ownerType") == UNIT_STORAGE_OWNER)
 
 
 def executable(stmts):
@@ -30,10 +33,10 @@ methods = {node["name"]: node for node in objects(cir)
            if "name" in node and "params" in node and "body" in node}
 blocks = [node for node in objects(cir)
           if node.get("k") == "valueBlock" and unit_read(node.get("result", {}))
-          and node.get("type") == {"t": "fqn", "name": "kotlin.Unit"}]
+          and node.get("type") == UNIT_VALUE]
 assert blocks, "no Unit result materialization exercised"
 for block in blocks:
-    assert block["type"] == {"t": "fqn", "name": "kotlin.Unit"}, block
+    assert block["type"] == UNIT_VALUE, block
     statements = executable(block["stmts"])
     assert len(statements) == 1 and statements[0]["k"] == "exprStmt", block
     call = statements[0]["expr"]
@@ -46,8 +49,8 @@ for block in blocks:
     field = block["result"]["fieldRef"]
     assert field["kind"] == "field" and field["name"] == "INSTANCE", field
     assert field["assembly"] == "DotKt.Stdlib", field
-    assert field["declaringType"] == {"t": "fqn", "name": "kotlin.Unit"}, field
-    assert field["returnType"] == {**field["declaringType"], "assembly": "DotKt.Stdlib"}, field
+    assert field["declaringType"] == UNIT_VALUE, field
+    assert field["returnType"] == UNIT_STORAGE_OWNER, field
 
 if lane == "basic":
     returned = executable(methods["unitReturnedValue"]["body"])[0]["value"]

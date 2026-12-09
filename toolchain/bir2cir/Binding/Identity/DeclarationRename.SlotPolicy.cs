@@ -6,7 +6,7 @@ using DotKt.Cir;
 
 static partial class DeclarationRename
 {
-    readonly record struct SlotOverride(TypeNode.Fqn Owner, string Member, string Kind, int Arity);
+    readonly record struct SlotOverride(TypeNode.Fqn Owner, string Member, string Kind, int Arity, string DeclarationId);
     sealed record CallableSlot(TypeNode[] Signature, TypeNode[] BindingSignature, int MethodArity,
         bool Declaration, bool SelectedCall, string DeclarationId);
 
@@ -20,7 +20,8 @@ static partial class DeclarationRename
     static SlotOverride[] Overrides(BirOverride[] markers) => markers
         .Where(marker => marker.Owner.OrDefault() is TypeNode.Fqn && marker.Member.HasValue)
         .Select(marker => new SlotOverride((TypeNode.Fqn)marker.Owner.Value, marker.Member.Value,
-            marker.Kind.OrDefault(), marker.Arity.OrDefault())).ToArray();
+            marker.Kind.OrDefault(), marker.Arity.OrDefault(),
+            marker.PhysicalDeclarationId.OrDefault() ?? marker.DeclarationId.OrDefault())).ToArray();
 
     static CallableSlot Callable(BirFunctionDeclaration declaration, NullableRepresentationFrame ownerFrame)
     {
@@ -55,7 +56,7 @@ static partial class DeclarationRename
             {
                 if (callable.Declaration && callable.Signature != null
                     && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs,
-                        owner, member, marker.Kind, out _, out _, out var accessor, out _)) return accessor;
+                        owner, member, marker.Kind, marker.DeclarationId, out _, out _, out var accessor, out _)) return accessor;
                 continue;
             }
             if (callable.Signature == null || callable.Signature.Length != marker.Arity) continue;

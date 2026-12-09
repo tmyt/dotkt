@@ -13,6 +13,12 @@ interface ReferencedDefaultPropertySlot : IPropertySlot {
         set(next) {}
 }
 
+interface ReferencedKotlinDefaultPropertySlot {
+    var value: Int
+        get() = 1
+        set(next) { check(next == 9) }
+}
+
 interface ReferencedGenericDefaultPropertySlot<T> : IGenericPropertySlot<T> {
     override var value: T
         get() = defaultValue()

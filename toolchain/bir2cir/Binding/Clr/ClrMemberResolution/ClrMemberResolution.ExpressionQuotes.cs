@@ -59,6 +59,7 @@ static partial class ClrMemberResolution
         readonly ReferenceMetadataIndex refs;
         readonly IReadOnlySet<string> localTypes;
         readonly IReadOnlyDictionary<string, IBirTypeDeclaration> declarations;
+        readonly IReadOnlyDictionary<FieldDefinitionIdentity, BirFieldDeclaration> fieldDefinitions;
         readonly HashSet<string> localNames;
         readonly Dictionary<(string Owner, string Name, int Arity, string Signature), MemberRefNode> fixedMembers = new();
 
@@ -71,6 +72,10 @@ static partial class ClrMemberResolution
             declarations = roots.SelectMany(root => root.Types.OrEmpty())
                 .GroupBy(type => type.Name.OrDefault(), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            fieldDefinitions = roots.SelectMany(root =>
+                    root.Fields.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))
+                .Where(field => field.LocalFieldDefinition != null)
+                .ToDictionary(field => field.LocalFieldDefinition);
         }
 
         internal BirValueBlock Lower(BirExpressionQuote quote)
@@ -138,7 +143,6 @@ static partial class ClrMemberResolution
                     else
                     {
                         var owner = capture.Owner;
-                        var fieldName = read.Name.OrDefault();
                         TypeNode storage;
                         var token = new BirFieldInfo {
                             FromHandleRef = Fixed(FieldInfo, "GetFieldFromHandle", FieldInfo,
@@ -152,12 +156,13 @@ static partial class ClrMemberResolution
                         }
                         else
                         {
-                            if (!declarations.TryGetValue(owner.Name, out var declaration)
-                                || declaration.Fields.OrEmpty().SingleOrDefault(field => field.Name.OrDefault() == fieldName) is not { } field
+                            if (read.LocalFieldDefinition is not { } selected
+                                || !fieldDefinitions.TryGetValue(selected, out var field)
                                 || field.Static.OrDefault())
                                 throw Error(site, "mutable capture has no selected instance field");
                             token.Owner = owner;
-                            token.Name = fieldName;
+                            token.Name = field.Name;
+                            LocalFieldDefinitions.Select(token, selected);
                             storage = RequireType(SupertypeGraph.SubstOwnerTvs(field.Type.Value, owner.Args ?? []), site);
                         }
                         token.FieldType = storage;

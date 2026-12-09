@@ -60,6 +60,7 @@ internal fun BirEmitter.localFunctionRef(
 	val frame = localFunctionReferenceFrame(node, fn, local)
 	val closureTypeArgs = liftedTypeArguments(frame.typeParams)
 	val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
+	val captureOwner = TypeNode.Fqn(cname, closureTypeArgs)
 	val boundNames = bound.indices.map { "dotkt\$bound$it" }
 	val capPairs = uniqueCaptureNames(local.captures, boundNames.toMutableSet())
 	val boundFields = bound.zip(boundNames).associate { (binding, name) ->
@@ -74,8 +75,8 @@ internal fun BirEmitter.localFunctionRef(
 		closureCaptureStorage(name, captureFieldType(decl))
 	}
 	val fields = captureFields + bound.map { boundFields.getValue(it.first) }
-	val callArgs = captureFields.map { it.readClosureCapture(cname) } + ownParams.map { parameter ->
-		boundFields[parameter]?.readClosureCapture(cname)
+	val callArgs = captureFields.map { it.readClosureCapture(captureOwner) } + ownParams.map { parameter ->
+		boundFields[parameter]?.readClosureCapture(captureOwner)
 			?: BirLocal(arguments.getValue(parameter))
 	}
 	val sig = capPairs.map { (decl, _) -> captureFieldType(decl) } + ownParams.map { birType(it.type) }

@@ -39,3 +39,17 @@ fun sameModuleEarlyDefault(): Int {
     inlineDefaultCall({ return 42 })
     return 0
 }
+
+fun capturedCellDefault(value: Int = run {
+    var count = 40
+    val step = object { fun increment() { count++ } }
+    step.increment()
+    step.increment()
+    count
+}): Int = value
+
+class CapturedEnclosing<T>(val value: T) {
+    inner class Member<U>(val own: U) {
+        fun defaults(local: U = own, enclosing: T = value): String = "$local:$enclosing"
+    }
+}

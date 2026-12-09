@@ -12,6 +12,7 @@
     },
     {
       "name": "mutableField",
+      "sourceFieldId": "mutable-collection-field",
       "static": true,
       "type": {
         "t": "fqn",
@@ -458,6 +459,7 @@
             "k": "staticFieldSet",
             "ownerType": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
             "name": "mutableField",
+            "sourceFieldId": "mutable-collection-field",
             "value": { "k": "local", "name": "readonly" }
           }
         },

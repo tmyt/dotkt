@@ -20,7 +20,7 @@ internal static unsafe class FunctionPointerSignatures
         ["params"] = parameters, ["ret"] = result.DeepClone(), ["body"] = new JsonArray(body),
     };
 
-    internal static void Add(JsonObject document, int pointerGetterSlot)
+    internal static void Add(JsonObject document, int pointerGetterSlot, int firstFieldSlot)
     {
         var typePointer = Pointer(0, Variable("type"), Variable("type"));
         var methodPointer = Pointer(0, Variable("method"), Variable("type"), Variable("method"));
@@ -41,13 +41,17 @@ internal static unsafe class FunctionPointerSignatures
         var methods = new JsonArray(echo, listEcho);
         foreach (var (name, pointer) in new[] { ("Pointer", typePointer), ("Cdecl", cdecl) })
         {
-            fields.Add(new JsonObject { ["name"] = name, ["vis"] = "public", ["static"] = true, ["type"] = pointer.DeepClone() });
+            var fieldSlot = firstFieldSlot++;
+            fields.Add(new JsonObject { ["name"] = name, ["vis"] = "public", ["static"] = true,
+                ["type"] = pointer.DeepClone(), ["localFieldDefinitionSlot"] = fieldSlot });
             methods.Add(Method("Set" + name, Named("System.Void"),
                 new JsonArray(new JsonObject { ["name"] = "p", ["type"] = pointer.DeepClone() }),
                 new JsonObject { ["k"] = "exprStmt", ["expr"] = new JsonObject {
-                    ["k"] = "staticFieldSet", ["ownerType"] = Owner(), ["name"] = name, ["value"] = Local("p") } }));
+                    ["k"] = "staticFieldSet", ["ownerType"] = Owner(), ["name"] = name,
+                    ["localFieldDefinitionSlot"] = fieldSlot, ["value"] = Local("p") } }));
             methods.Add(Method("Get" + name, pointer, new JsonArray(),
-                new JsonObject { ["k"] = "return", ["value"] = new JsonObject { ["k"] = "staticField", ["ownerType"] = Owner(), ["name"] = name } }));
+                new JsonObject { ["k"] = "return", ["value"] = new JsonObject { ["k"] = "staticField", ["ownerType"] = Owner(),
+                    ["name"] = name, ["localFieldDefinitionSlot"] = fieldSlot } }));
         }
         fields.Add(new JsonObject { ["name"] = "Pointers", ["vis"] = "public", ["static"] = true,
             ["type"] = new JsonObject { ["t"] = "array", ["elem"] = typePointer.DeepClone() } });

@@ -330,6 +330,16 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		return "dotkt-storage-v1:" + MessageDigest.getInstance("SHA-256").digest(declarationKey.toByteArray(Charsets.UTF_8)).toHexString()
 	}
 
+	internal fun executableStorageId(field: IrField): String {
+		// Private top-level properties with the same name can coexist in
+		// different files. Use the source file, not its allocated CLR facade.
+		val role = (field.parent as? IrFile)?.let { file ->
+			val (_, name) = liftSourceName(file)
+			"executable-field:${name.length}:$name:${liftSourceDisambiguators[file] ?: 0}"
+		} ?: "executable-field"
+		return storageDeclarationId(field, role)
+	}
+
 	// An authored file coordinate is distinct from the facade allocated for it.
 	// Two files can share a package and entry name; only those need a tie-breaker.
 	private fun liftSourceName(file: IrFile): Pair<String, String> =
@@ -1242,9 +1252,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				val routed = accessorRoutedTopLevelProperty(p)
 				val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 				val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+			val fieldDeclaration = if (!routed && !p.isDelegated && companionReceiver == null && v != "private") storageDeclarationId(p, "property") else null
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				sourceFieldId = sourceFieldId(bf),
-				declarationId = if (!routed && !p.isDelegated && companionReceiver == null && v != "private") storageDeclarationId(p, "property") else null,
+				declarationId = fieldDeclaration,
+				executableFieldId = if (fieldDeclaration == null) executableStorageId(bf) else null,
 				init = init?.let { BirField.Value(it) } ?: BirField.Null, isConst = true.takeIf { p.isConst },
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,

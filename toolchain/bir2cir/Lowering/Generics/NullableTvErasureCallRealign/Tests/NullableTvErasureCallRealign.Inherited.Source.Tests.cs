@@ -86,6 +86,46 @@ static partial class NullableTvErasureCallRealign
             && CastForErasedObjectSlot(narrow, erased, integer, IsValue) == null
             && CastForErasedObjectSlot(actual, integer, integer, IsValue) == null,
             "reference/byref/equal slots acquired a conversion or a completed cast was wrapped twice");
+        SourceUseCurrentLocalSlotsSelfTest(refs);
         Console.WriteLine("[nullable inherited source] self-test OK (canonical physical index, exact inherited array projection, stable declarations, MOVE coercions and idempotence)");
+    }
+
+    static void SourceUseCurrentLocalSlotsSelfTest(ReferenceMetadataIndex refs)
+    {
+        var projected = new TypeNode.Fqn("Slot", [new TypeNode.Star()]);
+        var physical = new TypeNode.Fqn("object");
+        var currentCarrier = new TypeNode.Fqn("CurrentCarrier");
+        var semanticObject = new TypeNode.Fqn("kotlin.Any");
+        var none = new TypeNode.Fqn("void");
+        var owner = new TypeNode.Fqn("Consumer");
+        var facade = new TypeNode.Fqn("Calls");
+        BirFunctionDeclaration Setter(string identity, bool isStatic) => new() {
+            Name = "set_value", PropertyName = "value", PropertyAccessor = "set", Static = isStatic,
+            DeclarationId = identity, Params = new[] { new BirParameter { Name = "value", Type = projected } }, Ret = none,
+        };
+        var instanceSetter = Setter("instance-setter", false);
+        var staticSetter = Setter("static-setter", true);
+        var local = new BirLocal { Name = "value", Sty = semanticObject };
+        var instance = new BirCallInstance { Method = "set_value", OwnerType = owner, DeclarationId = instanceSetter.DeclarationId,
+            PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { physical },
+            Recv = new BirLocal { Name = "receiver", Sty = owner }, Args = new IBirExpression[] { local }, Ret = none };
+        var staticLocal = new BirLocal { Name = "value", Sty = semanticObject };
+        var call = new BirCallStatic { Method = "set_value", OwnerType = facade, DeclarationId = staticSetter.DeclarationId,
+            PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { currentCarrier },
+            Args = new IBirExpression[] { staticLocal }, Ret = none };
+        var host = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = new[] { instanceSetter } };
+        var file = new BirFileDeclaration { FileClass = facade.Name, Types = new IBirTypeDeclaration[] { host },
+            Methods = new[] { staticSetter, new BirFunctionDeclaration { Name = "use", Ret = none,
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = instance }, new BirExpressionStatement { Expr = call } } } } };
+        var index = CollectDeclaredMemberRets([file], refs);
+        ProjectDeclarationApplications(index);
+        instanceSetter.Params.Value[0].Type = physical;
+        staticSetter.Params.Value[0].Type = currentCarrier;
+        ApplyAfterInheritedOwnerBinding(file, index, _ => false, refs);
+        ApplyAfterUnsafeAccessorSynthesis(file, index, _ => false, refs);
+        if (!ReferenceEquals(instance.Args.Value[0], local)
+            || call.Args.Value[0] is not BirCast { Type.Value: var target, E.Value: var operand }
+            || target != currentCarrier || !ReferenceEquals(operand, staticLocal))
+            throw new InvalidOperationException("Late nullable call flow must use the selected physical slot instead of the prior source slot");
     }
 }

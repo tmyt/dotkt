@@ -41,9 +41,11 @@ static partial class DeclarationRename
             (Owner: TypeJson.Read(marker["owner"]) as TypeNode.Fqn,
                 Member: (marker["member"] as JsonValue)?.GetValue<string>(),
                 Kind: (marker["kind"] as JsonValue)?.GetValue<string>(),
-                Arity: (marker["arity"] as JsonValue)?.GetValue<int>() ?? 0))
+                Arity: (marker["arity"] as JsonValue)?.GetValue<int>() ?? 0,
+                DeclarationId: (marker["physicalDeclarationId"] as JsonValue)?.GetValue<string>()
+                    ?? (marker["declarationId"] as JsonValue)?.GetValue<string>()))
             .Where(marker => marker.Owner != null && marker.Member != null)
-            .Select(marker => new SlotOverride(marker.Owner, marker.Member, marker.Kind, marker.Arity)).ToArray();
+            .Select(marker => new SlotOverride(marker.Owner, marker.Member, marker.Kind, marker.Arity, marker.DeclarationId)).ToArray();
         if (!TryCallableSignature(declaration, out var signature, out var methodArity)) signature = null;
         TypeNode[] binding = null;
         if (signature != null && declaration["params"] is JsonArray parameters)
@@ -81,7 +83,7 @@ static partial class DeclarationRename
     }
 
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string member, string overrideKind,
+        TypeNode.Fqn owner, string member, string overrideKind, string selectedDeclarationId,
         out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn)
     {
         physicalOwner = physicalProperty = physicalMethod = null;
@@ -97,6 +99,31 @@ static partial class DeclarationRename
             physicalProperty = property.Name;
             physicalMethod = selected.Name;
             slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(selected, required: true).Return, owner.Args ?? []);
+            return true;
+        }
+        if (selectedDeclarationId != null)
+        {
+            if (!refs.TrySelectedNullableDeclaration(owner, selectedDeclarationId, overrideKind == "setter" ? "set" : "get",
+                    false, signature.Length, methodArity, out var selected)) return false;
+            if (refs.IsAliasedOwner(owner))
+            {
+                if (refs.SelectAliasedPropertyOverride(owner, owner, selected, out var nativeOwner, out var property)
+                        is not { } nativeAccessor) return false;
+                physicalOwner = nativeOwner.Name;
+                physicalProperty = property.Name;
+                physicalMethod = nativeAccessor.Name;
+                slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(nativeAccessor, required: true).Return,
+                    nativeOwner.Args ?? []);
+                return true;
+            }
+            if (selected.AssociatedPropertyName == null
+                || !refs.NullableSlotsOfSelectedDeclaration(selected, property: true, includeClosedPropertyReturn: true,
+                    out var result, out _, out var refusals) || result == null || refusals?.Any(value => value) == true)
+                return false;
+            physicalOwner = selected.DeclaringReference?.MetadataName ?? selected.DeclarationPhysicalOwner;
+            physicalProperty = selected.AssociatedPropertyName;
+            physicalMethod = selected.Name;
+            slotReturn = SupertypeGraph.SubstOwnerTvs(result, owner.Args ?? []);
             return true;
         }
         if (!refs.TryExternalPropertyAccessor(owner.Name, member,
