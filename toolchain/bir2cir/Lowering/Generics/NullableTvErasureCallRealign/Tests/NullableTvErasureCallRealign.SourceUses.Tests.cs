@@ -92,8 +92,114 @@ static partial class NullableTvErasureCallRealign
         SourceUseSuspendBodySelfTest();
         SourceUseVisibilitySelfTest();
         SourceUseReferencedOwnerSelfTest();
+        SourceUseSelectedPropertySelfTest();
+        SourceUseSelectedOwnerApplicationSelfTest();
+        SourceUseSelectedMemberReferenceSelfTest();
         SourceUseMaterializedSelfTest();
         Console.WriteLine("[typed nullable source uses] self-test OK (two-phase arguments, current frames, constructors, result projections, slots, loop flow and visibility clock)");
+    }
+
+    static void SourceUseSelectedMemberReferenceSelfTest()
+    {
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var nullable = new TypeNode.Nullable(integer);
+        var erased = new TypeNode.Fqn("object");
+        var text = new TypeNode.Fqn("kotlin.String");
+        var methodSlot = new TypeNode.Tv("method", 0);
+        var ownerSlot = new TypeNode.Tv("type", 0);
+        var helper = new TypeNode.Fqn("External.Helper") { Assembly = "RuntimeOnly" };
+        var owner = new TypeNode.Fqn("External.Receiver", [text]) { Assembly = "RuntimeOnly" };
+        var flowed = owner with { Args = [erased] };
+        BirMemberReference Reference(TypeNode.Fqn declaringType, TypeNode slot, int arity) => new() {
+            Kind = "method", Assembly = declaringType.Assembly, DeclaringType = declaringType,
+            Name = "use", ParameterTypes = new[] { slot }, ReturnType = erased, GenericArity = arity,
+        };
+        var source = new BirCallStatic { Owner = helper, Method = "use", TypeArgs = new TypeNode[] { integer },
+            MemberRef = Reference(helper, erased, 1), Sig = new TypeNode[] { erased },
+            CalleeParams = new TypeNode[] { new TypeNode.Nullable(methodSlot) },
+            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = nullable, Sty = nullable };
+        var physical = new BirCallInstance { OwnerType = owner, Method = "use", MemberRef = Reference(owner, ownerSlot, 0),
+            Recv = new BirLocal { Name = "receiver", Sty = flowed }, Sig = new TypeNode[] { erased },
+            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = text, Sty = text };
+        var selectedHelper = source.MemberRef.Value.DeepClone();
+        var selectedReceiver = physical.MemberRef.Value.DeepClone();
+        var use = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("void"),
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = source }, new BirExpressionStatement { Expr = physical } } };
+        var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use } };
+        var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        ApplySourceUses(file, CollectDeclaredMemberRets([file]), t => t == integer, references);
+        if (!source.MemberRef.Value.StructurallyEquals(selectedHelper) || source.TypeArgs.Value[0] != integer
+            || source.Args.Value[0] is not BirCast { Type.Value: var sourceTarget } || sourceTarget != nullable
+            || source.Ret.Value != nullable || source.Sty.Value != nullable)
+            throw new InvalidOperationException("Selected CLR helper lost its authored Kotlin argument slot or exact target");
+        if (!physical.MemberRef.Value.StructurallyEquals(selectedReceiver) || physical.OwnerType.Value != owner
+            || physical.Args.Value[0] is not BirCast { Type.Value: var physicalTarget } || physicalTarget != text
+            || physical.Ret.Value != text || physical.Sty.Value != text)
+            throw new InvalidOperationException("Selected CLR instance call changed its application or lost its exact argument slot");
+    }
+
+    static void SourceUseSelectedOwnerApplicationSelfTest()
+    {
+        var variable = new TypeNode.Tv("type", 0);
+        var dog = new TypeNode.Fqn("Dog");
+        var animal = new TypeNode.Fqn("Animal");
+        var erased = new TypeNode.Fqn("object");
+        var none = new TypeNode.Fqn("void");
+        TypeNode.Fqn Sink(TypeNode type) => new("Sink", [type]);
+        var method = new BirFunctionDeclaration { Name = "accept", DeclarationId = "sink-accept",
+            Params = new[] { new BirParameter { Name = "value", Type = variable } }, Ret = none };
+        var definition = new BirClassDefinition { Name = "Sink", Kind = "interface",
+            Methods = new[] { method }, TypeParams = new[] { new BirTypeParameter { Name = "T", Variance = "in" } } };
+        foreach (var flowed in new[] { animal, erased })
+        {
+            var receiver = Sink(flowed);
+            var call = new BirCallInstance { OwnerType = Sink(dog), Method = "accept", DeclarationId = "sink-accept",
+                Recv = new BirLocal { Name = "sink", Sty = receiver },
+                Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = none };
+            var use = new BirFunctionDeclaration { Name = "use", Ret = none,
+                Params = new[] { new BirParameter { Name = "sink", Type = receiver } },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use },
+                Types = new IBirTypeDeclaration[] { definition } };
+            ApplySourceUses(file, CollectDeclaredMemberRets([file]), _ => false, null);
+            var matches = flowed == erased
+                ? call.OwnerType.Value == receiver && call.Args.Value[0] is BirLocal
+                : call.OwnerType.Value == Sink(dog) && call.Args.Value[0] is BirCast { Type.Value: var target } && target == dog;
+            if (!matches) throw new InvalidOperationException("Selected call used different owner arguments for conversion and dispatch");
+        }
+    }
+
+    static void SourceUseSelectedPropertySelfTest()
+    {
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var variable = new TypeNode.Tv("type", 0);
+        var nullable = new TypeNode.Nullable(integer);
+        var erased = new TypeNode.Fqn("object");
+        var owner = new TypeNode.Fqn("Holder", new TypeNode[] { integer });
+        BirFunctionDeclaration Accessor(string id, TypeNode result) => new() {
+            Name = "get_value", PropertyName = "value", PropertyAccessor = "get", DeclarationId = id,
+            Params = Array.Empty<BirParameter>(), Ret = result,
+        };
+        var getter = Accessor("selected-getter", new TypeNode.Nullable(variable));
+        var namesake = Accessor("other-getter", variable);
+        foreach (var methods in new[] { new[] { getter }, new[] { namesake, getter }, new[] { getter, namesake }, new[] { namesake } })
+        {
+            var call = new BirCallInstance { OwnerType = owner, Method = "get_value", PropertyName = "value",
+                PropertyAccessor = "get", DeclarationId = "selected-getter", Recv = new BirLocal { Name = "holder", Sty = owner },
+                Args = Array.Empty<IBirExpression>(), Ret = nullable, Sty = nullable };
+            var holder = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = methods,
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
+            var use = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("void"),
+                Params = new[] { new BirParameter { Name = "holder", Type = owner } },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use },
+                Types = new IBirTypeDeclaration[] { holder } };
+            var index = CollectDeclaredMemberRets(new[] { file });
+            ApplySourceUses(file, index, t => t.Name == integer.Name, null);
+            TypeNode expected = methods.Contains(getter) ? erased : nullable;
+            if (call.Ret.Value != expected || call.Sty.Value != expected || call.DeclarationId.Value != "selected-getter")
+                throw new InvalidOperationException("Nullable property flow did not use the selected getter independently of namesakes");
+        }
     }
 
     static void SourceUseReferencedOwnerSelfTest()
