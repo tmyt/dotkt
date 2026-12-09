@@ -3009,7 +3009,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallInline(value: BirCallInline, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(10 + (if (value.semanticOwner == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1))
+        packer.packMapHeader(9 + (if (value.semanticOwner == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1))
         packer.packString("k")
         packer.packString("callInline")
         packer.packString("callee")
@@ -3042,12 +3042,6 @@ internal object BirMessagePack {
         }
         packer.packString("retType")
         writeType(value.retType, packer, depth + 1)
-        packer.packString("paramSig")
-        checkDepth(depth + 1)
-        packer.packArrayHeader(value.paramSig.size)
-        for (item0 in value.paramSig) {
-            writeType(item0, packer, depth + 1 + 1)
-        }
         value.semanticOwner?.let { child ->
             packer.packString("semanticOwner")
             MessagePackText.write(packer, child)

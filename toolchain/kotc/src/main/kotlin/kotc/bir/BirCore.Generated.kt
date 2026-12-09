@@ -3754,7 +3754,6 @@ data class BirCallInline(
     val recvs: BirInlineReceivers,
     val args: List<BirExpression?>,
     val retType: TypeNode,
-    val paramSig: List<TypeNode>,
     val semanticOwner: String? = null,
     val companionReceiver: TypeNode? = null,
     val declarationId: String? = null
@@ -3793,13 +3792,6 @@ data class BirCallInline(
         output.append(']')
         output.append(",\"retType\":")
         retType.writeJson(output)
-        output.append(",\"paramSig\":")
-        output.append('[')
-        paramSig.forEachIndexed { index0, item0 ->
-            if (index0 > 0) output.append(',')
-            item0.writeJson(output)
-        }
-        output.append(']')
         semanticOwner?.let { value ->
             output.append(",\"semanticOwner\":")
             TypeNodeJson.writeString(value, output)

@@ -1643,8 +1643,8 @@ receiver's physical name is an implementation detail; its explicit role marker i
 freshened if a value parameter is itself named `__self`. `context(s: Scale) fun String.deco(a: Int)` conventionally
 emits `deco(string __self, Scale s, int a)`.
 
-That ONE sequence is what the declaration's parameter list, the call's argument list, the `sig`/`paramSig` overload
-key, the inline payload's `pc`, and the `@KotlinDefault` / `defaultArgParam` index space all count. A layer that
+The declaration's parameters, the call's arguments, the inline argument count, and the default-argument positions
+all use this sequence. Inline payloads are selected by declaration ID. A layer that
 counted only the regular parameters on one side of a call produced a short argument list against a longer method —
 `InvalidProgramException` at run, or (for a generic context type) a silent `null` argument.
 

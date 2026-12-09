@@ -1228,7 +1228,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// get()`). bir2cir's CharCodeInvokeLowering only rewrites an `ownerType:kotlin.Function.../KFunction...`
 	// call, so it never touches this one.
 	// A SAME-MODULE `inline fun` (body present in THIS run) taking ANY lambda arg is source-inlined (AXIS ①): emit the
-	// generic `callInline` node and bir2cir splices the raw-BIR body (resolved from `InlineBirStash.Current.Candidates`) in-context.
+	// generic `callInline` node and bir2cir splices the body of the selected declaration in-context.
 	// The lambda ARGS split per-modifier at emit time (AXIS ②, in inlineSpliceCallSameModule): a normal/crossinline
 	// lambda -> a spliceable carrier, a noinline lambda -> a real delegate temp. No escape analysis. Gated via
 	// `callNeedsSplice` so the suspendCoroutine* intrinsic carve-out is respected here too. (A lambda-less inline call —
@@ -2116,15 +2116,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// real generic method) as well as every non-inline top-level fun.
 			return plainExternalTopLevelCall(call, callee, fileClass, name, extRecv)
 		}
-		// Any OTHER cross-module inline+lambda fun with no external fileClass — the whole stdlib rides the KLIB, so
-		// scope/util fns (let/run/with/apply/also/use), collection ops (forEach/map/filter), takeIf/takeUnless,
-		// require/check, Result extensions, etc. all land here. Gate on `callNeedsSplice` (AXIS ①): ANY lambda arg emits
-		// the OWNER-LESS `callInline` node — bir2cir resolves the hosting file class from the ref.dll [KotlinInline]
-		// index (keyed name|pc|ga, disambiguated by a structural `paramSig` match) and splices the raw-BIR body (an
-		// extension receiver rides in `recvs.extension`, `with`'s receiver as a regular arg; a noinline lambda rides as a
-		// delegate — AXIS ②). There is NO @InlineOnly restriction (a plain `xs.forEach { return }` splices like any
-		// other). A lambda-less inline call falls through to the plain callStatic below (the callee's real generic body
-		// runs = status quo).
+		// The stdlib frontend KLIB does not name physical file facades. Its selected Kotlin declaration
+		// ID identifies the referenced inline body even when the call carries no owner.
 		if (callNeedsSplice(call)) return inlineSpliceCallOwnerless(call, extRecv)
 	}
 	// Fill omitted default arguments at the call site (IL methods have no default mechanism). ONCE — every branch below

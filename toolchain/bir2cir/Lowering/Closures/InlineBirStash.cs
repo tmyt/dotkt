@@ -19,17 +19,11 @@ static class InlineBirStash
 // is an independent analysis snapshot and neither publishes nor replaces it.
 sealed class InlineBirIndex
 {
-    readonly Dictionary<string, List<BirInlinePayload>> candidates = new(StringComparer.Ordinal);
-    readonly Dictionary<string, List<BirInlinePayload>> ownerless = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirInlinePayload> identities = new(StringComparer.Ordinal);
 
     // Selection reads these frozen snapshots. Only the selected payload is
     // materialized into an independently owned graph at the execution boundary.
     internal BirInlinePayload Declaration(string id) => id == null ? null : identities.GetValueOrDefault(id);
-    internal IReadOnlyList<BirInlinePayload> Candidates(string owner, string name, int parameters, int arity) =>
-        candidates.GetValueOrDefault($"{owner}|{name}|{parameters}|{arity}");
-    internal IReadOnlyList<BirInlinePayload> OwnerlessCandidates(string name, int parameters, int arity) =>
-        name == null ? null : ownerless.GetValueOrDefault($"{name}|{parameters}|{arity}");
 
     internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
     {
@@ -53,10 +47,7 @@ sealed class InlineBirIndex
             {
                 if (!type.Name.HasValue) continue;
                 var owner = type.Name.Value;
-                // Keep the physical owner in the published payload, but index a
-                // moved generic companion static by its explicit semantic owner.
-                var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
-                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, cells, lookupOwner);
+                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, cells);
             }
         }
         // Inline publication consumes the source-only eligibility fact. A copied payload
@@ -66,11 +57,10 @@ sealed class InlineBirIndex
 
     void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
         IReadOnlyDictionary<string, BirFunctionDeclaration> generated,
-        IReadOnlyDictionary<FieldDefinitionIdentity, BirRefTypeDeclaration> cells, string lookupOwner = null)
+        IReadOnlyDictionary<FieldDefinitionIdentity, BirRefTypeDeclaration> cells)
     {
         if (method.Mods.OrDefault()?.Inline.OrDefault() != true || !method.Name.HasValue || !method.Body.HasValue) return;
         var parameters = method.Params.OrEmpty();
-        var arity = method.TypeParams.OrEmpty().Length;
         var extension = parameters.Length != 0 && parameters[0].Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
         var isStatic = method.Static.OrDefault();
         var role = InlinePayloadSelection.ReceiverRole(extension, isStatic);
@@ -92,16 +82,6 @@ sealed class InlineBirIndex
 
         if (payload.DeclarationId.HasValue && !identities.TryAdd(payload.DeclarationId.Value, payload))
             throw new InvalidOperationException($"duplicate inline declaration identity '{payload.DeclarationId.Value}'");
-        var key = $"{lookupOwner ?? owner}|{name}|{parameters.Length}|{arity}";
-        if (!candidates.TryGetValue(key, out var choices)) candidates[key] = choices = new();
-        choices.Add(payload);
-        if (owner.StartsWith("kotlin.", StringComparison.Ordinal) && role != "dispatch")
-        {
-            var shortKey = $"{name}|{parameters.Length}|{arity}";
-            if (!ownerless.TryGetValue(shortKey, out var local)) ownerless[shortKey] = local = new();
-            local.Add(payload);
-        }
-
         var outgoing = (BirInlinePayload)payload.DeepClone();
         LocalRuntimeStaticCalls.PublishReferences(outgoing);
         MaterializedBirPayload.HideSourceSpans(outgoing);
