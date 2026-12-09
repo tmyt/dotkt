@@ -93,11 +93,21 @@ static partial class KotlinOverrideSlotBridge
                     : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
-                var physicalParameters = selected.SignatureParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type,selectedArguments)).ToArray();
-                var physicalReturn = SupertypeGraph.SubstOwnerTvs(selected.PhysicalReturn,selectedArguments);
                 var owner = spec.DeclarationAssembly != null ? spec
                     : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
-                var selectedParameters = SubstituteParameters(selected.TypeParams,selectedArguments);
+                var native = selected.PhysicalDeclaration;
+                // A callable DIM is not necessarily an overridable CLR slot.
+                // A nonvirtual or final declaration cannot be captured by a
+                // class member with the same physical signature.
+                if (native is { IsVirtual: false } or { IsFinal: true }) continue;
+                var nativeSignature = native == null ? null : ClrMemberResolution.NativeInterfaceDeclarationReference(
+                    refs,context.LocalNames,native,owner,context.ReferenceBuild);
+                var declaringArguments = (nativeSignature?.DeclaringType as TypeNode.Fqn)?.Args ?? selectedArguments;
+                var physicalParameters = (nativeSignature?.ParameterTypes ?? selected.SignatureParameters)
+                    .Select(type => SupertypeGraph.SubstOwnerTvs(type,declaringArguments)).ToArray();
+                var physicalReturn = SupertypeGraph.SubstOwnerTvs(nativeSignature?.ReturnType ?? selected.PhysicalReturn,declaringArguments);
+                var selectedParameters = SubstituteParameters(native == null ? selected.TypeParams
+                    : native.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(),declaringArguments);
                 var header = FinalMethodHeader(selected.PhysicalMember,physicalParameters,physicalReturn,arity,selectedParameters);
                 var exactSlot = SourceImplDescriptor(owner,selected.PhysicalMember,arity,
                     physicalParameters,physicalReturn,selectedParameters,false);

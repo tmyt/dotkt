@@ -256,14 +256,21 @@ private fun BirEmitter.selectedOrdinaryPropertyImplementation(fn: IrSimpleFuncti
 	} ?: selected
 }
 
+private data class InheritedImplementationSelection(
+	val owner: TypeNode.Fqn,
+	val declarationId: String?,
+	val nativeMethodKey: String?,
+	val isIteratorProtocol: Boolean,
+)
+
 /** The resolved fake-override target may be a substituted IR copy whose callable and parent no longer carry imported
  *  annotations. The original declaration remains in the frontend override closure: select only declarations with the
- *  same Kotlin owner/member identity as the already-selected target, then transport their unique exact CLR owner. */
-private fun BirEmitter.inheritedImplementationOwner(
+ *  same Kotlin owner/member identity as the already-selected target, then transport their owner and identity together. */
+private fun BirEmitter.inheritedImplementationSelection(
 	source: IrSimpleFunction,
 	target: IrSimpleFunction,
 	targetOwner: IrClass
-): TypeNode.Fqn? {
+): InheritedImplementationSelection? {
 	val targetSemanticOwner = targetOwner.fqNameWhenAvailable?.asString()
 	val targetProperty = target.correspondingPropertySymbol?.owner
 	val targetMember = targetProperty?.name?.asString() ?: target.name.asString()
@@ -295,7 +302,13 @@ private fun BirEmitter.inheritedImplementationOwner(
 			?: candidateOwner.fqNameWhenAvailable?.asString()?.let { TypeNode.Fqn(it) })
 			?.copy(args = null, classifier = null)
 	}
-	val exactOwners = linkedSetOf<TypeNode.Fqn>()
+	val selections = linkedSetOf<InheritedImplementationSelection>()
+	fun record(candidate: IrSimpleFunction, owner: IrClass) {
+		head(candidate, owner)?.let {
+			selections.add(InheritedImplementationSelection(it, declarationIdForPhysicalAllocation(candidate),
+				nativeDeclarationKey(candidate, "methodKey"), clrExternalMember(candidate)?.iteratorProtocol != null))
+		}
+	}
 	val visitedFunctions = hashSetOf<IrSimpleFunction>()
 	fun consider(candidate: IrSimpleFunction) {
 		if (!visitedFunctions.add(candidate)) return
@@ -309,7 +322,7 @@ private fun BirEmitter.inheritedImplementationOwner(
 		}
 		if (candidateOwner != null && candidateOwner.fqNameWhenAvailable?.asString() == targetSemanticOwner
 			&& candidateMember == targetMember && candidateKind == targetKind && matchesDeclaration(candidate)) {
-			head(candidate, candidateOwner)?.let(exactOwners::add)
+			record(candidate, candidateOwner)
 		}
 		candidate.overriddenSymbols.forEach { consider(it.owner) }
 	}
@@ -324,10 +337,11 @@ private fun BirEmitter.inheritedImplementationOwner(
 		}
 		considerProperty(sourceProperty)
 	}
-	head(target, targetOwner)?.let(exactOwners::add)
-	val selected = exactOwners.filter { it.assembly != null || it.kotlinAssembly != null }.ifEmpty { exactOwners.toList() }
-	if (selected.size > 1)
-		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has multiple exact owners: ${selected.joinToString()}")
+	record(target, targetOwner)
+	val scoped = selections.filter { it.owner.assembly != null || it.owner.kotlinAssembly != null }.ifEmpty { selections.toList() }
+	val selected = scoped.filter { it.declarationId != null || it.nativeMethodKey != null || it.isIteratorProtocol }.ifEmpty { scoped }
+	if (scoped.map { it.owner }.distinct().size > 1 || selected.size > 1)
+		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has conflicting declarations: ${scoped.joinToString()}")
 	return selected.singleOrNull()
 }
 
@@ -335,7 +349,9 @@ private fun BirEmitter.inheritedImplementationOwner(
 private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInheritedImplementation? {
 	val target = selectedOrdinaryPropertyImplementation(fn) ?: return null
 	val targetOwner = target.parent as? IrClass ?: return null
-	val owner = inheritedImplementationOwner(fn, target, targetOwner) ?: return null
+	val selected = inheritedImplementationSelection(fn, target, targetOwner) ?: return null
+	// A projected iteration protocol is not a physical method body.
+	if (selected.isIteratorProtocol) return null
 	val property = target.correspondingPropertySymbol?.owner
 	val member = property?.name?.asString() ?: target.name.asString()
 	val kind = when {
@@ -343,9 +359,9 @@ private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInherit
 		target === property.getter -> "getter"
 		else -> "setter"
 	}
-	return BirInheritedImplementation(owner, member, kind, target.typeParameters.size,
+	return BirInheritedImplementation(selected.owner, member, kind, target.typeParameters.size,
 		typeParams = typeParameterDeclarations(target.typeParameters), sig = overloadSignature(target),
-		declarationId = declarationIdForPhysicalAllocation(target), nativeMethodKey = nativeDeclarationKey(target, "methodKey"))
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
 }
 
 /**
@@ -360,14 +376,14 @@ private fun BirEmitter.sourceInheritedDefaultAccessor(property: IrProperty, acce
 	if (targetOwner.kind != ClassKind.INTERFACE) return null
 	val targetProperty = target.correspondingPropertySymbol?.owner ?: return null
 	val targetKind = if (target === targetProperty.getter) "getter" else "setter"
-	val implementationOwner = inheritedImplementationOwner(accessor, target, targetOwner) ?: return null
+	val selected = inheritedImplementationSelection(accessor, target, targetOwner) ?: return null
 	val extRecv = extensionReceiverParam(accessor)
 	val parameterTypes = (listOfNotNull(extRecv) + accessor.parameters.filter { isValueParameter(it) })
 		.map { birValueParameterType(it) }
 	val ret = if (kind == "get") birType(accessor.returnType) else TypeNode.Fqn("kotlin.Unit")
-	val implementation = BirInheritedImplementation(implementationOwner, targetProperty.name.asString(), targetKind,
+	val implementation = BirInheritedImplementation(selected.owner, targetProperty.name.asString(), targetKind,
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = declarationIdForPhysicalAllocation(target))
+		declarationId = selected.declarationId)
 	return BirInheritedDefaultAccessor(property.name.asString(), kind, parameterTypes, ret, implementation,
 		overrides = overrideDeclarations(accessor))
 }
@@ -378,13 +394,14 @@ private fun BirEmitter.sourceInheritedDefaultMethod(fn: IrSimpleFunction): BirIn
 	val target = selectedInheritedImplementation(fn) ?: return null
 	val targetOwner = target.parent as? IrClass ?: return null
 	if (targetOwner.kind != ClassKind.INTERFACE) return null
-	val implementationOwner = inheritedImplementationOwner(fn, target, targetOwner) ?: return null
+	val selected = inheritedImplementationSelection(fn, target, targetOwner) ?: return null
+	if (selected.isIteratorProtocol) return null
 	val extRecv = extensionReceiverParam(fn)
 	val parameterTypes = (listOfNotNull(extRecv) + fn.parameters.filter { isValueParameter(it) })
 		.map { birValueParameterType(it) }
-	val implementation = BirInheritedImplementation(implementationOwner, target.name.asString(), "method",
+	val implementation = BirInheritedImplementation(selected.owner, target.name.asString(), "method",
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = declarationIdForPhysicalAllocation(target), nativeMethodKey = nativeDeclarationKey(target, "methodKey"))
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
 	return BirInheritedDefaultMethod(fn.name.asString(), parameterTypes, birType(fn.returnType), implementation,
 		overrides = overrideDeclarations(fn))
 }

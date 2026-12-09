@@ -41,6 +41,7 @@ open class DefaultWithCollision : ISelectedDefault {
     @kotlin.clr.ClrName("ReadDefault") fun ordinaryMethod(): Int = -1
     fun get_Value(): Int = -2
     open val Collision: Int get() = -3
+    open val ClosedCollision: Int get() = -4
 }
 
 class GenericInherited : Slot<String>()
@@ -128,7 +129,8 @@ fun main() {
     check(inheritedText.ReadText("chosen") == "public:chosen")
     check(inheritedText.ReadValue("constructed") == "constructed")
     val default = DefaultWithCollision()
-    check(Factory.VerifyDefault(default) && default.ordinaryMethod() == -1 && default.get_Value() == -2 && default.Collision == -3)
+    check(Factory.VerifyDefault(default) && default.ordinaryMethod() == -1 && default.get_Value() == -2)
+    check(default.Collision == -3 && default.ClosedCollision == -4)
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))

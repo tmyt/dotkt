@@ -64,11 +64,13 @@ for codec in json msgpack; do
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
                 | [.inheritedDefaultAccessors[].implementation, .inheritedDefaultMethods[].implementation]
-                | length == 3 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)
-                    and any(.[]; .member == "get_Collision" and (.nativeMethodKey | type) == "string")' \
+                | length == 4 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)
+                    and (([.[] | select((.nativeMethodKey | type) == "string") | .member] | sort)
+                        == ["ReadDefault", "get_ClosedCollision", "get_Collision"])' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
-                | [.methods[].clrInterfaceImpls[]? | select(.member == "get_Value" or .member == "get_Collision")]
+                | [.methods[].clrInterfaceImpls[]?
+                    | select(.member == "get_Value" or .member == "get_Collision" or .member == "get_ClosedCollision")]
                 | ([.[].member] | sort) == ["get_Collision", "get_Value"]
                     and all(.[]; .memberRef.assembly == "ScopePublic"
                         and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
