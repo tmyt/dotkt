@@ -12,6 +12,24 @@ static partial class CapturedGenericInvocation
     const string ResultKey = "_capturedGenericResult";
     const string TargetKey = "_capturedGenericTarget";
     const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
+    static TypeNode.Fqn RuntimeTypeAlias(ReferenceMetadataIndex refs) =>
+        refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionType", []) with { Args = null };
+    static TypeNode.Fqn RuntimeMethodAlias(ReferenceMetadataIndex refs) =>
+        refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionMethod", []) with { Args = null };
+
+    // This is initial selection of a compiler-owned operation, not overload
+    // resolution on the user's captured target. The reference twin supplies
+    // its signature; the linked MemberRef supplies the physical declaration.
+    static BirMemberReference BindRuntimeHelper(ReferenceMetadataIndex refs, string name, TypeNode[] signature)
+    {
+        var scope = refs.CompileStdlibName ??
+            throw new InvalidOperationException("Captured invocation requires its selected compile stdlib");
+        var owner = new TypeNode.Fqn(RuntimeOwner) { Assembly = scope };
+        if (!refs.TryResolveStaticMemberSignature(owner, name, 0, true, signature, out var definition, out var declaring))
+            throw new InvalidOperationException($"Captured invocation runtime helper '{name}' has no selected declaration");
+        return BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, definition, "method", declaring, null));
+    }
+
     static int _next;
     static readonly Dictionary<string, TypeNode[]> _parameterWitnesses = new(StringComparer.Ordinal);
     static readonly Dictionary<string, NullableRepresentationFrame> _methodWitnessFrames = new(StringComparer.Ordinal);

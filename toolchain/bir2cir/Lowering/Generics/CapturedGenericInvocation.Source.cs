@@ -692,15 +692,12 @@ static partial class CapturedGenericInvocation
                     RuntimeSignature(BirNodeType.Of((BirGraphNode)arguments[0])), false, arguments);
             // Select through the trusted reference twin's alias vocabulary;
             // the runtime twin's physical storage is not a new overload policy.
-            var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-            var signature = new TypeNode[] { RuntimeMethodAlias,
+            var runtimeType = RuntimeTypeAlias(refs);
+            var signature = new TypeNode[] { RuntimeMethodAlias(refs),
                 new TypeNode.Array(runtimeType), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))) };
-            if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner) { Assembly = refs.CompileStdlibName },
-                    name, 0, true, signature, out var declaration, out var declaringType))
-                throw new InvalidOperationException("Captured invocation runtime helper has no exact declaration");
-            var member = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, declaration, "method", declaringType, null));
-            return new BirNativeStatic { Type = new TypeNode.Fqn(RuntimeOwner), Method = name, Args = arguments, Ret = result,
+            var member = BindRuntimeHelper(refs, name, signature);
+            return new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(member), Method = member.Name, Args = arguments, Ret = result,
                 MemberRef = member, ResolvedMemberReturn = BirGraphValue.CopyType(member.ReturnType.Value) };
         }
 
