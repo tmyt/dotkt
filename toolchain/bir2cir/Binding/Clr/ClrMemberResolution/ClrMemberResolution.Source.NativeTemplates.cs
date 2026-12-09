@@ -14,14 +14,11 @@ static partial class ClrMemberResolution
             case BirNullableNull value:
                 if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableNull");
                 break;
-            case BirNullableWrap value:
-                if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableWrap");
+            case BirNullableWrap or BirNullableValue:
+                BindNullableValueConversion(bindingLocalTypes, bindingReferences, node);
                 break;
             case BirNullableHasValue value:
                 if (!value.HasValueRef.IsPresent) value.HasValueRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableHasValue");
-                break;
-            case BirNullableValue value:
-                if (!value.ValueRef.IsPresent) value.ValueRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableValue");
                 break;
             case BirSafeValueCast value:
                 if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableWrap");
@@ -63,6 +60,22 @@ static partial class ClrMemberResolution
                     value.DelegateCtorRef = NativeDelegateConstructor(bindingLocalTypes, bindingReferences, value.FuncType.OrDefault()
                         ?? value.ClrType.OrDefault() ?? value.Type.OrDefault(), "type");
                 break;
+        }
+    }
+
+    // Late value-flow rewriting binds its new conversion at construction.
+    // The original call's selected declaration is already closed and unchanged.
+    internal static void BindNullableValueConversion(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs, BirGraphValue node)
+    {
+        switch (node)
+        {
+            case BirNullableWrap wrap:
+                if (!wrap.CtorRef.IsPresent) wrap.CtorRef = NativeNullableReference(localTypes, refs, wrap.Elem.OrDefault(), "nullableWrap");
+                break;
+            case BirNullableValue value:
+                if (!value.ValueRef.IsPresent) value.ValueRef = NativeNullableReference(localTypes, refs, value.Elem.OrDefault(), "nullableValue");
+                break;
+            default: throw new ArgumentException("Expected a CLR Nullable<T> value conversion", nameof(node));
         }
     }
 

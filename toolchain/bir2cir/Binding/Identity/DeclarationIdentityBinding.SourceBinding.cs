@@ -16,16 +16,15 @@ static partial class DeclarationIdentityBinding
             // projected receiver type can stand in for that selection.
             switch (node)
             {
-                case BirCallStatic call when !call.Prop.HasValue && !call.PropertyAccessor.HasValue
-                    && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                case BirCallStatic call when !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.LocalMethodDefinitionSlot.HasValue:
                     if ((call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault()) is TypeNode.Fqn staticOwner
-                        && staticOwner.DeclarationAssembly != null)
+                        && NeedsSelectedDeclaration(staticOwner, call.Prop.HasValue || call.PropertyAccessor.HasValue))
                         MissingSelection(staticOwner, call.Method.OrDefault());
                     break;
-                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
-                    && !call.Prop.HasValue && !call.PropertyAccessor.HasValue
+                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn owner
+                    && NeedsSelectedDeclaration(owner, call.Prop.HasValue || call.PropertyAccessor.HasValue)
                     && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
                     && !call.ExternalMember.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
@@ -45,6 +44,11 @@ static partial class DeclarationIdentityBinding
                     RequireSelectedNativeOwner(call.Iface.OrDefault(), call.Method.OrDefault()); break;
             }
             node.VisitChildren(visit);
+
+            // Kotlin properties have their own storage/accessor contract;
+            // a projected CLR property selects one MethodDef per access.
+            static bool NeedsSelectedDeclaration(TypeNode.Fqn owner, bool property) =>
+                owner.DeclarationAssembly != null && (!property || owner.Assembly != null);
 
             void RequireSelectedNativeOwner(TypeNode type, string method)
             {

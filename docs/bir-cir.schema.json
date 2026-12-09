@@ -218,7 +218,7 @@
         { "$ref": "#/$defs/birUnaryOperation" }, { "$ref": "#/$defs/birConditional" },
         { "$ref": "#/$defs/birNullableHasValue" }, { "$ref": "#/$defs/birNullableValue" },
         { "$ref": "#/$defs/birValueBlock" }, { "$ref": "#/$defs/birEnumValue" },
-        { "$ref": "#/$defs/birEnumValues" }, { "$ref": "#/$defs/birCompanionValue" },
+        { "$ref": "#/$defs/birEnumValues" }, { "$ref": "#/$defs/birEnumEntries" }, { "$ref": "#/$defs/birCompanionValue" },
         { "$ref": "#/$defs/birClassReference" }, { "$ref": "#/$defs/birReflectedType" }, { "$ref": "#/$defs/birReflectedParameter" }, { "$ref": "#/$defs/birNullableNull" },
         { "$ref": "#/$defs/birDefaultParameter" }, { "$ref": "#/$defs/birDefaultReceiver" },
         { "$ref": "#/$defs/birBindingReference" }, { "$ref": "#/$defs/birLocalFunctionReference" },
@@ -300,13 +300,13 @@
         "name": { "type": "string" },
         "property": { "const": true },
         "methodKey": { "type": "string" },
-        "memberSignature": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-frame-role": "FrozenSourceFact" },
-        "memberReturnType": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "declarationId": { "type": "string" },
+        "externalMember": { "$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
         "methodTypeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-frame-role": "Lexical" },
         "receiver": { "$ref": "#/$defs/birQuotedOperation" },
         "arguments": { "type": "array", "items": { "$ref": "#/$defs/birQuotedOperation" } }
       },
-      "required": ["owner", "name", "memberSignature", "memberReturnType", "methodTypeArgs", "arguments"], "additionalProperties": false
+      "required": ["owner", "name", "methodTypeArgs", "arguments"], "oneOf": [{"required":["methodKey"]},{"required":["declarationId"]}], "additionalProperties": false
     },
     "birQuotedBinary": {
       "type": "object", "x-dotkt-model": { "name": "BirQuotedBinary", "domain": "birCoreValues" },
@@ -1286,6 +1286,12 @@
       "type": "object", "x-dotkt-model": { "name": "BirEnumValues", "domain": "birCore", "role": "expression", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
       "properties": { "k": { "const": "enumValues" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" } },
       "required": ["k", "type"], "additionalProperties": false
+    },
+    "birEnumEntries": {
+      "type": "object", "x-dotkt-model": { "name": "BirEnumEntries", "domain": "birCore", "role": "expression" },
+      "properties": { "k": { "const": "enumEntries" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" } },
+      "required": ["k", "type"], "additionalProperties": false,
+      "$comment": "Kotlin's synthesized entries declaration, not a CLR property. bir2cir consumes it before emitting CIR."
     },
     "birCompanionValue": {
       "type": "object", "x-dotkt-model": { "name": "BirCompanionValue", "domain": "birCore", "role": "expression" },
@@ -3182,7 +3188,7 @@
         "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
         "newClosure", "newDelegate", "newSam", "newSuspendLambda",
         "newClrStaticDelegate", "companionValue",
-        "enumValue", "enumBits", "enumName", "enumOrdinal", "enumValues", "enumParse", "default", "defaultArg", "callEval", "bindRef",
+        "enumValue", "enumBits", "enumName", "enumOrdinal", "enumValues", "enumEntries", "enumParse", "default", "defaultArg", "callEval", "bindRef",
         "defaultCarrier", "defaultArgReceiver", "defaultArgParam",
         "nullableWrap", "nullableValue", "nullableHasValue", "nullableNull",
         "localFun", "block", "valueBlock", "sourcePoint", "exprStmt", "return", "returnExpr", "throw", "throwExpr",
@@ -3288,6 +3294,7 @@
         { "properties": { "k": { "const": "enumName" }, "type": { "$ref": "#/$defs/type" }, "e": { "$ref": "#/$defs/node" } }, "required": ["type", "e"], "$comment": "BIR-only Kotlin enum name operation. bir2cir resolves a trusted rich-enum metadata field or lowers a CLR enum to its virtual ToString slot." },
         { "properties": { "k": { "const": "enumOrdinal" }, "type": { "$ref": "#/$defs/type" }, "e": { "$ref": "#/$defs/node" }, "values": { "type": "array", "items": { "$ref": "#/$defs/enumPhysicalValue" } } }, "required": ["e"], "$comment": "Typed CIR ordinals carry an ordered physical map, including native references and explicit Kotlin enums. Ordinary local basic enums remove type because ordinal equals value." },
         { "properties": { "k": { "const": "enumValues" }, "type": { "$ref": "#/$defs/type" }, "values": { "type": "array", "items": { "$ref": "#/$defs/enumPhysicalValue" } } }, "required": ["type"], "$comment": "Explicit Kotlin and imported native enums carry their declaration-ordered physical constants. Ordinary local basic enums have contiguous values; open generic operations are lowered to the ordered runtime helper rather than this opcode." },
+        { "properties": { "k": { "const": "enumEntries" }, "type": { "$ref": "#/$defs/type" } }, "required": ["type"], "$comment": "BIR-only synthetic enum entries access." },
         { "properties": { "k": { "const": "enumParse" }, "type": { "$ref": "#/$defs/type" }, "arg": { "$ref": "#/$defs/node" } }, "required": ["type", "arg"] },
         { "properties": { "k": { "const": "default" }, "type": { "$ref": "#/$defs/type" } }, "required": ["type"] },
         { "properties": { "k": { "const": "nullableWrap" }, "e": { "$ref": "#/$defs/node" }, "elem": { "$ref": "#/$defs/type" } }, "required": ["e", "elem"], "$comment": "value-type nullable wrap; operand `e`, element type `elem` (shared with nullableValue/nullableHasValue/nullableNull)" },

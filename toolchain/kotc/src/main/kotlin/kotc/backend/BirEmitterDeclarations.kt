@@ -1608,7 +1608,9 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 		}.mapNotNull { p -> (p.parent as? IrClass)?.let { owner ->
 			val targetAccessor = if (kind == "getter") p.getter else p.setter
 			kotc.bir.BirOverride(overrideOwnerType(fn, owner), p.name.asString(), kind, accArity,
-				declarationId = targetAccessor?.let(::declarationIdForPhysicalAllocation)) } }
+				declarationId = targetAccessor?.let(::declarationIdForPhysicalAllocation),
+				nativeMethodKey = targetAccessor?.takeUnless { it.isFakeOverride }
+					?.let { nativeDeclarationKey(it, "methodKey") }) } }
 	} else {
 		val ordered = LinkedHashSet<IrSimpleFunction>()
 		fun walk(f: IrSimpleFunction) { for (ov in f.overriddenSymbols) { val o = ov.owner; if (ordered.add(o)) walk(o) } }

@@ -16,6 +16,10 @@ class CSharp14StaticExtensionTests {
         assertEquals("alpha", Alpha.Label)
         Alpha.Mutable = 9
         assertEquals(9, Alpha.Mutable)
+        val mutable = Alpha::Mutable
+        assertEquals(9, mutable.get())
+        mutable.set(11)
+        assertEquals(11, Alpha.Mutable)
         assertEquals("ComparableValue", GenericTarget.TypeName<ComparableValue>())
     }
 }

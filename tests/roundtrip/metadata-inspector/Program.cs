@@ -567,6 +567,13 @@ if (args.Length == 2 && args[0] == "--klib-inner-source-parameters")
     return;
 }
 
+if (args.Length == 2 && args[0] == "--klib-completed-native-accessors")
+{
+    VerifyCompletedNativeAccessors(args[1]);
+    Console.WriteLine("KLIB concrete accessors retain their Kotlin modality and selected CLR slots: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-class-properties")
 {
     VerifyKlibClassProperties(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -701,6 +708,7 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --volatile-consumer <consumer.dll> <type> <method>...\n" +
         "  CompanionMetadataInspector --klib-inner-source-parameters <file.klib>\n" +
         "  CompanionMetadataInspector --klib-class-properties <file.klib> <class> <property[,property...]>\n" +
+        "  CompanionMetadataInspector --klib-completed-native-accessors <file.klib>\n" +
         "  CompanionMetadataInspector --continuation-source-supertypes <producer.dll> <producer.klib>\n" +
         "  CompanionMetadataInspector --suspend-inline-declarations <producer.dll> <producer.klib>\n" +
         "  CompanionMetadataInspector --klib-class-functions <file.klib> <class> <function[,function...]>\n" +
@@ -1209,6 +1217,31 @@ static void VerifyExplicitFieldSlots(string path)
         }
     }
     Require(seen.SetEquals(expected.Keys), "missing explicit-field-slot fixture declarations");
+}
+
+static void VerifyCompletedNativeAccessors(string path)
+{
+    using var archive = ZipFile.OpenRead(path);
+    foreach (var entry in archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
+    {
+        using var stream = entry.Open();
+        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var owner = fragment.Class.SingleOrDefault(type =>
+            QualifiedName(fragment, type.FqName) == "NativeOverloadIdentity.CompletedProperty");
+        if (owner is null) continue;
+        var property = owner.Property.Single(item => String(fragment, item.Name) == "ItemValue");
+        var expectedFlags = (property.Flags & 0x3e) | (1 << 6) | 1;
+        Require((property.Flags & 0x30) != 0x20 && property.GetterFlags == expectedFlags && property.SetterFlags == expectedFlags,
+            "selected explicit accessor records must preserve the concrete Kotlin visibility and modality");
+        Require(HasSelectedMethod(property.PropertyGetterAnnotation) && HasSelectedMethod(property.PropertySetterAnnotation),
+            "the concrete Kotlin view must retain its selected getter and setter MethodDefs");
+        return;
+
+        bool HasSelectedMethod(IEnumerable<Annotation> annotations) => annotations.Any(annotation =>
+            QualifiedName(fragment, annotation.Id) == "kotlin.clr.ClrExternal" &&
+            annotation.Argument.Any(argument => String(fragment, argument.NameId) == "methodKey"));
+    }
+    throw new InvalidDataException("missing CompletedProperty KLIB declaration");
 }
 
 static void VerifyKlibClassProperties(string path, string className, IReadOnlyList<string> expectedNames)

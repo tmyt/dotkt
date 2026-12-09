@@ -3,8 +3,8 @@ source "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib.sh"
 HERE="$ROOT/tests/special/expression-quote"
 OUT="$ROOT/build/expression-quote"
 mkdir -p "$OUT"
-dotnet build "$HERE/Native.csproj" -c Release -o "$OUT/native" --nologo -v:q
 bash "$ROOT/scripts/dotkt.sh" -o InlineQuoted -d "$OUT/inline" "$HERE/Inline.kt"
+dotnet build "$HERE/Native.csproj" -c Release -o "$OUT/native" --nologo -v:q -p:QuoteArtifacts="$OUT"
 bash "$ROOT/scripts/dotkt.sh" -o Quoted -d "$OUT/producer" --ref "$OUT/native/Native.dll" \
     --ref "$OUT/inline/InlineQuoted.dll" "$HERE/Produce.kt"
 dotnet build "$HERE/Inspect.csproj" -c Release -o "$OUT/inspect" --nologo -v:q \
