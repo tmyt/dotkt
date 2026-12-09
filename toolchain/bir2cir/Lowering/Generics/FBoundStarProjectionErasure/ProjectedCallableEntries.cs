@@ -135,7 +135,7 @@ sealed partial class ProjectedCallableEntries
                     TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, constructed.Args ?? []);
                     var descriptor = new BirMethodImpl { Owner = constructed, Member = slot.Name, Arity = slot.Arity,
                         Params = slot.Parameters.Select(Close).ToArray(), Ret = Close(slot.Return) };
-                    if (local) descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(localSlot.Method);
+                    SelectProjectedSlot(descriptor, localSlot.Method, EntryId(id));
                     if (!local && !slot.IsInterface)
                     {
                         var selected = references.SelectedPhysicalMethod(EntryId(id)) ??
@@ -148,7 +148,8 @@ sealed partial class ProjectedCallableEntries
                             source.Method.TypeParams.OrEmpty().Length, source.Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                             source.Method.Ret.Value, true, false), id);
                     else if (!local && references.SelectedPhysicalMethod(id) is { IsVirtual: false } or { IsFinal: true } &&
-                        references.TryDeclarationSignatureSlot(id, out var facade)) RetireSlotForwarder(owner, constructed, facade, id);
+                        references.TryDeclarationSignatureSlot(id, out var facade))
+                        RetireSlotForwarder(owner, constructed, facade, id, selectedReference: references.SelectedReferenceMethod(id));
                     var contract = (local ? entries[id].Plan : references.ProjectedMethod(EntryId(id))).OnOwner(constructed.Args ?? []);
                     if (entry == null)
                     {
@@ -189,6 +190,15 @@ sealed partial class ProjectedCallableEntries
                 }
             }
         }
+    }
+
+    void SelectProjectedSlot(BirMethodImpl descriptor, BirFunctionDeclaration local, string referenceId)
+    {
+        if (local != null)
+            descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
+        else
+            descriptor.SelectedReferenceMethod = references.SelectedReferenceMethod(referenceId)
+                ?? throw new InvalidOperationException($"Selected projected MethodImpl '{referenceId}' has no reference MethodDef");
     }
 
     bool Supplies(ProjectedMethodPlan from, ProjectedMethodPlan to) =>
@@ -757,7 +767,7 @@ sealed partial class ProjectedCallableEntries
             if (p.Constraints.HasValue) p.Constraints = p.Constraints.Value.Select(Close).ToArray();
         var descriptor = new BirMethodImpl { Owner = construction, Member = name, Arity = parameters.Length,
             Params = signature.Select(Close).ToArray(), Ret = Close(result) };
-        if (local != null) descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
+        SelectProjectedSlot(descriptor, local, selected);
         // Even an unsplit method frame can have a weakened owner-dependent bound.
         // Use the same physical proof as the projected forwarder before calling the native MethodDef.
         DeclareFixedSlotForwarder(files, owner, target, descriptor, new(parameters, [], []), frame, id, locations);

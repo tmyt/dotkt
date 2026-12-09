@@ -242,8 +242,13 @@ static partial class ClrMemberResolution
             selected ??= external == null ? null : refs.MetadataInterfaceRoot(external, spec.Args ?? []);
             // Coverage compares closed caller applications. The selected shape can still be open
             // for emitting a MethodDef signature, even though its correlated identity is closed.
-            return new(external, MethodImplComparisonType(selected?.Signature.Identity ?? spec, refs),
-                selected == null ? Array.Empty<NativeSignatureReader.NominalOrigin>() : selected.Signature.Origins);
+            // Follow the selected metadata graph, but compare the definitions it
+            // will actually link against. This applies to both direct and inherited
+            // edges without resolving a fresh graph from emitted TypeSpecs.
+            return new(refs.LinkedSlotType(external) ?? external,
+                MethodImplComparisonType(selected?.Signature.Identity ?? spec, refs),
+                selected == null ? Array.Empty<NativeSignatureReader.NominalOrigin>() : selected.Signature.Origins
+                    .Select(origin => origin with { Definition = refs.LinkedSlotType(origin.Definition) ?? origin.Definition }).ToArray());
         }
         var declared = new HashSet<InterfaceCoverageKey>();
         void Include(TypeNode.Fqn face, HashSet<InterfaceCoverageKey> result, Type external = null,
