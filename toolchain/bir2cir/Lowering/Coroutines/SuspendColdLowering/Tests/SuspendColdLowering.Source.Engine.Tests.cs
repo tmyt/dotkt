@@ -97,6 +97,14 @@ static partial class SuspendColdLowering
                 && finallyOutput.OfType<BirGoto>().Any(jump => jump.Id.Value == 900),
                 "finally routing duplicated a return/cleanup operand or lost an outgoing completion");
 
+            var namedMachine = generator.SmType(Array.Empty<IBirStatement>());
+            var entry = generator.ColdEntrySm();
+            var firstAllocation = ((BirVariable)entry.Body.Value[0]).Init.Value;
+            Check(namedMachine.Ctors.Value.Length == 1
+                && firstAllocation is BirNew { LocalCtorIndex: { HasValue: true, Value: 0 }, Type.Value: TypeNode.Fqn entryOwner }
+                && entryOwner.Name == namedMachine.Name.Value,
+                "named entry did not select its generated machine constructor");
+
             // A no-suspension lambda still has a real SM/create protocol. Each
             // actual donor body moves once; object ABI stores use typed casts.
             for (var arity = 0; arity <= 2; arity++)
@@ -110,6 +118,12 @@ static partial class SuspendColdLowering
                 var machine = (BirClassDefinition)built.Types.Single();
                 var invoke = machine.Methods.Value.Single(candidate => candidate.Name.Value == "invokeSuspend");
                 var create = machine.Methods.Value.Single(candidate => candidate.Name.Value == "create");
+                var allocation = arity == 0 ? ((BirReturn)create.Body.Value[0]).Value.Value
+                    : ((BirVariable)create.Body.Value[0]).Init.Value;
+                Check(machine.Ctors.Value.Length == 1
+                    && allocation is BirNew { LocalCtorIndex: { HasValue: true, Value: 0 }, Type.Value: TypeNode.Fqn createOwner }
+                    && createOwner.Name == machine.Name.Value,
+                    "lambda create did not select its generated machine constructor");
                 Check(lambda.Body.Value.Length == 0 && ReferenceEquals(invoke.Body.Value[1], result)
                     && machine.Fields.Value.Select(field => field.Name.Value).SequenceEqual(
                         new[] { StateLabelField }.Concat(parameters.Select(parameter => parameter.Name.Value)))

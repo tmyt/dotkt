@@ -119,7 +119,7 @@ static partial class SuspendLambdaLowering
                 // registered descendants with the consumed lambda declaration.
                 lambda.CapValues = default;
                 module.Transitions.RetireDiscardedSubtree(lambda);
-                return new BirNew { Type = application, ArgTypes = signature.ToArray(), Args = arguments.ToArray() };
+                return SuspendColdLowering.AllocateMachine(application, signature.ToArray(), arguments.ToArray());
             }
         }
     }
