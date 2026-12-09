@@ -7,9 +7,11 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
-import kotlin.math.sin
+import kotlin.math.sin as stdlibSin
 import kotlin.reflect.KProperty
 import privatefileidentity.probe.*
+
+private fun sin(value: Double): Double = 100.0 + value
 
 private val Map<Int, Int>.identityProperty: Int get() = 11
 @get:kotlin.clr.ClrName("identityPropertyMutableMap")
@@ -199,7 +201,9 @@ class DeclarationIdentityTests {
         assertEquals(2, mapOf(pair)[1])
         val singletonMap: (Pair<Int, Int>) -> Map<Int, Int> = ::mapOf
         assertEquals(2, singletonMap(pair)[1])
-        val sinRef: (Double) -> Double = ::sin
+        assertEquals(101.0, sin(1.0))
+        assertEquals(0.0, stdlibSin(0.0))
+        val sinRef: (Double) -> Double = ::stdlibSin
         assertEquals(0.0, sinRef(0.0))
     }
 

@@ -100,8 +100,8 @@ static partial class MemberCallSubstitution
                         ?? throw new InvalidOperationException($"bir2cir: selected intrinsic declaration '{id}' has no extension receiver");
                 throw new InvalidOperationException($"bir2cir: selected intrinsic declaration '{id}' has unsupported binding '{intrinsic}'");
             }
-            // An explicit selected owner is not a request for ownerless name attribution.
-            // Exact declaration bindings above still own factory/intrinsic substitution.
+            // Preserve an explicit owner. Ordinary top-level calls already carry their
+            // selected declaration; only its binding can request intrinsic substitution.
             if (propertyKind is not ("get" or "set") && call.OwnerType.OrDefault() is TypeNode.Fqn staticOwner)
             {
                 node.Owner = CopyCallType(staticOwner);
@@ -128,27 +128,6 @@ static partial class MemberCallSubstitution
                 else if (!_attributeTopLevelOwner) return null;
                 else throw new InvalidOperationException($"bir2cir: unresolved top-level property accessor '{member}' ({propertyKind}) — "
                     + "the frontend-resolved property has no exact reference MethodSemantics association");
-            }
-            var signatureKey = new ReferenceMetadataReader.SignatureKey(signature.Select(ReferenceMetadataReader.ParamKey));
-            if ((refs.TryTopLevelIntrinsicBySig(member, signatureKey, out var qualified)
-                    || !refs.IsAmbiguousTopLevelIntrinsic(member) && !refs.HasNonIntrinsicTopLevel(member)
-                        && refs.TryTopLevelIntrinsic(member, out qualified))
-                && qualified.LastIndexOf('.') is var separator && separator > 0)
-                return (BirGraphValue)CompilerMetadataIntrinsicValue(qualified, refs)
-                    ?? ClrCallNode(node, new TypeNode.Fqn(qualified[..separator]), qualified[(separator + 1)..],
-                        qualified[(separator + 1)..], args, refs, false, refs.TopLevelByrefPositions(member));
-            if (signature.Count >= 1 && refs.TryExtMemberIntrinsic(member, signatureKey, out var extension))
-                return TopLevelExtensionInstance(node, refs, extension, args, signature, context);
-            if (_attributeTopLevelOwner && call.CalleeOwner.OrDefault() is not TypeNode.Fqn)
-            {
-                var receiverKey = signature.Count >= 1 ? RecvKeyOf(signature[0]) : "";
-                var firstKey = signature.Count >= 1 ? ReferenceMetadataReader.ReceiverParamKey(signature[0]) : null;
-                if (refs.TryResolveTopLevelStatic(member, receiverKey, firstKey, out var fileClass))
-                {
-                    node.Owner = new TypeNode.Fqn(fileClass);
-                    PromoteGenericShapeToSig(call);
-                    return call;
-                }
             }
             return null;
         }

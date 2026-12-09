@@ -637,19 +637,6 @@ static partial class MemberCallSubstitution
         methodArgs is { Length: > 0 }
             ? TypedExecutableFrames.SubstituteType(t, methodArgs, methodArgs.Length, null, typeScope: false) : t;
 
-    // The receiver-type key of a call's first-arg type (mirrors ReferenceMetadataReader.RecvKey on the ref.dll side).
-    // A specialized primitive-array Fqn maps to "[]" via RecvKeyOfFqn (same collapse the ref-side applies to a real
-    // int[]) — see the helper for why generic `Array<T>` already reaches "[]" and the primitive variants need it (#153).
-    static string RecvKeyOf(TypeNode sig0) => sig0 switch
-    {
-        TypeNode.Array => "[]",
-        TypeNode.Tv => "gp",
-        TypeNode.Nullable n => RecvKeyOf(n.Of),
-        TypeNode.ByRef b => RecvKeyOf(b.Of),
-        TypeNode.Fqn f => ReferenceMetadataIndex.RecvKeyOfFqn(f.Name),
-        _ => "",
-    };
-
     // An ordinary variant alias receiver does not prove a closed CLR interface, even when it is a type variable
     // constrained by that source alias. Retain its semantic owner for foreign projection binding. Constructors and
     // genuine native descriptors still use ClrOwnerType directly and keep their exact CLR construction.

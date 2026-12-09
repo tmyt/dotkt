@@ -92,10 +92,13 @@ static partial class MemberCallSubstitution
                     && local.Owner.Value == localOwner && local.Method.Value == method,
                     "an explicit static owner must precede unrelated facade and intrinsic name attribution");
             }
-            var ownerless = new BirCallStatic { Method = "plainCollision", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
-            Require(ReferenceEquals(TransformCall(ownerless, refs, context), ownerless)
-                && ownerless.Owner.Value is TypeNode.Fqn { Name: "Referenced.Facade" },
-                "a genuinely ownerless call must still resolve the referenced facade");
+            var selectedLocal = selected with {
+                DeclarationId = "local-parse", DeclarationReferencedIntrinsic = false,
+                CalleeOwner = new TypeNode.Fqn("Local.File")
+            };
+            Require(TransformCall(selectedLocal, refs, context) == null
+                && !selectedLocal.Owner.HasValue,
+                "a selected local declaration must not be replaced by a referenced intrinsic of the same name and signature");
             var explicitIntrinsic = selected with { OwnerType = new TypeNode.Fqn("Probe.Functions") };
             Require(TransformCall(explicitIntrinsic, refs, context) is BirNativeStatic { Method.Value: "TryParse" },
                 "an exact declaration intrinsic must remain authoritative with an explicit semantic owner");
@@ -240,9 +243,6 @@ sealed partial class ReferenceMetadataIndex
             PropertyAccess: 1, PropertyName: "PI", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: real);
         index._declarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
             ByrefPositions: Array.Empty<int>(), ParamTypeNodes: new TypeNode[] { integer, integer }, ReturnTypeNode: text, CountStart: 0, CountEnd: 1);
-        // A same-name, different binding must not override the already selected declaration.
-        index._topLevelIntrinsics["sameName"] = "System.Double.Parse";
-        index._topLevelStatics["plainCollision"] = new() { ("Referenced.Facade", "", null) };
         return index;
     }
 }
