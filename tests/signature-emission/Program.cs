@@ -237,6 +237,7 @@ if (args[0] == "generate")
         ["methods"] = ownerGenericMethods, ["interfaces"] = new JsonArray()
     });
     var genericConstructors = new JsonArray();
+    const int tagFieldSlot = 0;
     for (var i = 0; i < 2; i++)
     {
         var constructor = constructorRows[i]!.DeepClone();
@@ -248,7 +249,8 @@ if (args[0] == "generate")
         openOwner["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 });
         constructor["body"] = new JsonArray(new JsonObject {
             ["k"] = "setField", ["ownerType"] = openOwner, ["recv"] = new JsonObject { ["k"] = "this" },
-            ["name"] = "Tag", ["value"] = new JsonObject { ["k"] = "const", ["type"] = Named("System.Int32"), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = i + 1 } }
+            ["name"] = "Tag", ["localFieldDefinitionSlot"] = tagFieldSlot,
+            ["value"] = new JsonObject { ["k"] = "const", ["type"] = Named("System.Int32"), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = i + 1 } }
         });
         genericConstructors.Add(constructor);
         var closedOwner = Named("GenericConstructors");
@@ -281,7 +283,8 @@ if (args[0] == "generate")
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "GenericConstructors", ["kind"] = "class", ["vis"] = "public", ["typeParams"] = TypeParameters("T"),
         ["base"] = Named("System.Object"), ["ctors"] = genericConstructors, ["methods"] = new JsonArray(), ["interfaces"] = new JsonArray(),
-        ["fields"] = new JsonArray(new JsonObject { ["name"] = "Tag", ["vis"] = "public", ["type"] = Named("System.Int32") })
+        ["fields"] = new JsonArray(new JsonObject { ["name"] = "Tag", ["vis"] = "public", ["type"] = Named("System.Int32"),
+            ["localFieldDefinitionSlot"] = tagFieldSlot })
     });
     var contractMethods = new JsonArray();
     var implementationMethods = new JsonArray();
@@ -324,7 +327,7 @@ if (args[0] == "generate")
             ["baseCtorRef"] = source["wellKnownRefs"]!["Object.ctor"]!.DeepClone()
         })
     });
-    FunctionPointerSignatures.Add(root.AsObject(), nextMethodSlot++);
+    FunctionPointerSignatures.Add(root.AsObject(), nextMethodSlot++, tagFieldSlot + 1);
     // Distinct same-owner interface declarations must retain distinct MethodImpl rows before tokens are assigned.
     var slots = new JsonArray();
     var slotBodies = new JsonArray();

@@ -264,6 +264,7 @@ STR_OK = {
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
                                                  # consumed by physical member allocation / round-trip metadata.
     "sourceFieldId",                             # Exact local source storage identity, consumed before CIR.
+    "executableFieldId",                         # Producer's persisted executable-storage identity, not a type slot.
     "sharedCellStorageId",                       # BIR inline-capture edge to the selected shared cell.
     "objectSingleton",                          # Source object declaration's selected singleton field, consumed before CIR.
     "explicitClrName",                           # #402: BIR-only source-authored MethodDef name from @ClrName/@JvmName;
