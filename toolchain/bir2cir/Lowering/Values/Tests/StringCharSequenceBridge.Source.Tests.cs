@@ -21,7 +21,8 @@ static partial class StringCharSequenceBridge
         static BirCallStatic Call(IBirExpression value, TypeNode target) => new() {
             Method = "consume", Sig = new[] { target }, Args = new[] { value },
         };
-        static bool Adapted(IBirExpression value) => value is BirNew { Type.Value: TypeNode.Fqn { Name: Adapter }, Args.Value: [_] };
+        static bool Adapted(IBirExpression value) => value is BirNew { Type.Value: TypeNode.Fqn { Name: Adapter },
+            LocalCtorIndex: { HasValue: true, Value: 0 }, Args.Value: [_] };
 
         void Run()
         {

@@ -566,7 +566,8 @@ static partial class StringCharSequenceBridge
     }
 
     static BirNew SourceAdapterConstruction(IBirExpression value) => new() {
-        Type = new TypeNode.Fqn(Adapter), ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.String") }, Args = new[] { value },
+        Type = new TypeNode.Fqn(Adapter), LocalCtorIndex = 0,
+        ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.String") }, Args = new[] { value },
     };
 
     static CharSequenceConversion SlotReturnConversion(TypeNode source, TypeNode target) =>
