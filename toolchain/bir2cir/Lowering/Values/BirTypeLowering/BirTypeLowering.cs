@@ -534,20 +534,25 @@ static partial class BirTypeLowering
             || Equal(unit, VoidType, value: true))
             throw new InvalidOperationException("Slot comparison lost the distinction between Unit values and void returns");
         Console.WriteLine("[slot returns] self-test OK (source Unit, nullable Unit, physical Unit value)");
-        var owner = new TypeNode.Fqn("Box", new TypeNode[]
+        var owner = new TypeNode.Fqn("Scope.Outer+Box`1", new TypeNode[]
         {
             new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), Array.Empty<TypeNode>()),
         });
-        var selected = new BirMemberReference { DeclaringType = owner, Name = "selected" };
-        var call = new BirCallInstance { OwnerType = owner, MemberRef = selected };
+        var nestedType = new TypeNode.Fqn("Scope.Outer+Value");
+        var signature = new TypeNode[] { nestedType };
+        var selected = new BirMemberReference { DeclaringType = owner, Assembly = "Selected", Name = "selected",
+            ParameterTypes = signature, ReturnType = nestedType };
+        var call = new BirCallInstance { OwnerType = owner with { Assembly = "Selected" }, MemberRef = selected };
         Apply(new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } },
-        } } }, new PhysicalTypeContext(null));
-        if (call.OwnerType.Value != selected.DeclaringType.Value
-            || selected.DeclaringType.Value is not TypeNode.Fqn
-                { Args: [TypeNode.Fn { Clr: "System.Action" }] }
+        } } }, new PhysicalTypeContext(null, physicalNames: new Dictionary<string, string> {
+            [owner.Name] = "Different.Box`1", [nestedType.Name] = "Different.Value",
+        }));
+        if (selected.DeclaringType.Value is not TypeNode.Fqn
+                { Name: "Scope.Outer+Box`1", Args: [TypeNode.Fn { Clr: "System.Action" }] }
+            || !ReferenceEquals(selected.ParameterTypes.Value, signature) || selected.ReturnType.Value != nestedType
             || selected.Name.Value != "selected" || !ReferenceEquals(call.MemberRef.Value, selected))
-            throw new InvalidOperationException("Selected member owner lost physical function-family lowering");
+            throw new InvalidOperationException("Member reference projection changed the selected declaration, rather than just its caller arguments");
     }
 
     internal static void SelfTestMethodImplMetadata()
@@ -589,6 +594,9 @@ static partial class BirTypeLowering
     // No invocation installs a last-file context for another caller to inherit.
     internal static TypeNode LowerPhysicalType(TypeNode type, PhysicalTypeContext context, bool typeArg)
         => LowerType(type, context, force: false, typeArg);
+
+    internal static bool IsKotlinBuiltinValueVocabulary(string name) =>
+        KotlinAllToClr.ContainsKey(name) || name == "kotlin.Array" || PrimArrayElem.ContainsKey(name);
 
     // CIR admits both the primitive shorthand used by metadata readers (`int`, `bool`, ...) and the corresponding
     // BCL FQN produced by @ClrTypeAlias lowering. ilemit maps each pair to the same System.Type, so an earlier

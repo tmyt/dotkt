@@ -18,6 +18,16 @@ static partial class BirTypeLowering
             var annotation = declaration?.Mods.OrDefault()?.Annotation.OrDefault() == true;
             var here = force || annotation || declaration?.Base.OrDefault() is TypeNode.Fqn attribute
                 && attribute.Name.EndsWith("System.Attribute", StringComparison.Ordinal);
+            if (node is BirMemberReference reference)
+            {
+                // The open declaration and signature are already CLR metadata.
+                // Only the caller's arguments belong to this type projection.
+                if (reference.DeclaringType.OrDefault() is TypeNode.Fqn { Args: { } args } head)
+                    reference.DeclaringType = head with {
+                        Args = ProjectTypes(args, BirPhysicalTypeRole.GenericArgument, here, context),
+                    };
+                return;
+            }
             // The retained CLR obligations do not own Kotlin declarations.
             // Publish their MethodDef identities before projection consumes the selected edges.
             if (declaration?.Name.OrDefault() is string owner)
