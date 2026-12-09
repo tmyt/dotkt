@@ -90,7 +90,10 @@ static partial class EnumValueLowering
         }
         if (current is not BirThrowExpression { Value.Value: BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.IllegalArgumentException" } } }
             || ((BirExpressionStatement)statements[4]).Expr.Value is not BirCast { E.Value: BirCallStatic {
-                Method.Value: "kotlinEnumValueOf", Args.Value: [BirClassReference { Type.Value: TypeNode.Tv { Scope: "method", I: 0 } }, BirLocal { Name.Value: "name" }] } })
+                RuntimeStaticSlot: { Name: "kotlinEnumValueOf",
+                    Parameters: [TypeNode.Fqn { Name: "System.Object" }, TypeNode.Fqn { Name: "System.String" }],
+                    Return: TypeNode.Fqn { Name: "System.Object" } },
+                Args.Value: [BirClassReference { Type.Value: TypeNode.Tv { Scope: "method", I: 0 } }, BirLocal { Name.Value: "name" }] } })
             throw new InvalidOperationException("Typed enum parse lost its Kotlin failure or runtime generic frame");
         var evaluations = 0;
         file.Visit(node => { if (node is BirCallStatic { Method.Value: "sourceName" }) evaluations++; });

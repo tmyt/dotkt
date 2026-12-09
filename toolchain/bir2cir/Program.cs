@@ -452,23 +452,21 @@ sealed class Pipeline
         // Snapshot source collection-selection facts before helper producers
         // change expressions; consume them before their source lifetime ends.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
-        FaithfulHints.WithHelperBinding(collectionInputs.Helpers.Bind, () => {
-            for (var index = 0; index < captured.Length; index++)
-            {
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
-                    captured[index], collectionInputs.Helpers.Bind);
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
-                    captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
-                captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
-                // Representation-independent failure intrinsics must also be resolved in
-                // the body frozen for local splicing and DLL consumers.
-                captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                    FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index],
-                    selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
-            }
-        });
+        for (var index = 0; index < captured.Length; index++)
+        {
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
+                captured[index], collectionInputs.Helpers.Bind);
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
+                captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
+            captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
+            // Representation-independent failure intrinsics must also be resolved in
+            // the body frozen for local splicing and DLL consumers.
+            captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
+                FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
+                selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
+        }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
@@ -626,9 +624,7 @@ sealed class Pipeline
         var numericText = new NumericTextOperands(collectionInputs.Helpers);
         foreach (var source in captured)
         {
-            // This late recognition deliberately runs outside helper binding:
-            // its calls retain the existing subsequent exact-resolution path.
-            FaithfulHintRecognition.Apply(source, numericText,
+            FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint);
             CharCodeInvokeLowering.Apply(source);
         }
