@@ -1771,7 +1771,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (source.KotlinAssembly != null)
             return DescribeSelectedType(source).ClrAlias is { } alias
                 ? ResolveForeignAliasProjection(source.Name, alias, arguments) : null;
-        return ResolveForeignProjectionType(source.Name, arguments);
+        if (_metadataBuild && TryGetLocalTypeAlias(source, out _, out _)) return null;
+        if (TryResolveClrOwner(source, out var target, out _))
+            return ResolveForeignAliasProjection(source.Name, target, arguments);
+        return ResolveNetType(ReflectedOwnerFqn(source.Name), arguments?.Count ?? 0);
     }
 
     internal bool UsesNativeInterfaceSlots(TypeNode.Fqn owner)
@@ -1814,19 +1817,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         KotlinAssembly = OwnsStdlibRuntimeDeclaration(name) || _compilerRuntimeSourceTypes?.Contains(name) == true
             ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
     };
-
-    // A projected generic whose Kotlin classifier is a trusted @ClrTypeAlias is physically just as external as a
-    // classifier authored directly in a CLR assembly: the already-emitted aliased TypeDef cannot implement a DotKt
-    // existential carrier. Resolve that physical definition here while keeping ordinary DotKt-authored generics on
-    // their metadata-backed nominal-carrier path. Callers must not bypass ResolveNetType's Kotlin-owner guard by
-    // guessing from namespace or from the lowered spelling.
-    public Type ResolveForeignProjectionType(string sourceOwner, IReadOnlyList<TypeNode> arguments)
-    {
-        if (TryResolveClrOwner(sourceOwner, out var aliasOwner, out _))
-            return ResolveForeignAliasProjection(sourceOwner, aliasOwner, arguments);
-        if (HasDotKtOwner(sourceOwner)) return null;
-        return ResolveNetType(ReflectedOwnerFqn(sourceOwner), arguments?.Count ?? 0);
-    }
 
     Type ResolveForeignAliasProjection(string source, string target, IReadOnlyList<TypeNode> arguments)
     {

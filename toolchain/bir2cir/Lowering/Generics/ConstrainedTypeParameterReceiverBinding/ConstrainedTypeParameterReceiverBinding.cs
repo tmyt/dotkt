@@ -16,9 +16,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
     static TypeNode.Fqn ProjectedForeignConstraint(TypeNode.Fqn source, ReferenceMetadataIndex refs)
     {
         if (source?.Args is not { Length: > 0 } args || !args.Any(ContainsProjection) || refs == null) return null;
-        var physical = refs.TryResolveClrOwner(source.Name, out var alias, out _) ? alias : source.Name;
-        var candidate = new TypeNode.Fqn(physical, args);
-        return ForeignStarProjectionBinding.IsForeignStarType(candidate, refs) ? candidate : null;
+        return ForeignStarProjectionBinding.IsForeignStarType(source, refs) ? source : null;
     }
 
     static bool ContainsProjection(TypeNode type) => type switch
