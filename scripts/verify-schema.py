@@ -1366,6 +1366,11 @@ class V:
                         self.err(f, p, "nativeEvent is a BIR-only event binding")
                     self.native_event_binding(f, p, val)
                     continue
+                if key == "nativeClassEventOverride":
+                    if (not f.endswith(".bir.json") or val is not True or "/overrides[" not in path
+                            or o.get("kind") not in ("event-add", "event-remove") or "nativeEvent" not in o):
+                        self.err(f, p, "nativeClassEventOverride belongs to a selected projected BIR event override")
+                    continue
                 if key in ("eventDeclarationId", "targetEventDeclarationId", "classOverrideEventDeclarationId"):
                     forwarder = key != "classOverrideEventDeclarationId" and "/clrEventForwarders[" in path and set(
                         _definitions["birClrEventForwarder"]["required"]) <= set(o)

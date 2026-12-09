@@ -1022,6 +1022,7 @@ internal static class BirGraphDom
                 case "declarationId": break;
                 case "nativeMethodKey": break;
                 case "selectedPublicDeclaration": break;
+                case "nativeClassEventOverride": break;
                 case "nativeEvent": break;
                 case "physicalDeclarationId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOverride at {source.GetPath()}");
@@ -1035,6 +1036,7 @@ internal static class BirGraphDom
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
+            NativeClassEventOverride = Field<bool>(fields, "nativeClassEventOverride", value => value!.GetValue<bool>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             PhysicalDeclarationId = Field<string>(fields, "physicalDeclarationId", value => value!.GetValue<string>()),
         };

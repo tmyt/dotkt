@@ -6868,6 +6868,7 @@ internal sealed record BirOverride : BirGraphValue
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> NativeMethodKey { get; set; }
     public OptionalField<bool> SelectedPublicDeclaration { get; set; }
+    public OptionalField<bool> NativeClassEventOverride { get; set; }
     public OptionalField<BirNativeEventBinding> NativeEvent { get; set; }
     public OptionalField<string> PhysicalDeclarationId { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
@@ -6992,6 +6993,7 @@ internal sealed record BirOverride : BirGraphValue
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SelectedPublicDeclaration, value.SelectedPublicDeclaration, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(NativeClassEventOverride, value.NativeClassEventOverride, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(NativeEvent, value.NativeEvent, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(PhysicalDeclarationId, value.PhysicalDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
@@ -7004,6 +7006,7 @@ internal sealed record BirOverride : BirGraphValue
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "selectedPublicDeclaration", SelectedPublicDeclaration, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "nativeClassEventOverride", NativeClassEventOverride, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "nativeEvent", NativeEvent, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "physicalDeclarationId", PhysicalDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
@@ -7018,6 +7021,7 @@ internal sealed record BirOverride : BirGraphValue
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
         if (SelectedPublicDeclaration.IsPresent) result["selectedPublicDeclaration"] = SelectedPublicDeclaration.IsNull ? null : JsonValue.Create(SelectedPublicDeclaration.Value);
+        if (NativeClassEventOverride.IsPresent) result["nativeClassEventOverride"] = NativeClassEventOverride.IsNull ? null : JsonValue.Create(NativeClassEventOverride.Value);
         if (NativeEvent.IsPresent) result["nativeEvent"] = NativeEvent.IsNull ? null : ((BirGraphValue)NativeEvent.Value).ToDom(projected);
         if (PhysicalDeclarationId.IsPresent) result["physicalDeclarationId"] = PhysicalDeclarationId.IsNull ? null : JsonValue.Create(PhysicalDeclarationId.Value);
         projected?.Invoke(this, result);

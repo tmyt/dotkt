@@ -43,6 +43,11 @@ class GenericSource<A, B> {
 
 inline fun <B, R> GenericSource<*, B>.withProjectedHandle(block: (ClrEvent<(B) -> Unit>) -> R): R = block(Changed)
 
+open class ProtectedGenericSource<A, B> {
+    protected val Changed: ClrEvent<(B) -> Unit> by clrEvent()
+    fun fire(value: B) { Changed(value) }
+}
+
 class ReorderedSource<A, B>(private val source: GenericSource<B, A>) {
     fun handle(): ClrEvent<(A) -> Unit> = source.Changed
 }

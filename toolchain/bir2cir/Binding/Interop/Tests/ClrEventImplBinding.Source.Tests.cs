@@ -41,6 +41,7 @@ static partial class ClrEventImplBinding
             BirFunctionDeclaration Accessor(string kind, TypeNode sourceHandler, string eventId) => new() {
                 Name = kind + "_Changed", Params = kind == "raise" ? Array.Empty<BirParameter>()
                     : new[] { new BirParameter { Name = "value", Type = sourceHandler, KotlinType = sourceHandler } },
+                Ret = new TypeNode.Fqn("kotlin.Unit"),
                 Body = new IBirStatement[] { new BirClrEventAccessor { Kind = kind, EventDeclarationId = eventId } },
                 Overrides = Array.Empty<BirOverride>(),
             };
@@ -73,10 +74,9 @@ static partial class ClrEventImplBinding
             var nativeBaseOwner = new TypeNode.Fqn(nativeBaseType.FullName, new TypeNode[] { variable }) {
                 Assembly = nativeBaseType.Assembly.GetName().Name,
             };
-            nativeDerived.ClrEvents.Value[0].ClassOverrideOwner = nativeBaseOwner;
             var nativeAdd = nativeDerived.Methods.Value[0];
             nativeAdd.Overrides = new[] { new BirOverride { Owner = nativeBaseOwner, Kind = "event-add",
-                Member = "DisplayOnly", Arity = 1, NativeEvent = Selection(nativeBaseType, "Changed") } };
+                Member = "DisplayOnly", Arity = 1, NativeClassEventOverride = true, NativeEvent = Selection(nativeBaseType, "Changed") } };
             var staticOwner = Owner("Static", new TypeNode.Nullable(new TypeNode.Fn(false,
                 new TypeNode.Fqn("kotlin.Unit"), Array.Empty<TypeNode>())), "final");
             staticOwner.ClrEvents.Value[0].Static = true;
@@ -124,6 +124,7 @@ static partial class ClrEventImplBinding
             if (declaration.K.Value != "clrEventDecl"
                 || declaration.DelegateType.Value is not TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Fqn { Name: "kotlin.String" }] }
                 || !derivedAdd.Override.Value || !derivedAdd.Virtual.Value || !derivedAdd.ClrFinal.Value
+                || derivedAdd.ClrBaseImpls.Value.Single().LocalOverrideTarget != EventAccessorIdentity("LocalBase-event", "add")
                 || derivedAdd.Overrides.IsPresent || !derivedAdd.SpecialName.Value
                 || existingParameter.KotlinType.Value is not TypeNode.Fqn { Name: "kotlin.Nothing" }
                 || !TypeNodeDataEquality.Equal(existingParameter.FunctionSignatureType.Value,

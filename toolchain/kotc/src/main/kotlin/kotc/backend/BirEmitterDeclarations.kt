@@ -1465,11 +1465,12 @@ private fun BirEmitter.clrEventOverrideProperties(property: IrProperty): List<Ir
 			.filter(::isClrEventProperty)
 	}.distinctBy { it.symbol }
 
-private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty, kind: String): BirOverride {
+private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty, kind: String, classOverride: Boolean = false): BirOverride {
 	val selected = selectedClrEvent(target)
 	val declaration = selected?.first ?: target
 	val owner = declaration.parent as IrClass
 	return BirOverride(overrideOwnerType(property.getter!!, owner), declaration.name.asString(), kind, 1,
+		nativeClassEventOverride = true.takeIf { classOverride && selected != null },
 		nativeEvent = selected?.second)
 }
 
@@ -1518,14 +1519,15 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 		// The Kotlin override edge selects the event. Its projected metadata
 		// keeps the actual MethodSemantics, including inherited CLR applications.
 		val overridden = clrEventOverrideProperties(p)
-		val classTarget = overridden.map { selectedClrEvent(it)?.first ?: it }.firstOrNull {
-			val kind = (it.parent as? IrClass)?.kind
+		val classEdge = overridden.firstOrNull {
+			val kind = ((selectedClrEvent(it)?.first ?: it).parent as? IrClass)?.kind
 			kind == ClassKind.CLASS || kind == ClassKind.ENUM_CLASS
 		}
-		val classOverride = (classTarget?.parent as? IrClass)?.let { overrideOwnerType(p.getter!!, it) }
-		val baseEventId = classTarget?.takeIf { clrEventDelegateCall(it) != null }?.let(::eventDeclarationId)
+		val localClassEdge = classEdge?.takeUnless { selectedClrEvent(it) != null }
+		val classOverride = (localClassEdge?.parent as? IrClass)?.let { overrideOwnerType(p.getter!!, it) }
+		val baseEventId = localClassEdge?.takeIf { clrEventDelegateCall(it) != null }?.let(::eventDeclarationId)
 		val eventId = eventDeclarationId(p)
-		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
+		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind, it === classEdge) }
 		val visibility = visOf(p)
 		val publishedApi = sourceAttributes(p.annotations.filter { it.type.classFqName?.asString() == "kotlin.PublishedApi" })
 		fun accessor(mname: String, kind: String, ov: List<BirOverride>?) =

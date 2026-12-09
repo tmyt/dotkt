@@ -48,10 +48,10 @@ static partial class ClrEventImplBinding
                     && method.PropertyAccessor.OrDefault() == "get"))
                     getter.ClrFinal = !openEvent && getter.Virtual.OrDefault();
             var nativeOverrides = SelectEventOverrides(add, refs);
-            var baseSlot = classOwner == null ? null : nativeOverrides.SingleOrDefault(slot => slot.View == classOwner);
+            var baseSlot = SelectClassEventOverride(nativeOverrides);
             var baseArguments = baseSlot?.Declaring.Args ?? [];
             var (delegateType, invokeParameters, signature, nativeSignature) =
-                ResolveImplementationDelegate(name, add, backing, nativeOverrides, refs, locals);
+                ResolveImplementationDelegate(name, add, backing, baseSlot, nativeOverrides.FirstOrDefault(), refs, locals);
             if (backing.PolicyField.HasValue)
                 RewritePolicy(type, fields, name, backing.PolicyField.Value, add, remove, raise,
                     delegateType, invokeParameters, refs);
@@ -66,13 +66,25 @@ static partial class ClrEventImplBinding
                 RewriteRaise(raise, storage, delegateType, invokeParameters);
             }
 
-            void Slot(BirFunctionDeclaration method, MethodInfo externalSlot, bool reusesSlot, bool needsInterfaceSlot)
+            void Slot(BirFunctionDeclaration method, string role, MethodInfo externalSlot, bool reusesSlot, bool needsInterfaceSlot)
             {
                 var isVirtual = !isStatic && (reusesSlot || openEvent || needsInterfaceSlot);
                 method.Override = !isStatic && reusesSlot;
                 method.Virtual = isVirtual;
                 method.ClrFinal = isVirtual && !openEvent;
-                if (externalSlot == null) return;
+                if (externalSlot == null)
+                {
+                    // A local base accessor can be renamed independently of
+                    // this implementation. ReuseSlot alone cannot name that
+                    // declaration once their physical spellings differ.
+                    if (backing.ClassOverrideEventDeclarationId.OrDefault() is { } baseEvent)
+                        method.ClrBaseImpls = new[] { new BirMethodImpl {
+                            Owner = Copy(classOwner), Member = method.Name, Arity = 0,
+                            Params = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Copy).ToArray(),
+                            Ret = Copy(method.Ret.Value), LocalOverrideTarget = EventAccessorIdentity(baseEvent, role),
+                        } };
+                    return;
+                }
                 var descriptor = EventSlotDescriptor(refs, externalSlot, baseArguments);
                 var parameters = descriptor.Params.Value;
                 for (var i = 0; i < parameters.Length; i++)
@@ -97,9 +109,9 @@ static partial class ClrEventImplBinding
             var baseAdd = Overridable(baseSlot?.Add);
             var baseRemove = Overridable(baseSlot?.Remove);
             var baseRaise = Overridable(baseSlot?.Event.GetRaiseMethod(true));
-            Slot(add, baseAdd, localBase || baseAdd != null, true);
-            Slot(remove, baseRemove, localBase || baseRemove != null, true);
-            Slot(raise, baseRaise, localBase || baseRaise != null, false);
+            Slot(add, "add", baseAdd, localBase || baseAdd != null, true);
+            Slot(remove, "remove", baseRemove, localBase || baseRemove != null, true);
+            Slot(raise, "raise", baseRaise, localBase || baseRaise != null, false);
             BindEventInterfaceSlots(add, remove, nativeOverrides, refs);
             PublishEventAccessor(add, declarationId, "add");
             PublishEventAccessor(remove, declarationId, "remove");
@@ -179,25 +191,24 @@ static partial class ClrEventImplBinding
 
     static (TypeNode Delegate, TypeNode[] Parameters, TypeNode Signature, TypeNode NativeSignature)
         ResolveImplementationDelegate(string name, BirFunctionDeclaration add, BirClrEventBacking backing,
-            SelectedEvent[] nativeOverrides, ReferenceMetadataIndex refs, LocalEvents locals)
+            SelectedEvent baseEvent, SelectedEvent nativeDefault, ReferenceMetadataIndex refs, LocalEvents locals)
     {
         if (backing.ClassOverrideEventDeclarationId.OrDefault() is { } baseId)
         {
             if (backing.ClassOverrideOwner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } owner
                 || !locals.TryGetSource(owner, baseId, out var declaration))
                 throw new InvalidOperationException($"bir2cir: local class override '{name}' has no selected event recipe '{baseId}'");
-            var (type, parameters, signature, nativeSignature) =
-                ResolveImplementationDelegate(declaration.Backing.Name.Value, declaration.Add, declaration.Backing,
-                    SelectEventOverrides(declaration.Add, refs), refs, locals);
+            var inherited = SelectEventOverrides(declaration.Add, refs);
+            var (type, parameters, signature, nativeSignature) = ResolveImplementationDelegate(
+                declaration.Backing.Name.Value, declaration.Add, declaration.Backing,
+                SelectClassEventOverride(inherited), inherited.FirstOrDefault(), refs, locals);
             var arguments = owner.Args ?? Array.Empty<TypeNode>();
             return (SubstituteOwnerTypeVariables(type, arguments),
                 parameters.Select(parameter => SubstituteOwnerTypeVariables(parameter, arguments)).ToArray(),
                 signature == null ? null : SubstituteOwnerTypeVariables(signature, arguments),
                 nativeSignature == null ? null : SupertypeGraph.SubstOwnerTvs(nativeSignature, arguments));
         }
-        var baseEvent = backing.ClassOverrideOwner.OrDefault() is TypeNode.Fqn classOwner
-            ? nativeOverrides.SingleOrDefault(slot => slot.View == classOwner) : null;
-        var (delegateType, invokeParameters) = ResolveDelegate(name, baseEvent ?? nativeOverrides.FirstOrDefault(),
+        var (delegateType, invokeParameters) = ResolveDelegate(name, baseEvent ?? nativeDefault,
             backing.HandlerType.OrDefault(), refs, policyArguments: backing.PolicyField.HasValue);
         if (baseEvent != null)
             return (delegateType, invokeParameters, null, SupertypeGraph.SubstOwnerTvs(

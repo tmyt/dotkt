@@ -24,13 +24,30 @@ import dotkt.support.events.StoredEvent
 import dotkt.support.events.ForwardedEvent
 import dotkt.support.events.InheritedForwardedEvent
 import dotkt.support.events.GenericSource
+import dotkt.support.events.ProtectedGenericSource
 import dotkt.support.events.ReorderedSource
 import dotkt.support.events.passEvent
 import dotkt.support.events.subscribeLater
 import kotlin.clr.ClrEvent
+import kotlin.clr.ClrName
+import kotlin.clr.clrEvent
 
 private class ProtectedEventClient : ProtectedIntEventSource() {
     fun bind(handler: (Int) -> Unit) = Changed.subscribe { handler(it) }
+}
+
+private class ProtectedGenericEventClient<A, B> : ProtectedGenericSource<A, B>() {
+    fun bind(other: ProtectedGenericEventClient<*, B>, handler: (B) -> Unit) = other.Changed.subscribe(handler)
+}
+
+private open class RenamedEventBase {
+    open val Changed: ClrEvent<System.Action1<Int>> by clrEvent()
+    @ClrName("add_Changed")
+    fun unrelated(handler: System.Action1<Int>) { handler(99) }
+}
+
+private class RenamedEventOverride : RenamedEventBase() {
+    override val Changed: ClrEvent<System.Action1<Int>> by clrEvent()
 }
 
 private class DelegatingSignal(delegate: ISignal<String>) : ISignal<String> by delegate
@@ -202,6 +219,14 @@ class MaterializedEventTests {
         projectedInline.close()
         source.Changed(99)
         assertEquals(45, value)
+
+        val protectedSource = ProtectedGenericEventClient<String, Int>()
+        val protectedObserver = ProtectedGenericEventClient<String, Int>()
+        val protectedSubscription = protectedObserver.bind(protectedSource, handler)
+        protectedSource.fire(46)
+        protectedSubscription.close()
+        protectedSource.fire(99)
+        assertEquals(46, value)
     }
 
     @TestAttribute
@@ -261,5 +286,19 @@ class MaterializedEventTests {
         fromDefault.close()
         source.inlineFire { 13 }
         assertEquals(43, sum)
+
+        val actual = RenamedEventOverride()
+        val base: RenamedEventBase = actual
+        var throughBase = 0
+        var throughOverride = 0
+        val baseSubscription = base.Changed.subscribe { throughBase += it }
+        val overrideSubscription = actual.Changed.subscribe { throughOverride += it }
+        base.Changed(7)
+        baseSubscription.close()
+        base.Changed(11)
+        overrideSubscription.close()
+        base.Changed(13)
+        assertEquals(7, throughBase)
+        assertEquals(18, throughOverride)
     }
 }

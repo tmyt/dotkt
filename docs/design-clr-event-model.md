@@ -174,14 +174,14 @@ relation; ilemit emits pure CLR codegen):
 - **kotc** (`BirEmitter*`): on the implementing type, emit
   1. a backing field member `clrEventBacking{name:"<E>", static:<Boolean>, handlerType:<Kotlin fn type>}` (kotc does not
      name `MulticastDelegate` — it carries the *handler Kotlin function type*; bir2cir resolves the
-     concrete delegate). The backing also carries the source `modality` and, for class overrides,
-     `classOverrideOwner` with the frontend-selected constructed declaring supertype. A local backing
-     recipe is referenced by its event declaration ID, including through a source class override;
+     concrete delegate). The backing also carries the source `modality`. A local class override
+     references its backing recipe by the event declaration ID and constructed declaring supertype;
   2. three accessor method declarations `add_<E>`/`remove_<E>`/`raise_<E>`, each with an empty body
      tagged with the accessor kind and its owning `eventDeclarationId`, and an `overrides`
      closure. Each projected CLR override carries the constructed declaration owner and the selected
-     add/remove method keys from the reference KLIB. bir2cir reads the matching MethodSemantics
-     and emits the concrete slots; the display name in the edge does not choose an EventDef.
+     add/remove method keys from the reference KLIB. The frontend marks the selected class edge
+     directly, without copying an owner type into a second selection. bir2cir reads the matching
+     MethodSemantics and emits the concrete slots; the display name in the edge does not choose an EventDef.
 - **bir2cir** (`ClrEventImplBinding`): this is
   the Kotlin↔CLR relation. Resolve the interface event off ref.dll → its concrete `EventHandlerType`
   (the delegate `D`) and the interface accessor slot names. Rewrite the backing field to `<E>$delegate : D`,

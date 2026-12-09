@@ -288,16 +288,20 @@ static partial class ClrMemberResolution
     }
 
     internal static BirGraphValue RestrictedEventCall(BirEventAdd node, ReferenceMetadataIndex refs)
-        => RestrictedEventSourceCall(refs,
+        => RestrictedEventSourceCall(refs, node.Type.OrDefault(),
             node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(),
             node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "add");
     internal static BirGraphValue RestrictedEventCall(BirEventRemove node, ReferenceMetadataIndex refs)
-        => RestrictedEventSourceCall(refs,
+        => RestrictedEventSourceCall(refs, node.Type.OrDefault(),
             node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(),
             node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "remove");
-    static BirGraphValue RestrictedEventSourceCall(ReferenceMetadataIndex refs, bool isStatic,
+    static BirGraphValue RestrictedEventSourceCall(ReferenceMetadataIndex refs, TypeNode receiverType, bool isStatic,
         IBirExpression receiver, IBirExpression handler, TypeNode selectedOwner, string key, string eventId, string role)
     {
+        // The selected carrier slot is the public dispatch interface. Do not
+        // bridge access to the protected declaration on an erased class
+        // application: that application need not describe the actual receiver.
+        if (receiverType is TypeNode.Fqn carrier && refs.IsExistentialPhysicalOwner(carrier)) return null;
         var plan = RestrictedEventPlan(refs, isStatic, selectedOwner, key, eventId, role);
         if (plan == null) return null;
         var reference = plan.Reference;

@@ -154,15 +154,15 @@ static partial class ClrEventImplBinding
             ?? throw new InvalidOperationException("bir2cir: projected CLR event has no nominal declaring application");
     }
 
-    sealed record SelectedEvent(TypeNode.Fqn View, TypeNode.Fqn Declaring, EventInfo Event, MethodInfo Add, MethodInfo Remove);
+    sealed record SelectedEvent(TypeNode.Fqn Declaring, EventInfo Event, MethodInfo Add, MethodInfo Remove, bool IsClassOverride);
 
     static SelectedEvent[] SelectEventOverrides(BirFunctionDeclaration method, ReferenceMetadataIndex refs)
         => method.Overrides.OrEmpty().Select(edge => {
             var owner = edge.Owner.OrDefault() as TypeNode.Fqn;
             if (edge.NativeEvent.OrDefault() is not { } binding)
             {
-                if (owner?.DeclarationAssembly != null)
-                    throw new InvalidOperationException($"bir2cir: imported event override '{owner.Name}' has no selected accessors");
+                if (owner?.DeclarationAssembly != null || edge.NativeClassEventOverride.OrDefault())
+                    throw new InvalidOperationException($"bir2cir: imported event override '{owner?.Name}' has no selected accessors");
                 return null;
             }
             var declaring = ApplySelectedEventOwner(owner, binding);
@@ -172,8 +172,16 @@ static partial class ClrEventImplBinding
             var row = definition.GetEvents(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
                 .Single(value => value.GetAddMethod(true)?.MetadataToken == add.MetadataToken
                     && value.GetRemoveMethod(true)?.MetadataToken == remove.MetadataToken);
-            return new SelectedEvent(owner, declaring, row, add, remove);
+            return new SelectedEvent(declaring, row, add, remove, edge.NativeClassEventOverride.OrDefault());
         }).OfType<SelectedEvent>().ToArray();
+
+    static SelectedEvent SelectClassEventOverride(IEnumerable<SelectedEvent> overrides)
+    {
+        var selected = overrides.SingleOrDefault(slot => slot.IsClassOverride);
+        if (selected == null && overrides.Any(slot => !slot.Event.DeclaringType.IsInterface))
+            throw new InvalidOperationException("bir2cir: projected class event override has no selected base slot");
+        return selected;
+    }
 
     // The selected imported EventDef owns the delegate and raise signature.
     // For a new event, resolve the Kotlin handler shape instead.

@@ -683,7 +683,7 @@ internal object BirMessagePack {
 
     private fun writeBirOverride(value: BirOverride, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("member")
@@ -702,6 +702,10 @@ internal object BirMessagePack {
         }
         value.selectedPublicDeclaration?.let { child ->
             packer.packString("selectedPublicDeclaration")
+            packer.packBoolean(child)
+        }
+        value.nativeClassEventOverride?.let { child ->
+            packer.packString("nativeClassEventOverride")
             packer.packBoolean(child)
         }
         value.nativeEvent?.let { child ->
