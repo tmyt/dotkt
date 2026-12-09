@@ -372,7 +372,8 @@ Notes:
   In CIR the delegate slot uses a nominal `fqn`, with its declaring scope for an external TypeDef.
   This applies to compiler-selected carriers and user-selected nominal CLR delegates alike.
   A construction names its constructor; `delegateInvoke` and `newArrayInit` get their callable signature
-  from the selected `invokeRef`, not from the type arguments of the delegate.
+  from the selected `invokeRef`, not from the type arguments of the delegate. A same-named delegate in
+  another assembly cannot supply that reference or share its CLR encoding helper.
   A non-literal projected SAM conversion is a BIR `samConvert` expression with its frontend-selected interface
   in `type`, operand function type in `funcType`, and the operand in `e`. The conversion is independent of operand
   replacement during inline expansion, call evaluation and suspension lowering. bir2cir realizes it when the

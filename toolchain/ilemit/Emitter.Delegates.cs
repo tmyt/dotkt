@@ -6,7 +6,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 
-// The canonical wide delegate family + Kotlin function-type (FunctionN/Action) resolution.
+// Encoding of selected delegate members, including composite CLR TypeSpecs.
 sealed partial class Emitter
 {
     // The physical namespace of CIR-selected canonical delegate references.
@@ -14,7 +14,7 @@ sealed partial class Emitter
 
     TypeBuilder _delegateInvokeAdapterTB;
 
-    readonly Dictionary<string, MethodBuilder> _delegateInvokeAdapters = new();
+    readonly Dictionary<MethodInfo, MethodBuilder> _delegateInvokeAdapters = new();
 
     TypeBuilder DelegateInvokeAdapterHolder()
     {
@@ -39,47 +39,50 @@ sealed partial class Emitter
     bool NeedsDelegateInvokeAdapter(Type ft)
     {
         if (!IsGenericInst(ft) || ft.GetGenericTypeDefinition() is TypeBuilder) return false;
-        var n = ft.GetGenericTypeDefinition().FullName;
+        var definition = ft.GetGenericTypeDefinition();
+        var n = definition.FullName;
         if (n == null || !(n.StartsWith("System.Func`", StringComparison.Ordinal)
-                           || n.StartsWith("System.Action`", StringComparison.Ordinal))) return false;
+                           || n.StartsWith("System.Action`", StringComparison.Ordinal))
+            || _target.CoreAssembly.GetType(n) != definition) return false;
         return ft.GetGenericArguments().Any(a => !a.IsGenericParameter && ContainsTypeBuilder(a));
     }
 
-    MethodInfo DelegateInvokeAdapter(Type ft, MethodInfo openInvoke)
+    MethodInfo DelegateInvokeAdapter(Type ft, MethodInfo invoke)
     {
-        var def = ft.GetGenericTypeDefinition();
+        var declaration = MethodDeclaration((MethodInfo)UnwrapSignatureView(invoke));
         var actual = ft.GetGenericArguments();
-        bool returnsValue = def.FullName.StartsWith("System.Func`", StringComparison.Ordinal);
-        string key = (returnsValue ? "F" : "A") + actual.Length;
-        if (!_delegateInvokeAdapters.TryGetValue(key, out var mb))
+        if (!_delegateInvokeAdapters.TryGetValue(declaration, out var mb))
         {
             mb = DelegateInvokeAdapterHolder().DefineMethod(
-                (returnsValue ? "InvokeFunc" : "InvokeAction") + actual.Length,
+                "InvokeDelegate" + _delegateInvokeAdapters.Count,
                 MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig);
             // delegate-frame-residual: the ENCODING workaround's own frame — a MethodSpec that moves the composite type off the
             // TypeSpec PersistedAssemblyBuilder cannot encode. It stands for no CIR declaration and decides nothing.
-            var gps = mb.DefineGenericParameters(Enumerable.Range(1, actual.Length)
-                .Select(i => returnsValue && i == actual.Length ? "TResult" : "T" + i).ToArray());
-            var delegateType = ConstructedType(def, gps);
-            var invokeParams = returnsValue ? gps.Take(gps.Length - 1).Cast<Type>().ToArray() : gps.Cast<Type>().ToArray();
-            mb.SetReturnType(returnsValue ? gps[^1] : Bcl("System.Void"));
+            var gps = mb.DefineGenericParameters(Enumerable.Range(1, actual.Length).Select(i => "T" + i).ToArray());
+            var delegateType = ConstructedType(declaration.DeclaringType, gps);
+            // The selected Invoke already entered through RequiredRef. Only
+            // its declaring type arguments change on this encoding frame.
+            var target = Sanction(AnchorMethod(delegateType, declaration));
+            var invokeParams = ParametersOf(target).Select(parameter => parameter.ParameterType).ToArray();
+            mb.SetReturnType(ReturnTypeOf(target));
             mb.SetParameters(new[] { delegateType }.Concat(invokeParams).ToArray());
             var il = mb.GetILGenerator();
             for (int i = 0; i <= invokeParams.Length; i++) il.Emit(OpCodes.Ldarg, i);
-            // member-lookup-residual: a delegate has exactly one Invoke (ECMA-335 II.14.6) — no candidate set to choose from
-            EmitMethod(il, OpCodes.Callvirt, AnchorOn(delegateType, openInvoke));
+            EmitMethod(il, OpCodes.Callvirt, target);
             il.Emit(OpCodes.Ret);
-            _delegateInvokeAdapters[key] = mb;
+            _delegateInvokeAdapters[declaration] = mb;
         }
         return mb.MakeGenericMethod(actual);
     }
 
-    // `openInvoke` is the DECLARATION the node named; anchoring it onto the call site's constructed delegate is
-    // mechanical, and the adapter arm needs the same declaration for the body it synthesizes.
-    void EmitDelegateInvoke(ILGenerator il, Type ft, MethodInfo openInvoke)
+    // RequiredRef already anchored the selected declaration to the stated use-site frame.
+    void EmitDelegateInvoke(ILGenerator il, Type ft, MethodInfo invoke)
     {
-        if (NeedsDelegateInvokeAdapter(ft)) EmitMethod(il, OpCodes.Call, DelegateInvokeAdapter(ft, openInvoke));
-        else EmitMethod(il, OpCodes.Callvirt, AnchorOn(ft, openInvoke));
+        if (!SameEmittedType(ft, invoke.DeclaringType))
+            throw new InvalidOperationException($"ilemit: delegate receiver '{ProvenanceTypeIdentity(ft)}' does not match "
+                + $"the selected Invoke owner '{ProvenanceTypeIdentity(invoke.DeclaringType)}'");
+        if (NeedsDelegateInvokeAdapter(ft)) EmitMethod(il, OpCodes.Call, DelegateInvokeAdapter(ft, invoke));
+        else EmitMethod(il, OpCodes.Callvirt, invoke);
     }
 
     // The delegate a construction builds is the one its node names: bir2cir decided which delegate the construction
