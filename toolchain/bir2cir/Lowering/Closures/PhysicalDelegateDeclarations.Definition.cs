@@ -1,10 +1,29 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 sealed partial class PhysicalDelegateDeclarations
 {
+    internal static BirMemberReference SelectLocalMember(CirTypeDeclaration owner, TypeNode.Fqn application, bool constructor)
+    {
+        if (owner.Name != application.Name || owner.TypeParams.OrEmpty().Length != (application.Args?.Length ?? 0))
+            throw new InvalidOperationException("A local delegate application disagrees with its selected TypeDef");
+        var invoke = owner.Methods.Value.Single();
+        return new BirMemberReference {
+            DeclaringType = application,
+            Kind = constructor ? MemberRefNode.Kinds.Ctor : MemberRefNode.Kinds.Method,
+            Name = constructor ? MemberRefNode.CtorName : invoke.Name,
+            GenericArity = 0, CallingConvention = MemberRefNode.Instance,
+            LocalDelegateSlot = constructor ? 0 : invoke.LocalMethodDefinitionSlot.Value,
+            ParameterTypes = (constructor ? owner.Ctors.Value.Single().Params : invoke.Params)
+                .Select(parameter => parameter.Type).ToArray(),
+            ReturnType = constructor ? MemberRefNode.Void : invoke.Ret,
+        };
+    }
+
     internal static CirTypeDeclaration Define(string name, string visibility, CirTypeParameter[] generics,
-        CirParameter[] parameters, TypeNode result, bool shared = false, bool release = false)
+        CirParameter[] parameters, TypeNode result, bool shared = false, bool release = false,
+        OptionalField<int> methodSlot = default)
     {
         OptionalField<AttributeApplication[]> Identity(string role) => shared
             ? OptionalField<AttributeApplication[]>.Of([
@@ -22,7 +41,7 @@ sealed partial class PhysicalDelegateDeclarations
             } },
             Methods = new[] { new CirMethod {
                 Name = "Invoke", Vis = "public", Static = false, Override = false, Virtual = true,
-                Params = parameters, Ret = result, Attrs = Identity("delegate-invoke"),
+                Params = parameters, Ret = result, Attrs = Identity("delegate-invoke"), LocalMethodDefinitionSlot = methodSlot,
             } },
         };
     }

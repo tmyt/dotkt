@@ -62,11 +62,7 @@ sealed partial class ReferenceMetadataIndex
     {
         var signature = ScopedMethodSignature(declaration);
         NativeSignatureReader.ScopedType Link(TypeNode type) => NativeSignatureReader.ScopedType.Bind(
-            BirTypeLowering.CanonicalPhysicalSlotType(type), leaf => LinkedSlotType(LinkedSlotDefinition(leaf)), value => value switch {
-                TypeNode.Nullable nullable => new TypeNode.Fqn("System.Nullable`1", [nullable.Of]),
-                TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
-                _ => null,
-            });
+            BirTypeLowering.CanonicalPhysicalSlotType(type), leaf => LinkedSlotType(LinkedSlotDefinition(leaf)), NominalNativeSlot);
         return reference.ParameterTypes.HasValue && reference.ReturnType.HasValue
             && signature.ReturnType.Equals(Link(reference.ReturnType.Value))
             && signature.ParameterTypes.SequenceEqual(reference.ParameterTypes.Value.Select(Link));

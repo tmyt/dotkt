@@ -94,17 +94,17 @@ sealed record SourceDeclarationSignature(IReadOnlyList<TypeNode> Parameters, Typ
         new(Parameters.Select(type => RewriteType(type, classifier)).ToArray(), RewriteType(Return, classifier));
 
     internal static TypeNode RewriteType(TypeNode type, Func<TypeNode.Fqn, TypeNode.Fqn> classifier,
-        Func<TypeNode.Fqn, TypeNode.Fqn> construction = null)
+        Func<TypeNode.Fqn, TypeNode.Fqn> construction = null, Func<TypeNode.Fn, TypeNode> delegateCarrier = null)
     {
         TypeNode Rewrite(TypeNode current) => current switch {
             TypeNode.Fqn f => construction?.Invoke(f) ?? classifier(f with {
                 Args = f.Args?.Select(Rewrite).ToArray(),
                 Classifier = f.Classifier is { } source ? source with { OwnerPath = source.OwnerPath.ToArray() } : null,
             }),
-            TypeNode.Fn f => f with { Ret = Rewrite(f.Ret),
+            TypeNode.Fn f => Function(f with { Ret = Rewrite(f.Ret),
                 Params = f.Params.Select(Rewrite).ToArray(),
                 Recv = f.Recv == null ? null : Rewrite(f.Recv),
-                Ctx = f.Ctx?.Select(Rewrite).ToArray() },
+                Ctx = f.Ctx?.Select(Rewrite).ToArray() }),
             TypeNode.Projection p => p with { Of = Rewrite(p.Of) },
             TypeNode.Nullable n => n with { Of = Rewrite(n.Of) },
             TypeNode.Oblivious o => o with { Of = Rewrite(o.Of) },
@@ -117,6 +117,7 @@ sealed record SourceDeclarationSignature(IReadOnlyList<TypeNode> Parameters, Typ
             TypeNode.Tv or TypeNode.Star => current,
             _ => throw new InvalidOperationException("Unaccounted source signature type: " + current.GetType().Name),
         };
+        TypeNode Function(TypeNode.Fn type) => delegateCarrier?.Invoke(type) ?? type;
         return Rewrite(type);
     }
 
