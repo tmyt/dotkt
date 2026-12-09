@@ -136,7 +136,7 @@ static partial class ClrMemberResolution
             Require(actual.MemberRef.Value.StructurallyEquals(expected.MemberRef.Value)
                 && actual.MemberRef.Value.Assembly.Value == core.GetName().Name
                 && actual.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.Delegate" }
-                && actual.Recv.Value is BirCast cast && ReferenceEquals(cast.E.Value, left)
+                && ReferenceEquals(actual.Recv.Value, left)
                 && ReferenceEquals(actual.Args.Value.Single(), right),
                 "the compiler-authored delegate target comparison changed with a same-named CLR type");
         }

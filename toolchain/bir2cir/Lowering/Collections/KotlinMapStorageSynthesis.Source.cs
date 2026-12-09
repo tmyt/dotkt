@@ -215,16 +215,16 @@ static partial class KotlinMapStorageSynthesis
             methods.Add(Define(dictionary, member, F(Collection, element), Array.Empty<BirParameter>(), () => new IBirStatement[] {
                 SourceReturn(SourceCast(F(Collection, element), SourceHelper(refs, projectReferencedValueType, "clrAuthoredMapCollection", Any, new[] { element },
                     new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Slot(slot, Any)))) }));
-        var copy = CollectionBclSlotSynthesis.CopyToSource(Pair);
-        methods.Add(Define(collection, "CopyTo", Void, copy.Params.OrEmpty(), () => [
+        methods.Add(Define(collection, "CopyTo", Void, CollectionBclSlotSynthesis.CopyToParameters(Pair), () => [
             SourceIf(SourceBinary("==", SourceCast(Any, SourceLocal("array")), new BirConstant {
                 Type = SourceType(Any), Value = new BirLiteral.NullLiteral() }), SourceThrow("System.ArgumentNullException")),
             SourceIf(SourceBinary("<", SourceLocal("arrayIndex"), new BirConstant {
                 Type = SourceType(Int), Value = new BirLiteral.IntegerLiteral(0) }), SourceThrow("System.ArgumentOutOfRangeException")),
             SourceIf(SourceBinary(">", Slot("dotktMapSize", Int), SourceBinary("-",
-                SourceCall(F("System.Array"), "get_Length", Int, SourceLocal("array"), Array.Empty<TypeNode>()), SourceLocal("arrayIndex"))),
+                ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Array"), "get_Length",
+                    SourceLocal("array"), [], []), SourceLocal("arrayIndex"))),
                 SourceThrow("System.ArgumentException")),
-            ..copy.Body.OrEmpty(),
+            ..CollectionBclSlotSynthesis.CopyToBody(refs, Pair),
         ]));
         BirNew Enumerator() => new() { Type = F(EnumeratorName, Pair), LocalCtorIndex = 0,
             ArgTypes = new[] { SourceType(iteratorCarrier) },

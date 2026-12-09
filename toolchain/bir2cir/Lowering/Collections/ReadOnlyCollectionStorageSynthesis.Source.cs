@@ -73,21 +73,16 @@ static partial class ReadOnlyCollectionStorageSynthesis
 
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType)
     {
-        var copy = CollectionBclSlotSynthesis.CopyToSource(Element);
-        var parameters = copy.Params.OrEmpty();
-        var body = copy.Body.OrEmpty();
-        copy.Params = default; copy.Body = default;
         var methods = new[] {
-            SourceMethod("get_Count", Int, Array.Empty<BirParameter>(), new IBirStatement[] { SourceReturn(new BirCallInstance {
-                OwnerType = Face(CollectionViewFaces.IReadOnlyCollection, SourceType(Element)), Virtual = true,
-                Recv = ReadOnlySelfSource(), Method = "get_Count", Sig = Array.Empty<TypeNode>(), Ret = SourceType(Int), Args = Array.Empty<IBirExpression>(),
-            }) }),
+            SourceMethod("get_Count", Int, [], [SourceReturn(ClrMemberResolution.CompilerCoreInstanceCall(refs,
+                new TypeNode.Fqn(CollectionViewFaces.IReadOnlyCollection + "`1", [Element]), "get_Count", ReadOnlySelfSource(), [], []))]),
             SourceMethod("get_IsReadOnly", Bool, Array.Empty<BirParameter>(), new IBirStatement[] { SourceReturn(new BirConstant {
                 Type = SourceType(Bool), Value = new BirLiteral.BooleanLiteral(true),
             }) }),
             SourceMethod("Contains", Bool, new[] { SourceParameter("element", Element) }, new IBirStatement[] {
                 SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrCollStorageContains", "kotlin.collections.Collection", Bool, ReadOnlySelfSource())) }),
-            SourceMethod("CopyTo", Void, parameters, body),
+            SourceMethod("CopyTo", Void, CollectionBclSlotSynthesis.CopyToParameters(Element),
+                CollectionBclSlotSynthesis.CopyToBody(refs, Element)),
             SourceMethod("Add", Void, new[] { SourceParameter("element", Element) }, UnsupportedSource()),
             SourceMethod("Remove", Bool, new[] { SourceParameter("element", Element) }, UnsupportedSource()),
             SourceMethod("Clear", Void, Array.Empty<BirParameter>(), UnsupportedSource()),
@@ -104,10 +99,9 @@ static partial class ReadOnlyCollectionStorageSynthesis
         const string face = CollectionViewFaces.IList;
         const string readOnly = CollectionViewFaces.IReadOnlyList;
         var methods = new[] {
-            SourceMethod("get_Item", Element, new[] { SourceParameter("index", Int) }, new IBirStatement[] { SourceReturn(new BirCallInstance {
-                OwnerType = Face(readOnly, SourceType(Element)), Virtual = true, Recv = ReadOnlySelfSource(readOnly), Method = "get_Item",
-                Sig = new[] { SourceType(Int) }, Ret = SourceType(Element), Args = new IBirExpression[] { SourceLocal("index") },
-            }) }, face),
+            SourceMethod("get_Item", Element, [SourceParameter("index", Int)], [SourceReturn(
+                ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn(readOnly + "`1", [Element]),
+                    "get_Item", ReadOnlySelfSource(readOnly), [refs.CoreType("System.Int32")], [SourceLocal("index")]))], face),
             SourceMethod("IndexOf", Int, new[] { SourceParameter("element", Element) }, new IBirStatement[] {
                 SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrListStorageIndexOf", "kotlin.collections.List", Int, ReadOnlySelfSource(readOnly))) }, face),
             SourceMethod("set_Item", Void, new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource(), face),
