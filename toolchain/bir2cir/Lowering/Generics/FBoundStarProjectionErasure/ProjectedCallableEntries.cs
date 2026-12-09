@@ -16,6 +16,7 @@ sealed partial class ProjectedCallableEntries
     }
     sealed record Body(IBirTypeDeclaration Owner, BirFunctionDeclaration Method, Entry Entry);
     readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Entry> referencedEntries = new(StringComparer.Ordinal);
     readonly Dictionary<string, (IBirTypeDeclaration Owner, BirFunctionDeclaration Method)> originalSlots = new(StringComparer.Ordinal);
     readonly Dictionary<BirFunctionDeclaration, ProjectedMethodPlan> declarationPlans = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Entry> emittedEntries = new(StringComparer.Ordinal);
@@ -80,7 +81,11 @@ sealed partial class ProjectedCallableEntries
             List<BirFunctionDeclaration> result = null;
             foreach (var m in methods)
             {
-                if (m.ProjectedAccessBinding is not { } binding || Find(binding.Target) is not { } target) continue;
+                if (m.ProjectedAccessBinding is not { } binding) continue;
+                var target = binding.Referenced
+                    ? references.DeclarationsShareProducer(binding.Target, EntryId(binding.Target)) ? FindReferenced(binding.Target) : null
+                    : entries.GetValueOrDefault(binding.Target);
+                if (target == null) continue;
                 result ??= new(methods);
                 var name = m.Name.Value + "Projected";
                 for (var i = 0; result.Any(f => f.Name.OrDefault() == name); i++) name = m.Name.Value + "Projected" + i;
@@ -1072,13 +1077,16 @@ sealed partial class ProjectedCallableEntries
     static TypeNode[] AddressSignature(ProjectedMethodPlan plan, BirFunctionDeclaration declaration) =>
         plan.AddressOperands.Length == 0 && plan.NativeIndices.Length == 0 ? [] : declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
 
-    Entry Find(string id)
+    Entry Find(string id) => entries.GetValueOrDefault(id) ?? FindReferenced(id);
+
+    Entry FindReferenced(string id)
     {
-        if (entries.TryGetValue(id, out var found)) return found;
-        if (!references.TryDeclarationIdentity(EntryId(id), out var name, out _, out _, out _) ||
+        if (referencedEntries.TryGetValue(id, out var found)) return found;
+        var entryId = EntryId(id);
+        if (!references.TryDeclarationIdentity(entryId, out var name, out _, out _, out _) ||
             references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true) is not { } parameters ||
-            references.ProjectedMethod(EntryId(id)) is not { } plan) return null;
-        return entries[id] = new(name, plan, parameters, references.NullableMethodFrame(plan.RepresentationDeclaration ?? id),
+            references.ProjectedMethod(entryId) is not { } plan) return null;
+        return referencedEntries[id] = new(name, plan, parameters, references.NullableMethodFrame(plan.RepresentationDeclaration ?? id),
             plan.AddressOperands.Length == 0 && plan.NativeIndices.Length == 0 ? [] : references.SelectedPhysicalMethod(id).GetParameters()
                 .Select(references.DeclarationSignatureSlot).ToArray());
     }

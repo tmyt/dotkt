@@ -12852,7 +12852,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     internal (string Id, NullableRepresentationFrame Frame)? ColdRepresentation { get; set; }
     internal IReadOnlyDictionary<string, string>? OverrideRepresentationDeclarations { get; set; }
     internal (string Id, NullableRepresentationFrame Frame)? LocalBodyEntry { get; set; }
-    internal (string Accessor, string Target)? ProjectedAccessBinding { get; set; }
+    internal (string Accessor, string Target, bool Referenced)? ProjectedAccessBinding { get; set; }
     internal int FacadeModalityFlags { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> SourceName { get; set; }

@@ -58,6 +58,14 @@ fun defaultArgF(a: Int, b: Int = a * 10): Int = a + b
 fun defaultArgG(x: Int, y: Int = x + 1): Int = x * y
 fun defaultArgH(a: Int, b: Int = 3, c: Int = a + b): Int = a * 100 + b * 10 + c
 
+private class DefaultArgPrivateOverloads {
+    private fun pick(f: (String) -> Int): Int = f("triple")
+    private fun pick(f: (Int) -> Int): Int = f(40)
+
+    fun text(value: Int = pick { s: String -> s.length }): Int = value
+    fun number(value: Int = pick { n: Int -> n + 2 }): Int = value
+}
+
 // #235: the CONSTRUCTOR shapes of the same defaults — a default that reads an EARLIER constructor parameter, in a
 // plain class, a data class, reading TWO earlier params, with a later arg passed by name, and on a secondary ctor.
 // The INNER class and the LOCAL class (defaultArgLocalDefault) additionally cover the arg positions a `new` PREPENDS in front
@@ -575,6 +583,10 @@ class DefaultArgumentTests {
         assertEquals(134, defaultArgH(1))       // 134
         assertEquals(156, defaultArgH(1, 5))    // 156
         assertEquals(159, defaultArgH(1, 5, 9)) // 159
+
+        val privateOverloads = DefaultArgPrivateOverloads()
+        assertEquals(6, privateOverloads.text())
+        assertEquals(42, privateOverloads.number())
     }
 
     @TestAttribute

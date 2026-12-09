@@ -12,6 +12,7 @@
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
+import NativeSuperDispatch.RelocatedSuperBase
 import System.Text.StringBuilder
 import System.Random
 
@@ -21,6 +22,18 @@ fun <T> bclMethodReferenceMrefApply1(f: (StringBuilder) -> T, sb: StringBuilder)
 // il-supernet : super.<m>() to a reference-KLIB-projected .NET base (System.Random) must be a non-virtual base-slot call.
 class BclMethodReferenceSupernetSeededRandom(seed: Int) : Random(seed) {
     override fun Next(): Int = super.Next() + 1000   // super -> System.Random::Next (non-virtual base slot)
+}
+
+class RelocatedSuperConsumer : RelocatedSuperBase<String>() {
+    // Closing the owner with String makes the signatures equal, but the
+    // named arguments select different open CLR declarations.
+    fun pickValue(): () -> Int = { super.Pick(value = "x") }
+    fun pickText(): () -> Int = { super.Pick(text = "x") }
+    fun pickProtectedValue(): () -> Int = { super.PickProtected(value = "x") }
+    fun pickProtectedText(): () -> Int = { super.PickProtected(text = "x") }
+    fun readSize(): () -> Int = { super.Size }
+    fun writeSize(): (Int) -> Unit = { super.Size = it }
+    fun sizeOf(): () -> Int = { super.SizeOf<String>("x") }
 }
 
 class BclMethodReferenceTests {
@@ -46,5 +59,15 @@ class BclMethodReferenceTests {
         val v2 = r2.Next()
         assertTrue(v1 >= 1000)   // True  (super.Next() returned a non-negative base value + the 1000 offset)
         assertTrue(v1 == v2)     // True  (same seed -> deterministic; the override ran on both)
+
+        val d = RelocatedSuperConsumer()
+        assertEquals(1, d.pickValue()())
+        assertEquals(2, d.pickText()())
+        assertEquals(3, d.pickProtectedValue()())
+        assertEquals(4, d.pickProtectedText()())
+        assertEquals(5, d.readSize()())
+        d.writeSize()(7)
+        assertEquals(7, d.readSize()())
+        assertEquals(6, d.sizeOf()())
     }
 }

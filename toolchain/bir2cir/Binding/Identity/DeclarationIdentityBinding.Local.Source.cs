@@ -7,7 +7,6 @@ static partial class DeclarationIdentityBinding
     internal static void ApplyLocal(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> physicalById, IReadOnlySet<string> semanticCarrierIds,
         SourceDeclarationSignatures semanticSignatures, IReadOnlyDictionary<string, int[]> physicalParameterIndices,
-        ReferenceMetadataIndex refs,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, string> onConsumedIdentity)
     {
         ArgumentNullException.ThrowIfNull(onConsumedIdentity);
@@ -102,9 +101,8 @@ static partial class DeclarationIdentityBinding
                 implementation.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedDefinition);
             if (node is BirFunctionDeclaration method && method.UnsafeTargetDeclarationId.OrDefault() is string targetId)
             {
-                if (!physicalById.TryGetValue(targetId, out var targetPhysical)
-                    && !refs.TryDeclarationIdentity(targetId, out targetPhysical, out _, out _, out _))
-                    throw new InvalidOperationException($"bir2cir: unresolved UnsafeAccessor target declaration identity '{targetId}'");
+                if (!physicalById.TryGetValue(targetId, out var targetPhysical))
+                    throw new InvalidOperationException($"bir2cir: unresolved local UnsafeAccessor target declaration identity '{targetId}'");
                 RewriteUnsafeAccessorTarget(method, targetPhysical);
                 method.UnsafeTargetDeclarationId = default;
             }
