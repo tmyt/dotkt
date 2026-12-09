@@ -622,7 +622,7 @@ sealed partial class Emitter
         if (kind == "raise")
         {
             EmitClrEventRaise(field, d, isStatic,
-                RequiredRef<MethodInfo>(e.InvokeRef.OrDefault(), "clrEventAccessorImpl raise"));
+                LinkDelegateInvoke(e.DelegateType, e.InvokeRef, e.LocalDelegateInvokeSlot, "clrEventAccessorImpl raise"));
             return;
         }
         EmitClrEventCas(e, field, d, isStatic, add: kind == "add");

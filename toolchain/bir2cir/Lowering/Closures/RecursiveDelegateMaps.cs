@@ -46,7 +46,7 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
     }
 
     static TypeNode.Tv Tv(int i) => new("type", i);
-    static TypeNode.Fqn FuncOf(TypeNode a, TypeNode b) => new("System.Func`2", [a, b]);
+    TypeNode.Fqn FuncOf(TypeNode a, TypeNode b) => BirTypeLowering.SelectedDelegateCarrier(b, [a], refs);
     static BirLocal Local(string name) => new() { Name = name };
     static IBirExpression Cast(TypeNode t, IBirExpression e) => new BirCast { Type = t, E = OptionalField<IBirExpression>.Of(e) };
     static BirReturn Return(IBirExpression e) => new() { Value = OptionalField<IBirExpression>.Of(e) };
@@ -62,13 +62,13 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
         TypeArgs = args,
         FuncType = slot,
         Captures = captures,
-        DelegateCtorRef = BirMemberReference.FromPhysical(ClrMemberResolution.PhysicalDelegateMember(localTypes, refs, slot, true)),
+        DelegateCtorRef = ClrMemberResolution.PhysicalDelegateMember(localTypes, refs, slot, true),
     };
     (TypeNode ret, TypeNode[] ps, BirMemberReference member) Signature(TypeNode.Fqn owner)
     {
         var member = ClrMemberResolution.PhysicalDelegateMember(localTypes, refs, owner, false);
         TypeNode Sub(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? []);
-        return (Sub(member.ReturnType), member.ParameterTypes.Select(Sub).ToArray(), BirMemberReference.FromPhysical(member));
+        return (Sub(member.ReturnType.Value), member.ParameterTypes.Value.Select(Sub).ToArray(), member);
     }
     IBirExpression Call(TypeNode.Fqn owner, IBirExpression recv, params IBirExpression[] args)
     {
@@ -174,7 +174,8 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
                 t => SupertypeGraph.SubstOwnerTvs(t, arguments));
             declaration.Name = "T" + ordinal; declaration.Variance = default; return declaration;
         }
-        var a = new TypeNode.Fqn(def.FullName, source); var b = new TypeNode.Fqn(def.FullName, target);
+        var declaration = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(refs, localTypes, def, scoped: true);
+        var a = declaration with { Args = source }; var b = declaration with { Args = target };
         var all = Enumerable.Range(0, frame.Length).Select(i => (TypeNode)Tv(i)).ToArray();
         var invoker = Fresh();
         var invokerSelf = new TypeNode.Fqn(invoker.Name, all);
