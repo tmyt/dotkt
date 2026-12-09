@@ -192,12 +192,10 @@ data class BirQuotedOperation(
 data class BirQuotedCall(
     val owner: TypeNode,
     val name: String,
-    val memberSignature: List<TypeNode>,
-    val memberReturnType: TypeNode,
+    val methodKey: String,
     val methodTypeArgs: List<TypeNode>,
     val arguments: List<BirQuotedOperation>,
     val property: Boolean? = null,
-    val methodKey: String? = null,
     val receiver: BirQuotedOperation? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -211,19 +209,8 @@ data class BirQuotedCall(
             if (hasField) output.append(','); hasField = true; output.append("\"property\":")
             output.append(value)
         }
-        methodKey?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"methodKey\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        if (hasField) output.append(','); hasField = true; output.append("\"memberSignature\":")
-        output.append('[')
-        memberSignature.forEachIndexed { index0, item0 ->
-            if (index0 > 0) output.append(',')
-            item0.writeJson(output)
-        }
-        output.append(']')
-        if (hasField) output.append(','); hasField = true; output.append("\"memberReturnType\":")
-        memberReturnType.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"methodKey\":")
+        TypeNodeJson.writeString(methodKey, output)
         if (hasField) output.append(','); hasField = true; output.append("\"methodTypeArgs\":")
         output.append('[')
         methodTypeArgs.forEachIndexed { index0, item0 ->

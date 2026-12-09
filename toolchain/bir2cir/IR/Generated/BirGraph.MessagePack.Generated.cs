@@ -1769,10 +1769,8 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<bool> field2 = default;
         OptionalField<string> field3 = default;
         OptionalField<TypeNode[]> field4 = default;
-        OptionalField<TypeNode> field5 = default;
-        OptionalField<TypeNode[]> field6 = default;
-        OptionalField<BirQuotedOperation> field7 = default;
-        OptionalField<BirQuotedOperation[]> field8 = default;
+        OptionalField<BirQuotedOperation> field5 = default;
+        OptionalField<BirQuotedOperation[]> field6 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -1793,25 +1791,17 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "memberSignature":
+                case "methodTypeArgs":
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
-                case "memberReturnType":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "methodTypeArgs":
-                    Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
                 case "receiver":
-                    Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<BirQuotedOperation>.Null : OptionalField<BirQuotedOperation>.Of(ReadBirQuotedOperation(ref reader));
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<BirQuotedOperation>.Null : OptionalField<BirQuotedOperation>.Of(ReadBirQuotedOperation(ref reader));
                     break;
                 case "arguments":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<BirQuotedOperation[]>.Null : OptionalField<BirQuotedOperation[]>.Of(ReadArray<BirQuotedOperation>(ref reader, (ref MessagePackReader reader) => ReadBirQuotedOperation(ref reader)));
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<BirQuotedOperation[]>.Null : OptionalField<BirQuotedOperation[]>.Of(ReadArray<BirQuotedOperation>(ref reader, (ref MessagePackReader reader) => ReadBirQuotedOperation(ref reader)));
                     break;
                 default: throw new FormatException();
             }
@@ -1823,18 +1813,16 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Name = field1,
             Property = field2,
             MethodKey = field3,
-            MemberSignature = field4,
-            MemberReturnType = field5,
-            MethodTypeArgs = field6,
-            Receiver = field7,
-            Arguments = field8,
+            MethodTypeArgs = field4,
+            Receiver = field5,
+            Arguments = field6,
         };
     }
 
     internal static void WriteBirQuotedCall(ref MessagePackWriter writer, BirQuotedCall value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Property.IsPresent ? 1 : 0) + (value.MethodKey.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.MethodTypeArgs.IsPresent ? 1 : 0) + (value.Receiver.IsPresent ? 1 : 0) + (value.Arguments.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Property.IsPresent ? 1 : 0) + (value.MethodKey.IsPresent ? 1 : 0) + (value.MethodTypeArgs.IsPresent ? 1 : 0) + (value.Receiver.IsPresent ? 1 : 0) + (value.Arguments.IsPresent ? 1 : 0));
         if (value.Owner.IsPresent)
         {
             writer.Write("owner");
@@ -1869,29 +1857,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 IrMessagePack.WriteString(ref writer, value.MethodKey.Value);
-            }
-        }
-        if (value.MemberSignature.IsPresent)
-        {
-            writer.Write("memberSignature");
-            if (value.MemberSignature.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.MemberSignature.Value.Length);
-                foreach (var item0 in value.MemberSignature.Value)
-                {
-                    CirMessagePack.WriteType(ref writer, item0, depth + 1 + 1);
-                }
-            }
-        }
-        if (value.MemberReturnType.IsPresent)
-        {
-            writer.Write("memberReturnType");
-            if (value.MemberReturnType.IsNull) writer.WriteNil();
-            else
-            {
-                CirMessagePack.WriteType(ref writer, value.MemberReturnType.Value, depth + 1);
             }
         }
         if (value.MethodTypeArgs.IsPresent)

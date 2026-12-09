@@ -160,16 +160,16 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 if (node.typeArguments.filterNotNull().any(::hasQuoteStar))
                     fail(node, "star projections are not supported in expr")
                 val applied = callSiteSubstitutor(node, target)
+                val methodKey = nativeDeclarationKey(selected, "methodKey")
+                    ?: fail(node, "expr has no selected CLR method declaration for $name")
                 BirQuotedOperation(type, span, call = BirQuotedCall(
-                    declaring, name, overloadSignature(selected),
-                    inMemberDeclarationFrame(selected) { birType(selected.returnType) },
-                    methodTypes,
-                    args.mapIndexed { index, arg ->
+                    owner = declaring, name = name, methodKey = methodKey,
+                    methodTypeArgs = methodTypes,
+                    arguments = args.mapIndexed { index, arg ->
                         val formal = regularParams(target)[index].type
                         quoted(arg, applied?.substitute(formal) ?: formal)
                     },
                     property = true.takeIf { property != null },
-                    methodKey = nativeDeclarationKey(selected, "methodKey"),
                     receiver = recv?.let { quoted(it) }))
             }
             else -> fail(node, "this expression is not supported in expr")

@@ -2441,24 +2441,18 @@ internal sealed record BirQuotedCall : BirGraphValue
     public OptionalField<string> Name { get; set; }
     public OptionalField<bool> Property { get; set; }
     public OptionalField<string> MethodKey { get; set; }
-    public OptionalField<TypeNode[]> MemberSignature { get; set; }
-    public OptionalField<TypeNode> MemberReturnType { get; set; }
     public OptionalField<TypeNode[]> MethodTypeArgs { get; set; }
     public OptionalField<BirQuotedOperation> Receiver { get; set; }
     public OptionalField<BirQuotedOperation[]> Arguments { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Owner.HasValue) { visit("owner", (TypeNode)Owner.Value); }
-        if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { visit("memberSignature", (TypeNode)item0); } }
-        if (MemberReturnType.HasValue) { visit("memberReturnType", (TypeNode)MemberReturnType.Value); }
         if (MethodTypeArgs.HasValue) { foreach (var item0 in MethodTypeArgs.Value) { visit("methodTypeArgs", (TypeNode)item0); } }
     }
     public override void RewriteOwnTypeFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
         if (Owner.HasValue) Owner = OptionalField<TypeNode>.Of(rewrite("owner", BirGenericFrameRole.Lexical, Owner.Value));
-        if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite("memberSignature", BirGenericFrameRole.FrozenSourceFact, item0)).ToArray());
-        if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(rewrite("memberReturnType", BirGenericFrameRole.FrozenSourceFact, MemberReturnType.Value));
         if (MethodTypeArgs.HasValue) MethodTypeArgs = OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => rewrite("methodTypeArgs", BirGenericFrameRole.Lexical, item0)).ToArray());
     }
     public override void RewriteOwnFieldsInPlace(
@@ -2466,8 +2460,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
         if (Owner.HasValue) Owner = OptionalField<TypeNode>.Of(rewrite("owner", BirGenericFrameRole.Lexical, Owner.Value));
-        if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite("memberSignature", BirGenericFrameRole.FrozenSourceFact, item0)).ToArray());
-        if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(rewrite("memberReturnType", BirGenericFrameRole.FrozenSourceFact, MemberReturnType.Value));
         if (MethodTypeArgs.HasValue) MethodTypeArgs = OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => rewrite("methodTypeArgs", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (Receiver.HasValue) { visit("receiver", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Receiver.Value!, replacement => Receiver = OptionalField<BirQuotedOperation>.Of((BirQuotedOperation)replacement))); }
         if (Arguments.HasValue) { for (var index0 = 0; index0 < Arguments.Value.Length; index0++) { var at0 = index0; var child0 = Arguments.Value[at0]; visit("arguments", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Arguments.Value[at0]!, replacement => Arguments.Value[at0] = (BirQuotedOperation)replacement)); } }
@@ -2478,8 +2470,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
     {
         if (Owner.HasValue) Owner = OptionalField<TypeNode>.Of(type("owner", BirPhysicalTypeRole.Owner, Owner.Value));
-        if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(vector("memberSignature", BirPhysicalTypeRole.Value, MemberSignature.Value));
-        if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(type("memberReturnType", BirPhysicalTypeRole.Structural, MemberReturnType.Value));
         if (MethodTypeArgs.HasValue) MethodTypeArgs = OptionalField<TypeNode[]>.Of(vector("methodTypeArgs", BirPhysicalTypeRole.Structural, MethodTypeArgs.Value));
         if (Receiver.HasValue) { child("receiver", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Receiver.Value!, replacement => Receiver = OptionalField<BirQuotedOperation>.Of((BirQuotedOperation)replacement))); }
         if (Arguments.HasValue) { for (var index0 = 0; index0 < Arguments.Value.Length; index0++) { var at0 = index0; var child0 = Arguments.Value[at0]; child("arguments", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Arguments.Value[at0]!, replacement => Arguments.Value[at0] = (BirQuotedOperation)replacement)); } }
@@ -2489,16 +2479,12 @@ internal sealed record BirQuotedCall : BirGraphValue
         if (Owner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Owner.Value, visit); }
         if (Name.HasValue) { visit((string)Name.Value); }
         if (MethodKey.HasValue) { visit((string)MethodKey.Value); }
-        if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
-        if (MemberReturnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberReturnType.Value, visit); }
         if (MethodTypeArgs.HasValue) { foreach (var item0 in MethodTypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
         if (Owner.HasValue) { BirGraphNameFields.VisitType((TypeNode)Owner.Value, visit); }
         if (Name.HasValue) visit(Name.Value);
-        if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
-        if (MemberReturnType.HasValue) { BirGraphNameFields.VisitType((TypeNode)MemberReturnType.Value, visit); }
         if (MethodTypeArgs.HasValue) { foreach (var item0 in MethodTypeArgs.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
     }
     public override void VisitChildren(Action<BirGraphValue> visit)
@@ -2525,8 +2511,6 @@ internal sealed record BirQuotedCall : BirGraphValue
     public override BirGraphValue DeepClone() => this with
     {
         Owner = Owner.HasValue ? OptionalField<TypeNode>.Of(CopyType(Owner.Value)) : Owner,
-        MemberSignature = MemberSignature.HasValue ? OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => CopyType(item0)).ToArray()) : MemberSignature,
-        MemberReturnType = MemberReturnType.HasValue ? OptionalField<TypeNode>.Of(CopyType(MemberReturnType.Value)) : MemberReturnType,
         MethodTypeArgs = MethodTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => CopyType(item0)).ToArray()) : MethodTypeArgs,
         Receiver = Receiver.HasValue ? OptionalField<BirQuotedOperation>.Of((BirQuotedOperation)((BirGraphValue)Receiver.Value).DeepClone()) : Receiver,
         Arguments = Arguments.HasValue ? OptionalField<BirQuotedOperation[]>.Of(Arguments.Value.Select(item0 => (BirQuotedOperation)((BirGraphValue)item0).DeepClone()).ToArray()) : Arguments,
@@ -2536,8 +2520,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         var result = this with
         {
             Owner = Owner.HasValue ? OptionalField<TypeNode>.Of(CopyType(Owner.Value)) : Owner,
-            MemberSignature = MemberSignature.HasValue ? OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => CopyType(item0)).ToArray()) : MemberSignature,
-            MemberReturnType = MemberReturnType.HasValue ? OptionalField<TypeNode>.Of(CopyType(MemberReturnType.Value)) : MemberReturnType,
             MethodTypeArgs = MethodTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => CopyType(item0)).ToArray()) : MethodTypeArgs,
             Receiver = Receiver.HasValue ? OptionalField<BirQuotedOperation>.Of((BirQuotedOperation)((BirGraphValue)Receiver.Value).DeepClone(born)) : Receiver,
             Arguments = Arguments.HasValue ? OptionalField<BirQuotedOperation[]>.Of(Arguments.Value.Select(item0 => (BirQuotedOperation)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Arguments,
@@ -2548,8 +2530,6 @@ internal sealed record BirQuotedCall : BirGraphValue
     public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
     {
         Owner = Owner.HasValue ? OptionalField<TypeNode>.Of(rewrite(Owner.Value)) : Owner,
-        MemberSignature = MemberSignature.HasValue ? OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite(item0)).ToArray()) : MemberSignature,
-        MemberReturnType = MemberReturnType.HasValue ? OptionalField<TypeNode>.Of(rewrite(MemberReturnType.Value)) : MemberReturnType,
         MethodTypeArgs = MethodTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => rewrite(item0)).ToArray()) : MethodTypeArgs,
     };
     public override BirGraphValue RewriteGenericFrame(
@@ -2557,8 +2537,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
         Owner = Owner.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Owner.Value)) : Owner,
-        MemberSignature = MemberSignature.HasValue ? OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => type(BirGenericFrameRole.FrozenSourceFact, item0)).ToArray()) : MemberSignature,
-        MemberReturnType = MemberReturnType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, MemberReturnType.Value)) : MemberReturnType,
         MethodTypeArgs = MethodTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : MethodTypeArgs,
         Receiver = Receiver.HasValue ? OptionalField<BirQuotedOperation>.Of((BirQuotedOperation)child(BirGenericFrameRole.Lexical, (BirGraphValue)Receiver.Value)) : Receiver,
         Arguments = Arguments.HasValue ? OptionalField<BirQuotedOperation[]>.Of(Arguments.Value.Select(item0 => (BirQuotedOperation)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Arguments,
@@ -2566,8 +2544,6 @@ internal sealed record BirQuotedCall : BirGraphValue
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
         if (Owner.HasValue) Owner = OptionalField<TypeNode>.Of(rewrite(Owner.Value));
-        if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite(item0)).ToArray());
-        if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(rewrite(MemberReturnType.Value));
         if (MethodTypeArgs.HasValue) MethodTypeArgs = OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => rewrite(item0)).ToArray());
     }
     public override void VisitGenericFrame(
@@ -2575,8 +2551,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
         if (Owner.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Owner.Value); }
-        if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)item0); } }
-        if (MemberReturnType.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)MemberReturnType.Value); }
         if (MethodTypeArgs.HasValue) { foreach (var item0 in MethodTypeArgs.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
         if (Receiver.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Receiver.Value); }
         if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
@@ -2586,8 +2560,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
         if (Owner.HasValue) { Owner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Owner.Value)); }
-        if (MemberSignature.HasValue) { MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => type(BirGenericFrameRole.FrozenSourceFact, item0)).ToArray()); }
-        if (MemberReturnType.HasValue) { MemberReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, MemberReturnType.Value)); }
         if (MethodTypeArgs.HasValue) { MethodTypeArgs = OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
         if (Receiver.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Receiver.Value); }
         if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
@@ -2597,8 +2569,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
         if (Owner.HasValue) { Owner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, Owner.Value)); }
-        if (MemberSignature.HasValue) { MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => type(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, item0)).ToArray()); }
-        if (MemberReturnType.HasValue) { MemberReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, MemberReturnType.Value)); }
         if (MethodTypeArgs.HasValue) { MethodTypeArgs = OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (Receiver.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Receiver.Value); }
         if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
@@ -2608,8 +2578,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         Action<BirOwnershipRole, BirGraphValue> child)
     {
         if (Owner.HasValue) { Owner = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Owner.Value)); }
-        if (MemberSignature.HasValue) { MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
-        if (MemberReturnType.HasValue) { MemberReturnType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, MemberReturnType.Value)); }
         if (MethodTypeArgs.HasValue) { MethodTypeArgs = OptionalField<TypeNode[]>.Of(MethodTypeArgs.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (Receiver.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)Receiver.Value); }
         if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
@@ -2620,8 +2588,6 @@ internal sealed record BirQuotedCall : BirGraphValue
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Property, value.Property, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(MethodKey, value.MethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(MemberSignature, value.MemberSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
-            && EqualField(MemberReturnType, value.MemberReturnType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(MethodTypeArgs, value.MethodTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(Receiver, value.Receiver, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Arguments, value.Arguments, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
@@ -2632,8 +2598,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "property", Property, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "methodKey", MethodKey, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "memberSignature", MemberSignature, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "memberReturnType", MemberReturnType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "methodTypeArgs", MethodTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "receiver", Receiver, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "arguments", Arguments, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -2646,8 +2610,6 @@ internal sealed record BirQuotedCall : BirGraphValue
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (Property.IsPresent) result["property"] = Property.IsNull ? null : JsonValue.Create(Property.Value);
         if (MethodKey.IsPresent) result["methodKey"] = MethodKey.IsNull ? null : JsonValue.Create(MethodKey.Value);
-        if (MemberSignature.IsPresent) result["memberSignature"] = MemberSignature.IsNull ? null : new JsonArray(MemberSignature.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
-        if (MemberReturnType.IsPresent) result["memberReturnType"] = MemberReturnType.IsNull ? null : TypeNode.Write(MemberReturnType.Value);
         if (MethodTypeArgs.IsPresent) result["methodTypeArgs"] = MethodTypeArgs.IsNull ? null : new JsonArray(MethodTypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (Receiver.IsPresent) result["receiver"] = Receiver.IsNull ? null : ((BirGraphValue)Receiver.Value).ToDom(projected);
         if (Arguments.IsPresent) result["arguments"] = Arguments.IsNull ? null : new JsonArray(Arguments.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());

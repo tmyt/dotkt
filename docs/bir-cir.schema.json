@@ -300,13 +300,11 @@
         "name": { "type": "string" },
         "property": { "const": true },
         "methodKey": { "type": "string" },
-        "memberSignature": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-frame-role": "FrozenSourceFact" },
-        "memberReturnType": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
         "methodTypeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-frame-role": "Lexical" },
         "receiver": { "$ref": "#/$defs/birQuotedOperation" },
         "arguments": { "type": "array", "items": { "$ref": "#/$defs/birQuotedOperation" } }
       },
-      "required": ["owner", "name", "memberSignature", "memberReturnType", "methodTypeArgs", "arguments"], "additionalProperties": false
+      "required": ["owner", "name", "methodKey", "methodTypeArgs", "arguments"], "additionalProperties": false
     },
     "birQuotedBinary": {
       "type": "object", "x-dotkt-model": { "name": "BirQuotedBinary", "domain": "birCoreValues" },

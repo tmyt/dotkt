@@ -196,22 +196,13 @@ static partial class ClrMemberResolution
                     if (owner == null || ResolveOwnerType(owner, refs) is not { } open)
                         throw Error(site, "the quoted call does not name a CLR reference declaration");
                     var methodArguments = call.MethodTypeArgs.OrEmpty().Select(argument => RequireType(argument, site)).ToArray();
-                    var signature = call.MemberSignature.OrEmpty().Select(Physical).ToList();
                     var property = call.Property.OrDefault();
-                    var flags = BindingFlags.Public | BindingFlags.DeclaredOnly |
-                        (instance ? BindingFlags.Instance : BindingFlags.Static);
                     var name = call.Name.Value;
                     MethodInfo selected;
                     try
                     {
-                        selected = property
-                            ? FindPropAccessor(open, name, write: false, flags)
-                            : call.MethodKey.OrDefault() is string key
-                                ? ClrDeclarationMatching.MethodForNativeKey(refs, open, methodArguments.Length, instance, key)
-                                : ClrDeclarationMatching.TryPickDeclared(refs, localTypes, open.GetMethods(flags)
-                                    .Where(method => method.Name == name && method.GetGenericArguments().Length == methodArguments.Length
-                                        && ClrDeclarationMatching.DeclaredSlotMatches(refs, Physical(call.MemberReturnType.Value), method.ReturnType))
-                                    .ToList(), signature, open);
+                        selected = ClrDeclarationMatching.MethodForNativeKey(refs, open, methodArguments.Length,
+                            instance, call.MethodKey.Value);
                     }
                     catch (InvalidOperationException ex) { throw Error(site, ex.Message); }
                     if (selected is not { IsPublic: true } || selected.DeclaringType != open

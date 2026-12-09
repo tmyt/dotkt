@@ -299,7 +299,7 @@ internal object BirMessagePack {
 
     private fun writeBirQuotedCall(value: BirQuotedCall, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(6 + (if (value.property == null) 0 else 1) + (if (value.methodKey == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
+        packer.packMapHeader(5 + (if (value.property == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("name")
@@ -308,18 +308,8 @@ internal object BirMessagePack {
             packer.packString("property")
             packer.packBoolean(child)
         }
-        value.methodKey?.let { child ->
-            packer.packString("methodKey")
-            MessagePackText.write(packer, child)
-        }
-        packer.packString("memberSignature")
-        checkDepth(depth + 1)
-        packer.packArrayHeader(value.memberSignature.size)
-        for (item0 in value.memberSignature) {
-            writeType(item0, packer, depth + 1 + 1)
-        }
-        packer.packString("memberReturnType")
-        writeType(value.memberReturnType, packer, depth + 1)
+        packer.packString("methodKey")
+        MessagePackText.write(packer, value.methodKey)
         packer.packString("methodTypeArgs")
         checkDepth(depth + 1)
         packer.packArrayHeader(value.methodTypeArgs.size)

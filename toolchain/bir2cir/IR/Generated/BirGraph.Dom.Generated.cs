@@ -408,8 +408,6 @@ internal static class BirGraphDom
                 case "name": break;
                 case "property": break;
                 case "methodKey": break;
-                case "memberSignature": break;
-                case "memberReturnType": break;
                 case "methodTypeArgs": break;
                 case "receiver": break;
                 case "arguments": break;
@@ -421,8 +419,6 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Property = Field<bool>(fields, "property", value => value!.GetValue<bool>()),
             MethodKey = Field<string>(fields, "methodKey", value => value!.GetValue<string>()),
-            MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             MethodTypeArgs = Field<TypeNode[]>(fields, "methodTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Receiver = Field<BirQuotedOperation>(fields, "receiver", value => ReadBirQuotedOperation(value!)),
             Arguments = Field<BirQuotedOperation[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirQuotedOperation(item0!)).ToArray()),
