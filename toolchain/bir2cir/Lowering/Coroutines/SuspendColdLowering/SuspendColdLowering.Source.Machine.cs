@@ -30,7 +30,7 @@ static partial class SuspendColdLowering
             else
             {
                 if (_isMember) Capture(ThisField, _selfType, true);
-                foreach (var parameter in _params) Capture(parameter.Name, parameter.Type, false);
+                foreach (var parameter in _params) Capture(parameter.Name, parameter.ValueType, false);
             }
             parameters.Add(new BirParameter { Name = CompletionParameter, Type = ContAny() });
             var invoke = new BirFunctionDeclaration {
