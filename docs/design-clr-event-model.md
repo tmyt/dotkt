@@ -149,7 +149,8 @@ two ordinary closures capturing that local, then construct the stdlib handle. St
 capture. The callbacks pass their exact H to the event's add/remove accessors. Generic source constraints and
 complete handler applications are carried into each callback's CLR generic frame. Native static/instance and
 virtual/interface/explicit-interface dispatch are resolved from the actual event metadata. A local declaration
-binds to its synthesized accessors; class delegation uses the module-wide forwarder relation from §4.4.
+binds to the add/remove MethodDefs of the selected event. For a delegated declaration, those accessors themselves
+forward the operation (§4.4); materializing a handle does not replace its selected owner with the delegate's owner.
 
 The normal closure, declaration-frame, function representation and slot-alignment machinery handles these newly
 materialized bodies. ilemit receives ordinary runtime handle construction and fully bound accessor calls, never
@@ -234,10 +235,10 @@ synthesizes `add_<E>`/`remove_<E>` declaration shells plus a `clrEventForwarders
 frontend-resolved delegated receiver expression and overridden event slot. bir2cir resolves that slot's
 concrete delegate type, writes forwarding `clrEventAdd`/`clrEventRemove` bodies against `$$delegate_0`
 (`c`), and emits the event metadata. No backing event field and no `raise_` are synthesized (the event
-is raised by `c`). At the use site, `a.E.subscribe(h)` goes through the widened `clrEventGet` (§4.1);
-CLR interface dispatch calls `add_<E>` on `A`, and closing the token calls `remove_<E>` on `A`. Both
-forward the **same concrete delegate instance** to `c`. The declaration/use relation is collected
-module-wide, so the delegating class and subscription may live in different Kotlin source files.
+is raised by `c`). At the use site, `a.E.subscribe(h)` calls the selected event's add accessor, and closing
+the token calls its remove accessor (§4.1). A read through the concrete class binds to its accessor MethodDefs;
+an interface-typed read uses the selected interface slot. Both reach the forwarding body on `A`, which passes
+the **same concrete delegate instance** to `c`. The declaration and use may live in different Kotlin source files.
 
 > #174 touched the same general class-delegation synthesis area, but its return-covariance correction
 > was completed separately and is not part of the event-forwarding implementation.

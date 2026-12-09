@@ -207,11 +207,15 @@ class ClrEventTests {
         assertEquals("local", localSeen)
         assertEquals("external", externalSeen)
         localSubscription.close()
+        source.Fire("closed")
+        external.Fire("-still-open")
+        assertEquals("local", localSeen)
+        assertEquals("external-still-open", externalSeen)
         externalSubscription.close()
         source.Fire("closed")
         external.Fire("closed")
         assertEquals("local", localSeen)
-        assertEquals("external", externalSeen)
+        assertEquals("external-still-open", externalSeen)
     }
 
 }
