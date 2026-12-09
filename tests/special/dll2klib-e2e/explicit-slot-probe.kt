@@ -200,8 +200,11 @@ fun main() {
     event.Updated.invoke(3)
     val unlistedEvent = KotlinUnlistedEvent()
     (unlistedEvent as IReimplementedEventSlot).Updated.subscribe { observed += it * 1000 }
+    val beforeUnlistedRaise = observed
     unlistedEvent.Updated.invoke(4)
+    check(observed == beforeUnlistedRaise)
     unlistedEvent.RaiseBase(5)
+    check(observed == beforeUnlistedRaise + 5000)
     check((carrier as ILeftExplicitSlot).Pick() == 1)
     check((carrier as IRightExplicitSlot).Pick() == 2)
     check((constructed as IConstructedExplicitSlot<Int>).Read() == 21)

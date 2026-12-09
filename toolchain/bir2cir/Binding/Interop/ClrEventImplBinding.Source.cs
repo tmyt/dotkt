@@ -175,7 +175,10 @@ static partial class ClrEventImplBinding
     static void BindEventInterfaceSlots(BirFunctionDeclaration add, BirFunctionDeclaration remove,
         SelectedEvent[] selected, ReferenceMetadataIndex refs)
     {
-        var interfaces = selected.Where(slot => slot.Add.DeclaringType.IsInterface)
+        // A class's hidden completion can carry an interface accessor as its
+        // selected target. Overriding that class surface does not re-list the
+        // interface; only an actual interface override edge may claim its slot.
+        var interfaces = selected.Where(slot => !slot.IsClassOverride && slot.Add.DeclaringType.IsInterface)
             .DistinctBy(slot => (slot.Declaring, slot.Add, slot.Remove)).ToArray();
         if (interfaces.Length == 0) return;
         add.ClrInterfaceImpls = interfaces.Select(slot => EventSlotDescriptor(refs, slot.Add, slot.Declaring.Args ?? [])).ToArray();

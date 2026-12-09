@@ -284,7 +284,9 @@ dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 	--klib-class-properties "$PROBE_KLIB" Probe.ExternalExplicitEventCarrier Changed
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
-	--klib-class-properties "$PROBE_KLIB" Probe.PublicAndExplicitEventCarrier Changed,Changed
+	--klib-class-properties "$PROBE_KLIB" Probe.PublicAndExplicitEventCarrier Changed
+dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
+	--klib-class-properties "$PROBE_KLIB" Probe.InheritedPublicAndExplicitEventCarrier Changed
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 	--klib-class-function-nullability "$PROBE_KLIB" Probe.ExplicitShapeCarrier Normalize true true
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
