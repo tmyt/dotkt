@@ -1,4 +1,5 @@
 using expressionquote;
+using expressionquote.inlinefixture;
 using System.Linq.Expressions;
 
 Expression<Func<User, bool>> predicate = ProduceKt.predicate();
@@ -23,6 +24,14 @@ Require(ProduceKt.ordinaryFunctionAlsoNamedExpr() == 42 && ProduceKt.absolute().
 Require(ProduceKt.crossAssemblyInline() == 42
     && ProduceKt.nullString().Body is ConstantExpression { Type: var stringType, Value: null }
     && stringType == typeof(string), "cross-assembly quoted inline body and typed null");
+var constructed = ProduceKt.quotedNativeAccessor();
+var imported = ProduceKt.quotedKotlinAccessor();
+Require(constructed.Body is MemberExpression { Member.DeclaringType: var nativeOwner }
+    && nativeOwner == typeof(IQuotedProperty<string>) && constructed.Compile()(new()) is null,
+    "quoted access retains the selected native interface construction");
+Require(imported.Body is MemberExpression { Member.DeclaringType: var kotlinOwner }
+    && kotlinOwner == typeof(KotlinBase) && imported.Compile()(new()) == 41 && ProduceKt.mixedPropertySlots(),
+    "quoted and ordinary accesses retain imported Kotlin accessors across the native subclass view");
 var payload = new LocalPayload();
 Require(ReferenceEquals(ProduceKt.localConstructedOwner().Compile()(new Owner<LocalPayload>(payload)), payload)
     && ProduceKt.constrainedCall().Compile()(new NeedsDefault<LocalPayload>()) == 42,

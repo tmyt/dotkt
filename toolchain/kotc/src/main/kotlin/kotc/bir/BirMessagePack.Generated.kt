@@ -299,7 +299,7 @@ internal object BirMessagePack {
 
     private fun writeBirQuotedCall(value: BirQuotedCall, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(5 + (if (value.property == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.property == null) 0 else 1) + (if (value.methodKey == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("name")
@@ -308,8 +308,18 @@ internal object BirMessagePack {
             packer.packString("property")
             packer.packBoolean(child)
         }
-        packer.packString("methodKey")
-        MessagePackText.write(packer, value.methodKey)
+        value.methodKey?.let { child ->
+            packer.packString("methodKey")
+            MessagePackText.write(packer, child)
+        }
+        value.declarationId?.let { child ->
+            packer.packString("declarationId")
+            MessagePackText.write(packer, child)
+        }
+        value.externalMember?.let { child ->
+            packer.packString("externalMember")
+            writeBirExternalMemberBinding(child, packer, depth + 1)
+        }
         packer.packString("methodTypeArgs")
         checkDepth(depth + 1)
         packer.packArrayHeader(value.methodTypeArgs.size)

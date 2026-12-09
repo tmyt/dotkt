@@ -138,8 +138,15 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 if (memberFqn?.substringBeforeLast('.') in quoteNumericTypes)
                     fail(node, "unsupported numeric operation in expr: ${target.name.asString()}")
                 val path = sourcePathOf(node)
-                val selected = SelectedCallDeclarations.forCall(node, path)
-                    ?: target.takeIf { it.isFakeOverride }?.resolveFakeOverride() ?: target
+				val selectedView = SelectedCallDeclarations.forCall(node, path) ?: target
+				val original = selectedView.takeIf { it.isFakeOverride }?.resolveFakeOverride()
+				val projection = selectedExternalMember(selectedView, original)
+				val viewKey = nativeDeclarationKey(selectedView, "methodKey")
+				val viewId = carriedDeclarationId(selectedView)
+				val selected = projection?.first ?: original?.takeIf {
+					(viewKey == null || viewKey == nativeDeclarationKey(it, "methodKey")) &&
+					(viewId == null || viewId == carriedDeclarationId(it))
+				} ?: selectedView
                 val owner = selected.parent as? IrClass
                 if (owner == null || !isExternalNetType(owner) || selected.isSuspend || visOf(selected) != "public"
                     || extensionReceiver(node) != null || node.superQualifierSymbol != null
@@ -160,10 +167,13 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 if (node.typeArguments.filterNotNull().any(::hasQuoteStar))
                     fail(node, "star projections are not supported in expr")
                 val applied = callSiteSubstitutor(node, target)
-                val methodKey = nativeDeclarationKey(selected, "methodKey")
-                    ?: fail(node, "expr has no selected CLR method declaration for $name")
+				val methodKey = nativeDeclarationKey(selected, "methodKey")
+				val declarationId = if (methodKey == null) carriedDeclarationId(selected) else null
+				if (methodKey == null && declarationId == null)
+					fail(node, "expr has no selected method declaration for $name")
                 BirQuotedOperation(type, span, call = BirQuotedCall(
-                    owner = declaring, name = name, methodKey = methodKey,
+					owner = declaring, name = name, methodKey = methodKey, declarationId = declarationId,
+					externalMember = projection?.second,
                     methodTypeArgs = methodTypes,
                     arguments = args.mapIndexed { index, arg ->
                         val formal = regularParams(target)[index].type

@@ -192,21 +192,30 @@ static partial class ClrMemberResolution
                 {
                     var call = operation.Call.Value;
                     var instance = call.Receiver.HasValue;
-                    var owner = RequireType(call.Owner.OrDefault(), site) as TypeNode.Fqn;
-                    if (owner == null || ResolveOwnerType(owner, refs) is not { } open)
+                    var sourceOwner = call.Owner.OrDefault();
+                    var application = call.ExternalMember.HasValue
+                        ? NetInteropBinding.SelectedProjectedInstanceOwner(sourceOwner, call.ExternalMember.Value)
+                        : sourceOwner;
+                    var owner = RequireType(application, site) as TypeNode.Fqn;
+                    if (owner == null || (refs.SelectedCallOwner(call.DeclarationId.OrDefault(), owner)
+                            ?? ResolveOwnerType(owner, refs)) is not { } open)
                         throw Error(site, "the quoted call does not name a CLR reference declaration");
                     var methodArguments = call.MethodTypeArgs.OrEmpty().Select(argument => RequireType(argument, site)).ToArray();
                     var property = call.Property.OrDefault();
                     var name = call.Name.Value;
+                    if (call.MethodKey.HasValue == call.DeclarationId.HasValue)
+                        throw Error(site, "a quoted call must carry exactly one selected method declaration");
                     MethodInfo selected;
                     try
                     {
-                        selected = ClrDeclarationMatching.MethodForNativeKey(refs, open, methodArguments.Length,
-                            instance, call.MethodKey.Value);
+                        selected = call.MethodKey.HasValue
+                            ? ClrDeclarationMatching.MethodForNativeKey(refs, open, methodArguments.Length, instance, call.MethodKey.Value)
+                            : refs.SelectedReferenceMethod(call.DeclarationId.Value);
                     }
                     catch (InvalidOperationException ex) { throw Error(site, ex.Message); }
                     if (selected is not { IsPublic: true } || selected.DeclaringType != open
-                        || selected.IsStatic == instance || (property && selected.GetParameters().Length != 0)
+                        || selected.IsStatic == instance || selected.GetGenericArguments().Length != methodArguments.Length
+                        || (property && selected.GetParameters().Length != 0)
                         || (selected.CallingConvention & CallingConventions.VarArgs) != 0)
                         throw Error(site, $"'{name}' does not resolve to a uniquely selected public CLR declaration");
                     var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes, selected, open, owner.Args ?? []);

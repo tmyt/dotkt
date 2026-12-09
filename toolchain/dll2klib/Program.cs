@@ -3310,13 +3310,13 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (canWrite)
                     projected.SetterFlags = CallableVisibility(decoder.Attributes, accessors.Setter,
                         Flags.Accessor(reader.GetMethodDefinition(accessors.Setter).Attributes));
-                if (!decoder.Attributes.OwnsKotlinAbi(resolved.Handle))
-                {
-                    if (!accessors.Getter.IsNil)
-                        AttachAccessorKey(projected, names, projectionOwner, reader, accessors.Getter, setter: false, nativeOwner);
-                    if (canWrite)
-                        AttachAccessorKey(projected, names, projectionOwner, reader, accessors.Setter, setter: true, nativeOwner);
-                }
+                // This is a new CLR view on the derived class, not a new Kotlin
+                // declaration. Its accessor is the MethodDef already selected above,
+                // whether the base assembly was built by DotKt or another compiler.
+                if (!accessors.Getter.IsNil)
+                    AttachAccessorKey(projected, names, projectionOwner, reader, accessors.Getter, setter: false, nativeOwner);
+                if (canWrite)
+                    AttachAccessorKey(projected, names, projectionOwner, reader, accessors.Setter, setter: true, nativeOwner);
                 return projected;
             }
             // Fields occupy the same source member namespace as properties, but do not fulfill interface slots.
