@@ -41,14 +41,14 @@ static partial class KotlinOverrideSlotBridge
             parameters, result, name, isValue, refs, callOwner ?? selected.Owner, virtualCall,
             callMember ?? selected.Method.ExplicitClrName.OrDefault(),
             unitValueReturn, physicalImplementation, selected.DeclarationSignature, selected.DeclarationId, nativeCursor,
-            selected.NativeReference);
+            selected.NativeReference, selected.NativeMethodKey);
 
     static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner, SelectedMethodHeader implementation,
         TypeNode[] parameters, TypeNode result, string name, ValueTypeOracle isValue, ReferenceMetadataIndex refs,
         TypeNode.Fqn callOwner = null, bool virtualCall = true, string callMember = null,
         bool unitValueReturn = false, bool physicalImplementation = false,
         TypeNode[] declarationSignature = null, string declarationId = null, Action nativeCursor = null,
-        MemberRefNode nativeReference = null)
+        MemberRefNode nativeReference = null, string nativeMethodKey = null)
     {
         var declared = implementation.Params.OrEmpty();
         var bridgeParameters = new BirParameter[parameters.Length];
@@ -97,6 +97,9 @@ static partial class KotlinOverrideSlotBridge
             call.MemberRef = BirMemberReference.FromPhysical(nativeReference);
             call.DotktDeclarationIdentityBound = true;
         }
+        // The owner application can still change in carrier lowering.
+        // Carry the selected declaration to the final physical binder.
+        if (nativeMethodKey != null) call.NativeMethodKey = nativeMethodKey;
         if ((declarationId ?? implementation.DeclarationId.OrDefault()) is { } identity) call.DeclarationId = identity;
         var suspend = implementation.Mods.OrDefault()?.Suspend.OrDefault() == true;
         // The bridge already knows the local declaration, even if suspend

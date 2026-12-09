@@ -64,12 +64,14 @@ for codec in json msgpack; do
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
                 | [.inheritedDefaultAccessors[].implementation, .inheritedDefaultMethods[].implementation]
-                | length == 2 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)' \
+                | length == 3 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)
+                    and any(.[]; .member == "get_Collision" and (.nativeMethodKey | type) == "string")' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
-                | [.methods[].clrInterfaceImpls[]? | select(.member == "get_Value")]
-                | length == 1 and all(.[]; .memberRef.assembly == "ScopePublic"
-                    and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
+                | [.methods[].clrInterfaceImpls[]? | select(.member == "get_Value" or .member == "get_Collision")]
+                | ([.[].member] | sort) == ["get_Collision", "get_Value"]
+                    and all(.[]; .memberRef.assembly == "ScopePublic"
+                        and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.NativeTag$projected")
                 | [.interfaces[] | select(.assembly == "ScopeLibrary" and .name == "ScopeCase.KotlinPeer`1") | .args]

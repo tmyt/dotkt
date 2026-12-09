@@ -37,9 +37,10 @@ interface TextReader {
 }
 class InheritedText : Node(), TextReader
 
-class DefaultWithCollision : ISelectedDefault {
+open class DefaultWithCollision : ISelectedDefault {
     @kotlin.clr.ClrName("ReadDefault") fun ordinaryMethod(): Int = -1
     fun get_Value(): Int = -2
+    open val Collision: Int get() = -3
 }
 
 class GenericInherited : Slot<String>()
@@ -127,7 +128,7 @@ fun main() {
     check(inheritedText.ReadText("chosen") == "public:chosen")
     check(inheritedText.ReadValue("constructed") == "constructed")
     val default = DefaultWithCollision()
-    check(Factory.VerifyDefault(default) && default.ordinaryMethod() == -1 && default.get_Value() == -2)
+    check(Factory.VerifyDefault(default) && default.ordinaryMethod() == -1 && default.get_Value() == -2 && default.Collision == -3)
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))

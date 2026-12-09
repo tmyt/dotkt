@@ -10,6 +10,7 @@ public interface ISelectedDefault
 {
     int ReadDefault() => 51;
     int Value => 52;
+    int get_Collision() => 53;
 }
 public class Slot<T>
 {
@@ -41,7 +42,8 @@ public static class Factory
     public static kotlin.ranges.IntRange MakeRangeNamesake() => new();
     public static NativeParcel<string> MakeParcel() => new Parcel();
     public static int Invoke(Callback callback) => callback(41);
-    public static bool VerifyDefault(ISelectedDefault value) => value.ReadDefault() == 51 && value.Value == 52;
+    public static bool VerifyDefault(ISelectedDefault value) =>
+        value.ReadDefault() == 51 && value.Value == 52 && value.get_Collision() == 53;
     public static bool Verify(NodeSource source, Transform transform, IConstrained constrained)
     {
         var node = source.Current;

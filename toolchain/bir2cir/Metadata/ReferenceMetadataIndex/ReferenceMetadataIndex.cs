@@ -3814,7 +3814,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
             || members.SingleOrDefault(binding => binding.DeclaringReference == declaring
                 && binding.MetadataToken == selected.MetadataToken) is not { } match) return false;
-        declaration = DescribeSelectedMethod(match, owner.Name);
+        declaration = DescribeSelectedMethod(match, owner.Name) with { PhysicalDeclaration = selected };
         return true;
     }
 
