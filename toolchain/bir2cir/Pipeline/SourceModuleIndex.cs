@@ -9,6 +9,7 @@ sealed class SourceModuleIndex
     internal readonly record struct Declaration(string Owner, string Name, int ParameterCount, bool Static);
 
     internal IReadOnlySet<string> DeclarationIds { get; }
+    internal IReadOnlySet<string> Classifiers { get; }
     internal IReadOnlyDictionary<string, string> CollisionAliases { get; }
     internal IReadOnlySet<string> ValueTypes { get; }
     readonly Dictionary<string, Declaration?> declarations;
@@ -20,6 +21,7 @@ sealed class SourceModuleIndex
         bool captureDeclarations = false)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var classifiers = new HashSet<string>(StringComparer.Ordinal);
         var aliases = new Dictionary<string, string>(referencedAliases, StringComparer.Ordinal);
         var values = new HashSet<string>(StringComparer.Ordinal);
         if (captureDeclarations) declarations = new(StringComparer.Ordinal);
@@ -49,6 +51,7 @@ sealed class SourceModuleIndex
                 };
                 Methods(name.OrDefault(), methods.OrEmpty());
                 if (!name.HasValue) continue;
+                if (!declaration.Generated.OrDefault()) classifiers.Add(name.Value);
                 if (kind.OrDefault() is "enum" or "struct") values.Add(name.Value);
                 foreach (var attribute in attributes.OrEmpty())
                 {
@@ -61,6 +64,7 @@ sealed class SourceModuleIndex
             }
         }
         DeclarationIds = ids;
+        Classifiers = classifiers;
         CollisionAliases = aliases;
         ValueTypes = values;
     }

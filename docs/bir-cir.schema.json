@@ -1541,7 +1541,7 @@
         "classifier": { "$ref": "#/$defs/sourceClassifier", "description": "Kotlin classifier identity, including a top-level declaration whose binding name differs from its Kotlin name. It does not occur in a physical member signature." },
         "assembly": { "type": "string", "minLength": 1, "description": "Explicit reference scope for the exact metadata name, including arity. BIR carries the selected native declaration scope; CIR carries the physical link scope. Neither is a preference among global matches." },
         "kotlinAssembly": { "type": "string", "minLength": 1, "description": "BIR only: assembly that supplied an imported Kotlin declaration under this exact metadata name. This is an origin, not a physical representation decision, and must be consumed before CIR." },
-        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Opaque executable carrier only: this nominal declaration belongs to the assembly that owns the carrier. The reader replaces this marker with its actual Kotlin assembly scope before splicing." }
+        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Carrier metadata only: this classifier belongs to the assembly that owns the carrier. The reference reader binds the producer's scope before exposing the type to lowering or to the frontend." }
       },
       "required": ["t", "name"],
       "not": { "required": ["producerRelative"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }] },

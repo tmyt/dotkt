@@ -38,7 +38,7 @@ internal static class RepresentationTypeMetadataInspector
             var length = blob.ReadInt32();
             Require(length >= 0 && length <= blob.RemainingBytes - 2, "association payload length changed");
             var source = TypeMetadataCodec.Decode(codec!, blob.ReadBytes(length), declaration.GetGenericParameters().Count).Representation;
-            Require(source is TypeNode.Fqn { Name: Source, Args: null, Classifier: null },
+            Require(source is TypeNode.Fqn { Name: Source, Args: null, Classifier: null, ProducerRelative: true },
                 "association does not preserve the exact Kotlin classifier");
             Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected association arguments");
             var methods = declaration.GetMethods().Select(metadata.GetMethodDefinition).ToArray();
@@ -151,6 +151,9 @@ internal static class RepresentationTypeMetadataInspector
         Require(authored.Supertype.Count(IsSource) == 1 && !authored.Supertype.Any(type => type.HasClassName
             && QualifiedName(fragment, type.ClassName).Contains("dotkt$", StringComparison.Ordinal)),
             "authored Kotlin class retained a physical synthetic supertype");
+        var sourceEdge = authored.Supertype.Single(IsSource).ClassName;
+        Require(fragment.ClassifierAuthority.Chunk(2).Any(pair => pair is [var id, var producer] && id == sourceEdge
+            && fragment.Strings.String[producer] == "DotKt.Stdlib"), "source supertype lost its stdlib authority");
         foreach (var name in new[] { "representationAt", "echoRepresentation", "nullableRepresentation" })
             Require(IsSource(Function(name).ValueParameter[0].Type), "ordinary source parameter was not restored: " + name);
         Require(IsSource(Function("echoRepresentation").ReturnType)

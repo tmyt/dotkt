@@ -23,6 +23,12 @@ static partial class SuspendColdLowering
         static TypeNode NullableContAny() => BirGraphValue.CopyType(NullableContAnyTn);
         static TypeNode ContUnit() => BirGraphValue.CopyType(ContUnitTn);
         TypeNode ContStar() => BirGraphValue.CopyType(_module.ContinuationStar);
+        TypeNode.Fqn ResumeResult() => _refs.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [AnyTn] };
+        BirCallInstance ResumeContinuation(IBirExpression receiver, IBirExpression result) => new() {
+            OwnerType = _refs.CompilerRuntimeDeclaration(ContinuationFqn) with { Args = [AnyTn] },
+            Virtual = true, Recv = OptionalField<IBirExpression>.Of(receiver),
+            Method = "resumeWith", Sig = new TypeNode[] { ResumeResult() }, Ret = VoidTn, Args = new[] { result },
+        };
         static BirCallStatic Suspended() => LocalRuntimeStaticCalls.KotlinCall(IntrinsicsKtFqn, "get_COROUTINE_SUSPENDED",
             new TypeNode.Fn(false, AnyTn, []), new TypeNode.Fqn("System.Object"), [])
                 with { PropertyName = "COROUTINE_SUSPENDED", PropertyAccessor = "get" };
