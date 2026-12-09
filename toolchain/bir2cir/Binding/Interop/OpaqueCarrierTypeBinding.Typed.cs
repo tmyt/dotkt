@@ -16,6 +16,7 @@ static partial class OpaqueCarrierTypeBinding
                 IBirTypeDeclaration { Name.HasValue: true } declaration => declaration.Name.Value,
                 BirNewClosure { SynthClass.HasValue: true } closure => closure.SynthClass.Value.Name.OrDefault(),
                 BirNewSam { SynthClass.HasValue: true } sam => sam.SynthClass.Value.Name.OrDefault(),
+                BirRefTypeDeclaration cell => cell.Name.OrDefault(),
                 _ => null,
             };
             if (name != null) carried.Add(name);

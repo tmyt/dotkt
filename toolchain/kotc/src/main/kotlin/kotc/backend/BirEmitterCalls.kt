@@ -106,9 +106,7 @@ private val defaultArgPlaceholder = kotc.bir.BirDefaultArgument
 
 /** A field-routed property's selected declaration, closed through the receiver's Kotlin supertype graph. */
 internal fun BirEmitter.fieldDeclarationOwner(callee: IrSimpleFunction, receiverType: IrType): TypeNode {
-	val declaration = if (callee.isFakeOverride)
-		callee.resolveFakeOverride() ?: error("field accessor '${callee.name}' has no declaration")
-	else callee
+	val declaration = selectedFieldAccessor(callee)
 	val owner = declaration.parent as? IrClass
 		?: error("field accessor '${declaration.name}' has no class owner")
 	val ownerType = if (receiverType.classifierOrNull?.owner === owner) receiverType else
@@ -116,6 +114,10 @@ internal fun BirEmitter.fieldDeclarationOwner(callee: IrSimpleFunction, receiver
 			?: error("field accessor '${declaration.name}' has no corresponding receiver supertype")
 	return birType(ownerType)
 }
+
+private fun selectedFieldAccessor(callee: IrSimpleFunction): IrSimpleFunction =
+	if (callee.isFakeOverride) callee.resolveFakeOverride() ?: error("field accessor '${callee.name}' has no declaration")
+	else callee
 
 /** Regular args, POSITIONALLY complete, filling omitted default arguments (IL has no default-parameter mechanism).
  *  ONE pass for every KOTLIN call shape whose callee IR carries its defaults — a function call, a `new`, an array ctor,
@@ -590,10 +592,11 @@ internal fun enclosingThisChain(callee: org.jetbrains.kotlin.ir.declarations.IrF
 internal fun BirEmitter.enclosingThisSubst(
 	chain: List<Pair<IrValueParameter, IrClass>>, recv: BirExpression?, calleeIsCtor: Boolean,
 ): List<Pair<IrValueDeclaration, BirExpression>> {
-	val inner = chain.firstOrNull()?.second ?: return emptyList()
+	val (outer, inner) = chain.firstOrNull() ?: return emptyList()
 	val value = recv ?: return emptyList()
 	val immediate = if (calleeIsCtor) value
-		else kotc.bir.BirFieldGet(ownerType = birType(inner.defaultType), recv = value, name = "__outer", outer = true, memberVisibility = "private")
+		else BirFieldGet(ownerType = birType(inner.defaultType), recv = value, name = "__outer", outer = true,
+			memberVisibility = "private", sourceFieldId = captureStorageId(inner, outer))
 	return innerEnclosingBindings(inner, immediate)
 }
 
@@ -1291,9 +1294,10 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			if (!fieldRoutedProperty(staticProperty)) {
 				val fieldOwner = selectedOwner
 				val fieldName = staticProperty.name.asString()
+				val id = sourceFieldId(staticProperty.backingField)
 				return if (isSetter)
-					BirStaticFieldSet(fieldOwner, fieldName, expr(accessorArgs.first()))
-				else BirStaticFieldGet(fieldOwner, fieldName)
+					BirStaticFieldSet(fieldOwner, fieldName, expr(accessorArgs.first()), sourceFieldId = id)
+				else BirStaticFieldGet(fieldOwner, fieldName, sourceFieldId = id)
 			}
 			return BirCallStatic(ownerType = selectedOwner, method = staticProperty.name.asString(), prop = propKind,
 				sig = signature, argTypes = signature, ret = ret, args = args)
@@ -1626,19 +1630,20 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			if (isClrField(prop)) {
 				val fieldName = prop.name.asString()
 				val fieldOwner = if (isStatic) memberType!! else fieldDeclarationOwner(callee, recv!!.type)
+				val id = sourceFieldId(prop.backingField)
 				return if (isStatic) {
 					if (callee === prop.setter)
-						BirStaticFieldSet(fieldOwner, fieldName, expr(regularArgs(call).first()), companionCall = companionCall)
+						BirStaticFieldSet(fieldOwner, fieldName, expr(regularArgs(call).first()), companionCall = companionCall, sourceFieldId = id)
 					else
 						BirStaticFieldGet(fieldOwner, fieldName,
-							ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null, companionCall = companionCall)
+							ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null, companionCall = companionCall, sourceFieldId = id)
 				} else {
 					val receiver = expr(recv!!)
 					if (callee === prop.setter)
-						BirFieldSetExpression(fieldOwner, receiver, fieldName, expr(regularArgs(call).first()), companionCall = companionCall)
+						BirFieldSetExpression(fieldOwner, receiver, fieldName, expr(regularArgs(call).first()), companionCall = companionCall, sourceFieldId = id)
 					else
 						BirFieldGet(fieldOwner, receiver, fieldName,
-							ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null, companionCall = companionCall)
+							ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null, companionCall = companionCall, sourceFieldId = id)
 				}
 			}
 			// A2 step 3: the property's OWN Kotlin name IS the .NET slot identity (dll2klib projects the member under
@@ -1848,6 +1853,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val crossModule = p.parent !is IrFile
 			val owner = fileClassOf(p)
 			val accessorOwner = if (crossModule) BirField.Null else BirField.Value(TypeNode.Fqn(owner))
+			val storage = sourceFieldId(p.backingField)
 			// A COMPUTED top-level property (`val foo: T get() = ...`, no backing field) OR one that has a backing
 			// field (initializer) but ALSO a CUSTOM accessor (`val foo = 41; get() = field + 1`, #89) -> a static
 			// call by the property's OWN bare Kotlin identity + a `"prop":"get"/"set"` marker (#78/#81), NOT the
@@ -1860,15 +1866,15 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					BirCallStatic(owner = accessorOwner, method = p.name.asString(), prop = "set", sig = overloadSignature(callee),
 						args = regularArgs(call).map { expr(it) }, companionReceiver = companionReceiver)
 				else
-					BirStaticFieldSet(TypeNode.Fqn(owner), p.name.asString(), expr(regularArgs(call).first()), companionReceiver = companionReceiver)
+					BirStaticFieldSet(TypeNode.Fqn(owner), p.name.asString(), expr(regularArgs(call).first()), companionReceiver = companionReceiver, sourceFieldId = storage)
 			} else {
 				if (!readsAsStaticField(p))
 					BirCallStatic(owner = accessorOwner, method = p.name.asString(), prop = "get", sig = overloadSignature(callee),
 						args = regularArgs(call).map { expr(it) }, companionReceiver = companionReceiver)
 				else if (isLateinitProperty(p))
-					BirLateinitGet(ownerType = TypeNode.Fqn(owner), static = true, name = p.name.asString(), companionReceiver = companionReceiver)
+					BirLateinitGet(ownerType = TypeNode.Fqn(owner), static = true, name = p.name.asString(), companionReceiver = companionReceiver, sourceFieldId = storage)
 				else
-					BirStaticFieldGet(TypeNode.Fqn(owner), p.name.asString(), companionReceiver = companionReceiver)
+					BirStaticFieldGet(TypeNode.Fqn(owner), p.name.asString(), companionReceiver = companionReceiver, sourceFieldId = storage)
 			}
 		}
 	}
@@ -1926,10 +1932,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// A fake override selects inherited storage, not a field declared by the receiver class. Preserve the
 		// selected Kotlin declaration and its substituted supertype frame; synthetic capture names are unrelated.
 		val fieldOwner = fieldDeclarationOwner(callee, recvExpr?.type ?: declaringClass.defaultType)
+		val storageId = sourceFieldId(selectedFieldAccessor(callee).correspondingPropertySymbol?.owner?.backingField)
 		return if (callee === property.setter)
-			kotc.bir.BirFieldSetExpression(ownerType = fieldOwner, recv = recv, name = property.name.asString(), value = expr(regularArgs(call).first()))
+			BirFieldSetExpression(ownerType = fieldOwner, recv = recv, name = property.name.asString(),
+				value = expr(regularArgs(call).first()), sourceFieldId = storageId)
 		else BirFieldGet(ownerType = fieldOwner, recv = recv, name = property.name.asString(),
-			ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null)
+			ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null, sourceFieldId = storageId)
 	}
 
 	// Kotlin universal methods (hashCode/toString/equals) on a builtin receiver. The System.Object slot is correct
@@ -2474,7 +2482,7 @@ internal fun BirEmitter.byrefBackingField(inner: IrExpression): BirExpression? {
 	val recv = dispatchReceiver(call)?.let { expr(it) } ?: BirThis()
 	val owner = ownerSpec(cls, dispatchReceiver(call)?.type)
 	val rendered = kotc.bir.BirFieldGet(ownerType = owner, recv = recv, name = prop.name.asString())
-	return memberFieldVisibilityStamped(backing, rendered)
+	return memberFieldStamped(backing, rendered)
 }
 
 /** (argsJson, argTypesJson) for an external .NET / restored-DotKt call — the ONE builder every such call site uses,

@@ -1349,6 +1349,7 @@ internal static class BirGraphDom
                 case "ownerType": break;
                 case "recv": break;
                 case "name": break;
+                case "sourceFieldId": break;
                 case "outer": break;
                 case "dataClassCopyDefault": break;
                 case "generatedEqualsFieldRead": break;
@@ -1362,6 +1363,7 @@ internal static class BirGraphDom
                 case "_nativeLocation": break;
                 case "_nativeFieldAddress": break;
                 case "type": break;
+                case "localFieldDefinitionSlot": break;
                 case "memberRef": break;
                 case "volatile": break;
                 case "member": break;
@@ -1381,6 +1383,7 @@ internal static class BirGraphDom
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
             DataClassCopyDefault = Field<bool>(fields, "dataClassCopyDefault", value => value!.GetValue<bool>()),
             GeneratedEqualsFieldRead = Field<bool>(fields, "generatedEqualsFieldRead", value => value!.GetValue<bool>()),
@@ -1394,6 +1397,7 @@ internal static class BirGraphDom
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             _nativeFieldAddress = Field<bool>(fields, "_nativeFieldAddress", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
@@ -1421,14 +1425,17 @@ internal static class BirGraphDom
                 case "name": break;
                 case "companionReceiver": break;
                 case "sty": break;
+                case "sourceFieldId": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
                 case "retSuspendFnTypePre": break;
                 case "_nativeLocation": break;
                 case "_nativeFieldAddress": break;
+                case "pendingStdlibSingleton": break;
                 case "fieldRef": break;
                 case "volatile": break;
+                case "localFieldDefinitionSlot": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirStaticFieldGet at {source.GetPath()}");
             }
         return new BirStaticFieldGet
@@ -1439,14 +1446,17 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             _nativeFieldAddress = Field<bool>(fields, "_nativeFieldAddress", value => value!.GetValue<bool>()),
+            PendingStdlibSingleton = Field<string>(fields, "pendingStdlibSingleton", value => value!.GetValue<string>()),
             FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
         };
     }
 
@@ -1463,9 +1473,11 @@ internal static class BirGraphDom
                 case "name": break;
                 case "value": break;
                 case "outer": break;
+                case "sourceFieldId": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "localFieldDefinitionSlot": break;
                 case "memberRef": break;
                 case "volatile": break;
                 case "member": break;
@@ -1489,9 +1501,11 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
@@ -1520,11 +1534,13 @@ internal static class BirGraphDom
                 case "name": break;
                 case "value": break;
                 case "companionReceiver": break;
+                case "sourceFieldId": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
                 case "fieldRef": break;
                 case "volatile": break;
+                case "localFieldDefinitionSlot": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirStaticFieldSet at {source.GetPath()}");
             }
         return new BirStaticFieldSet
@@ -1534,11 +1550,13 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
         };
     }
 
@@ -1555,6 +1573,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "companionReceiver": break;
                 case "sty": break;
+                case "sourceFieldId": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
@@ -1562,6 +1581,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "value": break;
                 case "exception": break;
+                case "localFieldDefinitionSlot": break;
                 case "fieldRef": break;
                 case "volatile": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirLateinitGet at {source.GetPath()}");
@@ -1574,6 +1594,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -1581,6 +1602,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             Exception = Field<IBirExpression>(fields, "exception", value => ReadBirExpression(value!)),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
         };
@@ -1732,6 +1754,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "body": break;
                 case "lifted": break;
+                case "refTypes": break;
                 case "declarationId": break;
                 case "retSuspendFnTypePre": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInlinePayload at {source.GetPath()}");
@@ -1751,6 +1774,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
+            RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
@@ -2235,6 +2259,8 @@ internal static class BirGraphDom
                 case "type": break;
                 case "static": break;
                 case "declarationId": break;
+                case "sourceFieldId": break;
+                case "objectSingleton": break;
                 case "init": break;
                 case "vis": break;
                 case "readOnly": break;
@@ -2270,6 +2296,7 @@ internal static class BirGraphDom
                 case "nullableGeneric": break;
                 case "roundtripMemberFlags": break;
                 case "roundtripCompanionExtension": break;
+                case "localFieldDefinitionSlot": break;
                 case "nullableFlags": break;
                 case "suspendFnType": break;
                 case "pos": break;
@@ -2281,6 +2308,8 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
+            ObjectSingleton = Field<bool>(fields, "objectSingleton", value => value!.GetValue<bool>()),
             Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
             ReadOnly = Field<bool>(fields, "readOnly", value => value!.GetValue<bool>()),
@@ -2316,6 +2345,7 @@ internal static class BirGraphDom
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMemberFlags = Field<int>(fields, "roundtripMemberFlags", value => value!.GetValue<int>()),
             RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!)),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
@@ -2331,6 +2361,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "elem": break;
                 case "typeParams": break;
+                case "sourceFieldId": break;
                 case "methodTypeParameterBoundsPre": break;
                 case "kotlinSupertypesPre": break;
                 case "_nativeLocation": break;
@@ -2341,6 +2372,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
@@ -3011,6 +3043,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "type": break;
                 case "outer": break;
+                case "sourceFieldId": break;
                 case "suspendFnTypePre": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
@@ -3022,6 +3055,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -3319,6 +3353,7 @@ internal static class BirGraphDom
                 case "value": break;
                 case "sharedCellType": break;
                 case "sharedCellTypeParams": break;
+                case "sharedCellStorageId": break;
                 case "suspendFnTypePre": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInlineCapture at {source.GetPath()}");
             }
@@ -3330,6 +3365,7 @@ internal static class BirGraphDom
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             SharedCellType = Field<TypeNode>(fields, "sharedCellType", value => TypeNode.Read(value) ?? throw new FormatException()),
             SharedCellTypeParams = Field<BirTypeParameter[]>(fields, "sharedCellTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            SharedCellStorageId = Field<string>(fields, "sharedCellStorageId", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
@@ -4255,9 +4291,11 @@ internal static class BirGraphDom
                 case "name": break;
                 case "value": break;
                 case "outer": break;
+                case "sourceFieldId": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
+                case "localFieldDefinitionSlot": break;
                 case "memberRef": break;
                 case "volatile": break;
                 case "member": break;
@@ -4280,9 +4318,11 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
+            SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
@@ -4846,6 +4886,7 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "fieldInfo") throw new FormatException(); break;
+                case "localFieldDefinitionSlot": break;
                 case "owner": break;
                 case "name": break;
                 case "fieldType": break;
@@ -4855,6 +4896,7 @@ internal static class BirGraphDom
             }
         return new BirFieldInfo
         {
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             FieldType = Field<TypeNode>(fields, "fieldType", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -5119,7 +5161,7 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "clrEventAccessorImpl") throw new FormatException(); break;
                 case "kind": break;
-                case "name": break;
+                case "localFieldDefinitionSlot": break;
                 case "delegateType": break;
                 case "static": break;
                 case "invokeRef": break;
@@ -5131,7 +5173,7 @@ internal static class BirGraphDom
         return new BirEventAccessorBody
         {
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
-            Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+            LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             DelegateType = Field<TypeNode>(fields, "delegateType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!)),

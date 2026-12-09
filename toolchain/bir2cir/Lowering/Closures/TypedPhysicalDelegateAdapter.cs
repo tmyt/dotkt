@@ -203,6 +203,13 @@ sealed class TypedPhysicalDelegateAdapter
         _ = adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Name = "other" }, source, target);
         if (other.Types.Value.Length != 1 || ReferenceEquals(other.Types.Value[0], declaration))
             throw new InvalidOperationException("Typed Unit delegate adapter declarations leaked between documents");
+        LocalFieldDefinitions.BindSlots([root, other], 0);
+        var storage = declaration.Fields.Value.Single();
+        var store = (BirSetField)declaration.Ctors.Value.Single().Body.Value.Single();
+        if (!storage.LocalFieldDefinitionSlot.HasValue || store.LocalFieldDefinitionSlot != storage.LocalFieldDefinitionSlot
+            || invocation.Recv.Value is not BirFieldGet read || read.LocalFieldDefinitionSlot != storage.LocalFieldDefinitionSlot
+            || other.Types.Value[0].Fields.Value.Single().LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot)
+            throw new InvalidOperationException("Typed Unit delegate adapters did not use their own selected capture storage");
         if (adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Name = "unchanged" }, target, target) != null)
             throw new InvalidOperationException("Typed Unit delegate adapter changed a non-void function value");
         Console.WriteLine("[typed Unit delegate values] self-test OK (single evaluation, nulls, exact generic slot frames and document ownership)");

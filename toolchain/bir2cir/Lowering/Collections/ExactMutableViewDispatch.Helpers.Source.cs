@@ -120,7 +120,7 @@ static partial class ExactMutableViewDispatch
                     return new BirValueBlock { Stmts = new IBirStatement[] { new BirIf { Branches = new[] {
                         new BirBranch { Cond = E(new BirUnaryOperation { Op = "!", E = E(handled) }),
                             Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(native) } } },
-                    } } }, Result = E(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" }) };
+                    } } }, Result = E(ClrMemberResolution.RequestUnitSingleton()) };
                 }
                 var old = CallEvalLowering.FreshBindingId();
                 var isAppend = operation == "clrProjectedListAdd";

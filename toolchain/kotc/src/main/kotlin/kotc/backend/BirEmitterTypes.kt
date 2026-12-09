@@ -307,15 +307,20 @@ private val scalarVocabulary = setOf(
 
 internal fun BirEmitter.classifierHead(klass: IrClass): TypeNode.Fqn = classifierApplication(klass, null)
 
+// A singleton access selects storage on the actual object declaration. The
+// value-type vocabulary may omit its scope; the field owner must retain it.
+internal fun BirEmitter.objectStorageOwner(klass: IrClass): TypeNode.Fqn =
+	importedTypeHead(klass) ?: sourceClassifierType(klass, preserveAuthority = true)
+
 private fun BirEmitter.classifierApplication(klass: IrClass, arguments: List<TypeNode>?): TypeNode.Fqn =
 	importedTypeHead(klass)?.copy(args = arguments) ?: sourceClassifierType(klass, arguments)
 
-private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null): TypeNode.Fqn {
+private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null, preserveAuthority: Boolean = false): TypeNode.Fqn {
 	val name = typeName(klass)
 	// Member owners of compiler vocabulary are the same semantic tokens used for
 	// values. Only the canonical compiler declaration can supply these tokens.
 	val scope = selectedClassifierIdentity(klass)?.assembly?.takeUnless {
-		it == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY &&
+		!preserveAuthority && it == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY &&
 			(name in scalarVocabulary || name in CLR_COMPILE_TIME_INTRINSIC_CLASSES || klass.defaultType.isBoxedArray ||
 				klass.defaultType.isPrimitiveArray() || klass.defaultType.isUnsignedArray())
 	}

@@ -151,7 +151,8 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	is IrLocalDelegatedProperty -> stmt(node.delegate!!)
 	// A ref-cell var write `x = e` -> `x.v = e` (through the shared heap cell, via the capture field inside a closure).
 	is IrSetValue -> listOf(if (isRefCell(node.symbol.owner))
-		BirSetField(refType(node.symbol.owner), refBase(node.symbol.owner), "v", expr(node.value))
+		BirSetField(refType(node.symbol.owner), refBase(node.symbol.owner), "v", expr(node.value),
+			sourceFieldId = refStorageId(node.symbol.owner))
 	else BirSetLocal(captureLocalName[node.symbol.owner] ?: localSlotName(node.symbol.owner), expr(node.value)))
 	is IrSetField -> {
 		val ownerClass = node.symbol.owner.parent as? IrClass
@@ -164,11 +165,11 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		val staticOwner = staticBackingFieldOwner(node.symbol.owner)
 		val rendered = if (staticOwner != null) {
 			val access = BirStaticFieldSet(TypeNode.Fqn(staticOwner), node.symbol.owner.name.asString(), expr(node.value))
-			BirExpressionStatement(memberFieldVisibilityStamped(node.symbol.owner, access))
+			BirExpressionStatement(memberFieldStamped(node.symbol.owner, access))
 		} else {
 			val ownerType = clr?.let { TypeNode.Fqn(it) } ?: ownerSpec(ownerClass, node.receiver?.type)
 			val access = BirSetField(ownerType, receiver, node.symbol.owner.name.asString(), expr(node.value))
-			memberFieldVisibilityStamped(node.symbol.owner, access)
+			memberFieldStamped(node.symbol.owner, access)
 		}
 		listOf(rendered)
 	}

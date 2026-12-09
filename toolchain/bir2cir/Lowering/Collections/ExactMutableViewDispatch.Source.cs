@@ -119,7 +119,7 @@ static partial class ExactMutableViewDispatch
                     new BirBranch { Cond = E(condition), Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(direct) } } },
                     new BirBranch { Else = true, Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(fallback) } } },
                 } });
-                expression = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" };
+                expression = ClrMemberResolution.RequestUnitSingleton();
             }
             else expression = new BirConditional { Type = Copy(result), Cond = E(condition),
                 Then = E(new BirCast { Type = Copy(result), E = E(direct) }), Else = E(fallback) };

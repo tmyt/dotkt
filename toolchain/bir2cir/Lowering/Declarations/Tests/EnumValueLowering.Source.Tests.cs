@@ -9,7 +9,10 @@ static partial class EnumValueLowering
     internal static void SelfTest()
     {
         var declaration = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { new BirClassDefinition {
-            Kind = "class", Name = "MappedRich", EnumRich = true, RichEnum = new BirRichEnumDeclaration {
+            Kind = "class", Name = "MappedRich", EnumRich = true, Fields = new[] {
+                new BirFieldDeclaration { Name = "display", Type = new TypeNode.Fqn("kotlin.String") },
+                new BirFieldDeclaration { Name = "rank", Type = new TypeNode.Fqn("kotlin.Int") },
+            }, RichEnum = new BirRichEnumDeclaration {
                 Entries = Array.Empty<BirRichEnumEntry>(), Name = "display", Ordinal = "rank", Values = "all", ValueOf = "parse" } } } };
         var fields = CollectRichInstanceFields(new[] { new BirFileDeclaration(), declaration });
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
@@ -29,6 +32,8 @@ static partial class EnumValueLowering
                 var file = new BirFileDeclaration { Methods = new[] { method } };
                 Apply(file, refs, fields, new HashSet<string>(), none, none);
                 if (slot.Expr.Value is not BirFieldGet read || read.Name.Value != field || read.OwnerType.Value != owner
+                    || read.LocalFieldDefinition is not { } identity
+                    || !ReferenceEquals(identity, (property == "name" ? fields["MappedRich"].Name : fields["MappedRich"].Ordinal).LocalFieldDefinition)
                     || read.Recv.Value is not BirLocal { Name.Value: "value" } || ReferenceEquals(read.Recv.Value, receiver)
                     || read.Ret.Value != new TypeNode.Fqn(result) || !ReferenceEquals(file.Methods.Value[0], method))
                     throw new InvalidOperationException("Typed rich enum access lost its storage map, copied receiver or continuing method");
@@ -44,7 +49,7 @@ static partial class EnumValueLowering
         Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse and both codecs)");
     }
 
-    static void ExplicitValuesSelfTest(ReferenceMetadataIndex refs, IReadOnlyDictionary<string, (string Name, string Ordinal)> rich)
+    static void ExplicitValuesSelfTest(ReferenceMetadataIndex refs, IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich)
     {
         var type = new TypeNode.Fqn("Sparse");
         var metadata = new BasicEnumMetadata("System.UInt64", new[] { new BasicEnumEntry("FIRST", 0, "18446744073709551615"),

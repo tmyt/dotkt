@@ -1219,7 +1219,9 @@ sealed partial class ProjectedCallableEntries
             SourceDeclarationSignature.RewriteType(type, f => f.Name == named.Name && f.Args?.Length == args.Length
                 ? new TypeNode.Fqn(copy.Name.Value, f.Args.Concat(Enumerable.Range(args.Length, width)
                     .Select(i => (TypeNode)new TypeNode.Tv("type", i))).ToArray()) : f)));
-        foreach (var closure in children.Append(copy).OfType<BirClassDefinition>())
+        children.Add(copy);
+        LocalFieldDefinitions.BindProjectedCopies(children);
+        foreach (var closure in children.OfType<BirClassDefinition>())
         {
             classes.Add(closure.Name.Value, closure);
             var helpers = new List<BirFunctionDeclaration>();

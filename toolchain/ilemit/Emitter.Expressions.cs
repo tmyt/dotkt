@@ -37,7 +37,6 @@ sealed partial class Emitter
             }
             case CirFieldRead e:
             {
-                var fnm = e.Name;
                 // W1-S3 (#46 / #121) CONSUME-ONLY: an EXTERNAL owner's backing field is PRIVATE cross-assembly, so the
                 // read goes through the public getter — bir2cir (ClrMemberResolution) decided that KIND and stamped
                 // `member:"accessor"` + the resolved accessor memberRef + dispatch. ilemit no longer reinterprets a
@@ -46,6 +45,7 @@ sealed partial class Emitter
                 // (No Throwable.message/cause correction here either: bir2cir substitutes those to clrPropGet upstream.)
                 if (e.Member.OrDefault() == "accessor")
                 {
+                    RejectFieldSlotOnAccessor(e.LocalFieldDefinitionSlot);
                     var ftype = ClrRef(e.OwnerType);
                     var getter = LinkClrMethod(ftype, e.Accessor.Value,
                         new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: true);
@@ -54,7 +54,7 @@ sealed partial class Emitter
                     var getterReturn = ReturnTypeOf(getter);
                     return RetOr(e.Ret, getterReturn);
                 }
-                var fb = LinkField(e.OwnerType, fnm, e.MemberRef, out var ft, "field read");
+                var fb = LinkField(e.OwnerType, e.Name, e.MemberRef, e.LocalFieldDefinitionSlot, false, out var ft, "field read");
                 // ECMA-335 ldfld consumes a managed pointer for a value-type receiver.  Property access already takes
                 // this path through EmitAddr above; a genuine public CLR field must do the same.  The field token is the
                 // physical source of truth here (including a referenced constructed generic owner), so this is direct
@@ -67,9 +67,9 @@ sealed partial class Emitter
             }
             case CirFieldStoreExpression e:
             {
-                var snm = e.Name;
                 if (e.Member.OrDefault() == "accessor")
                 {
+                    RejectFieldSlotOnAccessor(e.LocalFieldDefinitionSlot);
                     var stype = ClrRef(e.OwnerType);
                     var setter = LinkClrMethod(stype, e.Accessor.Value,
                         new ClrMethodTarget(e.MemberRef.OrDefault(), e.LocalAccessor.OrDefault(), e.AccessorOwner.IsPresent ? e.AccessorOwner : e.Type, CallSignature(e.CalleeParams, e.Sig)), instance: true);
@@ -78,7 +78,7 @@ sealed partial class Emitter
                     EmitClrDispatch(setter, RequireDispatch(e.Dispatch, stype, "setFieldExpr"), stype);
                     return Bcl("System.Void");
                 }
-                var sfefld = LinkField(e.OwnerType, snm, e.MemberRef, out var sfet, "field write");
+                var sfefld = LinkField(e.OwnerType, e.Name, e.MemberRef, e.LocalFieldDefinitionSlot, false, out var sfet, "field write");
                 if (IsValueType(sfefld.DeclaringType)) EmitAddr(e.Recv);
                 else EmitExpr(e.Recv);
                 EmitStoreCoerced(e.Value, sfet);
@@ -91,10 +91,15 @@ sealed partial class Emitter
                 // `lateinit var` read: load the field; if still null (uninitialized), throw.
                 Type lateinitType;
                 if (e.Value.IsPresent)
+                {
+                    if (e.LocalFieldDefinitionSlot.IsPresent || e.FieldRef.IsPresent)
+                        throw new InvalidOperationException("ilemit: lateinit value and field operands are mutually exclusive");
                     lateinitType = EmitExpr(e.Value.Value);
+                }
                 else
                 {
-                    var fld = LinkField(e.OwnerType.OrDefault(), e.Name.OrDefault(), e.FieldRef, out lateinitType, "lateinit field read");
+                    var fld = LinkField(e.OwnerType.OrDefault(), e.Name.OrDefault(), e.FieldRef,
+                        e.LocalFieldDefinitionSlot, e.Static.OrDefault(), out lateinitType, "lateinit field read");
                     if (e.Static.OrDefault())
                     {
                         MaybeVolatile(fld, e.Volatile.OrDefault());
@@ -240,9 +245,9 @@ sealed partial class Emitter
             {
                 // ownerType is already the final CIR TypeSpec. Preserve it exactly: generic-owner companion statics
                 // have already moved to their explicit non-generic carrier, and arbitrary CIR must not be reinterpreted.
-                // An external owner names its field (#370); only a field this compilation emits is still found by
-                // name, which is the local axis (#395). The field's own type is what the read is typed by either way.
-                var f = LinkField(e.OwnerType, e.Name, e.FieldRef, out var ft, "static field read");
+                // Both a local slot and an external reference select the FieldDef;
+                // that declaration also determines the type pushed by the read.
+                var f = LinkField(e.OwnerType, e.Name, e.FieldRef, e.LocalFieldDefinitionSlot, true, out var ft, "static field read");
                 MaybeVolatile(f, e.Volatile.OrDefault());
                 EmitField(_il, OpCodes.Ldsfld, f);
                 return ft;
@@ -256,7 +261,7 @@ sealed partial class Emitter
             case CirStaticFieldSet e:
             {
                 // Preserve the exact CIR owner, for the same reason as the `staticField` read above.
-                var sfsf = LinkField(e.OwnerType, e.Name, e.FieldRef, out var sfsft, "static field write");
+                var sfsf = LinkField(e.OwnerType, e.Name, e.FieldRef, e.LocalFieldDefinitionSlot, true, out var sfsft, "static field write");
                 EmitStoreCoerced(e.Value, sfsft);
                 MaybeVolatile(sfsf, e.Volatile.OrDefault());
                 EmitField(_il, OpCodes.Stsfld, sfsf);

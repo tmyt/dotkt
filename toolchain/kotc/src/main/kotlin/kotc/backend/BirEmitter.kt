@@ -141,6 +141,41 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration
 	 * itself. Calls read the selected IrSymbol through this identity map; bir2cir never reconstructs it after erasure. */
 	private val declarationIds = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrFunction, String>()
+	private val sourceFieldIds = java.util.IdentityHashMap<IrField, String>()
+	private val enumEntryStorageIds = java.util.IdentityHashMap<IrEnumEntry, String>()
+	private val objectStorageIds = java.util.IdentityHashMap<IrClass, String>()
+	private val captureStorageIds = java.util.IdentityHashMap<IrClass, MutableMap<String, java.util.IdentityHashMap<IrValueDeclaration, String>>>()
+	private var nextStorageId = 0
+
+	internal fun allocateSourceStorageId(): String = buildString {
+		appendDeclarationModule(declarationModule)
+		append(nextStorageId++)
+	}
+
+	// Exact source storage is independent of the published identity of a property's CLR surface.
+	internal fun sourceFieldId(field: IrField?): String? {
+		if (field == null || field.getPackageFragment() !in sourceFragments) return null
+		return sourceFieldIds.getOrPut(field, ::allocateSourceStorageId)
+	}
+
+	internal fun enumEntryStorageId(entry: IrEnumEntry): String? =
+		if (entry.getPackageFragment() in sourceFragments)
+			enumEntryStorageIds.getOrPut(entry, ::allocateSourceStorageId) else null
+
+	internal fun objectStorageId(owner: IrClass): String? =
+		if (owner.getPackageFragment() in sourceFragments)
+			objectStorageIds.getOrPut(owner, ::allocateSourceStorageId) else null
+
+	// The producer can materialize the same local IrClass more than once. Its
+	// fresh type allocation separates those occurrences; the capture key is
+	// the selected IR value, not its field spelling in the generated class.
+	internal fun captureStorageId(owner: IrClass, capture: IrValueDeclaration): String? {
+		if (owner.getPackageFragment() !in sourceFragments) return null
+		return captureStorageIds.getOrPut(owner) { HashMap() }
+			.getOrPut(typeName(owner)) { java.util.IdentityHashMap() }
+			.getOrPut(capture, ::allocateSourceStorageId)
+	}
+
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
 	private fun ownsInheritedAbstractDeclaration(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
@@ -907,6 +942,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val elem: TypeNode,
 		val capturedParameters: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>,
 		val capturedDeclarations: List<kotc.bir.TypeParameterDeclaration>,
+		val storageId: String,
 	)
 	/** identity key -> ref-cell representation facts. One entry per DISTINCT cell shape in the file. */
 	internal val refTypes = LinkedHashMap<String, RefTypeFact>()
@@ -965,7 +1001,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val savedSubst = typeArgSubst.toMap()
 		val fact = try {
 			parameters.forEachIndexed { index, parameter -> typeArgSubst[parameter] = TypeNode.Tv("type", index) }
-			RefTypeFact(name, birType(d.type), parameters, typeParameterDeclarations(parameters))
+			RefTypeFact(name, birType(d.type), parameters, typeParameterDeclarations(parameters), allocateSourceStorageId())
 		} finally {
 			typeArgSubst.clear()
 			typeArgSubst.putAll(savedSubst)
@@ -984,6 +1020,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun refTypeParameters(d: IrValueDeclaration): List<kotc.bir.TypeParameterDeclaration> {
 		refTypeName(d)
 		return refTypeByVariable.getValue(d).capturedDeclarations
+	}
+
+	internal fun refStorageId(d: IrValueDeclaration): String {
+		refTypeName(d)
+		return refTypeByVariable.getValue(d).storageId
 	}
 
 	/** A key for the declaration identity and bounds of every type variable [t] mentions; empty for a closed type. */
@@ -1012,7 +1053,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// (single `v` field + its init ctor) into the file `types` from this registry. The element type is unrecoverable
 	// from the use-site nodes alone (a bare `field .v` read carries no type), so the registry is the required fact.
 	internal fun refTypeDeclarations(): List<kotc.bir.BirRefTypeDeclaration> = refTypes.values.map { fact ->
-		kotc.bir.BirRefTypeDeclaration(fact.name, fact.elem, fact.capturedDeclarations)
+		kotc.bir.BirRefTypeDeclaration(fact.name, fact.elem, fact.capturedDeclarations, sourceFieldId = fact.storageId)
 	}
 
 	internal fun isRefCell(d: IrValueDeclaration) = d in refCellVars
@@ -1202,6 +1243,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 				val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
+				sourceFieldId = sourceFieldId(bf),
 				declarationId = if (!routed && !p.isDelegated && companionReceiver == null && v != "private") storageDeclarationId(p, "property") else null,
 				init = init?.let { BirField.Value(it) } ?: BirField.Null, isConst = true.takeIf { p.isConst },
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,

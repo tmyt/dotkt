@@ -554,7 +554,8 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 			BirInlineCapture("__outer", captureFieldType(d), outer = true)
 		else
 			BirInlineCapture(name, captureFieldType(d), value = value,
-				sharedCellType = sharedType, sharedCellTypeParams = sharedParameters)
+				sharedCellType = sharedType, sharedCellTypeParams = sharedParameters,
+				sharedCellStorageId = if (shared) refStorageId(d) else null)
 	}
 	val sourceScope = fn.body?.let { sourceLocalScopes.scope(it) }
 	return if (sourceScope == null) BirInlineLambda(parameters, captures, body.toList(), result)

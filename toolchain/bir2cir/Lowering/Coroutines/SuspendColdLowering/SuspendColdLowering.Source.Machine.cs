@@ -11,10 +11,9 @@ static partial class SuspendColdLowering
 
         BirClassDefinition BuildMachine(IBirStatement[] invokeBody, bool lambda)
         {
-            var fields = _fieldDecls.Select(field => new BirFieldDeclaration {
-                Name = field.name, Type = BirGraphValue.CopyType(field.type), Vis = "internal",
-                Outer = IsExactOuterStorage(field.name) ? OptionalField<bool>.Of(true) : default,
-            }).ToArray();
+            var fields = _fieldDecls.ToArray();
+            foreach (var field in fields)
+                if (IsExactOuterStorage(field.Name.Value)) field.Outer = true;
             var parameters = new List<BirParameter>();
             var assignments = new List<IBirStatement>();
             void Capture(string name, TypeNode type, bool outer)
@@ -101,8 +100,10 @@ static partial class SuspendColdLowering
             {
                 var parameterType = RequiredParamType(parameter);
                 if (!IsAnyTn(parameterType)) value = new BirCast { Type = BirGraphValue.CopyType(parameterType), E = OptionalField<IBirExpression>.Of(value) };
-                body.Add(new BirSetField { OwnerType = _smTypeInst, Recv = Local(StateMachineLocal), Name = parameter.Name,
-                    Value = OptionalField<IBirExpression>.Of(value) });
+                body.Add(LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = _smTypeInst, Recv = Local(StateMachineLocal), Name = parameter.Name,
+                    Value = OptionalField<IBirExpression>.Of(value),
+                }, _fields[parameter.Name]));
             }
         }
 

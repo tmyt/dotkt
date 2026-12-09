@@ -91,15 +91,21 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var targetElement = Tv0;
         var wrapped = protocol.Carrier;
         TypeNode Self() => Constructed(name, Tv0);
-        BirFieldGet Field(string field) => new() { OwnerType = Self(), Recv = E(new BirThis()), Name = field };
-        IBirExpression Wrapped(string member, TypeNode result) => protocol.CallSource(Field("_it"), member, result);
         var boolean = new TypeNode.Fqn("System.Boolean");
         var rawElement = new TypeNode.Fqn("System.Object");
+        var iteratorField = new BirFieldDeclaration {
+            Name = "_it", Type = BirGraphValue.CopyType(wrapped), Vis = "private", InitOnly = true,
+        };
+        var currentField = new BirFieldDeclaration { Name = "_cur", Type = rawElement, Vis = "private" };
+        BirFieldGet Read(BirFieldDeclaration field) => LocalFieldDefinitions.Select(
+            new BirFieldGet { OwnerType = Self(), Recv = E(new BirThis()), Name = field.Name }, field);
+        BirSetField Write(BirFieldDeclaration field, IBirExpression value) => LocalFieldDefinitions.Select(
+            new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = field.Name, Value = E(value) }, field);
+        IBirExpression Wrapped(string member, TypeNode result) => protocol.CallSource(Read(iteratorField), member, result);
         var moveNext = SourceMethod("MoveNext", "public", boolean, new IBirStatement[] {
             new BirIf { Branches = new[] { new BirBranch {
                 Cond = E(Wrapped("hasNext", boolean)), Body = new IBirStatement[] {
-                    new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = "_cur",
-                        Value = E(FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null)) },
+                    Write(currentField, FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null)),
                     SourceReturn(new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(true) }),
                 },
             } } },
@@ -107,17 +113,17 @@ static partial class ReverseEnumeratorBridgeSynthesis
         });
         moveNext.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "MoveNext", boolean) };
         var current = SourceMethod("get_Current", "public", targetElement, new IBirStatement[] {
-            SourceReturn(new BirCast { Type = targetElement, E = E(Field("_cur")) }) });
+            SourceReturn(new BirCast { Type = targetElement, E = E(Read(currentField)) }) });
         current.SpecialName = true;
         current.ClrInterfaceImpls = new[] { SourceDescriptor(Constructed(IEnumeratorT, targetElement), "get_Current", targetElement) };
         var rawCurrent = SourceMethod(NonGenericCurrentName, "private", rawElement,
-            new IBirStatement[] { SourceReturn(Field("_cur")) });
+            new IBirStatement[] { SourceReturn(Read(currentField)) });
         rawCurrent.SpecialName = true; rawCurrent.Generated = true;
         rawCurrent.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "get_Current", rawElement) };
         // Native Current is a publication boundary, not the Kotlin value slot:
         // its T can differ from the erased element carried by this iterator.
         var erasedCurrent = SourceMethod("dotktCurrentValue", "public", rawElement,
-            new IBirStatement[] { SourceReturn(Field("_cur")) });
+            new IBirStatement[] { SourceReturn(Read(currentField)) });
         erasedCurrent.ClrInterfaceImpls = new[] {
             SourceDescriptor(new TypeNode.Fqn(ErasedEnumerator), "dotktCurrentValue", rawElement) };
         var reset = SourceMethod("Reset", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
@@ -130,10 +136,10 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var disposable = new TypeNode.Fqn(IDisposable);
         var dispose = SourceMethod("Dispose", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
             new BirIf { Branches = new[] { new BirBranch {
-                Cond = E(new BirIsInstance { Type = disposable, E = E(Field("_it")) }),
+                Cond = E(new BirIsInstance { Type = disposable, E = E(Read(iteratorField)) }),
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(new BirCallInstance {
                     OwnerType = disposable, Virtual = true, Method = "Dispose", Ret = new TypeNode.Fqn("void"),
-                    Recv = E(new BirCast { Type = disposable, E = E(Field("_it")) }),
+                    Recv = E(new BirCast { Type = disposable, E = E(Read(iteratorField)) }),
                     Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
                 }) } },
             } } },
@@ -145,15 +151,11 @@ static partial class ReverseEnumeratorBridgeSynthesis
             Base = OptionalField<TypeNode>.Null,
             Interfaces = new TypeNode[] { Constructed(IEnumeratorT, targetElement), new TypeNode.Fqn(IEnumerator),
                 new TypeNode.Fqn(IDisposable), new TypeNode.Fqn(ErasedEnumerator) },
-            Fields = new[] {
-                new BirFieldDeclaration { Name = "_it", Type = BirGraphValue.CopyType(wrapped), Vis = "private", InitOnly = true },
-                new BirFieldDeclaration { Name = "_cur", Type = rawElement, Vis = "private" },
-            },
+            Fields = new[] { iteratorField, currentField },
             Ctors = new[] { new BirConstructor {
                 Params = new[] { new BirParameter { Name = "source", Type = BirGraphValue.CopyType(wrapped) } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "public",
-                Body = new IBirStatement[] { new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = "_it",
-                    Value = E(new BirLocal { Name = "source" }) } },
+                Body = new IBirStatement[] { Write(iteratorField, new BirLocal { Name = "source" }) },
             } },
             Methods = new[] { moveNext, current, rawCurrent, erasedCurrent, reset, dispose },
         };

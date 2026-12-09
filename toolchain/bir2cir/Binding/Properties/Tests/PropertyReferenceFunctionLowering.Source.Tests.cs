@@ -77,6 +77,19 @@ static partial class PropertyReferenceFunctionLowering
         var synthesized = file.Types.Value.OfType<BirClassDefinition>().Where(t => t.Generated.OrDefault()).ToArray();
         Require(synthesized.Length == 10 && synthesized[0].Name.Value == "dotkt$Owning_File$PropertyFunctionAdapter1"
             && synthesized.Select(t => t.Name.Value).Distinct().Count() == 10, "single adaptation, append order and allocator collision avoidance");
+        LocalFieldDefinitions.BindSlots([file], 0);
+        var storageSlots = new HashSet<int>();
+        foreach (var adapter in synthesized)
+        {
+            var storage = adapter.Fields.Value.Single();
+            var store = (BirSetField)adapter.Ctors.Value.Single().Body.Value.Single();
+            var reads = new List<BirFieldGet>();
+            adapter.Visit(node => { if (node is BirFieldGet read) reads.Add(read); });
+            Require(storage.LocalFieldDefinitionSlot.HasValue && storageSlots.Add(storage.LocalFieldDefinitionSlot.Value)
+                && store.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot
+                && reads is [var read] && read.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot,
+                "each generated adapter uses its own FieldDef, even with another adapter's same storage name");
+        }
         Require(objectSlots.Keys.SequenceEqual(new[] { "Owner" })
             && objectSlots["Owner"].DeclaredSlots.SetEquals(new[] { "ToString" })
             && downcasts.Count == 2 && downcasts["Owner"].Arity == 1 && iterable["Owner"].Arity == 2

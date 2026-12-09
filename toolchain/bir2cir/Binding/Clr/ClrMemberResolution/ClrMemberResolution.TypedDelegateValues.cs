@@ -1,18 +1,47 @@
 using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
-    internal static BirStaticFieldGet UnitSingletonRead(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references,
-        bool metadataBuild = false)
+    internal static BirStaticFieldGet RequestUnitSingleton() => RequestStdlibSingleton(UnitFqn);
+
+    // Early lowerings request the selected standard-library object, not a
+    // prospective CLR field. Keep the semantic owner across physical lowering.
+    internal static BirStaticFieldGet RequestStdlibSingleton(string classifier)
     {
-        references = references ?? throw new ArgumentNullException(nameof(references));
-        var owner = new TypeNode.Fqn(UnitFqn);
-        var result = new BirStaticFieldGet { OwnerType = owner, Name = UnitInstance };
-        if (StaticFieldReference(bindingLocalTypes, references, owner, UnitInstance, metadataBuild) is { } reference)
-            result.FieldRef = BirMemberReference.FromPhysical(reference);
-        return result;
+        var owner = new TypeNode.Fqn(classifier);
+        return new BirStaticFieldGet { OwnerType = owner, Sty = owner, PendingStdlibSingleton = classifier };
+    }
+
+    internal static Func<string, BirStaticFieldGet> BindStdlibSingletons(IReadOnlyList<BirFileDeclaration> documents,
+        IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, bool ownsStdlib, bool metadataBuild = false)
+    {
+        var bindings = new Dictionary<string, Func<BirStaticFieldGet>>(StringComparer.Ordinal);
+        return classifier => {
+            if (!bindings.TryGetValue(classifier, out var load)) bindings.Add(classifier, load = Bind(classifier));
+            return load();
+        };
+
+        Func<BirStaticFieldGet> Bind(string classifier)
+        {
+            if (ownsStdlib && bindingLocalTypes.Contains(classifier))
+            {
+                var type = documents.SelectMany(file => file.Types.OrEmpty())
+                    .Single(declaration => declaration.Name.OrDefault() == classifier);
+                var storage = type.Fields.OrEmpty().Single(field => field.ObjectSingleton.OrDefault());
+                var owner = new TypeNode.Fqn(type.Name.Value);
+                return () => LocalFieldDefinitions.Select(new BirStaticFieldGet { OwnerType = owner, Name = storage.Name }, storage);
+            }
+
+            var selected = StaticFieldReference(bindingLocalTypes, references,
+                references.SelectedStdlibKotlinType(classifier, []), SingletonInstance, metadataBuild)
+                ?? throw new InvalidOperationException($"The selected stdlib does not declare singleton storage for '{classifier}'");
+            var declaring = ((TypeNode.Fqn)selected.DeclaringType) with { Assembly = selected.Assembly };
+            return () => new BirStaticFieldGet { OwnerType = declaring,
+                Name = selected.Name, FieldRef = BirMemberReference.FromPhysical(selected) };
+        }
     }
 
     internal static void TypedDelegateValueSelfTest(Action<ReferenceMetadataIndex> test)

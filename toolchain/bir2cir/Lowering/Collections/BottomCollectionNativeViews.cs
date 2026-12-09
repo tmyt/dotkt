@@ -84,7 +84,7 @@ static partial class BottomCollectionNativeViews
         root.VisitChildSlots(Walk);
     }
 
-    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool release, int sourceViewSlot)
+    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool release, int sourceViewSlot, Func<int> allocateFieldSlot)
     {
         var tv = new TypeNode.Tv("type", 0);
         MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
@@ -120,15 +120,20 @@ static partial class BottomCollectionNativeViews
             };
         }
         var baseCtor = ClrMemberResolution.ParameterlessBaseCtorRef(null, refs, "System.Object");
-        CirTypeDeclaration Carrier(string name, TypeNode fieldType, TypeNode[] interfaces, CirMethod[] methods) => new() {
+        CirField Storage(TypeNode type) => new() { Name = "source", Type = type, Vis = "private", ReadOnly = true,
+            LocalFieldDefinitionSlot = allocateFieldSlot() };
+        CirTypeDeclaration Carrier(string name, CirField field, TypeNode[] interfaces, CirMethod[] methods) => new() {
             Name = name, Kind = CirTypeKind.Class, Vis = "public", Generated = true, Final = true,
             Base = Obj, TypeParams = new[] { new CirTypeParameter { Name = "T" } }, Interfaces = interfaces,
-            Fields = new[] { new CirField { Name = "source", Type = fieldType, Vis = "private", ReadOnly = true } },
-            Ctors = new[] { new CirConstructor { Vis = "public", Params = [Parameter("source", fieldType)], BaseArgs = Array.Empty<ICirExpression>(), BaseCtorRef = baseCtor,
-                Body = [new CirFieldStore { OwnerType = Face(name, tv), Name = "source", Recv = new CirThis(), Value = Read("source") }] } },
+            Fields = new[] { field },
+            Ctors = new[] { new CirConstructor { Vis = "public", Params = [Parameter("source", field.Type)], BaseArgs = Array.Empty<ICirExpression>(), BaseCtorRef = baseCtor,
+                Body = [new CirFieldStore { OwnerType = Face(name, tv), Name = field.Name, LocalFieldDefinitionSlot = field.LocalFieldDefinitionSlot,
+                    Recv = new CirThis(), Value = Read("source") }] } },
             Methods = methods,
         };
-        CirFieldRead Field(string owner) => new() { OwnerType = Face(owner, tv), Name = "source", Recv = new CirThis() };
+        CirFieldRead Field(string owner, CirField field) => new() {
+            OwnerType = Face(owner, tv), Name = field.Name, LocalFieldDefinitionSlot = field.LocalFieldDefinitionSlot, Recv = new CirThis(),
+        };
         var types = new List<CirTypeDeclaration>();
         types.Add(new CirTypeDeclaration { Name = Capability, Kind = CirTypeKind.Interface, Vis = "public", Abstract = true, Generated = true,
             Methods = new[] { new CirMethod { Name = "get_Source", Static = false, Override = false, Virtual = true, Abstract = true,
@@ -138,7 +143,8 @@ static partial class BottomCollectionNativeViews
         foreach (var list in new[] { false, true })
         {
             var owner = list ? ListView : CollectionView;
-            ICirExpression Source() => Field(owner);
+            var viewField = Storage(Obj);
+            ICirExpression Source() => Field(owner, viewField);
             CirNew IteratorView() => new() {
                 Type = Face(EnumeratorView, tv), Args = [Call(Face(Enumerable, Obj), "GetEnumerator", Face(Enumerator, Obj),
                     Cast(Face(Enumerable, Obj), Source()))],
@@ -153,14 +159,15 @@ static partial class BottomCollectionNativeViews
             };
             if (list) methods.Add(Method("get_Item", tv, [Parameter("index", Int)], [Return(Cast(tv,
                 Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), Read("index"))))], Face(List, tv)));
-            types.Add(Carrier(owner, Obj, [Face(Capability), Face(list ? List : Collection, tv), Face(Enumerable, tv), Face(RawEnumerable)], methods.ToArray()));
+            types.Add(Carrier(owner, viewField, [Face(Capability), Face(list ? List : Collection, tv), Face(Enumerable, tv), Face(RawEnumerable)], methods.ToArray()));
 
             // A nullable value is never object, so these two closed faces
             // cannot unify. One actual view can implement both, preserving its
             // identity in canonical Kotlin storage AND at the exact CLR edge.
             var storage = list ? ListStorage : CollectionStorage;
             var nullable = Face("System.Nullable`1", tv);
-            ICirExpression StoredSource() => Field(storage);
+            var storageField = Storage(Obj);
+            ICirExpression StoredSource() => Field(storage, storageField);
             CirNew NullableIterator() => new() { Type = Face(EnumeratorView, nullable),
                 Args = [Call(Face(Enumerable, Obj), "GetEnumerator", Face(Enumerator, Obj), Cast(Face(Enumerable, Obj), StoredSource()))],
                 ArgTypes = new TypeNode[] { Face(Enumerator, Obj) }, LocalCtorIndex = 0 };
@@ -183,15 +190,16 @@ static partial class BottomCollectionNativeViews
                 storageMethods.Add(Method("nativeItem", nullable, [Parameter("index", Int)], [Return(Cast(nullable, Call(Face(List, Obj), "get_Item", Obj,
                     Cast(Face(List, Obj), StoredSource()), Read("index"))))], Face(List, nullable), "get_Item"));
             }
-            types.Add(Carrier(storage, Obj, [Face(Capability), Face(list ? List : Collection, Obj), Face(Enumerable, Obj),
+            types.Add(Carrier(storage, storageField, [Face(Capability), Face(list ? List : Collection, Obj), Face(Enumerable, Obj),
                 Face(list ? List : Collection, nullable), Face(Enumerable, nullable), Face(RawEnumerable)], storageMethods.ToArray()) with {
                 TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
                     Constraints = new TypeNode[] { Face("System.ValueType") } } },
             });
         }
-        ICirExpression Iterator() => Field(EnumeratorView);
+        var iteratorField = Storage(Face(Enumerator, Obj));
+        ICirExpression Iterator() => Field(EnumeratorView, iteratorField);
         var disposable = Face("System.IDisposable");
-        types.Add(Carrier(EnumeratorView, Face(Enumerator, Obj), [Face(Enumerator, tv), Face(RawEnumerator), disposable], [
+        types.Add(Carrier(EnumeratorView, iteratorField, [Face(Enumerator, tv), Face(RawEnumerator), disposable], [
             Method("get_Current", tv, [], [Return(Cast(tv, Call(Face(Enumerator, Obj), "get_Current", Obj, Iterator())))], Face(Enumerator, tv)),
             Method("rawCurrent", Obj, [], [Return(Call(Face(Enumerator, Obj), "get_Current", Obj, Iterator()))], Face(RawEnumerator), "get_Current"),
             Method("MoveNext", Bool, [], [Return(Call(Face(RawEnumerator), "MoveNext", Bool, Iterator()))], Face(RawEnumerator)),

@@ -7,7 +7,7 @@ static partial class ClrMemberResolution
     // Selection stays in the existing scalar policies; this walk owns only
     // child-before-parent traversal and the actual records receiving the facts.
     internal static void Apply(BirGraphValue root, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTypes, bool metadataBuild = false)
+        IReadOnlySet<string> localTypes, bool metadataBuild = false, Func<string, BirStaticFieldGet> stdlibSingleton = null)
     {
         localTypes = localTypes ?? new HashSet<string>();
         var declarations = new List<string>();
@@ -28,7 +28,7 @@ static partial class ClrMemberResolution
                 {
                     if (node is BirFunctionDeclaration declaration) ResolveNativeOverrideSource(localTypes, refs, declaration);
                     ResolveNativeCallsSource(localTypes, refs, node, metadataBuild);
-                    ResolveNativeStorageSource(localTypes, refs, node);
+                    ResolveNativeStorageSource(localTypes, refs, node, stdlibSingleton);
                     ResolveNativeTemplatesSource(localTypes, refs, node);
                 }
                 catch (InvalidOperationException error)

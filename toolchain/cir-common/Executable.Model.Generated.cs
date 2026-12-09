@@ -1328,6 +1328,8 @@ public sealed partial record CirConstructedMethodInfo : CirNode, ICirExpression
 public sealed partial record CirFieldInfo : CirNode, ICirExpression
 {
     [JsonIgnore] public override string Tag => "fieldInfo";
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonPropertyName("owner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> Owner { get; init; }
     [JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -1703,6 +1705,8 @@ public sealed partial record CirStaticField : CirNode, ICirExpression
     public OptionalField<MemberRefNode> FieldRef { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> Volatile { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -1745,6 +1749,8 @@ public sealed partial record CirStaticFieldSet : CirNode, ICirExpression
     public required ICirExpression Value { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> Volatile { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -1768,6 +1774,8 @@ public sealed partial record CirFieldRead : CirNode, ICirExpression
     public required string Name { get; init; }
     [JsonPropertyName("recv"), JsonRequired]
     public required ICirExpression Recv { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -1815,6 +1823,8 @@ public sealed partial record CirFieldStore : CirNode, ICirStatement
     public required ICirExpression Recv { get; init; }
     [JsonPropertyName("value"), JsonRequired]
     public required ICirExpression Value { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -1862,6 +1872,8 @@ public sealed partial record CirFieldStoreExpression : CirNode, ICirExpression
     public required ICirExpression Recv { get; init; }
     [JsonPropertyName("value"), JsonRequired]
     public required ICirExpression Value { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -1905,6 +1917,8 @@ public sealed partial record CirLateinitGet : CirNode, ICirExpression
     public OptionalField<ICirExpression> Value { get; init; }
     [JsonPropertyName("exception"), JsonRequired]
     public required ICirExpression Exception { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalFieldDefinitionSlot { get; init; }
     [JsonPropertyName("ownerType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> OwnerType { get; init; }
     [JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2025,8 +2039,8 @@ public sealed partial record CirEventAccessorBody : CirNode, ICirStatement
     [JsonIgnore] public override string Tag => "clrEventAccessorImpl";
     [JsonPropertyName("kind"), JsonRequired]
     public required string Kind { get; init; }
-    [JsonPropertyName("name"), JsonRequired]
-    public required string Name { get; init; }
+    [JsonPropertyName("localFieldDefinitionSlot"), JsonRequired]
+    public required int LocalFieldDefinitionSlot { get; init; }
     [JsonPropertyName("delegateType"), JsonRequired]
     public required TypeNode DelegateType { get; init; }
     [JsonPropertyName("static"), JsonRequired]

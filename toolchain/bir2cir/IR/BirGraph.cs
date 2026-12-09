@@ -55,6 +55,9 @@ internal abstract record BirGraphValue
     // Shared by a selected method and its same-module methodDefinition operands.
     // Record copies retain the identity without owning a declaration graph edge.
     internal MethodDefinitionIdentity? LocalMethodDefinition { get; set; }
+    // A declaration and its selected storage operands share this occurrence,
+    // independent of CLR naming and of the particular declaring application.
+    internal FieldDefinitionIdentity? LocalFieldDefinition { get; set; }
     public virtual TypeNode? ResultTypeStamp => null;
     public virtual TypeNode? FunctionTypeStamp => null;
     public virtual TypeNode? CallBindingTypeHint => null;

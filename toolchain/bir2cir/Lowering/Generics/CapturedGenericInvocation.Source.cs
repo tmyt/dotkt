@@ -17,13 +17,16 @@ static partial class CapturedGenericInvocation
         readonly Func<TypeNode, TypeNode.Fqn> captureConstruction;
         readonly ExternalGenericConstraintValidation.Prepared constraintValidation;
         readonly Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph;
+        readonly Func<BirStaticFieldGet> unitValue;
 
         internal PreparedInvocation(Dictionary<string, List<MethodBinding>> declarations,
             Dictionary<string, ContainerBinding> definitions, bool flatten,
             Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> physicalType, Func<TypeNode, TypeNode.Fqn> captureConstruction,
-            ExternalGenericConstraintValidation.Prepared constraintValidation, Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph)
+            ExternalGenericConstraintValidation.Prepared constraintValidation, Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph,
+            Func<BirStaticFieldGet> unitValue)
         { this.declarations = declarations; this.definitions = definitions; flattenMissingOwners = flatten; this.physicalType = physicalType;
-            this.captureConstruction = captureConstruction; this.constraintValidation = constraintValidation; this.classGraph = classGraph; }
+            this.captureConstruction = captureConstruction; this.constraintValidation = constraintValidation; this.classGraph = classGraph;
+            this.unitValue = unitValue; }
 
         internal void Apply(BirFileDeclaration file, ReferenceMetadataIndex refs, HashSet<string> emittedLocalTypes,
             bool finishFixedCalls = false)
@@ -599,7 +602,7 @@ static partial class CapturedGenericInvocation
                     call.TypeArguments.Value, captures: rows, capturedResult: IsVoid(declaredReturn) ? null : result, scalarNulls: scalarNulls);
                 return IsVoid(declaredReturn) && result != null && !IsVoid(result)
                     ? new BirValueBlock { Type = result, Stmts = new IBirStatement[] { new BirExpressionStatement {
-                        Expr = OptionalField<IBirExpression>.Of((IBirExpression)projected) } }, Result = ClrMemberResolution.UnitSingletonRead(emitted, refs) }
+                        Expr = OptionalField<IBirExpression>.Of((IBirExpression)projected) } }, Result = unitValue() }
                     : projected;
             }
 

@@ -125,9 +125,13 @@ static partial class SuspendColdLowering
             if (why != FieldRejection.None)
                 throw new NotSupportedException(FieldLegality.SuspendMessage(PositionPrefix, DiagOwner, role,
                     roleNamesIt ? null : name, type, offending, why, across));
-            if (_fields.Add(name)) _fieldDecls.Add((name, type ?? throw new NotSupportedException(
+            if (_fields.ContainsKey(name)) return;
+            if (type == null) throw new NotSupportedException(
                 $"bir2cir: {PositionPrefix}suspend-lowering: in `{DiagOwner}`, the {role} `{name}` lives across a suspension but carries no static type, "
-                + "so its state-machine field would be untyped — an earlier lowering dropped the type.")));
+                + "so its state-machine field would be untyped — an earlier lowering dropped the type.");
+            var field = new BirFieldDeclaration { Name = name, Type = BirGraphValue.CopyType(type), Vis = "internal" };
+            _fields.Add(name, field);
+            _fieldDecls.Add(field);
         }
         void CheckSuspendAbi()
         {
@@ -162,7 +166,7 @@ static partial class SuspendColdLowering
                 {
                     var type = VarType(variable);
                     var value = variable.Init.HasValue ? Rewrite(variable.Init.Value, output, type) : DefaultOf(type);
-                    if (_fields.Contains(variable.Name.OrDefault()))
+                    if (HasFieldStorage(variable.Name.OrDefault()))
                     {
                         var store = SetField(variable.Name.Value, value);
                         if (variable._callEvalTemporary.OrDefault()) store._callEvalTemporary = true;
@@ -174,7 +178,7 @@ static partial class SuspendColdLowering
                 case BirSetLocal store:
                 {
                     var value = Rewrite(store.Value.OrDefault(), output, RequiredSlotType(store.Name.OrDefault()));
-                    if (_fields.Contains(store.Name.OrDefault())) output.Add(SetField(store.Name.Value, value));
+                    if (HasFieldStorage(store.Name.OrDefault())) output.Add(SetField(store.Name.Value, value));
                     else { store.Value = OptionalField<IBirExpression>.Of(value); output.Add(store); }
                     return;
                 }
@@ -229,12 +233,12 @@ static partial class SuspendColdLowering
             if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirThis self && _stateMachineSelf.Contains(self)) return self;
             if (IsSuspendedRead(node)) return Suspended();
-            if (node is BirLocal local && _fields.Contains(local.Name.OrDefault())) return FieldOf(local.Name.Value, RequiredFieldType(local.Name.Value));
-            if (node is BirSetLocal store && _fields.Contains(store.Name.OrDefault())) return SetField(store.Name.Value, RewriteNoSpill(store.Value.OrDefault()));
+            if (node is BirLocal local && HasFieldStorage(local.Name.OrDefault())) return FieldOf(local.Name.Value, RequiredFieldType(local.Name.Value));
+            if (node is BirSetLocal store && HasFieldStorage(store.Name.OrDefault())) return SetField(store.Name.Value, RewriteNoSpill(store.Value.OrDefault()));
             if (node is BirVariable variable)
             {
                 var value = variable.Init.HasValue ? RewriteNoSpill(variable.Init.Value) : DefaultOf(VarType(variable));
-                return _fields.Contains(variable.Name.OrDefault()) ? SetField(variable.Name.Value, value) : LocalVar(variable, value);
+                return HasFieldStorage(variable.Name.OrDefault()) ? SetField(variable.Name.Value, value) : LocalVar(variable, value);
             }
             if (node is BirThis) return _isMember ? FieldOf(ThisField, _selfType) : (BirGraphValue)CapturedOuterField() ?? node;
             if (node is BirNewSuspendLambda lambda) return RewriteSuspendLambdaNew(lambda);
@@ -250,13 +254,13 @@ static partial class SuspendColdLowering
             if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirThis self && _stateMachineSelf.Contains(self)) return self;
             if (IsSuspendedRead(node)) return Suspended();
-            if (node is BirLocal local && _fields.Contains(local.Name.OrDefault())) return FieldOf(local.Name.Value, RequiredFieldType(local.Name.Value));
-            if (node is BirSetLocal store && _fields.Contains(store.Name.OrDefault()))
+            if (node is BirLocal local && HasFieldStorage(local.Name.OrDefault())) return FieldOf(local.Name.Value, RequiredFieldType(local.Name.Value));
+            if (node is BirSetLocal store && HasFieldStorage(store.Name.OrDefault()))
                 return SetField(store.Name.Value, Rewrite(store.Value.OrDefault(), output, RequiredFieldType(store.Name.Value)));
             if (node is BirVariable variable)
             {
                 var value = variable.Init.HasValue ? Rewrite(variable.Init.Value, output, VarType(variable)) : DefaultOf(VarType(variable));
-                return _fields.Contains(variable.Name.OrDefault()) ? SetField(variable.Name.Value, value) : LocalVar(variable, value);
+                return HasFieldStorage(variable.Name.OrDefault()) ? SetField(variable.Name.Value, value) : LocalVar(variable, value);
             }
             if (node is BirThis) return _isMember ? FieldOf(ThisField, _selfType) : (BirGraphValue)CapturedOuterField() ?? node;
             if (node is BirNewSuspendLambda lambda) return RewriteSuspendLambdaNew(lambda);
@@ -319,7 +323,7 @@ static partial class SuspendColdLowering
                 case BirReturnExpression result: output.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(SourceScopeBinding.FinishLifted(scope, result.Value.OrDefault() ?? UnitValue())) }); return;
             }
             value = SourceScopeBinding.FinishLifted(scope, value);
-            output.Add(_fields.Contains(name) ? SetField(name, value) : new BirSetLocal { Name = name, Value = OptionalField<IBirExpression>.Of(value) });
+            output.Add(HasFieldStorage(name) ? SetField(name, value) : new BirSetLocal { Name = name, Value = OptionalField<IBirExpression>.Of(value) });
         }
 
         static bool EscapesExpression(BirGraphValue node)
@@ -342,11 +346,9 @@ static partial class SuspendColdLowering
                 name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null);
         }
         static string Kind(BirGraphValue node) => (node as BirGraphNode)?.Tag ?? "<none>";
-        TypeNode FieldType(string name)
-        {
-            foreach (var field in _fieldDecls) if (field.name == name) return field.type;
-            return _localTypes.GetValueOrDefault(name ?? "");
-        }
+        bool HasFieldStorage(string name) => name != null && _fields.ContainsKey(name);
+        TypeNode FieldType(string name) => name != null && _fields.TryGetValue(name, out var field)
+            ? field.Type.Value : _localTypes.GetValueOrDefault(name ?? "");
         TypeNode RequiredFieldType(string name) => FieldType(name) ?? throw new NotSupportedException(
             $"bir2cir: suspend-lowering: state-machine slot `{name}` in `{DiagOwner}` carries no static type.");
         TypeNode RequiredSlotType(string name) => FieldType(name) ?? throw new NotSupportedException(
@@ -354,7 +356,7 @@ static partial class SuspendColdLowering
         IBirExpression CapturedOuterField()
         {
             if (!_isLambda) return null;
-            if (_capturedOuterName != null && _fields.Contains(_capturedOuterName)) return FieldOf(_capturedOuterName, RequiredFieldType(_capturedOuterName));
+            if (HasFieldStorage(_capturedOuterName)) return FieldOf(_capturedOuterName, RequiredFieldType(_capturedOuterName));
             throw new NotSupportedException($"bir2cir: suspend-lowering: lambda `{DiagOwner}` reads its enclosing receiver but carries no outer:true capture descriptor");
         }
         BirNewSuspendLambda RewriteSuspendLambdaNew(BirNewSuspendLambda lambda)
@@ -372,11 +374,11 @@ static partial class SuspendColdLowering
             if (outer)
             {
                 if (_isMember) return FieldOf(ThisField, _selfType);
-                if (_extensionReceiverName != null && _fields.Contains(_extensionReceiverName)) return FieldOf(_extensionReceiverName, RequiredFieldType(_extensionReceiverName));
-                if (_isLambda && _capturedOuterName != null && _fields.Contains(_capturedOuterName)) return FieldOf(_capturedOuterName, RequiredFieldType(_capturedOuterName));
+                if (HasFieldStorage(_extensionReceiverName)) return FieldOf(_extensionReceiverName, RequiredFieldType(_extensionReceiverName));
+                if (_isLambda && HasFieldStorage(_capturedOuterName)) return FieldOf(_capturedOuterName, RequiredFieldType(_capturedOuterName));
                 return new BirThis();
             }
-            return _fields.Contains(name) ? FieldOf(name, RequiredFieldType(name)) : Local(name);
+            return HasFieldStorage(name) ? FieldOf(name, RequiredFieldType(name)) : Local(name);
         }
     }
 }

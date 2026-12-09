@@ -244,6 +244,8 @@ sealed partial class Emitter
     readonly Dictionary<string, LocalBuilder> _locals = new();
     readonly record struct LocalMethodDefinition(TypeInfo Owner, DotKt.Cir.CirMethod Declaration, MethodBuilder Builder);
     readonly Dictionary<int, LocalMethodDefinition> _localMethodDefinitions = new();
+    readonly record struct LocalFieldDefinition(TypeInfo Owner, FieldBuilder Builder);
+    readonly Dictionary<int, LocalFieldDefinition> _localFieldDefinitions = new();
     readonly Dictionary<MethodInfo, Type[]> _mparams = new();   // declared param types per method (for call-site boxing)
     // Reflection.Emit represents a MethodDef anchored on a constructed TypeBuilder owner as a new MethodInfo whose
     // public surface cannot recover the originating unbaked MethodBuilder. Preserve that one-to-one token-construction

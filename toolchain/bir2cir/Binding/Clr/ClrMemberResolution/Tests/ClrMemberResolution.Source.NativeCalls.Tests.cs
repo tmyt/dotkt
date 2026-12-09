@@ -152,7 +152,8 @@ static partial class ClrMemberResolution
                 Apply(callbackFile, references, localTypes, metadata);
                 Need(callback.DotktDelegateSlot.Value == selectedCallback,
                     $"selected constructor slot crossed the wrong metadata/runtime frame (metadata={metadata}, actual={TypeNode.ToJson(callback.DotktDelegateSlot.Value)}, expected={TypeNode.ToJson(selectedCallback)})");
-                MaterializeDelegateSlots(new PhysicalDelegateDeclarations(), callbackFile, references, localTypes, metadataBuild: metadata);
+                MaterializeDelegateSlots(new PhysicalDelegateDeclarations(), callbackFile, references, localTypes,
+                    () => throw new InvalidOperationException("Unexpected Unit adaptation"), metadataBuild: metadata);
                 var function = BirTypeLowering.LowerPhysicalType(callback.FuncType.Value,
                     new BirTypeLowering.PhysicalTypeContext(references, refBuild: metadata, localTypes: localTypes),
                     typeArg: false);

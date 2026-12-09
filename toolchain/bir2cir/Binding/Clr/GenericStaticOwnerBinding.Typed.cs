@@ -80,18 +80,23 @@ static partial class GenericStaticOwnerBinding
                 }
                 var properties = owner.Properties.OrEmpty().Where(property => property.KotlinStatic.OrDefault()).ToArray();
                 var physicalFields = fields.ToList();
-                if (initializes) physicalFields.Add(StaticIntField(CarrierInitMarker, "internal", new BirConstant {
-                    Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0),
-                }));
+                if (initializes)
+                {
+                    var marker = StaticIntField(CarrierInitMarker, "internal", new BirConstant {
+                        Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0),
+                    });
+                    physicalFields.Add(marker);
+                    var read = LocalFieldDefinitions.Select(new BirStaticFieldGet {
+                        OwnerType = new TypeNode.Fqn(carrierName), Name = marker.Name,
+                    }, marker);
+                    owner.Fields = owner.Fields.OrEmpty().Append(StaticIntField(OwnerInitTrigger, "private", read)).ToArray();
+                }
                 foreach (var field in fields) field.KotlinStatic = default;
                 foreach (var method in physicalMethods) method.KotlinStatic = default;
                 owner.Fields = Remove(owner.Fields, fields);
                 owner.Methods = Remove(owner.Methods, methods);
                 owner.Properties = Remove(owner.Properties, properties);
                 owner.ClrEvents = Remove(owner.ClrEvents, events);
-                if (initializes) owner.Fields = owner.Fields.OrEmpty().Append(StaticIntField(OwnerInitTrigger, "private", new BirStaticFieldGet {
-                    OwnerType = new TypeNode.Fqn(carrierName), Name = CarrierInitMarker,
-                })).ToArray();
                 var carrier = new BirClassDefinition {
                     Name = carrierName, Kind = "class", Abstract = true, Final = true, Vis = "public", Generated = true,
                     Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(), Fields = physicalFields.ToArray(),

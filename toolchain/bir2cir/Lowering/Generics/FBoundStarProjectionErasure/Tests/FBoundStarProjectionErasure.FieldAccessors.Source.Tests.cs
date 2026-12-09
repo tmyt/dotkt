@@ -69,6 +69,10 @@ static partial class FBoundStarProjectionErasure
         foreach (var method in appended)
         {
             var identity = KotlinPropertyAccessors.TryIdentity(method, out var property, out var role);
+            var storage = fields.Single(field => field.Name.Value == property);
+            Require(storage.LocalFieldDefinition is { } selected
+                && ReferenceEquals(((BirGraphValue)Access(method)).LocalFieldDefinition, selected),
+                "generated accessor did not retain its declaring field occurrence");
             Require(!method.DeclarationId.IsPresent && !method.TypeParams.IsPresent
                 && method.Static.HasValue && !method.Static.Value
                 && method.Override.HasValue && !method.Override.Value

@@ -130,9 +130,12 @@ static partial class ClrEventSubscriptionBinding
                 IBirExpression receiver = null;
                 if (!isStatic)
                 {
-                    fields.Add(new BirCaptureDescriptor { Name = "__receiver", Type = Copy(owner) });
+                    var receiverField = new BirCaptureDescriptor { Name = "__receiver", Type = Copy(owner) };
+                    fields.Add(receiverField);
                     captures.Add(new BirLocal { Name = receiverLocal, Sty = Copy(owner) });
-                    receiver = new BirFieldGet { OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = "__receiver" };
+                    receiver = LocalFieldDefinitions.Select(new BirFieldGet {
+                        OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = receiverField.Name,
+                    }, receiverField);
                 }
                 IBirExpression operation = add
                     ? new BirEventAdd { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,

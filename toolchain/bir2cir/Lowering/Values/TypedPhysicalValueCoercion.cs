@@ -1599,6 +1599,10 @@ static partial class TypedPhysicalValueCoercion
     static TypeNode PhysicalResult(BirGraphValue node, Scope scope, Index index)
     {
         if (node is BirCast cast) return cast.Type.OrDefault();
+        // A rewritten lateinit read checks the captured value; it does not
+        // load another field or change that value's physical stack type.
+        if (node is BirLateinitGet { Value.HasValue: true } checkedValue)
+            return ExprType(Graph(checkedValue.Value.Value), scope, index);
         if (Member(node) is { } member
             && node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance
                 or BirGenericStatic or BirGenericInstance or BirPropertyGet or BirFieldGet or BirStaticFieldGet or BirClrStaticField or BirLateinitGet)
@@ -1829,6 +1833,12 @@ static partial class TypedPhysicalValueCoercion
             Ret = Void, Body = new IBirStatement[] { new BirExpressionStatement { Expr = mutation } } };
         var delegateReceivers = new List<(BirGraphValue Delegate, BirLocal Original, TypeNode Target)>();
         var methods = new List<BirFunctionDeclaration> { view, read, native };
+        var lateinit = new BirLateinitGet { Name = "late", Sty = text,
+            Value = new BirByRefLoad { Local = "storage", Elem = Object } };
+        var returnLateinit = new BirReturn { Value = lateinit };
+        methods.Add(new BirFunctionDeclaration { Name = "readLateinit", Ret = text,
+            Params = new[] { new BirParameter { Name = "storage", Type = new TypeNode.ByRef(Object) } },
+            Body = new IBirStatement[] { returnLateinit } });
         foreach (var nativeDelegate in new[] { false, true })
         foreach (var (receiverType, declaringType) in new[] {
             (Object, (TypeNode)new TypeNode.Fqn("Probe.Receiver")), (source, (TypeNode)target),
@@ -1859,6 +1869,9 @@ static partial class TypedPhysicalValueCoercion
             || returned.Value.Value is not BirCast { Type.HasValue: true, E.HasValue: true } extraction
             || extraction.Type.Value != integer || !ReferenceEquals(extraction.E.Value, physical) || physical.Ret.OrDefault() != Object)
             throw new InvalidOperationException("Owning exact result projection lost the physical inner call");
+        if (returnLateinit.Value.OrDefault() is not BirCast { Type.HasValue: true } lateinitCast
+            || lateinitCast.Type.Value != text || !ReferenceEquals(lateinitCast.E.OrDefault(), lateinit))
+            throw new InvalidOperationException("Lateinit value check did not preserve its physical operand's result type");
         if (native.Body.Value[0] is not BirVariable { Type.HasValue: true } slot || slot.Type.Value != text
             || native.Params.Value[0].Type.Value != Object
             || mutation.Args.Value[0] is not BirByRefOf { Inner.HasValue: true } address

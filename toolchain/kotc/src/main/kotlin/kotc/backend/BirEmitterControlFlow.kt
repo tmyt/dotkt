@@ -363,7 +363,8 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			// ilemit "load unknown var"). Restore the prior binding instead — mirrors the closure path (lambda()).
 			val savedSubst = capPairs.associate { (decl, _) -> decl to captureSubst[decl] }
 			capPairs.forEach { (decl, fname) ->
-				captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname)
+				captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname,
+					sourceFieldId = captureStorageId(anon, decl))
 			}
 			localClassCaptures[anon] = captured
 			liftedTypes.add(sourceClassDefinition(anon, capPairs, captureEnclosingGenerics = true, generated = true))

@@ -54,7 +54,11 @@ static partial class BottomCollectionNativeViews
         }
 
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var definitions = SynthDefsFile(refs, release: true, sourceViewSlot: 4);
+        var nextStorage = 7;
+        var definitions = SynthDefsFile(refs, release: true, sourceViewSlot: 4, allocateFieldSlot: () => nextStorage++);
+        var fieldSlots = definitions.Types.SelectMany(type => type.Fields.OrEmpty()).Select(field => field.LocalFieldDefinitionSlot.Value);
+        Require(fieldSlots.Order().SequenceEqual(System.Linq.Enumerable.Range(7, nextStorage - 7)),
+            "physical native views did not allocate disjoint local FieldDefs");
         var capability = definitions.Types.Single(type => type.Name == Capability).Methods.Value.Single();
         var implementations = definitions.Types.SelectMany(type => type.Methods.OrEmpty())
             .SelectMany(method => method.ClrInterfaceImpls.OrEmpty())

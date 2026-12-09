@@ -62,11 +62,12 @@ static partial class ClrEventImplBinding
             else
             {
                 var fieldName = name + "$delegate";
-                fields.Add(new BirFieldDeclaration { Name = fieldName, Type = Copy(delegateType),
-                    Vis = "private", Static = isStatic });
-                RewriteFieldLike(add, "add", fieldName, delegateType);
-                RewriteFieldLike(remove, "remove", fieldName, delegateType);
-                RewriteRaise(raise, fieldName, delegateType, invokeParameters);
+                var storage = new BirFieldDeclaration { Name = fieldName, Type = Copy(delegateType),
+                    Vis = "private", Static = isStatic };
+                fields.Add(storage);
+                RewriteFieldLike(add, "add", storage, delegateType);
+                RewriteFieldLike(remove, "remove", storage, delegateType);
+                RewriteRaise(raise, storage, delegateType, invokeParameters);
             }
 
             void Slot(BirFunctionDeclaration method, MethodInfo externalSlot, bool reusesSlot, bool needsInterfaceSlot)
@@ -181,7 +182,7 @@ static partial class ClrEventImplBinding
         return (delegateType, invokeParameters, discriminator, null);
     }
 
-    static void RewriteFieldLike(BirFunctionDeclaration method, string kind, string field, TypeNode delegateType)
+    static void RewriteFieldLike(BirFunctionDeclaration method, string kind, BirFieldDeclaration field, TypeNode delegateType)
     {
         if (method.Params.OrEmpty().FirstOrDefault() is { } parameter) parameter.Type = Copy(delegateType);
         method.Body = new IBirStatement[] { AccessorImpl(kind, field, delegateType, method.Static.OrDefault()) };
@@ -189,7 +190,7 @@ static partial class ClrEventImplBinding
         method.Overrides = default;
     }
 
-    static void RewriteRaise(BirFunctionDeclaration method, string field, TypeNode delegateType, TypeNode[] invokeParameters)
+    static void RewriteRaise(BirFunctionDeclaration method, BirFieldDeclaration field, TypeNode delegateType, TypeNode[] invokeParameters)
     {
         method.Params = invokeParameters.Select((type, index) => new BirParameter { Name = "arg" + index, Type = Copy(type) }).ToArray();
         method.Body = new IBirStatement[] { AccessorImpl("raise", field, delegateType, method.Static.OrDefault()) };
@@ -197,9 +198,10 @@ static partial class ClrEventImplBinding
         method.Overrides = default;
     }
 
-    static BirEventAccessorBody AccessorImpl(string kind, string field, TypeNode delegateType, bool isStatic) => new() {
-        Kind = kind, Name = field, DelegateType = Copy(delegateType), Static = isStatic,
-    };
+    static BirEventAccessorBody AccessorImpl(string kind, BirFieldDeclaration field, TypeNode delegateType, bool isStatic) =>
+        LocalFieldDefinitions.Select(new BirEventAccessorBody {
+            Kind = kind, DelegateType = Copy(delegateType), Static = isStatic,
+        }, field);
 
     static void RewriteForwarder(BirFunctionDeclaration method, string kind, BirClrEventForwarder forwarder, TypeNode delegateType)
     {

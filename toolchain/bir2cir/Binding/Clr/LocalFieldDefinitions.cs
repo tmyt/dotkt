@@ -1,0 +1,265 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+internal sealed class FieldDefinitionIdentity;
+
+static class LocalFieldDefinitions
+{
+    internal static T Select<T>(T operand, BirFieldDeclaration declaration) where T : BirGraphValue
+    {
+        SelectSource(operand, declaration);
+        return operand;
+    }
+
+    internal static T Select<T>(T operand, BirCaptureDescriptor declaration) where T : BirGraphValue
+    {
+        SelectSource(operand, declaration);
+        return operand;
+    }
+
+    internal static T Select<T>(T operand, FieldDefinitionIdentity storage) where T : BirGraphValue
+    {
+        operand.LocalFieldDefinition = storage;
+        return operand;
+    }
+
+    internal static FieldDefinitionIdentity IdentityOf(BirFieldDeclaration declaration) => SourceIdentityOf(declaration);
+
+    static FieldDefinitionIdentity SourceIdentityOf(BirGraphValue declaration)
+        => declaration.LocalFieldDefinition ??= new FieldDefinitionIdentity();
+
+    static void SelectSource(BirGraphValue operand, BirGraphValue declaration)
+        => operand.LocalFieldDefinition = SourceIdentityOf(declaration);
+
+    // Read source identity only at the owning module's input boundary, before
+    // executable payloads from another assembly can enter the graph.
+    internal static Action<BirGraphValue> BindSource(IReadOnlyList<BirFileDeclaration> roots)
+    {
+        var fields = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
+        var references = new List<(BirGraphValue Use, string Id)>();
+        foreach (var root in roots) Visit(root, node =>
+        {
+            var declaration = node switch {
+                BirFieldDeclaration field => field.SourceFieldId,
+                BirCaptureDescriptor capture => capture.SourceFieldId,
+                BirRefTypeDeclaration cell => cell.SourceFieldId,
+                _ => default,
+            };
+            if (declaration.HasValue)
+            {
+                if (!fields.TryAdd(declaration.Value, node))
+                    throw new InvalidOperationException("bir2cir: duplicate source field identity");
+            }
+            else if (SourceId(node).OrDefault() is { } id)
+                references.Add((node, id));
+        });
+        foreach (var (use, id) in references)
+        {
+            if (!fields.TryGetValue(id, out var field))
+                throw new InvalidOperationException("bir2cir: selected source field is not declared by the input module");
+            if (use is BirInlineCapture && field is not BirRefTypeDeclaration)
+                throw new InvalidOperationException("bir2cir: shared inline storage was not declared by a cell");
+            SelectSource(use, field);
+        }
+        // A same-module frozen default cannot serialize the graph identity.
+        // Its owner authorizes rebinding exactly its carried source occurrence
+        // when the body is brought back to life, before inserting caller operands.
+        return expression => Visit(expression, use =>
+        {
+            if (use.LocalFieldDefinition == null && SourceId(use).OrDefault() is { } id
+                && fields.TryGetValue(id, out var field)) SelectSource(use, field);
+        });
+    }
+
+    static OptionalField<string> SourceId(BirGraphValue node) => node switch
+    {
+        BirFieldGet read => read.SourceFieldId,
+        BirSetField write => write.SourceFieldId,
+        BirFieldSetExpression write => write.SourceFieldId,
+        BirStaticFieldGet read => read.SourceFieldId,
+        BirStaticFieldSet write => write.SourceFieldId,
+        BirLateinitGet read => read.SourceFieldId,
+        BirInlineCapture capture => capture.SharedCellStorageId,
+        _ => default,
+    };
+
+    internal static void CaptureInlineCells(BirInlinePayload payload,
+        IReadOnlyDictionary<FieldDefinitionIdentity, BirRefTypeDeclaration> cells)
+    {
+        var selected = new HashSet<FieldDefinitionIdentity>();
+        foreach (var root in InlineRoots(payload))
+            Visit(root, node => {
+                if (node.LocalFieldDefinition is { } field && cells.ContainsKey(field)) selected.Add(field);
+            });
+        if (selected.Count != 0)
+            payload.RefTypes = selected.Select(field => (BirRefTypeDeclaration)cells[field].DeepClone()).ToArray();
+    }
+
+    // A splice allocates new physical storage for its own source locals. The
+    // transported IDs identify recipes within that payload, never fields in the
+    // consumer or a same-named RefCell in the producer's metadata.
+    internal static void RealizeInlineCells(BirInlinePayload payload, BirFileDeclaration destination, string suffix)
+    {
+        if (!payload.RefTypes.HasValue) return;
+        var cells = payload.RefTypes.Value;
+        var byId = cells.ToDictionary(cell => cell.SourceFieldId.Value, StringComparer.Ordinal);
+        var names = cells.ToDictionary(cell => cell.Name.Value, cell => cell.Name.Value + suffix, StringComparer.Ordinal);
+        foreach (var cell in cells)
+        {
+            cell.Name = names[cell.Name.Value];
+            cell.LocalFieldDefinition = new FieldDefinitionIdentity();
+            cell.SourceFieldId = default;
+        }
+        TypeNode Rewrite(TypeNode type) => SourceDeclarationSignature.RewriteType(type, classifier =>
+            classifier is { DeclarationAssembly: null, ProducerRelative: not true }
+                && names.TryGetValue(classifier.Name, out var name) ? classifier with { Name = name } : classifier);
+        foreach (var root in InlineRoots(payload).Concat(cells))
+            Visit(root, node => {
+                if (SourceId(node).OrDefault() is { } id && byId.TryGetValue(id, out var cell)) SelectSource(node, cell);
+                node.RewriteOwnTypeFieldsInPlace((_, _, type) => Rewrite(type));
+            });
+        destination.RefTypes = destination.RefTypes.OrEmpty().Concat(cells).ToArray();
+    }
+
+    static IEnumerable<BirGraphValue> InlineRoots(BirInlinePayload payload)
+        => payload.Body.OrEmpty().Cast<BirGraphValue>().Concat(payload.Lifted.OrEmpty());
+
+    // A materialized closure owns fresh FieldDefs. A local recipe can have
+    // opaque bindings; an imported recipe carries the same edges as source IDs.
+    internal static void BindMaterializedStorage(BirClassDefinition owner,
+        IEnumerable<(BirGraphValue Recipe, BirFieldDeclaration Storage)> captures)
+    {
+        var byOccurrence = new Dictionary<FieldDefinitionIdentity, BirFieldDeclaration>();
+        var bySourceId = new Dictionary<string, BirFieldDeclaration>(StringComparer.Ordinal);
+        foreach (var (recipe, storage) in captures)
+        {
+            if (recipe.LocalFieldDefinition is { } logical) byOccurrence.Add(logical, storage);
+            var id = recipe switch {
+                BirCaptureDescriptor capture => capture.SourceFieldId.OrDefault(),
+                BirFieldDeclaration field => field.SourceFieldId.OrDefault(),
+                _ => throw new InvalidOperationException("bir2cir: invalid materialized storage recipe"),
+            };
+            if (id != null) bySourceId.Add(id, storage);
+            if (ReferenceEquals(recipe, storage)) storage.LocalFieldDefinition = null;
+        }
+        Visit(owner, use =>
+        {
+            var id = SourceId(use).OrDefault();
+            var storage = use.LocalFieldDefinition is { } selected
+                ? byOccurrence.GetValueOrDefault(selected)
+                : id == null ? null : bySourceId.GetValueOrDefault(id);
+            if (storage == null) return;
+            SelectSource(use, storage);
+            if (use is BirFieldGet read && !read.Sty.HasValue && storage.Type.HasValue)
+            {
+                read.Sty = BirGraphValue.CopyType(storage.Type.Value);
+                if (storage.Outer.OrDefault()) read.Outer = true;
+            }
+        });
+    }
+
+    // Copying a TypeDef creates a new physical field, while copying the
+    // code alone does not. Only operands whose application was redirected
+    // by the projection use that copy of their already-selected definition.
+    internal static void BindProjectedCopies(IReadOnlyList<IBirTypeDeclaration> copies)
+    {
+        var rebased = new Dictionary<FieldDefinitionIdentity, (string Owner, FieldDefinitionIdentity Target)>();
+        foreach (var owner in copies)
+            foreach (var field in owner.Fields.OrEmpty())
+                if (field.LocalFieldDefinition is { } original)
+                {
+                    var target = new FieldDefinitionIdentity();
+                    rebased.Add(original, (owner.Name.Value, target));
+                    field.LocalFieldDefinition = target;
+                    field.LocalFieldDefinitionSlot = default;
+                    field.SourceFieldId = default;
+                }
+        if (rebased.Count == 0) return;
+        foreach (var owner in copies) Visit((BirGraphValue)owner, node =>
+        {
+            if (node.LocalFieldDefinition is not { } original || !rebased.TryGetValue(original, out var selected)) return;
+            var application = node switch {
+                BirFieldGet read => read.OwnerType.OrDefault(),
+                BirSetField write => write.OwnerType.OrDefault(),
+                BirFieldSetExpression write => write.OwnerType.OrDefault(),
+                BirStaticFieldGet read => read.OwnerType.OrDefault(),
+                BirStaticFieldSet write => write.OwnerType.OrDefault(),
+                BirLateinitGet read => read.OwnerType.OrDefault(),
+                BirFieldInfo info => info.Owner.OrDefault(),
+                BirEventAccessorBody => new TypeNode.Fqn(owner.Name.Value),
+                _ => null,
+            };
+            if (application is TypeNode.Fqn { DeclarationAssembly: null } type && type.Name == selected.Owner)
+                node.LocalFieldDefinition = selected.Target;
+        });
+    }
+
+    internal static void BindSlots(IEnumerable<BirFileDeclaration> roots, int firstSlot)
+    {
+        var definitions = new Dictionary<FieldDefinitionIdentity, (string Owner, BirFieldDeclaration Field)>();
+        var operands = new List<(BirGraphValue Use, FieldDefinitionIdentity Identity)>();
+        foreach (var root in roots)
+        {
+            var owner = root.FileClass.OrDefault();
+            Visit(root, node =>
+            {
+                if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault();
+                if (node is BirFieldDeclaration field)
+                {
+                    field.ObjectSingleton = default;
+                    field.SourceFieldId = default;
+                    if (field.LocalFieldDefinition is { } selected && !definitions.TryAdd(selected, (owner, field)))
+                    {
+                        var previous = definitions[selected];
+                        throw new InvalidOperationException("bir2cir: emitted fields '" + previous.Owner + "." + previous.Field.Name.Value
+                            + "' and '" + owner + "." + field.Name.Value + "' share one local FieldDef identity");
+                    }
+                }
+                else if (node.LocalFieldDefinition is { } selected) operands.Add((node, selected));
+                else if (SourceId(node).OrDefault() is { } sourceId)
+                    throw new InvalidOperationException($"bir2cir: unbound source field '{sourceId}' in '{root.FileClass.Value}' " +
+                        $"({node.GetType().Name}{(node is BirFieldGet read ? $" {read.OwnerType.OrDefault()}.{read.Name.OrDefault()}" : "")})");
+            });
+        }
+        var next = firstSlot;
+        foreach (var (use, selection) in operands)
+        {
+            if (!definitions.TryGetValue(selection, out var definition))
+                throw new InvalidOperationException("bir2cir: selected local FieldDef is not emitted");
+            var field = definition.Field;
+            if (!field.LocalFieldDefinitionSlot.HasValue) field.LocalFieldDefinitionSlot = next++;
+            var slot = field.LocalFieldDefinitionSlot;
+            switch (use)
+            {
+                case BirFieldGet read when !read.MemberRef.IsPresent && read.Member.OrDefault() != "accessor":
+                    read.LocalFieldDefinitionSlot = slot; read.SourceFieldId = default; break;
+                case BirSetField write when !write.MemberRef.IsPresent && write.Member.OrDefault() != "accessor":
+                    write.LocalFieldDefinitionSlot = slot; write.SourceFieldId = default; break;
+                case BirFieldSetExpression write when !write.MemberRef.IsPresent && write.Member.OrDefault() != "accessor":
+                    write.LocalFieldDefinitionSlot = slot; write.SourceFieldId = default; break;
+                case BirStaticFieldGet read when !read.FieldRef.IsPresent:
+                    read.LocalFieldDefinitionSlot = slot; read.SourceFieldId = default; break;
+                case BirStaticFieldSet write when !write.FieldRef.IsPresent:
+                    write.LocalFieldDefinitionSlot = slot; write.SourceFieldId = default; break;
+                case BirLateinitGet read when !read.FieldRef.IsPresent && !read.Value.IsPresent:
+                    read.LocalFieldDefinitionSlot = slot; read.SourceFieldId = default; break;
+                case BirFieldInfo info when !info.MemberRef.IsPresent:
+                    info.LocalFieldDefinitionSlot = slot; break;
+                case BirEventAccessorBody body:
+                    body.LocalFieldDefinitionSlot = slot; break;
+                default:
+                    throw new InvalidOperationException("bir2cir: a direct local FieldDef selection survived a different storage operation");
+            }
+        }
+    }
+
+    static void Visit(BirGraphValue root, Action<BirGraphValue> visit)
+    {
+        if (root is IBirExecutablePayload) return;
+        visit(root);
+        root.VisitOwnChildSlots((_, role, slot) => {
+            if (role != BirGenericFrameRole.FrozenSourceFact) Visit(slot.Value, visit);
+        });
+    }
+}

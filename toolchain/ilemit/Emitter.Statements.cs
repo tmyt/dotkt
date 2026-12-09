@@ -45,12 +45,12 @@ sealed partial class Emitter
             }
             case CirFieldStore s:
             {
-                var fnm = s.Name;
                 // W1-S3 (#46 / #121) CONSUME-ONLY: an EXTERNAL owner's write goes through the public setter (its backing
                 // field is private cross-assembly) — bir2cir decided that KIND and stamped the accessor memberRef +
                 // dispatch. Absent = a LOCAL owner or a public @ClrField -> the direct Stfld path below.
                 if (s.Member.OrDefault() == "accessor")
                 {
+                    RejectFieldSlotOnAccessor(s.LocalFieldDefinitionSlot);
                     var stype = ClrRef(s.OwnerType);
                     var setter = LinkClrMethod(stype, s.Accessor.Value,
                         new ClrMethodTarget(s.MemberRef.OrDefault(), s.LocalAccessor.OrDefault(),
@@ -60,7 +60,7 @@ sealed partial class Emitter
                     EmitClrDispatch(setter, RequireDispatch(s.Dispatch, stype, "setField"), stype);
                     break;
                 }
-                var sfld = LinkField(s.OwnerType, fnm, s.MemberRef, out var sft, "field write");
+                var sfld = LinkField(s.OwnerType, s.Name, s.MemberRef, s.LocalFieldDefinitionSlot, false, out var sft, "field write");
                 if (IsValueType(sfld.DeclaringType)) EmitAddr(s.Recv);
                 else EmitExpr(s.Recv);
                 EmitStoreCoerced(s.Value, sft);

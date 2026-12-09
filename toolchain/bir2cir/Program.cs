@@ -402,6 +402,7 @@ sealed class Pipeline
             }
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
+        var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured);
         for (var index = 0; index < captured.Length; index++)
         {
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
@@ -482,7 +483,7 @@ sealed class Pipeline
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
         var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
-            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized);
+            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, bindLocalDefaultFields);
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild
@@ -1337,10 +1338,13 @@ sealed class Pipeline
 
         var physicalRoots = loweredRoots.ToArray();
         var physicalDocuments = physicalRoots.Select(file => file.Root).ToArray();
+        var stdlibSingleton = ClrMemberResolution.BindStdlibSingletons(physicalDocuments, emittedLocalTypes, refs,
+            ownsStdlib: _options.StdlibMode != BuildStdlibMode.App, metadataBuild: _options.RefBuild);
+        BirStaticFieldGet UnitValue() => stdlibSingleton(ClrMemberResolution.UnitFqn);
         // Resolve every file's operands on its continuing owning graph before
         // declaration binding or CGI can add edits.
         foreach (var root in physicalDocuments)
-            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild);
+            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk
@@ -1356,7 +1360,7 @@ sealed class Pipeline
         // declaration inventory. Both invocation and receiver materialization
         // now consume these same owning typed records before dispatch metadata.
         var physicalCapturedInvocations = CapturedGenericInvocation.BindPhysicalDeclarations(
-            capturedInvocations, physicalDocuments, valueRepresentations.CaptureConstruction, externalGenericConstraintValidation);
+            capturedInvocations, physicalDocuments, valueRepresentations.CaptureConstruction, externalGenericConstraintValidation, UnitValue);
         loweredRoots.Clear();
         foreach (var root in physicalDocuments)
             physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes);
@@ -1400,7 +1404,7 @@ sealed class Pipeline
             // All member and interface-slot resolution is complete module-wide.
             // Materialize each construction's final delegate and any required
             // adapter as owning typed declarations with exact member bindings.
-            ClrMemberResolution.MaterializeDelegateSlots(delegateDeclarations, root, refs, emittedLocalTypes, localExistentialOwners, _options.RefBuild);
+            ClrMemberResolution.MaterializeDelegateSlots(delegateDeclarations, root, refs, emittedLocalTypes, UnitValue, localExistentialOwners, _options.RefBuild);
             if (!_options.RefBuild) BottomCollectionNativeViews.MaterializeNullableCrossings(root, refs);
             ForeignStarProjectionBinding.DropDeclarationSignatures(root);
             // A saved foreign return is the resolver's declaration fact, not a
@@ -1431,7 +1435,7 @@ sealed class Pipeline
         // build retains declaration types and only consumes semantic comparisons in executable constructor remnants.
         var physicalExistentialOwners = localExistentialOwners.Values.ToHashSet(StringComparer.Ordinal);
         TypedPhysicalValueCoercion.ApplyAll(emittedLocalTypes, delegateDeclarations, localExistentialOwners, physicalDocuments,
-            () => ClrMemberResolution.UnitSingletonRead(emittedLocalTypes, refs, _options.RefBuild), isValueFqn, referenceBuild: _options.RefBuild,
+            UnitValue, isValueFqn, referenceBuild: _options.RefBuild,
             isReferenceOwner: owner => refs.ResolveNetType(owner)
                 is { IsClass: true, IsValueType: false } native
                 && native.FullName is not ("System.Object" or "System.ValueType" or "System.Enum"),
@@ -1510,6 +1514,7 @@ sealed class Pipeline
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
         var nextLocalMethodSlot = 0;
+        var nextLocalFieldSlot = 0;
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
@@ -1522,7 +1527,7 @@ sealed class Pipeline
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, nextLocalMethodSlot++);
+            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, nextLocalMethodSlot++, () => nextLocalFieldSlot++);
             if (fixedMemberTable != null) nativeViews = nativeViews with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
@@ -1553,6 +1558,7 @@ sealed class Pipeline
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
         RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root), nextLocalMethodSlot);
+        LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);

@@ -165,8 +165,11 @@ static partial class SuspendColdLowering
             return node;
         }
 
-        BirFieldGet SmSelfField(string name, TypeNode type) => new() {
-            OwnerType = _smTypeInst, Recv = StateMachineSelf(), Name = name, Ret = type,
-        };
+        BirFieldGet SmSelfField(string name, TypeNode type)
+        {
+            var field = FieldOf(name, type);
+            field.Recv = StateMachineSelf();
+            return field;
+        }
     }
 }

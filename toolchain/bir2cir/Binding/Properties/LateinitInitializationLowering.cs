@@ -15,7 +15,7 @@ static class LateinitInitializationLowering
     public static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
         var identities = new Dictionary<string, Storage>(StringComparer.Ordinal);
-        var fields = new Dictionary<(string Owner, string Name, bool Static), Storage>();
+        var fields = new Dictionary<FieldDefinitionIdentity, Storage>();
         void Collect(BirGraphValue declaration, string owner, IEnumerable<BirFieldDeclaration> declaredFields)
         {
             if (owner == null) return;
@@ -24,9 +24,7 @@ static class LateinitInitializationLowering
                 if (field.LateinitDeclarationId.OrDefault() is not string id) continue;
                 var storage = new Storage(owner, declaration, field, BirGraphValue.CopyType(field.Type.Value));
                 identities.Add(id, storage);
-                fields.Add((owner, field.Name.OrDefault(), storage.Static), storage);
-                if (storage.Static && declaration is IBirTypeDeclaration type && type.StaticCarrier.OrDefault()?.Owner.OrDefault() is string sourceOwner)
-                    fields.Add((sourceOwner, field.Name.OrDefault(), true), storage);
+                fields.Add(LocalFieldDefinitions.IdentityOf(field), storage);
                 field.Type = new TypeNode.Fqn("object");
                 field.Vis = "private";
             }
@@ -68,15 +66,7 @@ static class LateinitInitializationLowering
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean, Recv = query.Recv, Virtual = false,
                 };
             }
-            var (ownerType, name, isStatic) = node switch {
-                BirLateinitGet read => (read.OwnerType.OrDefault(), read.Name.OrDefault(), read.Static.OrDefault()),
-                BirSetField write => (write.OwnerType.OrDefault(), write.Name.OrDefault(), false),
-                BirFieldSetExpression write => (write.OwnerType.OrDefault(), write.Name.OrDefault(), false),
-                BirStaticFieldSet write => (write.OwnerType.OrDefault(), write.Name.OrDefault(), true),
-                _ => ((TypeNode)null, null, false),
-            };
-            if (ownerType is not TypeNode.Fqn ownerName || name == null
-                || !fields.TryGetValue((ownerName.Name, name, isStatic), out var storage)) return node;
+            if (node.LocalFieldDefinition is not { } selected || !fields.TryGetValue(selected, out var storage)) return node;
             static OptionalField<IBirExpression> Box(OptionalField<IBirExpression> value) => OptionalField<IBirExpression>.Of(
                 new BirCast { Type = new TypeNode.Fqn("object"), E = value.HasValue ? value : OptionalField<IBirExpression>.Null });
             switch (node)
@@ -88,8 +78,8 @@ static class LateinitInitializationLowering
                     return new BirCast {
                         Type = BirGraphValue.CopyType(read.Sty.OrDefault() ?? storage.ValueType),
                         E = new BirLateinitGet {
-                            Name = name, Value = OptionalField<IBirExpression>.Of(RawRead(storage, BirGraphValue.CopyType(ownerType), read.Recv)),
-                            LateinitSourceName = read.LateinitSourceName.OrDefault() ?? name,
+                            Name = read.Name, Value = OptionalField<IBirExpression>.Of(RawRead(storage, BirGraphValue.CopyType(read.OwnerType.Value), read.Recv)),
+                            LateinitSourceName = read.LateinitSourceName.OrDefault() ?? read.Name.OrDefault(),
                         },
                     };
             }
@@ -100,8 +90,13 @@ static class LateinitInitializationLowering
     }
 
     static IBirExpression RawRead(Storage storage, TypeNode owner, OptionalField<IBirExpression> receiver) => storage.Static
-        ? new BirStaticFieldGet { OwnerType = owner, Name = storage.Field.Name }
-        : new BirFieldGet { OwnerType = owner, Name = storage.Field.Name, Recv = receiver.HasValue ? receiver : OptionalField<IBirExpression>.Null };
+        ? LocalFieldDefinitions.Select(new BirStaticFieldGet {
+            OwnerType = owner, Name = storage.Field.Name, SourceFieldId = storage.Field.SourceFieldId,
+        }, storage.Field)
+        : LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = owner, Name = storage.Field.Name, SourceFieldId = storage.Field.SourceFieldId,
+            Recv = receiver.HasValue ? receiver : OptionalField<IBirExpression>.Null,
+        }, storage.Field);
 
     static string EnsureQueryMethod(Storage storage)
     {

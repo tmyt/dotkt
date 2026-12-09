@@ -83,7 +83,7 @@ static partial class FunctionValueRepresentation
                 var body = new List<IBirStatement>();
                 if (unit) body.Add(new BirExpressionStatement { Expr = invoke });
                 body.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(unit
-                    ? (IBirExpression)new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" }
+                    ? ClrMemberResolution.RequestUnitSingleton()
                     : new BirCast { Type = physical.Ret, E = invoke }) });
                 methods.Add(new BirFunctionDeclaration { Name = name, Generated = true, Vis = "private", Static = false,
                     Params = slots.Select((s, i) => new BirParameter { Name = "p" + i, Type = s }).ToArray(),

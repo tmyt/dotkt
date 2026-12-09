@@ -459,12 +459,15 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	// captures the closure `this` into the state machine so resume can still read the captured-var fields.
 	val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
 	val capPairs = uniqueCaptureNames(captures)
+	val fields = capPairs.map { (decl, name) ->
+		closureCaptureStorage(name, captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) })
+	}
 	// Save any prior substitution for each captured decl so the OUTER binding (e.g. an intrinsic block's `c`
 	// bound to the coroutine's own continuation) is restored after the body — not blown away — so the capture
 	// VALUE (capValueExpr below) is still evaluated correctly in the enclosing context.
 	val savedSubst = capPairs.associate { (decl, _) -> decl to captureSubst[decl] }
-	capPairs.forEach { (decl, fname) ->
-		captureSubst[decl] = BirFieldGet(TypeNode.Fqn(cname), BirThis(), fname, outer = true.takeIf { isExactOuterDeclaration(decl) })
+	capPairs.zip(fields).forEach { (capture, field) ->
+		captureSubst[capture.first] = field.readClosureCapture(cname)
 	}
 	val recvName = lambdaRecvName(fn)
 	val body = withFreshLambdaLocalFunctionIds(fn) {
@@ -473,9 +476,6 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 		}
 	}
 	capPairs.forEach { (decl, _) -> val prev = savedSubst[decl]; if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
-	val fields = capPairs.map { (decl, fname) ->
-		BirCaptureDescriptor(fname, captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) })
-	}
 	// The closure must be GENERIC over any enclosing type parameters it captures (reified CLR generics — a `gp:T`
 	// field is unresolved otherwise). Declare them on the class and pass them as type arguments at `newClosure`.
 	val freeTps = freeTypeParams(capPairs.map { it.first.type } + fn.parameters.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
@@ -538,14 +538,20 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val captures = capturedVars(fn, includeThis = true)
 	val cname = "dotkt\$${synthScope}\$Sam${closureCounter++}"
 	val capPairs = captures.map { it to captureFieldName(it) }
+	val fields = capPairs.map { (decl, name) ->
+		BirFieldDeclaration(name, captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) },
+			sourceFieldId = allocateSourceStorageId())
+	}
 	// (kotc reads NEITHER @ClrTypeAlias NOR @ClrIntrinsic — foundational invariant.) The stdlib no longer aliases any
 	// `fun interface` to a NON-generic BCL interface (Comparator is a plain Kotlin fun interface), so there is no
 	// object-param erasure / SAM-arg cast bridge to apply here; the SAM shim implements the Kotlin fun-interface
 	// identity directly and bir2cir derives any CLR type off the ref.dll.
 	val savedSubst = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
-	capPairs.forEach { (decl, fname) ->
+	capPairs.zip(fields).forEach { (capture, field) ->
+		val decl = capture.first
 		savedSubst[decl] = captureSubst[decl]
-		captureSubst[decl] = BirFieldGet(TypeNode.Fqn(cname), BirThis(), fname, outer = true.takeIf { isExactOuterDeclaration(decl) })
+		captureSubst[decl] = BirFieldGet(TypeNode.Fqn(cname), BirThis(), field.name, outer = field.outer,
+			sourceFieldId = field.sourceFieldId)
 	}
 	val samParams = lambdaParameters(fn.parameters).map { BirParameter(it.name, it.type) }
 	val body = withFreshLambdaLocalFunctionIds(fn) {
@@ -571,12 +577,9 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
 		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend }, overrides = listOf(samOverride), body = body)
 	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
-	val fields = capPairs.map { (decl, fname) ->
-		BirFieldDeclaration(fname, captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) })
-	}
-	val ctorBody = capPairs.map { (decl, fname) ->
-		val outer = true.takeIf { isExactOuterDeclaration(decl) }
-		BirSetField(TypeNode.Fqn(cname), BirThis(), fname, BirLocal(fname, outer = outer), outer = outer)
+	val ctorBody = fields.map { field ->
+		BirSetField(TypeNode.Fqn(cname), BirThis(), field.name, BirLocal(field.name, outer = field.outer), outer = field.outer,
+			sourceFieldId = field.sourceFieldId)
 	}
 	val freeTps = freeTypeParams(listOf(funIface) + capPairs.map { it.first.type } + fn.parameters.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
 	// #52/#75: the SAM shim class travels as a `synthClass` FACT ON the `newSam` node — NOT `liftedTypes.add`'d as a
@@ -657,9 +660,9 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: return unsupported(node, "this inner constructor reference", badOuter) else null
 			val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
 			val outerField = "__ctorOuter"
-			val fields = listOfNotNull(outerSlot?.takeIf { outer != null }?.let { BirCaptureDescriptor(outerField, it) }) +
-				uniqueCaptureNames(captures, hashSetOf(outerField)).map { (decl, name) -> BirCaptureDescriptor(name, captureFieldType(decl)) }
-			val reads = fields.map { BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = BirThis(), name = it.name, sty = it.type) }
+			val fields = listOfNotNull(outerSlot?.takeIf { outer != null }?.let { closureCaptureStorage(outerField, it) }) +
+				uniqueCaptureNames(captures, hashSetOf(outerField)).map { (decl, name) -> closureCaptureStorage(name, captureFieldType(decl)) }
+			val reads = fields.map { it.readClosureCapture(cname, sty = it.type) }
 			val unboundSlot = outerSlot?.takeIf { unboundOuter }
 			val arity = if (unboundOuter) 1 else 0
 			val call = construct(listOfNotNull(unboundSlot) + fields.map { it.type } + function.params.drop(arity),
@@ -968,7 +971,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			BirLambdaParameter(parameter.name.asString(), type)
 		}
 		val arguments = regs.map { BirLocal(it.name.asString()) }
-		val recv = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = "__recv", sty = selfT)
+		val receiverStorage = closureCaptureStorage("__recv", selfT)
+		val recv = receiverStorage.readClosureCapture(cname, sty = selfT)
 		val declaration = selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 		val declarationOwner = declaration.parent as? IrClass
 		val externalDeclaration = declarationOwner?.let { isExternalNetType(it) } == true
@@ -1003,7 +1007,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			?.mapNotNull { (it as? IrTypeProjection)?.type }.orEmpty()
 		val freeTps = freeTypeParams(listOf(sourceReceiver.type) + nodeTypeArgs)
 		val typeArgs = liftedTypeArguments(freeTps)
-		val synthClass = BirClosureDefinition(cname, listOf(BirCaptureDescriptor("__recv", selfT)), invokeParams,
+		val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams,
 			resolvedFuncType.ret, listOf(body), typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() },
 			semanticOwner = activeSemanticOwner ?: fileClass)
 		return BirNewClosure(TypeNode.Fqn(cname), listOf(captureValue), "invoke", resolvedFuncType, synthClass, typeArgs = typeArgs)
@@ -1331,7 +1335,8 @@ internal fun BirEmitter.boundExtFnRef(node: IrFunctionReference, fn: IrSimpleFun
 	val retVoid = retT == TypeNode.Fqn("kotlin.Unit")
 	val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
 	val invokeParams = regTypes.mapIndexed { i, t -> BirLambdaParameter("__a${i + 1}", t) }
-	val recvArg = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = "__recv")
+	val receiverStorage = closureCaptureStorage("__recv", selfT)
+	val recvArg = receiverStorage.readClosureCapture(cname)
 	val callArgs = listOf(recvArg) + regTypes.indices.map { BirLocal("__a${it + 1}") }
 	val callE = extensionReferenceCall(node, fn, retT, callArgs)
 	val forwardBody = if (retVoid) BirExpressionStatement(callE) else BirReturn(callE)
@@ -1340,7 +1345,7 @@ internal fun BirEmitter.boundExtFnRef(node: IrFunctionReference, fn: IrSimpleFun
 	val nodeTypeArgs = (node.type as? IrSimpleType)?.arguments?.mapNotNull { (it as? IrTypeProjection)?.type }.orEmpty()
 	val freeTps = freeTypeParams(listOf(boundExt.type) + nodeTypeArgs)
 	val typeArgs = liftedTypeArguments(freeTps)
-	val synthClass = BirClosureDefinition(cname, listOf(BirCaptureDescriptor("__recv", selfT)), invokeParams, retT, listOf(forwardBody),
+	val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams, retT, listOf(forwardBody),
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
 	return BirNewClosure(TypeNode.Fqn(cname), listOf(expr(boundExt)), "invoke", fnType, synthClass, typeArgs = typeArgs)
 }
@@ -1402,16 +1407,16 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
 	// Bound receiver(s) -> a capture-class closure (mirrors `lambda()`'s capturing branch); the bound value(s) are the
 	// capture exprs, and the adapter body's receiver-param reads rewrite to the capture fields via `captureSubst`.
 	val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
-	val capPairs = boundCaps.map { (p, _) -> p to captureFieldName(p) }
+	val capPairs = boundCaps.map { (p, _) -> p to closureCaptureStorage(captureFieldName(p), captureFieldType(p)) }
 	val savedSubst = capPairs.associate { (decl, _) -> decl to captureSubst[decl] }
-	capPairs.forEach { (decl, fname) ->
-		captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname)
+	capPairs.forEach { (decl, storage) ->
+		captureSubst[decl] = storage.readClosureCapture(cname)
 	}
 	val body = withFreshLambdaLocalFunctionIds(fn) {
 		sourceBodyStatements(fn.body)
 	}
 	capPairs.forEach { (decl, _) -> val prev = savedSubst[decl]; if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
-	val fields = capPairs.map { (decl, fname) -> BirCaptureDescriptor(fname, captureFieldType(decl)) }
+	val fields = capPairs.map { it.second }
 	val capExprs = boundCaps.map { (_, valueExpr) -> expr(valueExpr) }
 	val synthClass = BirClosureDefinition(cname, fields, invokeParams, ret, body,
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
@@ -1583,8 +1588,13 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val unbound = !arity0 && (declClass != null || hasExtRecv)
 	val cname = "dotkt\$${synthScope}\$PropRef${closureCounter++}"
 
+	val receiverStorage = capturedRecv?.takeIf { bound }?.let {
+		BirFieldDeclaration("__recv", birType(it.type), sourceFieldId = allocateSourceStorageId())
+	}
+	val propertyStorageId = sourceFieldId(prop.backingField)
 	fun recvExprIn(): BirExpression = when {
-		bound -> kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = "__recv")
+		receiverStorage != null -> BirFieldGet(TypeNode.Fqn(cname), BirThis(), receiverStorage.name,
+			sourceFieldId = receiverStorage.sourceFieldId)
 		unbound -> kotc.bir.BirLocal(name = "receiver")
 		else -> BirThis()
 	}
@@ -1612,9 +1622,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// In both cases kotc projects the resolved Kotlin accessor identity and bir2cir chooses the CLR accessor shape.
 	fun extAccessorCall(isSetter: Boolean, valueArg: BirExpression?): BirCallStatic {
 		val kind = if (isSetter) "set" else "get"
-		val recvArg = if (bound)
-			kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = "__recv")
-		else kotc.bir.BirLocal(name = "receiver")
+		val recvArg = recvExprIn()
 		val args = listOfNotNull(recvArg, valueArg)
 		// The `sig` overload key MUST match the accessor being called: the setter's param list is [recv, value], the
 		// getter's is [recv]. Using the getter's sig for `prop:set` would key a same-name `var`-ext-property overload
@@ -1661,17 +1669,19 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// `field`/`setFieldExpr` shapes the ordinary member-access path emits — over the lift's receiver
 	// (bound = the captured `__recv` field, unbound = the `receiver` param).
 	fun fieldAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression = when {
-		isSetter -> BirFieldSetExpression(ownerType = memberOwner, recv = recvExprIn(), name = name, value = checkNotNull(valueArg))
+		isSetter -> BirFieldSetExpression(ownerType = memberOwner, recv = recvExprIn(), name = name,
+			value = checkNotNull(valueArg), sourceFieldId = propertyStorageId)
 		// A field read carries the constructed-generic ret hint (a `tv`-typed field on `B<T>`) — parity with the
 		// ordinary member field-read path (BirEmitterCalls).
 		else -> BirFieldGet(ownerType = memberOwner, recv = recvExprIn(), name = name,
-			ret = if ((memberOwner as? TypeNode.Fqn)?.args != null) birType(getterFn.returnType) else null)
+			ret = if ((memberOwner as? TypeNode.Fqn)?.args != null) birType(getterFn.returnType) else null,
+			sourceFieldId = propertyStorageId)
 	}
 	fun staticPropertyAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
 		val owner = memberOwner
 		if (fieldBacked) return if (isSetter)
-			BirStaticFieldSet(ownerType = owner, name = name, value = checkNotNull(valueArg))
-		else BirStaticFieldGet(ownerType = owner, name = name, ret = vType)
+			BirStaticFieldSet(ownerType = owner, name = name, value = checkNotNull(valueArg), sourceFieldId = propertyStorageId)
+		else BirStaticFieldGet(ownerType = owner, name = name, ret = vType, sourceFieldId = propertyStorageId)
 		val kind = if (isSetter) "set" else "get"
 		val fn = if (isSetter) setterFn!! else getterFn
 		val args = listOfNotNull(valueArg)
@@ -1689,10 +1699,11 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			else if (isSetter) writesAsStaticField(prop) else readsAsStaticField(prop)
 		if (storage) {
 			return if (isSetter)
-				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver)
+				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver, sourceFieldId = propertyStorageId)
 			else if (isLateinitProperty(prop))
-				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver)
-			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver)
+				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver,
+					sourceFieldId = propertyStorageId)
+			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver, sourceFieldId = propertyStorageId)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
@@ -1713,7 +1724,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			// projected declaration; prefer it, exactly as the extension-property path above does.
 			val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 			if (readsAsStaticField(prop))
-				BirStaticFieldGet(owner, name)
+				BirStaticFieldGet(owner, name, sourceFieldId = propertyStorageId)
 			else BirCallStatic(owner = BirField.Value(owner), method = name, prop = "get",
 				sig = overloadSignature(getterFn), args = emptyList(), declarationId = declarationIdForPhysicalAllocation(getterFn))
 		}
@@ -1737,7 +1748,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			declClass == null -> {
 				val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 				if (writesAsStaticField(prop))
-					kotc.bir.BirExpressionStatement(expr = kotc.bir.BirStaticFieldSet(ownerType = owner, name = name, value = kotc.bir.BirLocal(name = "value")))
+					BirExpressionStatement(BirStaticFieldSet(owner, name, BirLocal("value"), sourceFieldId = propertyStorageId))
 				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(owner), method = name, prop = "set",
 					sig = overloadSignature(setterFn!!), args = listOf(BirLocal("value")), declarationId = declarationIdForPhysicalAllocation(setterFn!!)))
 			}
@@ -1756,10 +1767,11 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val stubBase = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(vType))
 	val stubBaseArg = BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))
 
-	val recvFieldType = if (bound) birType(capturedRecv!!.type) else null
-	val fields = if (bound) listOf(BirFieldDeclaration("__recv", recvFieldType!!)) else emptyList()
-	val ctorParams = if (bound) listOf(BirParameter("__recv", recvFieldType!!)) else emptyList()
-	val ctorBody = if (bound) listOf(BirSetField(TypeNode.Fqn(cname), BirThis(), "__recv", BirLocal("__recv"))) else emptyList()
+	val fields = listOfNotNull(receiverStorage)
+	val ctorParams = fields.map { BirParameter(it.name, it.type) }
+	val ctorBody = fields.map {
+		BirSetField(TypeNode.Fqn(cname), BirThis(), it.name, BirLocal(it.name), sourceFieldId = it.sourceFieldId)
+	}
 
 	val methods = listOfNotNull(getMethod, invokeMethod, setMethod)
 	// The lifted constructor delegates to ClrPropertyStub(String). Keep that Kotlin declaration identity beside
@@ -1788,6 +1800,12 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		}
 	}
 }
+
+internal fun BirEmitter.closureCaptureStorage(name: String, type: TypeNode, outer: Boolean? = null): BirCaptureDescriptor =
+	BirCaptureDescriptor(name, type, outer = outer, sourceFieldId = allocateSourceStorageId())
+
+internal fun BirCaptureDescriptor.readClosureCapture(owner: String, sty: TypeNode? = null): BirFieldGet =
+	BirFieldGet(TypeNode.Fqn(owner), BirThis(), name, outer = outer, sty = sty, sourceFieldId = sourceFieldId)
 
 /** Free value references in a lambda / local-fun body (referenced but not declared inside) = its captured vars. */
 internal fun BirEmitter.capturedVars(fn: IrSimpleFunction, includeThis: Boolean = false): List<IrValueDeclaration> =
@@ -2282,7 +2300,8 @@ internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	// path); dropping it leaves the enclosing frame reading a bare local it no longer has.
 	val savedSubst = capPairs.associate { (decl, _) -> decl to captureSubst[decl] }
 	capPairs.forEach { (decl, fname) ->
-		captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname)
+		captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname,
+			sourceFieldId = captureStorageId(klass, decl))
 	}
 	// A local class that references an enclosing type parameter (in a capture field, its supertype/bounds, or a member
 	// signature/body operand) is lifted GENERICALLY over those params — reified CLR generics, exactly as the lifted

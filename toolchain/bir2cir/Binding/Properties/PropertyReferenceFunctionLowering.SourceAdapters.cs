@@ -59,7 +59,9 @@ static partial class PropertyReferenceFunctionLowering
             }).ToArray();
             var call = new BirCallInstance {
                 OwnerType = BirGraphValue.CopyType(plan.Interface), Virtual = true,
-                Recv = Of(new BirFieldGet { OwnerType = self, Recv = Of(new BirThis()), Name = "p" }),
+                Recv = Of(LocalFieldDefinitions.Select(new BirFieldGet {
+                    OwnerType = self, Recv = Of(new BirThis()), Name = field.Name,
+                }, field)),
                 Method = "invoke", Sig = Enumerable.Range(0, plan.Arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray(),
                 Args = arguments,
             };
@@ -79,9 +81,9 @@ static partial class PropertyReferenceFunctionLowering
             var ctor = new BirConstructor {
                 Params = new[] { new BirParameter { Name = "p", Type = BirGraphValue.CopyType(plan.Interface) } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null,
-                Body = new IBirStatement[] { new BirSetField {
-                    OwnerType = self, Recv = Of(new BirThis()), Name = "p", Value = Of(new BirLocal { Name = "p" }),
-                } },
+                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = self, Recv = Of(new BirThis()), Name = field.Name, Value = Of(new BirLocal { Name = "p" }),
+                }, field) },
             };
             var adapter = new BirClassDefinition {
                 Name = name, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,

@@ -82,7 +82,8 @@ static partial class ExactMutableViewDispatch
                 condition = branches[0].Cond.Value;
                 direct = ((BirExpressionStatement)branches[0].Body.Value.Single()).Expr.Value;
                 fallback = ((BirExpressionStatement)branches[1].Body.Value.Single()).Expr.Value;
-                Require(block.Result.Value is BirStaticFieldGet { Name.Value: "INSTANCE" }, "void branch did not materialize Unit");
+                Require(block.Result.Value is BirStaticFieldGet { PendingStdlibSingleton.Value: ClrMemberResolution.UnitFqn, Name.IsPresent: false },
+                    "void branch did not request the compiler's Unit value");
             }
             else
             {

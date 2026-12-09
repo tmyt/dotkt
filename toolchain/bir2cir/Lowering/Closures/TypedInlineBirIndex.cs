@@ -57,6 +57,9 @@ sealed class TypedInlineBirIndex
     }
 
     internal BirInlinePayload Resolve(BirCallInline call, ReferenceMetadataIndex references, string context = "default witness demand")
+        => Resolve(call, references, out _, context);
+
+    internal BirInlinePayload Resolve(BirCallInline call, ReferenceMetadataIndex references, out bool sameModule, string context)
     {
         var owner = (call.Owner.OrDefault() as TypeNode.Fqn)?.Name;
         var callee = (call.Callee.OrDefault() as TypeNode.Fqn)?.Name;
@@ -67,6 +70,7 @@ sealed class TypedInlineBirIndex
             (n, p, a) => ownerless.GetValueOrDefault((n, p, a)), references == null ? null : references.OwnerlessInlineValueCandidates,
             payload => payload.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray());
         if (result.Payload == null) throw new InvalidOperationException("bir2cir: " + context + ": " + result.Diagnostic);
+        sameModule = result.SameModule;
         return (BirInlinePayload)result.Payload.DeepClone();
     }
 }

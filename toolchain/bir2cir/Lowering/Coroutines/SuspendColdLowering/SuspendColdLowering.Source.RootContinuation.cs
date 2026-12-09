@@ -27,8 +27,11 @@ static partial class SuspendColdLowering
         var nullableThrowable = new TypeNode.Nullable(throwable);
         const string fieldName = "$tcs", exceptionName = "$exception";
         const int failure = 9101, kotlinCancellation = 9102, fault = 9103, done = 9104;
+        var sink = new BirFieldDeclaration { Name = fieldName, Type = tcs, Vis = "private", Attrs = Array.Empty<BirAttribute>() };
         BirLocal Local(string name) => new() { Name = name };
-        BirFieldGet Sink() => new() { OwnerType = root, Recv = new BirThis(), Name = fieldName };
+        BirFieldGet Sink() => LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = root, Recv = new BirThis(), Name = fieldName,
+        }, sink);
         BirNativeInstance SinkCall(string method, TypeNode[] parameters, params IBirExpression[] arguments) => new() {
             Type = tcs, Method = method, Recv = Sink(), ArgTypes = parameters, Args = arguments, Ret = BoolTn };
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
@@ -64,11 +67,13 @@ static partial class SuspendColdLowering
             Name = root.Name, Kind = "class", Abstract = false, Vis = "internal",
             TypeParams = projectedResult != null ? Array.Empty<BirTypeParameter>() : new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
             Interfaces = new TypeNode[] { new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { variable }) },
-            Fields = new[] { new BirFieldDeclaration { Name = fieldName, Type = tcs, Vis = "private", Attrs = Array.Empty<BirAttribute>() } },
+            Fields = new[] { sink },
             Ctors = new[] { new BirConstructor { DeclarationId = RootConstructorIdentity(root),
                 Params = new[] { new BirParameter { Name = "tcs", Type = tcs } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "internal",
-                Body = new IBirStatement[] { new BirSetField { OwnerType = root, Recv = new BirThis(), Name = fieldName, Value = Local("tcs") } } } },
+                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = root, Recv = new BirThis(), Name = fieldName, Value = Local("tcs"),
+                }, sink) } } },
             Methods = new[] {
                 new BirFunctionDeclaration { Name = "resumeWith", Static = false, Override = false, Virtual = true,
                     Abstract = false, ObjectOverride = false, Vis = "public",
@@ -77,8 +82,8 @@ static partial class SuspendColdLowering
                 new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
                     Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false, Vis = "public",
                     Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn(CoroutineContextFqn),
-                    Body = new IBirStatement[] { new BirReturn { Value = new BirStaticFieldGet {
-                        OwnerType = new TypeNode.Fqn("kotlin.coroutines.EmptyCoroutineContext"), Name = "INSTANCE" } } },
+                    Body = new IBirStatement[] { new BirReturn {
+                        Value = ClrMemberResolution.RequestStdlibSingleton("kotlin.coroutines.EmptyCoroutineContext") } },
                     Attrs = Array.Empty<BirAttribute>() },
             },
             Properties = new[] { new BirPropertyDeclaration { Name = "context", Type = new TypeNode.Fqn(CoroutineContextFqn),
