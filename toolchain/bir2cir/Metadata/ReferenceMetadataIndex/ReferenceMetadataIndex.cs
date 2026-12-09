@@ -962,8 +962,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: true))
             : _linkSignatures;
         _executablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>
-            new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaults,
-                assembly.DotKt.KotlinDefaultsConflicted, assembly.DotKt.KotlinDefaultsByDeclarationId,
+            new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaultsByDeclarationId,
                 assembly.DotKt.InlinePayloadsByDeclarationId)));
         var ambiguousFrames = new HashSet<string>(StringComparer.Ordinal);
         var ambiguousConstructorFrames = new HashSet<string>(StringComparer.Ordinal);
@@ -1183,14 +1182,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
     }
 
-    // The @KotlinDefault BIR splice map for a call's callee — (argPosition -> decoded default-expression BIR). #146:
-    // dll2klib-projected calls already carry their exact file-facade `ownerType` in BIR, so use that structural identity
-    // first. Truly ownerless Kotlin calls retain the conservative name+arity index; conflicting owners remain ambiguous
-    // and are refused. Running this at phase 1 does not imply throwing away an owner kotc has already projected.
-    public Dictionary<int, IBirExpression> KotlinDefaultValuesFor(string owner, string method, int paramCount,
-        SignatureKey sigKey = null, SignatureKey relaxedSigKey = null) =>
-        _executablePayloads.DefaultValues(owner, method, paramCount, sigKey, relaxedSigKey);
-
     public Dictionary<int, IBirExpression> KotlinDefaultValuesForDeclarationIdentity(string id)
     {
         var defaults = _executablePayloads.DefaultValuesByIdentity(id);
@@ -1230,10 +1221,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     readonly Dictionary<MethodInfo, string> _nativeMethodKeys = new();
 
-    // The portable key records the owner and signature, not the metadata name.
-    internal bool MatchesNativeMethod(MethodInfo method, string name, string key)
+    // The portable key records the open CLR owner, physical name and signature.
+    internal bool MatchesNativeMethod(MethodInfo method, string key)
     {
-        if (method.Name != name) return false;
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
             var reader = _universe.ModuleMetadata(method.Module);
@@ -1244,109 +1234,42 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return RawSignatureTypeProvider<object>.SameDeclaration(actual, key, _universe.SameDefinition);
     }
 
-    internal Dictionary<int, IBirExpression> DefaultValuesForNativeConstructor(TypeNode.Fqn owner, string key) =>
-        key == null || owner == null ? null : CallableDefaultsOf(
-            SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, this), key), _universe.CoreType);
-
-    // Resolve the declaration exactly as the later scalar-member binding does, then read optional/default metadata
-    // from that MethodDef. A call through a derived receiver names the derived type but can select a base declaration;
-    // looking up defaults by the call owner would either miss that declaration or, when the derived type declares a
-    // same-name/same-arity overload, attach the sibling overload's value. `true` means a declaration was selected even
-    // when it has no representable defaults, so callers must not fall through to a different declaration search.
-    public bool TryKotlinDefaultValuesForSelectedMethod(
-        TypeNode.Fqn owner, string method, int methodArity, bool isStatic, IReadOnlyList<TypeNode> callSignature,
-        out Dictionary<int, IBirExpression> defaults, out string[] parameterNames, string propertyKind = null, string nativeKey = null)
+    internal Dictionary<int, IBirExpression> DefaultValuesForSelectedConstructor(TypeNode.Fqn owner, string identity, string nativeKey)
     {
-        defaults = null;
+        if (owner?.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Omitted constructor argument has no selected declaring assembly for '{owner?.Name}'");
+        if ((identity == null) == (nativeKey == null))
+            throw new InvalidOperationException($"Selected constructor on '{owner.Name}' must have exactly one identity to supply defaults");
+        var type = ResolveSelectedType(owner);
+        var declaration = identity != null
+            ? SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(type).Where(value => !value.IsStatic), identity)
+            : SelectedNativeConstructor(type, nativeKey);
+        return CallableDefaultsOf(declaration, _universe.CoreType);
+    }
+
+    internal Dictionary<int, IBirExpression> DefaultValuesForInheritedKotlinMethod(TypeNode.Fqn owner, string identity)
+    {
+        if (owner?.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Inherited Kotlin default has no selected declaring assembly for '{owner?.Name}'");
+        var declaration = SelectMethodDeclaration(ResolveSelectedType(owner), identity);
+        return CallableDefaultsOf(declaration, _universe.CoreType);
+    }
+
+    internal Dictionary<int, IBirExpression> DefaultValuesForNativeMethod(
+        TypeNode.Fqn owner, string method, int methodArity, bool isStatic, string nativeKey,
+        out string[] parameterNames)
+    {
         parameterNames = null;
-        if (!ClrMemberResolution.TryResolveExternalMethodForDefaults(
-                null, this, owner, method, methodArity, isStatic, callSignature, out var declaration, propertyKind, nativeKey))
-            return false;
+        if (nativeKey == null) return null;
+        if (owner?.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Omitted native method argument has no selected declaring assembly for '{owner?.Name}.{method}'");
+        var declaring = ResolveSelectedType(owner);
+        var declaration = ClrDeclarationMatching.MethodForNativeKey(this, declaring, methodArity, !isStatic, nativeKey);
         parameterNames = declaration.GetParameters()
             .Select(parameter => string.IsNullOrEmpty(parameter.Name) ? $"arg{parameter.Position}" : parameter.Name)
             .ToArray();
-        defaults = CallableDefaultsOf(declaration, _universe.CoreType);
-        return true;
+        return CallableDefaultsOf(declaration, _universe.CoreType);
     }
-
-    // A dll2klib surface declaration can be inherited from a public interface even though the CLR class satisfies
-    // that slot only through a private explicit MethodImpl body. The call then names the CLASS (Kotlin's inherited
-    // member owner), while the authoritative optional/default metadata lives on the interface MethodDef that
-    // ClrMemberResolution will later select as the memberRef. Resolve that same fallback here, before CIR member
-    // resolution, so DefaultArgSplice can materialise the complete physical argument vector.
-    //
-    // An accessible class member wins exactly as it does in ClrMemberResolution.Candidates: interface declarations
-    // are consulted only when the class exposes no applicable public/protected member. Multiple applicable interface
-    // declarations must agree on their defaults; the BIR owner alone cannot distinguish disagreeing slots, so guessing
-    // one would attach source semantics from an arbitrary reflection order.
-    public Dictionary<int, IBirExpression> KotlinDefaultValuesForImplementedInterface(
-        string owner, int ownerArity, string method, int paramCount, SignatureKey sigKey, SignatureKey relaxedSigKey)
-    {
-        if (owner == null || method == null || sigKey == null) return null;
-        var open = ResolveRefType(owner, ownerArity);
-        if (open == null) return null;
-
-        bool SignatureMatches(MethodInfo candidate)
-        {
-            if (candidate.Name != method || candidate.GetParameters().Length != paramCount) return false;
-            var candidateKey = SigKeyOf(candidate.GetParameters());
-            return candidateKey.Equals(sigKey) || SigKeyOf(candidate.GetParameters(), relaxed: true).Equals(relaxedSigKey);
-        }
-
-        const BindingFlags ownFlags = BindingFlags.Public | BindingFlags.NonPublic |
-                                      BindingFlags.Instance | BindingFlags.FlattenHierarchy;
-        MethodInfo[] own;
-        try
-        {
-            own = open.GetMethods(ownFlags)
-                .Where(candidate =>
-                    (candidate.IsPublic || candidate.IsFamily || candidate.IsFamilyOrAssembly) &&
-                    SignatureMatches(candidate))
-                .ToArray();
-        }
-        catch { return null; }
-        if (own.Length != 0) return null;
-
-        MethodInfo[] interfaces;
-        try
-        {
-            interfaces = open.GetInterfaces()
-                .SelectMany(iface => iface.GetMethods(BindingFlags.Public | BindingFlags.Instance))
-                .Where(SignatureMatches)
-                .GroupBy(candidate => (candidate.Module, candidate.MetadataToken))
-                .Select(group => group.First())
-                .ToArray();
-        }
-        catch { return null; }
-        if (interfaces.Length == 0) return null;
-
-        Dictionary<int, IBirExpression> selected = null;
-        foreach (var candidate in interfaces)
-        {
-            var defaults = CallableDefaultsOf(candidate, _universe.CoreType);
-            if (selected == null)
-            {
-                selected = defaults;
-                continue;
-            }
-            if (defaults == null || !ExecutableBirCodec.SameDefaults(selected, defaults))
-                throw new InvalidOperationException(
-                    $"bir2cir: cannot fill an omitted default argument of '{owner}.{method}' (arity {paramCount}) — " +
-                    "several implemented interface declarations match that class surface but their defaults disagree; " +
-                    "call through a specific interface or pass the argument explicitly");
-        }
-        if (selected != null && interfaces.Any(candidate => CallableDefaultsOf(candidate, _universe.CoreType) == null))
-            throw new InvalidOperationException(
-                $"bir2cir: cannot fill an omitted default argument of '{owner}.{method}' (arity {paramCount}) — " +
-                "several implemented interface declarations match that class surface but do not all declare the " +
-                "same defaults; call through a specific interface or pass the argument explicitly");
-        return selected;
-    }
-
-    // True when the name+arity cannot identify ONE set of defaults: a genuinely ownerless name carried by >1 owner that
-    // disagree, or an OWNERFUL key two same-arity declarations (ctor overloads) carry with different defaults.
-    public bool KotlinDefaultsAmbiguous(string owner, string method, int paramCount) =>
-        _executablePayloads.DefaultsAmbiguous(owner, method, paramCount);
 
     // A PE row token identifies a MethodDef only in its defining module.
     static bool SameDeclarationBinding(MemberBinding a, MemberBinding b) =>
@@ -1954,7 +1877,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             // For a property the metadata name comes from the selected accessor
             // of the property row below, not a name synthesized from its spelling.
-            if (nativeKey != null) return MatchesNativeMethod(method, isProperty ? method.Name : sourceName, nativeKey);
+            if (nativeKey != null) return MatchesNativeMethod(method, nativeKey);
             return selectedId != null && method.Module == selectedId.Module && method.MetadataToken == selectedId.MetadataToken;
         }
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
@@ -3876,7 +3799,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } open) return false;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, member, key));
+        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, key));
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
         var declaring = DeclaringReference.Of(selected.DeclaringType);
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
@@ -4610,7 +4533,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, member, key));
+        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, key));
     }
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
@@ -5243,7 +5166,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var key = MethodImplReferenceKey(_universe.ModuleMetadata(producer.Module),
                 (System.Reflection.Metadata.MemberReferenceHandle)declaration);
             method = declaring.GetMethods(declared).SingleOrDefault(candidate =>
-                MatchesNativeMethod(candidate, implementation.DeclarationMember, key));
+                MatchesNativeMethod(candidate, key));
         }
         return method ?? throw new InvalidOperationException(
             $"No selected MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");
@@ -5687,8 +5610,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         static BirConstant DefaultText(string text) => new() {
             Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(text),
         };
-        static string ReadDefault(Dictionary<int, IBirExpression> values) =>
-            values?.GetValueOrDefault(0) is BirConstant { Value.Value: BirLiteral.TextLiteral text } ? text.Value : null;
         if (Same(new TypeNode[] { null }, new TypeNode[] { new TypeNode.Fqn("System.String") }))
             throw new InvalidOperationException("An absent nullable-generic carrier matched a concrete type");
         var a = new ReferenceDotKtMetadata();
@@ -5696,20 +5617,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         a.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("a") };
         b.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("b") };
         a.KotlinDefaultsByDeclarationId["unique-default"] = new() { [0] = DefaultText("retained") };
-        var exact = new SignatureKey(new[] { ParamKeyFqn("kotlin.collections.List") });
-        var relaxed = new SignatureKey(new[] { ParamKeyFqn("kotlin.collections.List", relaxed: true) });
-        var projected = new SignatureKey(new[] { ParamKeyFqn("System.Collections.Generic.IReadOnlyList") });
-        a.KotlinDefaults[new("fold.A", "pick", 1, exact)] = new() { [0] = DefaultText("exact") };
-        a.KotlinDefaults[new("fold.A", "pick", 1, relaxed, Relaxed: true)] = new() { [0] = DefaultText("relaxed") };
-        foreach (var (owner, metadata) in new[] { ("fold.A", a), ("fold.B", b) })
-        {
-            metadata.KotlinDefaults[new(owner, "same", 1)] = new() { [0] = DefaultText("same") };
-            metadata.KotlinDefaults[new(owner, "different", 1)] = new() { [0] = DefaultText(owner) };
-            metadata.KotlinDefaults[new(owner, CtorKeyName, 1)] = new() { [0] = DefaultText(owner) };
-        }
-        var conflicted = new DefaultKey("fold.A", "conflicted", 1);
-        a.KotlinDefaults[conflicted] = new() { [0] = DefaultText("unused") };
-        a.KotlinDefaultsConflicted.Add(conflicted);
         a.InlinePayloadsByDeclarationId["inline-conflict"] = new BirInlinePayload { Body = Array.Empty<IBirStatement>() };
         b.InlinePayloadsByDeclarationId["inline-conflict"] = new BirInlinePayload { Body = new IBirStatement[] { new BirReturn() } };
         a.InlinePayloadsByDeclarationId["unique-inline"] = new BirInlinePayload { Body = Array.Empty<IBirStatement>() };
@@ -5727,16 +5634,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             // Building an index must not reject an unused collision or discard other metadata.
             var index = new ReferenceMetadataIndex(order, catalog);
-            if (ReadDefault(index.KotlinDefaultValuesFor("fold.A", "pick", 1, exact, relaxed)) != "exact"
-                || ReadDefault(index.KotlinDefaultValuesFor("fold.A", "pick", 1, projected, relaxed)) != "relaxed"
-                || ReadDefault(index.KotlinDefaultValuesFor(null, "same", 1)) != "same"
-                || index.KotlinDefaultsAmbiguous(null, "same", 1)
-                || index.KotlinDefaultValuesFor(null, "different", 1) != null || !index.KotlinDefaultsAmbiguous(null, "different", 1)
-                || index.KotlinDefaultValuesFor(null, "conflicted", 1) != null || !index.KotlinDefaultsAmbiguous(null, "conflicted", 1)
-                || ReadDefault(index.KotlinDefaultValuesFor("fold.A", CtorKeyName, 1)) != "fold.A"
-                || ReadDefault(index.KotlinDefaultValuesFor("fold.B", CtorKeyName, 1)) != "fold.B"
-                || index.KotlinDefaultValuesFor(null, CtorKeyName, 1) != null || index.KotlinDefaultsAmbiguous(null, CtorKeyName, 1))
-                throw new InvalidOperationException("Default lookup lost signature precedence, ownerless conflict handling or constructor separation");
             if (index.KotlinDefaultValuesForDeclarationIdentity("unique-default")?[0] is not BirConstant {
                     Value.Value: BirLiteral.TextLiteral { Value: "retained" } }
                 || index.InlineValueByDeclarationIdentity("unique-inline")?.Body.OrDefault()?.Length != 0)
@@ -6290,16 +6187,8 @@ sealed class ReferenceDotKtMetadata
     // The class is ERASED to its primitive CLR form, so `get_data()` is the inline unbox: it collapses to the receiver
     // value conv'd to the field's declared type (a `conv`, never a `ldfld data` — the erased primitive has no field).
     public readonly Dictionary<string, (string Getter, string Conv)> InlineBacking = new(StringComparer.Ordinal);
-    // A defaulted parameter's default-value expression as BIR (from @KotlinDefault), for CROSS-MODULE splice of an
-    // omitted argument. Keyed "ownerFqn|methodName|paramCount" -> (argPosition -> decoded BIR). The DefaultArgSplice
-    // pass reads this to fill trailing omitted args BEFORE the CharSequence bridge + type lowering (so a String default
-    // is coerced exactly like an explicit arg). Rides the ref.dll only (param attrs stripped in the rt build).
-    public readonly Dictionary<ReferenceMetadataReader.DefaultKey, Dictionary<int, IBirExpression>> KotlinDefaults = new();
+    // Executable defaults are indexed only by the declaration that owns them.
     public readonly Dictionary<string, Dictionary<int, IBirExpression>> KotlinDefaultsByDeclarationId = new(StringComparer.Ordinal);
-    // Keys of [KotlinDefaults] that TWO declarations of the same owner+name+arity carry with DIFFERENT defaults — the key
-    // cannot tell them apart, so the splice must refuse instead of filling whichever was enumerated last. Populated for
-    // both METHODS and CONSTRUCTORS (same-arity overloads are common; #235).
-    public readonly HashSet<ReferenceMetadataReader.DefaultKey> KotlinDefaultsConflicted = new();
 }
 
 // A single ref.dll member's call-substitution shape. Owner is the Kotlin FQN ("kotlin.String"); Intrinsic is the

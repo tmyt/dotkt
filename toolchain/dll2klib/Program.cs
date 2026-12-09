@@ -2603,7 +2603,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         foreach (var inherited in surfacedImplementations.Where(item => item.AccessorKind == 0))
         {
             var function = InheritedFunction(inherited, inherited.Name, kotlinFlags: 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
-            if (!_attrs.IsDotKtAssembly && NeedsInheritedGenericKey(inherited.Reader, inherited.Declaration))
+            if (!_attrs.IsDotKtAssembly && (NeedsInheritedGenericKey(inherited.Reader, inherited.Declaration)
+                    || function.ValueParameter.Any(parameter => (parameter.Flags & (1 << 1)) != 0)))
                 AddStringAnnotationArgument(ExternalMethodBinding(function, names, handle), names,
                     "methodKey", RawSignatureTypeProvider.MethodKey(inherited.Reader, inherited.Declaration));
             if (inherited.IsExplicit)
@@ -6038,6 +6039,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         var existing = function.FunctionAnnotation.SingleOrDefault(a => a.Id == names.Class("kotlin.clr.ClrExternal"));
         if (existing != null) return existing;
         var binding = ClrExternalAnnotation(names, owner);
+        if (_md.IsAssembly && !_attrs.OwnsKotlinAbi(owner))
+            AddStringAnnotationArgument(binding, names, "declaringAssembly", AssemblySimpleName(_md));
         function.FunctionAnnotation.Add(binding);
         function.Flags |= 1;
         return binding;
@@ -6352,7 +6355,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ValueParameter = { Parameters(accessors.Getter, getter, sig.ParameterTypes, names, signatures, context) },
                 };
                 reconcileOverride(function, accessors.Getter, context with { Method = accessors.Getter });
-                if (!isOperator) AttachMethodKey(function, names, context.Type, accessors.Getter);
+                AttachMethodKey(function, names, context.Type, accessors.Getter);
                 ApplySourceFunctionPriority(function,
                     _attrs.KotlinMemberFlags(accessors.Getter), names);
                 owner.Function.Add(function);
@@ -6371,7 +6374,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ValueParameter = { Parameters(accessors.Setter, setter, sig.ParameterTypes, names, signatures, setterContext) },
             };
             reconcileOverride(function, accessors.Setter, setterContext);
-            if (!isOperator) AttachMethodKey(function, names, context.Type, accessors.Setter);
+            AttachMethodKey(function, names, context.Type, accessors.Setter);
             ApplySourceFunctionPriority(function,
                 _attrs.KotlinMemberFlags(accessors.Setter), names);
             owner.Function.Add(function);

@@ -210,7 +210,7 @@ static partial class ClrMemberResolution
                         selected = property
                             ? FindPropAccessor(open, name, write: false, flags)
                             : call.MethodKey.OrDefault() is string key
-                                ? ClrDeclarationMatching.MethodForNativeKey(refs, open, name, methodArguments.Length, instance, key)
+                                ? ClrDeclarationMatching.MethodForNativeKey(refs, open, methodArguments.Length, instance, key)
                                 : ClrDeclarationMatching.TryPickDeclared(refs, localTypes, open.GetMethods(flags)
                                     .Where(method => method.Name == name && method.GetGenericArguments().Length == methodArguments.Length
                                         && ClrDeclarationMatching.DeclaredSlotMatches(refs, Physical(call.MemberReturnType.Value), method.ReturnType))

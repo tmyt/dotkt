@@ -33,10 +33,6 @@ static partial class DefaultArgSplice
         $"{arguments} argument(s) for {parameters} parameter(s), so the omitted slot is not identifiable; " +
         "pass the argument explicitly";
 
-    static string AmbiguousDefault(string label, int arity) =>
-          $"bir2cir: cannot fill an omitted default argument of '{label}' (arity {arity}) — that name+arity is " +
-          "carried by several referenced declarations whose defaults disagree; pass the argument explicitly";
-
     static string UnrepresentableDefault(string context, string label, int position, string[] names)
     {
         var parameter = names != null && position >= 0 && position < names.Length

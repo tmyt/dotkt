@@ -9,7 +9,7 @@ open class Base : MemoryStream()
 interface Tag
 class Marked<T> : Base(), Tag, ImportedTag<Int>
 
-annotation class SelectedLabel(val value: String)
+annotation class SelectedLabel(val value: String = constructorLabel)
 
 class Holder<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {
     private val chosen: String

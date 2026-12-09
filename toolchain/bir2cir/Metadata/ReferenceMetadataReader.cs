@@ -81,9 +81,6 @@ static class ReferenceMetadataReader
         }
     }
 
-    public readonly record struct DefaultKey(
-        string Owner, string Method, int ParamCount, SignatureKey Signature = null, bool Relaxed = false);
-
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
@@ -95,10 +92,6 @@ static class ReferenceMetadataReader
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-
-    /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
-    /// is unspeakable in Kotlin, so it can never collide with a real method a `new`'s owner declares.
-    internal const string CtorKeyName = ".ctor";
 
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
 
@@ -625,12 +618,9 @@ static class ReferenceMetadataReader
                         // contributes its raw Kotlin-expression BIR; an ordinary ECMA-335 constant contributes a plain
                         // const expression. The reference KLIB carries only DECLARES_DEFAULT_VALUE for frontend
                         // resolution, never either payload.
-                        if (CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is Dictionary<int, IBirExpression> defaults)
-                        {
-                            AddKotlinDefaults(metadata, indexedOwnerFqn, method.Name, method.GetParameters(), defaults, declarationIdentity?.Id);
-                            if (exactPhysicalOwner != indexedOwnerFqn)
-                                AddKotlinDefaults(metadata, exactPhysicalOwner, method.Name, method.GetParameters(), defaults);
-                        }
+                        if (declarationIdentity?.Id is { } defaultOwner
+                            && CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is { } defaults)
+                            AddKotlinDefaults(metadata, defaultOwner, defaults);
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
                         var suspendReturn = suspend
                             ? (member.SuspendResult as MemberSuspendResult.Literal)?.Type
@@ -735,15 +725,6 @@ static class ReferenceMetadataReader
                             }
                         }
                     }
-                    // KotlinDefaultAttribute(index, codec, content) on a CONSTRUCTOR's params -> the splice source for a `new` that omits a
-                    // non-constant default (#235). A ctor has no name of its own, so the key is `<owner>|.ctor|<declared
-                    // param count>`: the args array a `new` carries is POSITIONALLY complete (kotc emits a placeholder for
-                    // every omitted slot), so its length is that same declared count and each stamped index indexes it.
-                    // NonPublic included for the same reason the method scan includes it — an `internal` ctor is still a
-                    // legitimate splice target inside its own module's ref dll.
-                    // A CONSTRUCTOR has no name of its own, so it is keyed by the `.ctor` pseudo-name (#235). Same scheme as
-                    // the method scan above: the `new` carries its resolved ctor's declared parameter types in `argTypes`,
-                    // the same ParamKey space, so same-arity ctor overloads resolve rather than collide.
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
                         var constructorIdentity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
@@ -757,12 +738,6 @@ static class ReferenceMetadataReader
                             metadata.KotlinConstructorOwnerFrames[ownerFqn] = constructorFrame;
                             metadata.KotlinConstructorOwnerFrames[DottedFqn(ownerFqn)] = constructorFrame;
                             metadata.KotlinConstructorOwnerFrames[exactPhysicalOwner] = constructorFrame;
-                        }
-                        if (CallableDefaultsOf(ctor, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is Dictionary<int, IBirExpression> cdefaults)
-                        {
-                            AddKotlinDefaults(metadata, ownerFqn, CtorKeyName, ctor.GetParameters(), cdefaults, constructorIdentity);
-                            if (exactPhysicalOwner != ownerFqn)
-                                AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
@@ -2023,38 +1998,11 @@ static class ReferenceMetadataReader
         TypeKeyKind.Float32 or TypeKeyKind.Float64 or TypeKeyKind.Boolean or TypeKeyKind.Char or
         TypeKeyKind.UInt8 or TypeKeyKind.UInt16 or TypeKeyKind.UInt32 or TypeKeyKind.UInt64;
 
-    /// Index defaults by Kotlin declaration identity when present, and by `owner|name|arity|sigKey`
-    /// (the exact overload — a call site reproduces that signature from its own declared parameter vector) and
-    /// `owner|name|arity` (the fallback when no signature is available). The arity key is written once; a SECOND
-    /// declaration of the same name+arity whose defaults differ marks it CONFLICTED, so the fallback refuses instead of
-    /// serving whichever declaration the metadata scan happened to reach last.
-    static void AddKotlinDefaults(ReferenceDotKtMetadata metadata, string ownerFqn, string name, ParameterInfo[] ps,
-        Dictionary<int, IBirExpression> defaults, string declarationId = null)
+    static void AddKotlinDefaults(ReferenceDotKtMetadata metadata, string declarationId,
+        Dictionary<int, IBirExpression> defaults)
     {
-        if (declarationId != null && !metadata.KotlinDefaultsByDeclarationId.TryAdd(declarationId, defaults))
+        if (!metadata.KotlinDefaultsByDeclarationId.TryAdd(declarationId, defaults))
             throw new InvalidDataException($"duplicate defaults for Kotlin declaration identity '{declarationId}'");
-        var arityKey = new DefaultKey(ownerFqn, name, ps.Length);
-        var sig = SigKeyOf(ps);
-        Put(new DefaultKey(ownerFqn, name, ps.Length, sig), defaults);
-        Put(new DefaultKey(ownerFqn, name, ps.Length, SigKeyOf(ps, relaxed: true), Relaxed: true), defaults);
-        if (metadata.KotlinDefaults.TryGetValue(arityKey, out var prior))
-        {
-            if (!ExecutableBirCodec.SameDefaults(prior, defaults)) metadata.KotlinDefaultsConflicted.Add(arityKey);
-            return;
-        }
-        metadata.KotlinDefaults[arityKey] = defaults;
-
-        void Put(DefaultKey key, Dictionary<int, IBirExpression> d)
-        {
-            // Two declarations landing on the SAME signature key can only be told apart by a finer key, so this one
-            // refuses too rather than serving the last writer.
-            if (metadata.KotlinDefaults.TryGetValue(key, out var had))
-            {
-                if (!ExecutableBirCodec.SameDefaults(had, d)) metadata.KotlinDefaultsConflicted.Add(key);
-                return;
-            }
-            metadata.KotlinDefaults[key] = d;
-        }
     }
 
     // An @JvmInline backing-field's CLR `conv` target — the ilemit conv opcode token for the field's primitive type
