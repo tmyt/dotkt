@@ -106,7 +106,7 @@ static class ProjectedNativeIterator
                     throw new InvalidOperationException($"Invalid declaring frame for the selected CLR iterator slot '{owner.Name}.{slot.Member}'");
                 var method = definition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                     .SingleOrDefault(method => !method.IsGenericMethod &&
-                        method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.Member, slot.MethodKey))
+                        method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.MethodKey))
                     ?? throw new InvalidOperationException($"Missing selected CLR iterator declaration '{owner.Name}.{slot.Member}'");
                 var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
                     definition, ownerArgs);
@@ -264,7 +264,7 @@ static class ProjectedNativeIterator
             ? frame.SourceIndex(variable.I) : variable.I;
         return source is int index && lexicalMethod.Overrides.OrEmpty().Any(edge =>
             edge.NativeMethodKey.OrDefault() is { } key && edge.Owner.OrDefault() is TypeNode.Fqn selected &&
-            ClrDeclarationMatching.GenericRowsForNativeKey(refs, refs.ResolveSelectedType(selected), edge.Member.Value, key)
+            ClrDeclarationMatching.GenericRowsForNativeKey(refs, refs.ResolveSelectedType(selected), key)
                 .ElementAtOrDefault(index) is { } parameter &&
             (parameter.GenericParameterAttributes & GenericParameterAttributes.AllowByRefLike) != 0);
     }

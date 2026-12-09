@@ -78,26 +78,28 @@ static class ClrDeclarationMatching
             && arguments.Select((arg, i) => DeclaredSlotMatches(references, arg, parameters[i])).All(match => match);
     }
 
-    internal static MethodInfo MethodForNativeKey(ReferenceMetadataIndex refs, Type owner, string name, int arity,
-        bool instance, string key) => ResolveNativeKey(refs, owner, name, arity, instance, key);
+    internal static MethodInfo MethodForNativeKey(ReferenceMetadataIndex refs, Type owner, int arity,
+        bool instance, string key) => ResolveNativeKey(refs, owner, arity, instance, key);
 
-    internal static MethodInfo OverrideForNativeKey(ReferenceMetadataIndex refs, Type owner, string name, string key) =>
-        ResolveNativeKey(refs, owner, name, null, true, key);
+    internal static MethodInfo OverrideForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>
+        ResolveNativeKey(refs, owner, null, true, key);
 
     // Constraints belong to the open MethodDef. Neither a constructed interface
     // view nor companion parameters in a lowered Kotlin application add CLR rows.
-    internal static Type[] GenericRowsForNativeKey(ReferenceMetadataIndex refs, Type owner, string name, string key) =>
-        ResolveNativeKey(refs, owner, name, null, true, key).GetGenericArguments();
+    internal static Type[] GenericRowsForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>
+        ResolveNativeKey(refs, owner, null, true, key).GetGenericArguments();
 
-    static MethodInfo ResolveNativeKey(ReferenceMetadataIndex refs, Type owner, string name, int? applicationArity,
+    static MethodInfo ResolveNativeKey(ReferenceMetadataIndex refs, Type owner, int? applicationArity,
         bool instance, string key)
     {
+        var name = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(key);
         if (owner == null) throw new InvalidOperationException($"bir2cir: selected native method '{name}' has no resolved declaring owner");
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
             (instance ? BindingFlags.Instance : BindingFlags.Static);
         MethodInfo Find(Type scope) => (applicationArity.HasValue ? scope : SafeDef(scope)).GetMethods(flags).SingleOrDefault(m =>
-            ClrMemberResolution.IsPublicOrProtected(m) && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
-            refs.MatchesNativeMethod(m, name, key));
+            m.Name == name && ClrMemberResolution.IsPublicOrProtected(m)
+            && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
+            refs.MatchesNativeMethod(m, key));
         for (var scope = owner; scope != null; scope = scope.BaseType)
             if (Find(scope) is { } member) return member;
         return (instance ? SafeInterfaces(owner).Select(Find).Where(m => m != null).Distinct().SingleOrDefault() : null)
@@ -113,7 +115,7 @@ static class ClrDeclarationMatching
                 && method.GetGenericArguments().Length == arity
                 && method.GetParameters().Length == signature.Count).ToList();
         if (nativeMethodKey != null)
-            return MethodForNativeKey(references, owner, name, arity, instance, nativeMethodKey);
+            return MethodForNativeKey(references, owner, arity, instance, nativeMethodKey);
         return TryPickDeclared(references, localTypes, Candidates(owner), signature, owner, parameterOwnerArguments)
             ?? (!instance ? null : TryPickDeclared(references, localTypes, SafeInterfaces(owner).SelectMany(Candidates)
                 .GroupBy(method => (method.Module, method.MetadataToken)).Select(group => group.First()).ToList(),

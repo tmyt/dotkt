@@ -312,7 +312,7 @@ internal fun BirEmitter.classifierHead(klass: IrClass): TypeNode.Fqn = classifie
 internal fun BirEmitter.objectStorageOwner(klass: IrClass): TypeNode.Fqn =
 	importedTypeHead(klass) ?: sourceClassifierType(klass, preserveAuthority = true)
 
-private fun BirEmitter.classifierApplication(klass: IrClass, arguments: List<TypeNode>?): TypeNode.Fqn =
+internal fun BirEmitter.classifierApplication(klass: IrClass, arguments: List<TypeNode>?): TypeNode.Fqn =
 	importedTypeHead(klass)?.copy(args = arguments) ?: sourceClassifierType(klass, arguments)
 
 private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null, preserveAuthority: Boolean = false): TypeNode.Fqn {

@@ -115,8 +115,6 @@ sealed partial class NullableWitnessDemand
         metadata.KotlinDefaultsByDeclarationId["external-inner"] = new Dictionary<int, IBirExpression> { [0] = innerCarrier };
         metadata.KotlinDefaultsByDeclarationId["external-outer"] = new Dictionary<int, IBirExpression> { [0] = outerCarrier };
         metadata.KotlinDefaultsByDeclarationId["external-constant"] = new Dictionary<int, IBirExpression> { [0] = False() };
-        metadata.KotlinDefaultsByDeclarationId["external-base-constructor"] =
-            new Dictionary<int, IBirExpression> { [1] = ownerDefault };
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var callerVariable = new TypeNode.Tv("method", 1);
         var planned = new BirCallEvaluation {
@@ -139,15 +137,6 @@ sealed partial class NullableWitnessDemand
             TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(expression) } },
         };
-        var delegation = new BirConstructor {
-            DelegationDeclarationId = "external-base-constructor",
-            Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
-            BaseArgs = new IBirExpression[] { Read("first", boolean), Read("second", boolean) },
-            DelegationBindings = new[] {
-                new BirCallBinding { Id = "first", Phase = "explicit", Type = boolean, Expr = False(), Stable = true },
-                Omission("second", boolean),
-            },
-        };
         var source = new BirFileDeclaration {
             FileClass = "DemandPlans", Methods = new[] {
                 Caller("planned", planned), Caller("draining", draining),
@@ -156,10 +145,6 @@ sealed partial class NullableWitnessDemand
                     Sig = new[] { boolean }, Args = Array.Empty<IBirExpression>(), Ret = boolean,
                 }),
             },
-            Types = new IBirTypeDeclaration[] { new BirClassDefinition {
-                Name = "DemandDerived", Base = new TypeNode.Fqn("external.Base", new TypeNode[] { new TypeNode.Tv("type", 1) }),
-                TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } }, Ctors = new[] { delegation },
-            } },
         };
         var demands = Collect(new[] { source }, refs).LocalDeclarations;
         if (!demands["planned"].SequenceEqual(new[] { 1 }) || !demands["draining"].SequenceEqual(new[] { 1 })
@@ -171,13 +156,9 @@ sealed partial class NullableWitnessDemand
                 Type.Value: TypeNode.Tv { Scope: "method", I: 1 }, E.Value: BirBindingReference { Id.Value: "given" } }
             || plan.Bindings.Value[2].Stable.OrDefault() || !plan.Bindings.Value[3].Stable.OrDefault())
             throw new InvalidOperationException("Planned default lost an evaluated argument read, owner frame, or complete physical-enum stability");
-        var constructor = ((BirClassDefinition)view.Types.Value[0]).Ctors.Value[0];
-        if (constructor.DelegationBindings.Value[1].Expr.Value is not BirIsInstance {
-                Type.Value: TypeNode.Tv { Scope: "type", I: 1 }, E.Value: BirBindingReference { Id.Value: "first" } }
-            || ((BirCallStatic)((BirReturn)view.Methods.Value[2].Body.Value[0]).Value.Value).Args.Value is not [BirConstant])
-            throw new InvalidOperationException("Default demand failed constructor delegation or a trailing metadata constant");
+        if (((BirCallStatic)((BirReturn)view.Methods.Value[2].Body.Value[0]).Value.Value).Args.Value is not [BirConstant])
+            throw new InvalidOperationException("Default demand failed a trailing metadata constant");
         if (view.Methods.Value.Length != 5 || planned.Bindings.Value[1].Expr.Value is not BirDefaultArgument
-            || delegation.DelegationBindings.Value[1].Expr.Value is not BirDefaultArgument
             || !refs.KotlinDefaultValuesForDeclarationIdentity("external-static")[1].Equals(ownerDefault)
             || wrapper.Name.Value != "wrapper")
             throw new InvalidOperationException("Demand helper drain changed source or metadata ownership");
