@@ -46,7 +46,8 @@ static partial class TypeOwnershipLowering
         var unqualified = new BirFieldDeclaration { Name = "generated", Type = T("Generated") };
         var overrideOwner = Inner();
         var descriptor = new BirMemberReference { Kind = "method", Assembly = "Fixture", DeclaringType = Inner(), Name = "Run",
-            GenericArity = 2, ReturnType = Inner(), ParameterTypes = new TypeNode[] { Inner() } };
+            GenericArity = 2, ReturnType = Inner(), ParameterTypes = new TypeNode[] {
+                TypeNode.ArrayFromWire(Inner(), 2, [], [0, 0]) } };
         var call = new BirCallInstance { OwnerType = Inner(), Method = "Run", MemberRef = descriptor,
             TypeArgs = new[] { T("FirstMethodArgument"), T("SecondMethodArgument") }, Args = new IBirExpression[] { new BirLocal { Name = "argument" } },
             Recv = new BirLocal { Name = "argument" }, Ret = Inner() };
@@ -90,7 +91,9 @@ static partial class TypeOwnershipLowering
             "physical projection changed declaration/member identity or selected arity");
         Require(PhysicalInner(first.Type.Value) && PhysicalInner(parameter.Type.Value) && PhysicalInner(method.Ret.Value)
             && PhysicalInner(call.OwnerType.Value) && PhysicalInner(descriptor.DeclaringType.Value)
-            && PhysicalInner(descriptor.ParameterTypes.Value[0]) && PhysicalInner(descriptor.ReturnType.Value),
+            && descriptor.ParameterTypes.Value[0] is TypeNode.Array { Rank: 2, SzArray: false,
+                Sizes: [], LowerBounds: [0, 0], Elem: var descriptorElement } && PhysicalInner(descriptorElement)
+            && PhysicalInner(descriptor.ReturnType.Value),
             "ordinary and selected descriptor applications must use enclosing-first arguments");
         Require(ReferenceEquals(method.Overrides.Value[0].Owner.Value, overrideOwner)
             && overrideOwner.Args is [TypeNode.Fqn { Name: "InnerArgument" }, TypeNode.Fqn { Name: "OuterArgument" }]

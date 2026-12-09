@@ -110,7 +110,12 @@ static partial class FBoundStarProjectionErasure
             var bodyRead = new BirCallInstance { OwnerType = logical, Method = "read", DeclarationId = "read-box",
                 Recv = new BirLocal { Name = "box", Sty = logical }, Args = Array.Empty<IBirExpression>(),
                 Ret = variable, Sty = any, Sig = Array.Empty<TypeNode>() };
-            var body = new IBirStatement[] { new BirExpressionStatement { Expr = bodyRead } };
+            var physicalArray = TypeNode.ArrayFromWire(new TypeNode.Fqn("System.Int32"), 2, [], [0, 0]);
+            var selectedField = new BirMemberReference { Kind = "field", Name = "matrix", Assembly = "Native",
+                DeclaringType = new TypeNode.Fqn("Native.Storage"), GenericArity = 0, ReturnType = physicalArray };
+            var nativeRead = new BirClrStaticField { FieldRef = selectedField };
+            var body = new IBirStatement[] { new BirExpressionStatement { Expr = bodyRead },
+                new BirExpressionStatement { Expr = nativeRead } };
             // Explicitly admit a newly attached method through the existing
             // declaration producer, before the single owning body walk.
             var use = new BirFunctionDeclaration { Name = "use", Ret = any,
@@ -123,6 +128,8 @@ static partial class FBoundStarProjectionErasure
                 && ReferenceEquals(actual, bodyRead) && actual.OwnerType.Value == carrier
                 && ReferenceEquals(((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value, opaqueBytes),
                 "whole body rewriting replaced owning declarations/arrays or entered executable carrier bytes");
+            Require(ReferenceEquals(selectedField.ReturnType.Value, physicalArray),
+                "use-site projection changed an already selected CLR field signature");
             Console.WriteLine("[owning carrier body rewriting] self-test OK (selected fields/members, constraint frames, event edges, array projection, live operands and opaque carriers)");
         }
         finally { OwnerConstrainedMethodLowering.Reset(refs); }
