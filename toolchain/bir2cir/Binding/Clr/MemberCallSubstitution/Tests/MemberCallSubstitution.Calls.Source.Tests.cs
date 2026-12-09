@@ -7,7 +7,6 @@ static partial class MemberCallSubstitution
     internal static void SourceCallsSelfTest()
     {
         var refs = ReferenceMetadataIndex.SourceCallsTestIndex();
-        var oldAttribute = _attributeTopLevelOwner;
         var oldValue = _isValue;
         var oldProperties = _localPropertyAccessors;
         var oldOwners = _localPropertyOwners;
@@ -15,7 +14,6 @@ static partial class MemberCallSubstitution
         var oldIds = _localDeclarationIds;
         try
         {
-            _attributeTopLevelOwner = true;
             _isValue = _ => false;
             _localFactories = new Dictionary<string, LocalFactory>();
             _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
@@ -92,10 +90,29 @@ static partial class MemberCallSubstitution
                     && local.Owner.Value == localOwner && local.Method.Value == method,
                     "an explicit static owner must precede unrelated facade and intrinsic name attribution");
             }
-            var ownerless = new BirCallStatic { Method = "plainCollision", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
-            Require(ReferenceEquals(TransformCall(ownerless, refs, context), ownerless)
-                && ownerless.Owner.Value is TypeNode.Fqn { Name: "Referenced.Facade" },
-                "a genuinely ownerless call must still resolve the referenced facade");
+            var selectedLocal = selected with {
+                DeclarationId = "local-parse", DeclarationReferencedIntrinsic = false,
+                CalleeOwner = new TypeNode.Fqn("Local.File")
+            };
+            Require(TransformCall(selectedLocal, refs, context) == null
+                && !selectedLocal.Owner.HasValue,
+                "a selected local declaration must not be replaced by a referenced intrinsic of the same name and signature");
+            var authoredBinding = new BirFunctionDeclaration { Name = "sameName", DeclarationId = "local-bound",
+                Params = new[] { new BirParameter { Type = text }, new BirParameter { Type = integer,
+                    Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrRefArgument") } } } },
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic"),
+                    Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Int32.TryParse") } } } } };
+            var authoredNamesake = authoredBinding with { DeclarationId = "local-parse", Attrs = default };
+            var file = new BirFileDeclaration { Methods = new[] { authoredBinding, authoredNamesake } };
+            var localIntrinsics = CollectLocalTopLevelIntrinsics(new[] { file });
+            MemberStrip.Apply(file, refs, localIntrinsics, retired => Require(ReferenceEquals(retired, authoredBinding),
+                "intrinsic retirement must not remove the ordinary local namesake"));
+            Require(ReferenceEquals(file.Methods.Value.Single(), authoredNamesake), "the exact stub was not retired");
+            var localBound = selectedLocal with { DeclarationId = "local-bound" };
+            Require(TransformCall(localBound, refs, context, localIntrinsics) is BirNativeStatic {
+                Method.Value: "TryParse", ArgTypes.Value: [_, TypeNode.ByRef { Of: TypeNode.Fqn { Name: "kotlin.Int" } }]
+            } && TransformCall(selectedLocal, refs, context, localIntrinsics) == null,
+                "retain a local intrinsic's binding and byref vector only for its selected declaration");
             var explicitIntrinsic = selected with { OwnerType = new TypeNode.Fqn("Probe.Functions") };
             Require(TransformCall(explicitIntrinsic, refs, context) is BirNativeStatic { Method.Value: "TryParse" },
                 "an exact declaration intrinsic must remain authoritative with an explicit semantic owner");
@@ -184,7 +201,7 @@ static partial class MemberCallSubstitution
         finally
         {
             refs.Dispose();
-            _attributeTopLevelOwner = oldAttribute; _isValue = oldValue; _localPropertyAccessors = oldProperties;
+            _isValue = oldValue; _localPropertyAccessors = oldProperties;
             _localPropertyOwners = oldOwners; _localFactories = oldFactories;
             _localDeclarationIds = oldIds;
         }
@@ -240,9 +257,6 @@ sealed partial class ReferenceMetadataIndex
             PropertyAccess: 1, PropertyName: "PI", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: real);
         index._declarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
             ByrefPositions: Array.Empty<int>(), ParamTypeNodes: new TypeNode[] { integer, integer }, ReturnTypeNode: text, CountStart: 0, CountEnd: 1);
-        // A same-name, different binding must not override the already selected declaration.
-        index._topLevelIntrinsics["sameName"] = "System.Double.Parse";
-        index._topLevelStatics["plainCollision"] = new() { ("Referenced.Facade", "", null) };
         return index;
     }
 }

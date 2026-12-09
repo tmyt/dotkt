@@ -8,13 +8,6 @@ using DotKt.Cir;
 
 static partial class MemberCallSubstitution
 {
-    // Top-level fun names DEFINED in the current compilation (this assembly's file-class statics). A `callStatic
-    // owner=null` to one of these stays owner-less (ilemit's FindStatic finds the local sibling) — only a name NOT
-    // defined here is a candidate for referenced-stdlib owner attribution. Single-threaded per run, so static is fine.
-    static IReadOnlySet<string> _localTopLevelFns = new HashSet<string>(StringComparer.Ordinal);
-    // Whether to attribute referenced top-level stdlib funs to their file-class owner (APP build only; OFF for the
-    // stdlib self-build, where every such fun is local — see the StdlibMode == App gate at the call site in the Driver).
-    static bool _attributeTopLevelOwner;
     // Real Kotlin iterator declarations, including abstract and inherited slots, take precedence over the
     // IEnumerable adapter. The adapter cannot preserve an authored MutableIterator return contract.
     static HashSet<string> _typesWithDeclaredIterator = new(StringComparer.Ordinal);
@@ -636,19 +629,6 @@ static partial class MemberCallSubstitution
     static TypeNode SubstMethodTv(TypeNode t, TypeNode[] methodArgs) =>
         methodArgs is { Length: > 0 }
             ? TypedExecutableFrames.SubstituteType(t, methodArgs, methodArgs.Length, null, typeScope: false) : t;
-
-    // The receiver-type key of a call's first-arg type (mirrors ReferenceMetadataReader.RecvKey on the ref.dll side).
-    // A specialized primitive-array Fqn maps to "[]" via RecvKeyOfFqn (same collapse the ref-side applies to a real
-    // int[]) — see the helper for why generic `Array<T>` already reaches "[]" and the primitive variants need it (#153).
-    static string RecvKeyOf(TypeNode sig0) => sig0 switch
-    {
-        TypeNode.Array => "[]",
-        TypeNode.Tv => "gp",
-        TypeNode.Nullable n => RecvKeyOf(n.Of),
-        TypeNode.ByRef b => RecvKeyOf(b.Of),
-        TypeNode.Fqn f => ReferenceMetadataIndex.RecvKeyOfFqn(f.Name),
-        _ => "",
-    };
 
     // An ordinary variant alias receiver does not prove a closed CLR interface, even when it is a type variable
     // constrained by that source alias. Retain its semantic owner for foreign projection binding. Constructors and
