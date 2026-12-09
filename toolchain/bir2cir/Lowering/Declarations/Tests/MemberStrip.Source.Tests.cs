@@ -54,7 +54,8 @@ static partial class MemberStrip
         var bindings = new CurrentDeclarationBindings(roots);
         var declarations = new SourceDeclarationProjection(roots, bindings);
         var reports = new List<BirFunctionDeclaration>();
-        Apply(source, refs, method => { values.RetireSourceDeclaration(method); declarations.RetireForest(method); reports.Add(method); });
+        Apply(source, refs, new Dictionary<string, MemberCallSubstitution.LocalIntrinsic>(),
+            method => { values.RetireSourceDeclaration(method); declarations.RetireForest(method); reports.Add(method); });
         if (!reports.SequenceEqual(new[] { retiredSibling, getter, captured, prefix })
             || !owner.Methods.Value.SequenceEqual(new[] { survivor, liveSibling, obligation, incomplete })
             || !ReferenceEquals(methods[0], prefix) || !ReferenceEquals(methods[1], captured)

@@ -333,11 +333,10 @@ static partial class SuspendColdLowering
             var found = false; node.VisitChildren(child => { if (!found) found = EscapesExpression(child); }); return found;
         }
 
-        static bool IsSuspendedRead(BirGraphValue node) => node is BirCallStatic call
-            && KotlinPropertyAccessors.IsCall(call, "COROUTINE_SUSPENDED", "get") && call.Args.OrEmpty().Length == 0;
-        static bool IsContextRead(BirGraphValue node) => node is BirCallStatic call && IsCoroutineContextRead("callStatic",
-            call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Method.OrDefault(), call.Prop.OrDefault(),
-            call.Args.HasValue ? call.Args.Value.Length : null);
+        bool IsSuspendedRead(BirGraphValue node) => node is BirCallStatic call
+            && IsSelectedCoroutineGetter(call, _module.SelectedStdlibDeclaration, IntrinsicsKtFqn, "COROUTINE_SUSPENDED");
+        bool IsContextRead(BirGraphValue node) => node is BirCallStatic call
+            && IsCoroutineContextRead(call, _module.SelectedStdlibDeclaration);
         TypeNode FrameType(IBirExpression expression) => FrameType((BirGraphValue)expression);
         TypeNode FrameType(BirGraphValue node)
         {

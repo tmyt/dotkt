@@ -494,6 +494,7 @@ sealed class Pipeline
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);
+        var localIntrinsics = MemberCallSubstitution.CollectLocalTopLevelIntrinsics(captured);
         // Keep the physical placement order explicit. Each pass owns its
         // decisions; late consumers receive the resulting scalar associations.
         GenericStaticOwnerBinding.Materialize(captured);
@@ -699,7 +700,7 @@ sealed class Pipeline
             // Capture it before retiring bound stubs; later event binding uses
             // this same authority even when that accessor no longer emits.
             localEventDeclarations.CaptureSource(source);
-            if (!referenceBuild) MemberStrip.Apply(source, refs, RetireDeclaration);
+            if (!referenceBuild) MemberStrip.Apply(source, refs, localIntrinsics, RetireDeclaration);
             // Inherited interface implementations supply an existing slot, not
             // a second abstract declaration. Preserve their selected source row
             // before retiring the exact fake override occurrence.
@@ -760,11 +761,10 @@ sealed class Pipeline
             CharSeqStringLowering.CharSeqRetLambdas charSeqReturns = null;
             if (charSeqResults != null)
                 CharSeqStringLowering.Apply(source, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
-            // The selected declaration owns the CLR binding. Local sibling
-            // top-level calls stay owner-less; only app references are attributed.
+            // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
-                MemberCallSubstitution.Apply(source, refs, inventory.LocalTopLevelFunctions, appBuild, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds);
+                MemberCallSubstitution.Apply(source, refs, isValueFqn,
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
             charSeqReturnViews[index] = charSeqReturns;
         }
 
@@ -924,7 +924,7 @@ sealed class Pipeline
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, callSignatures.ProjectColdCall);
+            suspendTransitions, callSignatures.ProjectColdCall, SelectedStdlibDeclaration);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
@@ -1273,9 +1273,6 @@ sealed class Pipeline
         // State that ABI before frame materialization and declaration/use snapshots; typed overrides
         // retain their concrete signature and their ordinary query guard.
         var representationMethodFrames = module.RepresentationMethodFrames;
-        // App-only physical interop stages remain separate from runtime/metadata
-        // self-builds; source call attribution already ran in the owning prefix.
-        var attributeTopLevelOwner = _options.StdlibMode == BuildStdlibMode.App;
 
         // Rich-enum declarations require their API metadata even in a runtime
         // stdlib build; the typed prefix has already resolved their uses.
