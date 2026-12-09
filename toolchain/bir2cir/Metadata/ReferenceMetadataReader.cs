@@ -233,22 +233,6 @@ static class ReferenceMetadataReader
     public static TypeKey ParamKey(JsonNode typeSlot) =>
         TypeJson.Read(typeSlot) is { } type ? ParamKey(type) : null;
 
-    public static TypeKey ReceiverParamKey(JsonNode typeSlot)
-        => ReceiverParamKey(TypeNode.Parse(typeSlot.ToJsonString()));
-
-    public static TypeKey ReceiverParamKey(TypeNode type)
-    {
-        if (type is TypeNode.Nullable nullable) type = nullable.Of;
-        return ParamKey(type, relaxed: false);
-    }
-
-    internal static TypeKey ReceiverParamKey(Type type)
-    {
-        if (type.IsConstructedGenericType && IsNullableDefinition(type.GetGenericTypeDefinition()))
-            type = type.GetGenericArguments()[0];
-        return ParamKey(type, relaxed: false);
-    }
-
     // Populate the substitution index (Aliases / TypeKinds / HelperTypes / MemberBindings) from the ref.dll using a
     // MetadataLoadContext so the metadata-only assembly reads cleanly. Per-type try/catch: one malformed type is
     // skipped, never aborting the whole scan (the failure mode that left Assembly.LoadFrom's index empty).
@@ -549,8 +533,6 @@ static class ReferenceMetadataReader
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
-                    if (isFileClass)
-                        metadata.FileClassOwners.Add(StripGenericArity(DottedFqn(ownerFqn)));
                     if (dotKtAuthored)
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
                     IndexCSharp14StaticExtensionMembers(type, ownerFqn, metadata, dotKtAuthored);
@@ -751,58 +733,6 @@ static class ReferenceMetadataReader
                             {
                                 throw new InvalidDataException(null, ex);
                             }
-                        }
-                        // A top-level fun (file-class static) with @ClrIntrinsic. TWO shapes:
-                        //   FQ "System.X.Y"  -> a fully-qualified BCL static (isNaN, clrTimestamp); keyed by NAME.
-                        //   bare "Name"      -> a member on an EXTENSION receiver (`Array<T>.nativeClone()` ->
-                        //                       @ClrIntrinsic("Clone")). Keyed by NAME|recvKey (the first param's type),
-                        //                       because the name alone collides across receivers (MutableMap.set->set_Item
-                        //                       vs StringBuilder.set->set_Chars). recvKey of the call site is its first arg.
-                        if (isFileClass && method.IsStatic && intrinsic != null)
-                        {
-                            var ps = method.GetParameters();
-                            if (intrinsic.Contains('.'))
-                            {
-                                // Name-only map (first-wins) is retained for single-static intrinsics (isNaN,
-                                // clrTimestamp); when a name is seen binding to a DIFFERENT static, mark it ambiguous so
-                                // the caller requires an exact-signature match instead (sqrt/abs/pow -> Math vs MathF).
-                                if (metadata.TopLevelIntrinsics.TryGetValue(method.Name, out var prior))
-                                {
-                                    if (prior != intrinsic) metadata.AmbiguousTopLevelIntrinsics.Add(method.Name);
-                                }
-                                else metadata.TopLevelIntrinsics[method.Name] = intrinsic;
-                                // ALSO key by name|<full ParamKey signature> so a call resolves the EXACT overload
-                                // (sqrt(Double)->System.Math.Sqrt, sqrt(Float)->System.MathF.Sqrt) and a non-intrinsic
-                                // sibling (Double.pow(Int)) misses -> falls through to its real Kotlin body.
-                                metadata.TopLevelIntrinsicsBySig.TryAdd((method.Name, ArrayBindingSigKeyOf(ps)), intrinsic);
-                                if (byrefPositions.Length > 0) metadata.TopLevelIntrinsicByref.TryAdd(method.Name, byrefPositions);
-                            }
-                            else if (ps.Length >= 1)
-                                // Key by name|<full ParamKey signature> (receiver-first, mirroring TopLevelIntrinsicsBySig)
-                                // so a call resolves the EXACT overload — `substring(Int)`@ClrIntrinsic does NOT capture a
-                                // same-count non-intrinsic sibling `substring(IntRange)` (which then falls to its Kotlin body).
-                                metadata.ExtMemberIntrinsics.TryAdd((method.Name, ArrayBindingSigKeyOf(ps)), intrinsic);
-                        }
-                        // A NON-intrinsic top-level fun (a real Kotlin body in a file-class) -> index it by name so an APP
-                        // build can attribute a referenced `callStatic owner=null` to this file-class (disambiguated by the
-                        // first-param receiver type when overloaded across file-classes). The stdlib self-build never reads it.
-                        // #157: this DELIBERATELY has no IsSpecialName exclusion, so a top-level property accessor (a
-                        // file-class static with intrinsic==null) is indexed too. That is what lets a cross-module
-                        // top-level `val` read (kotc emits owner:null + prop:get; bir2cir allocates the physical name) resolve GENERICALLY
-                        // through TryResolveTopLevelStatic (e.g. COROUTINE_SUSPENDED -> IntrinsicsKt), with no per-name special-case.
-                        var isCSharpExtension = method.IsStatic && method.GetCustomAttributesData().Any(a =>
-                            a.AttributeType.FullName == "System.Runtime.CompilerServices.ExtensionAttribute");
-                        if ((isFileClass || isCSharpExtension) && method.IsStatic && intrinsic == null)
-                        {
-                            var ps = method.GetParameters();
-                            var rk = ps.Length >= 1 ? RecvKey(ps[0].ParameterType) : "";
-                            // The FINE first-param key (ParamKey space): distinguishes the array overloads a coarse "[]"
-                            // recvKey collapses arrays, so the structural key distinguishes IntArray, UByteArray, and Array<T>
-                            // owner attribution pins the RIGHT file-class+overload (#153 unsigned-array miscompile).
-                            var pk = ps.Length >= 1 ? ReceiverParamKey(ps[0].ParameterType) : null;
-                            if (!metadata.TopLevelStatics.TryGetValue(method.Name, out var lst))
-                                metadata.TopLevelStatics[method.Name] = lst = new List<(string, string, TypeKey)>();
-                            lst.Add((ownerFqn, rk, pk));
                         }
                     }
                     // KotlinDefaultAttribute(index, codec, content) on a CONSTRUCTOR's params -> the splice source for a `new` that omits a
@@ -2056,32 +1986,8 @@ static class ReferenceMetadataReader
         return (access, name);
     }
 
-    // A receiver-type key for an extension fun's first param, matched against a call's first-arg type. Arrays collapse
-    // to "[]", generic params to "gp", a generic type to its open def's stripped FQN. A NESTED type's reflection name
-    // ("kotlin.collections.Map`2+Entry`2") is normalized to the BIR semantic hierarchy
-    // ("kotlin.collections.Map.Entry") — e.g. the Map.Entry.component1/2 extensions. Before #225 lifted nested
-    // types carried a `$`-joined top-level metadata name; once ownership is represented by real CLR nesting, dropping
-    // the declaring chain here would turn every sibling `Outer.Entry` into the unrelated `namespace.Entry`.
-    static string RecvKey(Type t)
-    {
-        if (t.IsByRef && t.GetElementType() is Type e) t = e;
-        if (t.IsArray) return "[]";
-        if (t.IsGenericParameter) return "gp";
-        var def = t.IsGenericType ? t.GetGenericTypeDefinition() : t;
-        return DottedFqn(StripGenericArity(def.FullName ?? def.Name));
-    }
-
-    // A method's structural comparison signature, used to overload-disambiguate a top-level @ClrIntrinsic
-    // (sqrt(Double) vs sqrt(Float); pow(Double,Double) intrinsic vs pow(Double,Int) real-body).
     internal static SignatureKey SigKeyOf(ParameterInfo[] ps, bool relaxed = false) =>
         new(ps.Select(p => ParamKey(p.ParameterType, relaxed)));
-
-    // A binding is selected in Kotlin vocabulary. An open array's System.Array
-    // value storage does not replace its explicitly recorded source classifier.
-    static SignatureKey ArrayBindingSigKeyOf(ParameterInfo[] parameters) =>
-        new(parameters.Select(parameter => parameter.ParameterType.FullName == "System.Array"
-            && SlotFacts(parameter)?.Exact is TypeNode.Array sourceArray
-            ? ParamKey(sourceArray) : ParamKey(parameter.ParameterType, relaxed: false)));
 
     /// A signature key with every nominal position that cannot be folded collapsed to [TypeKeyKind.Reference]. The two sides of a
     /// @KotlinDefault lookup describe the same parameter in DIFFERENT spaces — a call site carries kotc's pre-lowering

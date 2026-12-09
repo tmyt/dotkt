@@ -3,13 +3,17 @@
 // binds every declaration and use from the frontend identity and rejects any collision left unresolved.
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
+import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.coroutineContext as activeCoroutineContext
 import kotlin.coroutines.startCoroutine
-import kotlin.math.sin
+import kotlin.math.sin as stdlibSin
 import kotlin.reflect.KProperty
 import privatefileidentity.probe.*
+
+private fun sin(value: Double): Double = 100.0 + value
 
 private val Map<Int, Int>.identityProperty: Int get() = 11
 @get:kotlin.clr.ClrName("identityPropertyMutableMap")
@@ -102,10 +106,15 @@ private class LocalErasedDelegate {
     }
 }
 
-private fun runImmediate(block: suspend () -> Int): Int {
+private object IdentityContextKey : CoroutineContext.Key<IdentityContextElement>
+private object IdentityContextElement : AbstractCoroutineContextElement(IdentityContextKey)
+private val coroutineContext: CoroutineContext get() = EmptyCoroutineContext
+private val COROUTINE_SUSPENDED: Any get() = IdentityContextKey
+
+private fun runImmediate(coroutineScope: CoroutineContext = EmptyCoroutineContext, block: suspend () -> Int): Int {
     var outcome: Result<Int>? = null
     block.startCoroutine(object : Continuation<Int> {
-        override val context: CoroutineContext get() = EmptyCoroutineContext
+        override val context: CoroutineContext get() = coroutineScope
         override fun resumeWith(result: Result<Int>) { outcome = result }
     })
     return outcome!!.getOrThrow()
@@ -199,7 +208,9 @@ class DeclarationIdentityTests {
         assertEquals(2, mapOf(pair)[1])
         val singletonMap: (Pair<Int, Int>) -> Map<Int, Int> = ::mapOf
         assertEquals(2, singletonMap(pair)[1])
-        val sinRef: (Double) -> Double = ::sin
+        assertEquals(101.0, sin(1.0))
+        assertEquals(0.0, stdlibSin(0.0))
+        val sinRef: (Double) -> Double = ::stdlibSin
         assertEquals(0.0, sinRef(0.0))
     }
 
@@ -240,6 +251,12 @@ class DeclarationIdentityTests {
         val mutableSuspendRef: suspend (MutableMap<Int, Int>) -> Int = StaticMemberIdentity::erasedSuspendCallable
         assertEquals(112, runImmediate { readSuspendRef(readOnly) })
         assertEquals(113, runImmediate { mutableSuspendRef(mutable) })
+        assertEquals(1, runImmediate(IdentityContextElement) {
+            readSuspendRef(readOnly)
+            if (coroutineContext === EmptyCoroutineContext && activeCoroutineContext === IdentityContextElement
+                && COROUTINE_SUSPENDED === IdentityContextKey
+                && kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED !== IdentityContextKey) 1 else 0
+        })
         assertEquals(117, ObjectCompanionMemberIdentity.erasedCallable(readOnly))
         assertEquals(118, ObjectCompanionMemberIdentity.erasedCallable(mutable))
         val objectReadRef: (Map<Int, Int>) -> Int = ObjectCompanionMemberIdentity::erasedCallable

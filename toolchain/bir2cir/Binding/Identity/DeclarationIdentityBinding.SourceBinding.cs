@@ -66,9 +66,7 @@ static partial class DeclarationIdentityBinding
             };
             if (owner is TypeNode.Fqn scoped && refs.HasPublishedMethodDefinition(scoped, id)) return node;
             var kind = ((BirGraphNode)node).Tag;
-            var context = node is BirCallStatic read && SuspendColdLowering.IsCoroutineContextRead(kind,
-                read.PropertyName.OrDefault(), read.PropertyAccessor.OrDefault(), read.Method.OrDefault(), read.Prop.OrDefault(),
-                read.Args.HasValue ? read.Args.Value.Length : null);
+            var context = node is BirCallStatic read && SuspendColdLowering.IsCoroutineContextRead(read, refs.SelectedStdlibDeclaration);
             var plan = PlanReferencedBinding(kind, id, refs, localIds, context,
                 node is BirCallStatic factory && factory.DeclarationReferencedFactory.HasValue, deferUnknown);
             switch (plan.Action)
