@@ -1,3 +1,4 @@
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -115,6 +116,31 @@ static partial class KotlinMapStorageSynthesis
             Ret = SourceType(ret), Args = args };
     }
 
+    static BirCallInstance ComparePairValue(ReferenceMetadataIndex refs, IBirExpression left, IBirExpression right)
+    {
+        const string name = "System.Collections.Generic.EqualityComparer`1";
+        // Runtime metadata defines this in the core library; the targeting
+        // pack exposes it from the System.Collections contract.
+        var definition = refs.CoreType(name) ?? refs.ResolveRefTypeIn(name, "System.Collections")
+            ?? throw new InvalidOperationException("The target framework has no EqualityComparer<T> declaration");
+        var owner = new TypeNode.Fqn(definition.FullName, [V]);
+        const BindingFlags declared = BindingFlags.Public | BindingFlags.DeclaredOnly;
+        var @default = definition.GetProperty("Default", declared | BindingFlags.Static).GetMethod;
+        var slot = definition.GetGenericArguments().Single();
+        var equals = definition.GetMethod("Equals", declared | BindingFlags.Instance, null, [slot, slot], null);
+        // This body is born after source representation and result stamps
+        // have been consumed. State the finished physical operand directly.
+        var factory = ClrMemberReferences.MemberRefOf(refs, null, @default, MemberRefNode.Kinds.Method, definition, owner.Args);
+        var comparer = new BirCallStatic {
+            Owner = ClrMemberResolution.ExactDeclaringOwner(factory), Method = factory.Name,
+            Ret = ClrMemberResolution.ExactDeclaringOwner(factory), Sig = factory.ParameterTypes,
+            Args = Array.Empty<IBirExpression>(), MemberRef = BirMemberReference.FromPhysical(factory),
+        };
+        var comparison = ClrMemberReferences.MemberRefOf(refs, null, equals, MemberRefNode.Kinds.Method, definition, owner.Args);
+        return SourceCall(ClrMemberResolution.ExactDeclaringOwner(comparison), comparison.Name, Bool,
+            comparer, comparison.ParameterTypes, left, right) with { MemberRef = BirMemberReference.FromPhysical(comparison) };
+    }
+
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs,
         Func<TypeNode, TypeNode> projectReferencedValueType, IBirTypeDeclaration slots = null,
         TypeNode iteratorCarrier = null, bool declarationOnly = false)
@@ -135,20 +161,19 @@ static partial class KotlinMapStorageSynthesis
             new[] { (IBirExpression)SourceSelf() }.Concat(args).ToArray());
         BirNativeInstance PairPart(string part, TypeNode type)
         {
-            if (!refs.TryExternalPropertyAccessor("System.Collections.Generic.KeyValuePair", part, "get",
-                    0, 0, Array.Empty<TypeNode>(), new[] { K, V }, out var owner, out _, out var accessor))
-                throw new InvalidOperationException($"Native map entry has no declared '{part}' getter");
-            return new() { Type = F(owner, SourceType(K), SourceType(V)), Method = accessor,
+            var definition = refs.CoreType("System.Collections.Generic.KeyValuePair`2")
+                ?? throw new InvalidOperationException("The target framework has no KeyValuePair<K,V> declaration");
+            var getter = definition.GetProperty(part, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).GetMethod;
+            var reference = ClrMemberReferences.MemberRefOf(refs, null, getter, MemberRefNode.Kinds.PropertyAccessor, definition, [K, V]);
+            return new() { Type = ClrMemberResolution.ExactDeclaringOwner(reference), Method = reference.Name,
                 Ret = SourceType(type), Recv = SourceLocal("pair"),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
+                Sig = reference.ParameterTypes, Args = Array.Empty<IBirExpression>(),
+                Dispatch = "call", MemberRef = BirMemberReference.FromPhysical(reference) };
         }
         BirConditional PairMatches()
         {
-            var comparer = F("System.Collections.Generic.EqualityComparer", V);
-            var eq = SourceCall(comparer, "Equals", Bool,
-                new BirCallStatic { Owner = SourceType(comparer), Method = "get_Default",
-                    Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = SourceType(comparer) },
-                new[] { V, V }, SourceCast(V, Slot("dotktMapGet", Any, SourceCast(Any, PairPart("Key", K)))), PairPart("Value", V));
+            var eq = ComparePairValue(refs, SourceCast(V, Slot("dotktMapGet", Any, SourceCast(Any, PairPart("Key", K)))),
+                PairPart("Value", V));
             return SourceCondition(Slot("dotktMapContainsKey", Bool, SourceCast(Any, PairPart("Key", K))), eq, SourceBool(false));
         }
         BirExpressionStatement Store(IBirExpression value) => SourceExpr(new BirByRefStore {
