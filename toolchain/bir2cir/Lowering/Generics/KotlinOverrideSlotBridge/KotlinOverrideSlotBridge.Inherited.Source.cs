@@ -246,12 +246,15 @@ static partial class KotlinOverrideSlotBridge
                             true, out source, false, fact.DeclarationId)) continue;
                         logical = SupertypeGraph.SubstOwnerTvs(source.Return, args);
                     }
-                    else if (defaults && accessor != null && implementationOwner.Assembly != null)
+                    else if (accessor != null && implementationOwner.Assembly != null)
                     {
-                        if (arity != 0 || refs.SelectedNativeDefaultAccessor(spec, member, accessor,
-                                fact.NativeMethodKey, fact.Header.Overrides.OrEmpty()) is not { } selection) continue;
-                        source = refs.DescribeNativeDefaultAccessorContract(selection.Contract);
-                        callOwner = selection.Contract.Owner.Owner;
+                        if (arity != 0) continue;
+                        var selected = defaults
+                            ? refs.SelectedNativeDefaultAccessor(spec, member, accessor, fact.NativeMethodKey, fact.Header.Overrides.OrEmpty())?.Contract
+                            : refs.SelectedInheritedNativeClassAccessor(spec, member, accessor, fact.NativeMethodKey, fact.Header.Overrides.OrEmpty());
+                        if (selected is not { } target) continue;
+                        source = refs.DescribeSelectedNativeAccessor(target);
+                        callOwner = target.Owner.Owner;
                         args = callOwner.Args ?? [];
                     }
                     else

@@ -3786,34 +3786,65 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException($"bir2cir: inherited CLR default accessor '{providerType.Name}.{member}' has no selected MethodDef");
         var provider = MetadataInterfaceRoot(ResolveSelectedType(providerType), providerType.Args ?? []);
         var reached = MetadataInterfaceAncestors([provider]).Append(provider).ToHashSet();
+        if (SelectedNativeInterfaceAccessor(providerType, member, role, key, overrides, reached) is not { } contract)
+            return null;
+        var body = DeclaredNativeSlotBody(provider, contract) ?? contract;
+        return body.Method.IsAbstract || body.Method.IsStatic ? null : (contract, body);
+    }
+
+    internal MetadataMethodSlot? SelectedInheritedNativeClassAccessor(
+        TypeNode.Fqn providerType, string member, string role, string key, IEnumerable<BirOverride> overrides)
+    {
+        if (key == null)
+            throw new InvalidOperationException($"bir2cir: inherited CLR accessor '{providerType.Name}.{member}' has no selected MethodDef");
+        var provider = MetadataInterfaceRoot(ResolveSelectedType(providerType), providerType.Args ?? []);
+        var frames = MetadataClassFrames(provider).Select(frame => frame.Closed).ToArray();
+        foreach (var frame in frames)
+        {
+            var method = frame.Definition.GetMethods(DeclaredInstanceSlots).SingleOrDefault(candidate => MatchesNativeMethod(candidate, key));
+            if (method == null) continue;
+            RequireNativePropertyAccessor(frame.Definition, role, method);
+            return !method.IsAbstract && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly)
+                ? new(frame, method) : null;
+        }
+        var reached = MetadataInterfaceAncestors(frames).ToHashSet();
+        if (SelectedNativeInterfaceAccessor(providerType, member, role, key, overrides, reached) is not { } contract)
+            throw new InvalidOperationException($"bir2cir: inherited CLR accessor '{providerType.Name}.{member}' has no matching selected MethodDef");
+        // A private explicit implementation still satisfies the interface map,
+        // but cannot be used as the target of a synthetic forwarding call.
+        return NativeInterfaceBaseTarget(providerType, contract);
+    }
+
+    MetadataMethodSlot? SelectedNativeInterfaceAccessor(TypeNode.Fqn providerType, string member,
+        string role, string key, IEnumerable<BirOverride> overrides, IReadOnlySet<MetadataInterfaceOwner> reached)
+    {
         var slots = new HashSet<MetadataMethodSlot>();
         var kind = role == "get" ? "getter" : "setter";
         foreach (var edge in overrides)
         {
             if (edge.Owner.OrDefault() is not TypeNode.Fqn { Assembly: not null } owner
                 || edge.Kind.OrDefault() != kind || edge.NativeMethodKey.OrDefault() != key) continue;
-            var method = SelectedNativePropertyOverride(ResolveSelectedType(owner), role, key, out _);
+            var definition = ResolveSelectedType(owner);
+            if (!definition.IsInterface) continue;
+            var method = SelectedNativePropertyOverride(definition, role, key, out _);
             if (BindNativeInterfaceSlot(owner, method) is { } slot && reached.Contains(slot.Owner))
                 slots.Add(slot);
         }
         if (slots.Count > 1)
-            throw new InvalidOperationException($"bir2cir: inherited CLR default accessor '{providerType.Name}.{member}' has multiple selected applications");
-        if (slots.Count == 0) return null;
-        var contract = slots.Single();
-        var body = DeclaredNativeSlotBody(provider, contract) ?? contract;
-        return body.Method.IsAbstract || body.Method.IsStatic ? null : (contract, body);
+            throw new InvalidOperationException($"bir2cir: inherited CLR accessor '{providerType.Name}.{member}' has multiple selected applications");
+        return slots.Count == 0 ? null : slots.Single();
     }
 
-    // A forwarding call uses the selected contract, not an inaccessible
-    // provider implementation from another assembly.
-    internal ReferencedMethodDeclaration DescribeNativeDefaultAccessorContract(MetadataMethodSlot contract)
+    // The caller supplies the exact callable MethodDef, either the selected
+    // interface contract or a reachable class implementation.
+    internal ReferencedMethodDeclaration DescribeSelectedNativeAccessor(MetadataMethodSlot accessor)
     {
-        var owner = contract.Owner.Owner;
-        var match = BindingOfMethodDef(contract.Method);
+        var owner = accessor.Owner.Owner;
+        var match = BindingOfMethodDef(accessor.Method);
         if (match?.ParamTypeNodes == null || match.ReturnTypeNode == null)
-            throw new InvalidOperationException($"bir2cir: missing metadata for selected default accessor '{owner.Name}.{contract.Method.Name}'");
-        var reference = ClrMemberReferences.MemberRefOf(this, _localEmittedTypes, contract.Method,
-            MemberRefNode.Kinds.Method, contract.Owner.Definition, owner.Args ?? []);
+            throw new InvalidOperationException($"bir2cir: missing metadata for selected accessor '{owner.Name}.{accessor.Method.Name}'");
+        var reference = ClrMemberReferences.MemberRefOf(this, _localEmittedTypes, accessor.Method,
+            MemberRefNode.Kinds.Method, accessor.Owner.Definition, owner.Args ?? []);
         return DescribeSelectedMethod(match, owner.Name) with {
             IsFinal = match.IsFinal, KotlinParameters = match.KotlinParameterTypes,
             NativeReference = reference, SignatureParameters = reference.ParameterTypes,
@@ -4451,13 +4482,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         property = null;
         if (key == null) return null;
         var selected = ClrDeclarationMatching.MethodForNativeKey(this, open, 0, true, key, declaredOnly: true);
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        property = open.GetProperties(flags).SingleOrDefault(row =>
-            (role == "set" ? row.GetSetMethod(true) : row.GetGetMethod(true))?.MetadataToken == selected.MetadataToken);
-        if (property == null)
-            throw new InvalidOperationException($"bir2cir: selected CLR method '{open.FullName}.{selected.Name}' is not the recorded property {role} accessor");
+        property = RequireNativePropertyAccessor(open, role, selected);
         return selected is { IsVirtual: true, IsFinal: false } ? selected : null;
     }
+
+    static PropertyInfo RequireNativePropertyAccessor(Type open, string role, MethodInfo selected)
+        => open.GetProperties(DeclaredInstanceSlots).SingleOrDefault(row =>
+            (role == "set" ? row.GetSetMethod(true) : row.GetGetMethod(true))?.MetadataToken == selected.MetadataToken)
+            ?? throw new InvalidOperationException($"bir2cir: selected CLR method '{open.FullName}.{selected.Name}' is not the recorded property {role} accessor");
 
     // Crossing a type alias is an initial selection of a CLR Property row.
     // Its name comes from the already selected Kotlin accessor's binding,

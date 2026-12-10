@@ -54,6 +54,7 @@ sealed partial class ReferenceMetadataIndex
             mapped.AddInterfaceImplementation(contract.Type);
             var explicitBody = DefaultAccessor(mapped, contract.Getters[0].Method, typeof(int), [left.Type]);
             var implicitBody = PublicAccessor(mapped, right.Type);
+            mapped.DefineProperty("Item", PropertyAttributes.None, typeof(int), [right.Type]).SetGetMethod(implicitBody);
             var mappedBase = mapped.CreateType();
             module.DefineType(mapDerived, TypeAttributes.Public | TypeAttributes.Abstract, mappedBase).CreateType();
             var hidden = module.DefineType("ScopedAccessor.HiddenMap", TypeAttributes.Public | TypeAttributes.Abstract, mappedBase);
@@ -119,7 +120,7 @@ sealed partial class ReferenceMetadataIndex
                 if (!index.DeclaredMethodImpls(index.CallerDefinition(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
                     || Select(write, writeEdge) is not { Contract: var writeSlot }
                     || writeSlot.Owner.Owner.Name != setterRoot || writeSlot.Owner.Owner.Assembly != providerScope
-                    || index.DescribeNativeDefaultAccessorContract(writeSlot).ReturnsValue || writeSlot.Method.MetadataToken != setter.MetadataToken)
+                    || index.DescribeSelectedNativeAccessor(writeSlot).ReturnsValue || writeSlot.Method.MetadataToken != setter.MetadataToken)
                     throw new InvalidOperationException("Native default setter did not retain its same-module MethodDef");
 
                 void Verify(TypeNode argumentType, int slot, TypeNode physicalParameter = null)
@@ -128,7 +129,7 @@ sealed partial class ReferenceMetadataIndex
                     if (Select(owner, Edge(contractOwner, token)) is not { Contract: var target, Body: var body }
                         || target.Owner.Owner.Name != root || target.Owner.Owner.Assembly != rootScope
                         || target.Method.MetadataToken != token || body.Method.IsPublic || body.Method.IsAbstract
-                        || index.DescribeNativeDefaultAccessorContract(target) is not { } method
+                        || index.DescribeSelectedNativeAccessor(target) is not { } method
                         || method.NativeReference?.ParameterTypes is not [var parameter] || parameter != (physicalParameter ?? argumentType))
                         throw new InvalidOperationException("Native default accessor lost the selected MethodImpl declaration");
                 }
@@ -182,6 +183,17 @@ sealed partial class ReferenceMetadataIndex
                     var right = Target(rightSlot);
                     var closed = Target(closedSlot, leftArgument);
                     var defaultTarget = Target(defaultSlot);
+                    var classMethod = index.CallerDefinition(baseOwner).GetMethods(DeclaredInstanceSlots)
+                        .Single(method => method.MetadataToken == implicitBody.MetadataToken);
+                    var classRow = index.SelectedInheritedNativeClassAccessor(derived, "projectedItem", "get",
+                        index.NativeMethodKeyOf(classMethod), []);
+                    var privateEdge = Edge(contractOwner, leftSlot.MetadataToken);
+                    if (classRow is not { Method: var selectedClass } || selectedClass != classMethod
+                        || index.DescribeSelectedNativeAccessor(classRow.Value).NativeReference?.ParameterTypes is not [var selectedParameter]
+                        || selectedParameter != rightArgument
+                        || index.SelectedInheritedNativeClassAccessor(derived, "Item", "get",
+                            privateEdge.NativeMethodKey.Value, [privateEdge]) != null)
+                        throw new InvalidOperationException("The inherited accessor did not preserve its class MethodDef or called a private implementation");
                     if (index.BindNativeInterfaceSlot(Scoped(frameProvider, providerScope) with { Args = [rightArgument, leftArgument] },
                             closedSlot) != closed
                         || !index.HasInheritedNativeInterfaceMap(derived, left, explicitOnly: true)
