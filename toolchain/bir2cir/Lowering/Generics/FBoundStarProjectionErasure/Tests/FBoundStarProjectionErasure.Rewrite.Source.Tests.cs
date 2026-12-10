@@ -85,7 +85,8 @@ static partial class FBoundStarProjectionErasure
             var writeCall = (BirCallInstance)statement.Expr.Value;
             Require(ReferenceEquals(writeCall.Recv.Value, receiver) && ReferenceEquals(writeCall.Args.Value[0], assigned)
                 && ReferenceEquals(((BirLocalFunction)assigned.Stmts.Value[0]).Decl.Value, nested)
-                && writeCall.PropertyAccessor.Value == "set" && writeCall.OwnerType.Value == carrier,
+                && writeCall.PropertyAccessor.Value == "set" && writeCall.OwnerType.Value == carrier
+                && writeCall.LocalMethodDefinition != null && !writeCall.DeclarationId.IsPresent,
                 "direct storage setter cloned executable inputs or lost its statement boundary");
 
             var constraintCall = new BirCallInstance { OwnerType = new TypeNode.Fqn("BodyBox", new TypeNode[] { any }),

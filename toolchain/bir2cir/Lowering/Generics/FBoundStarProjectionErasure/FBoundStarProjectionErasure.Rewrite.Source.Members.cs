@@ -155,7 +155,8 @@ static partial class FBoundStarProjectionErasure
             if (arity != 0 && row.Slot.DeclarationId.HasValue)
                 state.SelectedMethodArgumentSlots[node] = (row.Declaration.DeclarationId.OrDefault(), row.Slot.DeclarationId.Value);
             MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor,
-                row.Declaration.DeclarationId.OrDefault() is { } identity ? ExistentialSlotIdentity(identity, declaring.Name) : null);
+                row.Declaration.LocalMethodDefinition?.ProjectedField == null && row.Declaration.DeclarationId.OrDefault() is { } identity
+                    ? ExistentialSlotIdentity(identity, declaring.Name) : null);
             if (row.EmittedSlot is { } emitted)
                 node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(emitted);
             var declarationResult = row.Declaration.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");

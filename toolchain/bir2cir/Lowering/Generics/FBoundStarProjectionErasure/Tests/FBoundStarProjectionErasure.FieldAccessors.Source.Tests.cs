@@ -29,7 +29,9 @@ static partial class FBoundStarProjectionErasure
         mutable.DeclarationId = "selected-field";
         mutable.KotlinType = new TypeNode.Fqn("SourceBox", new TypeNode[] { variable });
         mutable.NullableFlags = new[] { 1, 0 };
-        var fields = new[] { mutable, Field("read"), Field("write"),
+        var routed = Field("read");
+        routed.AnnotationBackingGetter = "read";
+        var fields = new[] { mutable, routed, Field("write"),
             new BirFieldDeclaration { Name = "immutable", Type = fieldType, InitOnly = true },
             new BirFieldDeclaration { Name = "readOnly", Type = fieldType, ReadOnly = true },
             new BirFieldDeclaration { Name = "late", Type = fieldType, Lateinit = true },
@@ -45,7 +47,7 @@ static partial class FBoundStarProjectionErasure
         var bindings = new CurrentDeclarationBindings(new[] { root });
         var indexedMethods = bindings.SourceLocalMethods.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
         var appended = AddFieldAccessorsSource("Owner", 1, definition, bindings);
-        var expected = new[] { "x$field$get$2", "x$field$set$1", "write$field$get", "immutable$field$get",
+        var expected = new[] { "x$field$get$2", "x$field$set$1", "write$field$get", "write$field$set", "immutable$field$get",
             "readOnly$field$get", "readOnly$field$set", "late$field$get", "late$field$set" };
         Require(appended.Select(method => method.Name.Value).SequenceEqual(expected)
             && definition.Methods.Value.Length == originals.Length + expected.Length
@@ -104,7 +106,8 @@ static partial class FBoundStarProjectionErasure
         }
         Require(Access(appended[0]) is BirFieldGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
             && Access(appended[1]) is BirFieldSetExpression { Recv.Value: BirThis, Value.Value: BirLocal { Name.Value: "value" }, Ret.HasValue: true }
-            && Access(appended[6]) is BirLateinitGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
+            && Access(appended.Single(method => method.Name.Value == "late$field$get"))
+                is BirLateinitGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
             && !ReferenceEquals(((TypeNode.Fqn)appended[0].Ret.Value).Args, fieldType.Args)
             && !ReferenceEquals(((TypeNode.Fqn)((BirFieldGet)Access(appended[0])).Ret.Value).Args,
                 ((TypeNode.Fqn)appended[0].Ret.Value).Args)

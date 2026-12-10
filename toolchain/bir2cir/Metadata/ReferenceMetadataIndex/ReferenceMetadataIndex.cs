@@ -2970,12 +2970,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal sealed record ReferencedFieldProjection(TypeNode.Fqn Owner, MemberBinding Slot, TypeNode DeclarationResult);
 
+    FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected, string identity)
+    {
+        // FieldRef may already name the emitted image. Its published ID, not
+        // the physical TypeDef's spelling, relates it to the source declaration.
+        if (selected.Module.Assembly != _universe.PhysicalStdlib
+            || CompileStdlibName == selected.Module.Assembly.GetName().Name) return selected;
+        var reference = _universe.Assemblies.SingleOrDefault(assembly => assembly.GetName().Name == CompileStdlibName);
+        return reference == null ? null : (FieldInfo)ReadIdentifiedMember(
+            reference.ManifestModule, MemberTypes.Field, identity, requireCounterpart: false);
+    }
+
     // The field's producer publishes the identifier of the exact carrier
     // method for this storage and role. Names belong to the selected rows.
     internal ReferencedFieldProjection ProjectedFieldSlot(FieldInfo field, bool setter)
     {
         if (field == null || field.IsStatic || setter && field.IsInitOnly || ReadMemberDefinitionId(field) is not { } identity
-            || !TryReferenceExistentialCarrier(ClrDefinitionType(field.DeclaringType), out var carrier)
+            || SourceDeclarationOfProjectedField(field, identity) is not { } source
+            || !TryReferenceExistentialCarrier(ClrDefinitionType(source.DeclaringType), out var carrier)
             || !TryExistentialSemanticOwner(carrier, out var semanticOwner)
             || CallerDefinition(carrier) is not { } declaring) return null;
         var accessor = FBoundStarProjectionErasure.FieldProjectionAccessorIdentity(identity, setter ? "set" : "get");
@@ -2984,7 +2996,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!slot.IsPublic || slot.IsStatic || slot.MethodArity != 0 || slot.ParamCount != (setter ? 1 : 0)
             || slot.ParamTypeNodes == null || slot.ReturnTypeNode == null)
             throw new InvalidOperationException("The selected existential field accessor has an invalid declaration shape");
-        var result = setter ? new TypeNode.Fqn("kotlin.Unit") : SlotFacts(field)?.Exact ?? DeclarationTypeNode(field.FieldType);
+        var result = setter ? new TypeNode.Fqn("kotlin.Unit") : SlotFacts(source)?.Exact ?? DeclarationTypeNode(source.FieldType);
         return result == null ? null : new(BindingOwner(slot) ?? carrier, slot, result);
     }
 
