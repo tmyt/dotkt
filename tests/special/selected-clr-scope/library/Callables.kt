@@ -27,7 +27,10 @@ object SelectedSingleton {
     const val INSTANCE = 73
 }
 
-fun producerSingleton(): SelectedSingleton = SelectedSingleton
+@Suppress("NOTHING_TO_INLINE")
+inline fun producerSingleton(): SelectedSingleton = SelectedSingleton
+
+fun defaultSingleton(value: SelectedSingleton = SelectedSingleton): SelectedSingleton = value
 
 fun increment(value: Int): Int = value + 1
 fun increment(value: String): Int = value.length

@@ -17,7 +17,7 @@ static partial class ExistentialCaptureAlignment
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> files,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs,
         ValueTypeOracle isValue = null, GenericRepresentationPolicy policy = null,
-        Action<string, string, int, int, TypeNode> recordStorage = null)
+        Action<string, FieldDefinitionIdentity, int, int, TypeNode> recordStorage = null)
     {
         isValue ??= _ => false;
         var semanticByPhysical = localExistentialOwners.ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal);
@@ -36,7 +36,7 @@ static partial class ExistentialCaptureAlignment
     static void Apply(BirFileDeclaration file, IReadOnlyDictionary<string, string> semanticByPhysical,
         ReferenceMetadataIndex refs, IReadOnlyDictionary<string, IBirTypeDeclaration> definitions,
         IReadOnlyDictionary<string, NullableRepresentationFrame> frames, ValueTypeOracle isValue,
-        GenericRepresentationPolicy policy, Action<string, string, int, int, TypeNode> recordStorage)
+        GenericRepresentationPolicy policy, Action<string, FieldDefinitionIdentity, int, int, TypeNode> recordStorage)
     {
         var uses = new Dictionary<(string Closure, int Position), List<CaptureUse>>();
         void PrepareSuspend(BirNewSuspendLambda lambda) => ErasedElementValues.ApplySuspendBody(lambda, refs, definitions, frames, isValue, policy);
@@ -97,14 +97,15 @@ static partial class ExistentialCaptureAlignment
                 throw new InvalidOperationException($"bir2cir: generated closure '{closureName}' capture '{fieldName}' has no exact constructor slot");
             field.Type = carrier;
             parameter.Type = carrier;
-            recordStorage?.Invoke(closureName, fieldName, position, 0, carrier);
+            var storage = LocalFieldDefinitions.IdentityOf(field);
+            recordStorage?.Invoke(closureName, storage, position, 0, carrier);
             if (raw)
             {
                 var source = NullableRepresentationViews.TypeFacts((BirGraphValue)closure)?.NullableFrame?.SemanticVariable((TypeNode.Tv)fieldType) ?? fieldType;
                 if (!field.KotlinType.HasValue) field.KotlinType = source;
                 if (!parameter.KotlinType.HasValue) parameter.KotlinType = source;
             }
-            RetypeFieldUses((BirGraphValue)closure, closureName, fieldName, carrier);
+            RetypeFieldUses((BirGraphValue)closure, storage, carrier);
             foreach (var use in captureUses)
                 if (raw)
                 {
@@ -244,15 +245,14 @@ static partial class ExistentialCaptureAlignment
         => expression.RewriteOwnTypeFieldsInPlace((field, _, type) => field is "type" or "sty"
             && type is TypeNode.Fqn { Args.Length: > 0 } logical && logical.Name == semanticOwner ? carrier : type);
 
-    static void RetypeFieldUses(BirGraphValue node, string closureName, string fieldName, TypeNode.Fqn carrier)
+    static void RetypeFieldUses(BirGraphValue node, FieldDefinitionIdentity storage, TypeNode.Fqn carrier)
     {
         if (node is IBirExecutablePayload) return;
-        if (node is BirFieldGet field && field.Name.OrDefault() == fieldName
-            && field.OwnerType.OrDefault() is TypeNode.Fqn owner && owner.Name == closureName)
+        if (node is BirFieldGet field && field.LocalFieldDefinition == storage)
         {
             field.Sty = carrier;
             if (field.MemberType.HasValue) field.MemberType = carrier;
         }
-        node.VisitOwnChildSlots((_, role, slot) => { if (!NullableRepresentationViews.Frozen(role)) RetypeFieldUses(slot.Value, closureName, fieldName, carrier); });
+        node.VisitOwnChildSlots((_, role, slot) => { if (!NullableRepresentationViews.Frozen(role)) RetypeFieldUses(slot.Value, storage, carrier); });
     }
 }

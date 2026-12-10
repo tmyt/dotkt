@@ -6,64 +6,50 @@ sealed partial class GenericRepresentationPolicy
 {
     sealed record NativePhysicalOccurrence(BirFileDeclaration File, BirGraphValue Owner, BirGraphValue Declaration,
         int FileIndex, int TypeIndex, int Index, bool Cell, int TypeCount, int StorageCount,
-        string FileClass, string OwnerName, string OwnerKind,
-        (string Owner, string Name, bool Static, string Receiver) Key);
+        string FileClass, string OwnerName, string OwnerKind, FieldDefinitionIdentity Identity);
     NativePhysicalOccurrence[] _refreshedNativeLocations;
     BirFileDeclaration[] _nativeRefreshRoots;
     sealed record NativeRefreshTypeVector(IBirTypeDeclaration[] Original, IBirTypeDeclaration[] Continuing);
     NativeRefreshTypeVector[] _nativeRefreshTypeVectors;
-    readonly Dictionary<BirGraphValue, BirGraphValue> _nativeStorageMaterializations = new(ReferenceEqualityComparer.Instance);
 
     // Only the producer of a replacement storage record can establish this
     // edge. It does not select a new origin or grant source carrier eligibility.
     internal void RegisterNativeStorageMaterialization(BirGraphValue origin, BirGraphValue physical)
     {
         if (!_sourceNativeStorage.Contains(origin)) return;
-        if (!_sourceContinuationPending || _pendingNativeOrigins == null || _pendingNativePhysicalBindings == null
-            || !_pendingNativeOrigins.TryGetValue(origin, out var key)
-            || !_pendingNativePhysicalBindings.Contains(key))
+        var identity = origin.LocalFieldDefinition;
+        if (_pendingNativeStorage == null || identity == null
+            || !ReferenceEquals(_pendingNativeStorage.GetValueOrDefault(identity), origin))
             throw new InvalidOperationException("Native storage materialization has no pending selected source origin");
-        if (physical == null || _nativeStorageMaterializations.ContainsKey(origin)
-            || _nativeStorageMaterializations.Values.Any(value => ReferenceEquals(value, physical)))
-            throw new InvalidOperationException("Native source storage has more than one materialization association");
-        _nativeStorageMaterializations.Add(origin, physical);
+        if (physical == null || physical.LocalFieldDefinition != identity)
+            throw new InvalidOperationException("Materialized native storage did not retain its selected FieldDef");
+        _pendingNativeStorage[identity] = physical;
     }
 
     void ValidateOriginalNativeAdmission(NativePhysicalOccurrence occurrence)
     {
-        if (!_pendingNativePhysicalBindings.Contains(occurrence.Key)) return;
-        if (_pendingNativeOrigins.TryGetValue(occurrence.Declaration, out var originalKey)
-            && originalKey == occurrence.Key) return;
-        foreach (var (origin, physical) in _nativeStorageMaterializations)
-            if (ReferenceEquals(physical, occurrence.Declaration)
-                && _pendingNativeOrigins.TryGetValue(origin, out var key) && key == occurrence.Key) return;
-        throw new InvalidOperationException("Native physical admission replaced a selected original source occurrence");
+        if (_pendingNativeStorage.TryGetValue(occurrence.Identity, out var expected)
+            && !ReferenceEquals(expected, occurrence.Declaration))
+            throw new InvalidOperationException("Native physical admission replaced a selected original source occurrence");
     }
 
     // This is a physical admission at the complete pre-FBound clock. It must
     // not add source origins or reconsider source existential eligibility.
     internal void RefreshPhysicalNativeLocations(IReadOnlyList<BirFileDeclaration> roots)
     {
-        if (!_sourceContinuationPending || _pendingNativePhysicalBindings == null)
+        if (!_sourceContinuationPending || _pendingNativeStorage == null)
             throw new InvalidOperationException("Physical native refresh requires the pending source frontier");
         if (_refreshedNativeLocations != null)
             throw new InvalidOperationException("Physical native locations were already refreshed");
-        var fields = new Dictionary<(string Owner, string Name, bool Static, string Receiver), NativePhysicalOccurrence>();
+        var fields = new Dictionary<FieldDefinitionIdentity, NativePhysicalOccurrence>();
         var owned = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         var selected = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         var occurrences = new List<NativePhysicalOccurrence>();
         void Select(NativePhysicalOccurrence occurrence)
         {
-            // Otherwise stamping a same-key replacement would manufacture the
-            // marker that the original-origin frontier is required to check.
             ValidateOriginalNativeAdmission(occurrence);
             if (!selected.Add(occurrence.Declaration)) return;
-            switch (occurrence.Declaration)
-            {
-                case BirFieldDeclaration field: field._nativeLocation = true; break;
-                case BirRefTypeDeclaration cell: cell._nativeLocation = true; break;
-            }
-            _nativeFieldNames.Add(occurrence.Key);
+            MarkNativeStorage(occurrence.Declaration);
             occurrences.Add(occurrence);
         }
         void Fields(BirFileDeclaration file, BirGraphValue owner, string name, string kind,
@@ -74,12 +60,14 @@ sealed partial class GenericRepresentationPolicy
                 var field = declarations[index];
                 if (name == null || !field.Name.HasValue || !field.Type.HasValue) continue;
                 if (!owned.Add(field)) throw new InvalidOperationException("Native physical storage has duplicate owning occurrences");
-                var key = FieldKey(name, field.Name.Value, field.Static.OrDefault(), field.CompanionReceiver.OrDefault());
+                var native = field._nativeLocation.OrDefault() || field.Attrs.OrEmpty().Any(attribute =>
+                    attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrField" });
+                var identity = native ? LocalFieldDefinitions.IdentityOf(field) : field.LocalFieldDefinition;
+                if (identity == null) continue;
                 var occurrence = new NativePhysicalOccurrence(file, owner, field, fileIndex, typeIndex, index, false,
-                    file.Types.OrEmpty().Length, declarations.Length, file.FileClass.OrDefault(), name, kind, key);
-                fields.Add(key, occurrence);
-                if (field._nativeLocation.OrDefault() || field.Attrs.OrEmpty().Any(attribute =>
-                    attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrField" })) Select(occurrence);
+                    file.Types.OrEmpty().Length, declarations.Length, file.FileClass.OrDefault(), name, kind, identity);
+                fields.Add(identity, occurrence);
+                if (native) Select(occurrence);
             }
         }
         for (var fileIndex = 0; fileIndex < roots.Count; fileIndex++)
@@ -92,11 +80,13 @@ sealed partial class GenericRepresentationPolicy
                 var cell = cells[index];
                 if (!cell.Name.HasValue) continue;
                 if (!owned.Add(cell)) throw new InvalidOperationException("Native capture storage has duplicate owning occurrences");
-                var key = FieldKey(cell.Name.Value, "v", false, (TypeNode)null);
+                var native = cell._nativeLocation.OrDefault();
+                var identity = native ? LocalFieldDefinitions.IdentityOf(cell) : cell.LocalFieldDefinition;
+                if (identity == null) continue;
                 var occurrence = new NativePhysicalOccurrence(file, file, cell, fileIndex, -1, index, true,
-                    file.Types.OrEmpty().Length, cells.Length, file.FileClass.OrDefault(), file.FileClass.OrDefault(), null, key);
-                fields.Add(key, occurrence);
-                if (cell._nativeLocation.OrDefault()) Select(occurrence);
+                    file.Types.OrEmpty().Length, cells.Length, file.FileClass.OrDefault(), file.FileClass.OrDefault(), null, identity);
+                fields.Add(identity, occurrence);
+                if (native) Select(occurrence);
             }
             var types = file.Types.OrEmpty();
             for (var index = 0; index < types.Length; index++)
@@ -112,23 +102,11 @@ sealed partial class GenericRepresentationPolicy
                 for (var index = 0; index < parameters.Length; index++)
                 {
                     if (!NativeRefreshAddress(parameters[index])) continue;
-                    var expression = arguments[index] is BirByRefOf address ? address.Inner.OrDefault() : arguments[index];
-                    var (owner, name, receiver) = expression switch {
-                        BirFieldGet field => (field.OwnerType.OrDefault() as TypeNode.Fqn, field.Name.OrDefault(), (TypeNode)null),
-                        BirStaticFieldGet field => (field.OwnerType.OrDefault() as TypeNode.Fqn, field.Name.OrDefault(), field.CompanionReceiver.OrDefault()),
-                        _ => (null, null, null),
-                    };
-                    if (expression is not BirGraphNode location || owner == null || name == null
-                        || !NativeRefreshLocation(location.Tag, out var isStatic)) continue;
-                    var key = FieldKey(owner.Name, name, isStatic, receiver);
-                    if (fields.TryGetValue(key, out var occurrence)) Select(occurrence);
-                    else if (_localOwners.Contains(owner.Name)
-                        || _references?.HasReferencedFieldLocation(owner, name, isStatic) != true) continue;
-                    switch (expression)
-                    {
-                        case BirFieldGet field: field._nativeFieldAddress = true; field._nativeLocation = true; break;
-                        case BirStaticFieldGet field: field._nativeFieldAddress = true; field._nativeLocation = true; break;
-                    }
+                    if (NativeAddressOperand(arguments[index]) is not { } expression) continue;
+                    if (expression.LocalFieldDefinition is { } identity && fields.TryGetValue(identity, out var occurrence))
+                        Select(occurrence);
+                    else if (!IsReferencedStorageAddress(expression)) continue;
+                    MarkNativeAddress(expression);
                 }
             node.VisitOwnChildSlots((field, role, slot) => {
                 if (field != "attrs" && !NullableRepresentationViews.Frozen(role)) Walk(slot.Value);
@@ -231,7 +209,6 @@ sealed partial class GenericRepresentationPolicy
             }
             declarations.RequireOccurrence(occurrence.Owner);
             BirGraphValue actual;
-            (string Owner, string Name, bool Static, string Receiver) key;
             if (occurrence.Cell)
             {
                 var cells = occurrence.File.RefTypes.OrEmpty();
@@ -239,7 +216,6 @@ sealed partial class GenericRepresentationPolicy
                     || !cells[occurrence.Index]._nativeLocation.OrDefault())
                     throw new InvalidOperationException("Native physical capture admission changed its storage occurrence");
                 actual = cells[occurrence.Index];
-                key = FieldKey(cells[occurrence.Index].Name.OrDefault(), "v", false, (TypeNode)null);
             }
             else
             {
@@ -248,16 +224,14 @@ sealed partial class GenericRepresentationPolicy
                 if (fields.Length != occurrence.StorageCount || !ReferenceEquals(fields[occurrence.Index], occurrence.Declaration)
                     || !fields[occurrence.Index]._nativeLocation.OrDefault())
                     throw new InvalidOperationException("Native physical field admission changed its storage occurrence");
-                var field = fields[occurrence.Index];
-                actual = field;
-                key = FieldKey(occurrence.OwnerName, field.Name.OrDefault(), field.Static.OrDefault(), field.CompanionReceiver.OrDefault());
+                actual = fields[occurrence.Index];
             }
             declarations.RequireOccurrence(actual);
-            if (key != occurrence.Key || !admitted.Add(actual))
+            if (actual.LocalFieldDefinition != occurrence.Identity || !admitted.Add(actual))
                 throw new InvalidOperationException("Native physical admission does not match the continuing declaration");
             // Type/Elem remains live on this SAME field/cell occurrence. There
             // is no second projected copy to compare or freeze; the exact owner,
-            // vector, key, origin and occurrence checks above still apply.
+            // vector, identity, origin and occurrence checks above still apply.
         }
         _refreshedNativeLocations = null;
         _nativeRefreshRoots = null;

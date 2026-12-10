@@ -5,6 +5,7 @@ using DotKt.Cir;
 internal sealed class FieldDefinitionIdentity
 {
     internal string PublishedExecutableId { get; set; }
+    internal MethodDefinitionIdentity CanonicalGetter { get; set; }
 }
 
 static class LocalFieldDefinitions
@@ -27,14 +28,12 @@ static class LocalFieldDefinitions
         return operand;
     }
 
-    internal static FieldDefinitionIdentity IdentityOf(BirFieldDeclaration declaration) => SourceIdentityOf(declaration);
-
-    static FieldDefinitionIdentity SourceIdentityOf(BirGraphValue declaration)
+    internal static FieldDefinitionIdentity IdentityOf(BirGraphValue declaration)
         => declaration.LocalFieldDefinition ??= new FieldDefinitionIdentity();
 
     static void SelectSource(BirGraphValue operand, BirGraphValue declaration)
     {
-        operand.LocalFieldDefinition = SourceIdentityOf(declaration);
+        operand.LocalFieldDefinition = IdentityOf(declaration);
         if (operand is BirStaticFieldGet read && read.ObjectValue.OrDefault()
             && declaration is BirFieldDeclaration singleton && singleton.ObjectSingleton.OrDefault())
             read.Name = singleton.Name;
@@ -45,8 +44,6 @@ static class LocalFieldDefinitions
     internal static Action<BirGraphValue> BindSource(IReadOnlyList<BirFileDeclaration> roots,
         out Action<BirGraphValue> publishField)
     {
-        foreach (var type in roots.SelectMany(root => root.Types.OrEmpty()))
-            AllocateSingletonLabel(type.Fields.OrEmpty());
         var fields = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
         var references = new List<(BirGraphValue Use, string Id)>();
         foreach (var root in roots) Visit(root, node =>
@@ -86,12 +83,23 @@ static class LocalFieldDefinitions
                     DeclarationIdentityBinding.PhysicalOnlyId(cell.Name.Value, "cell-storage"),
                 _ => null,
             };
-            if (id != null) published.Add(key, (SourceIdentityOf(value), id));
+            if (id != null) published.Add(key, (IdentityOf(value), id));
             if (value is BirFieldDeclaration storage)
                 storage.ExecutableFieldId = default;
         }
         publishField = node =>
         {
+            if (node is BirStaticFieldGet objectRead && objectRead.ObjectValue.OrDefault())
+            {
+                // A foreign object value binds through its selected type's
+                // singleton association, not a serialized physical label or
+                // a second FieldDef ID. A carried local definition keeps its
+                // existing source-occurrence recipe.
+                objectRead.Name = default;
+                if (objectRead.OwnerType.OrDefault() is TypeNode.Fqn { ProducerRelative: true })
+                    objectRead.SourceFieldId = default;
+                return;
+            }
             if (FieldOwner(node) is not TypeNode.Fqn { ProducerRelative: true } owner
                 || SourceId(node).OrDefault() is not { } key) return;
             if (!published.TryGetValue(key, out var field))
@@ -108,20 +116,6 @@ static class LocalFieldDefinitions
             if (use.LocalFieldDefinition == null && SourceId(use).OrDefault() is { } id
                 && fields.TryGetValue(id, out var field)) SelectSource(use, field);
         });
-    }
-
-    // The synthetic slot can change its CLR label without taking the
-    // authored member's name or changing the selected FieldDef occurrence.
-    static void AllocateSingletonLabel(BirFieldDeclaration[] fields)
-    {
-        if (fields.SingleOrDefault(field => field.ObjectSingleton.OrDefault()) is not { } singleton
-            || !fields.Any(field => !ReferenceEquals(field, singleton) && field.Name.OrDefault() == singleton.Name.Value))
-            return;
-        var labels = fields.Select(field => field.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
-        const string stem = "dotkt$object";
-        var label = stem;
-        for (var ordinal = 1; labels.Contains(label); ordinal++) label = $"{stem}${ordinal}";
-        singleton.Name = label;
     }
 
     static OptionalField<string> SourceId(BirGraphValue node) => node switch

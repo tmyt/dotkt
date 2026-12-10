@@ -15,10 +15,12 @@ static partial class FBoundStarProjectionErasure
             var any = new TypeNode.Fqn("kotlin.Any");
             var logical = new TypeNode.Fqn("BodyBox", new TypeNode[] { new TypeNode.Star() });
             var exact = new TypeNode.Fqn("BodyBox", new TypeNode[] { variable });
+            var storage = new BirFieldDeclaration { Name = "value", Type = variable };
+            var getterRead = LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = exact, Name = "value", Recv = new BirThis(), MemberType = variable }, storage);
             var getter = new BirFunctionDeclaration { Name = "value", DeclarationId = "get-value", Ret = variable,
                 PropertyName = "value", PropertyAccessor = "get", PropertyAssociation = "BodyBox:field:value",
-                Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn {
-                    Value = new BirFieldGet { OwnerType = exact, Name = "value", Recv = new BirThis(), MemberType = variable } } } };
+                Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = getterRead } } };
             var setter = new BirFunctionDeclaration { Name = "value", DeclarationId = "set-value", Ret = new TypeNode.Fqn("kotlin.Unit"),
                 PropertyName = "value", PropertyAccessor = "set", PropertyAssociation = "BodyBox:field:value",
                 Params = new[] { new BirParameter { Name = "newValue", Type = variable } }, Body = Array.Empty<IBirStatement>() };
@@ -28,27 +30,30 @@ static partial class FBoundStarProjectionErasure
                 Params = new[] { new BirParameter { Name = "handler", Type = any } }, Body = Array.Empty<IBirStatement>() };
             var type = new BirClassDefinition { Name = "BodyBox", Kind = "class", Vis = "public",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { getter, setter, method, eventAccessor },
-                Fields = new[] { new BirFieldDeclaration { Name = "value", Type = variable } } };
+                Fields = new[] { storage } };
             var file = new BirFileDeclaration { FileClass = "BodySourceTest", Types = new IBirTypeDeclaration[] { type } };
+            CaptureCanonicalSourceFieldGetters([file]);
+            ((BirReturn)getter.Body.Value[0]).Value = new BirCast { Type = any, E = getterRead };
             var context = SourceSynthesisTestContext(file, refs);
             SynthesizeSource(context.Owners["BodyBox"], context);
             var state = new SourceRewriteState(context, (_, _) => null);
             var carrier = new TypeNode.Fqn(context.Owners["BodyBox"].ErasedName);
             var receiver = new BirValueBlock { Type = logical, Result = new BirLocal { Name = "box", Sty = logical } };
-            var field = new BirFieldGet { OwnerType = logical, Name = "value", Recv = receiver,
-                MemberType = variable, Sty = any, GeneratedEqualsFieldRead = false };
+            var field = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = logical, Name = "display-only", Recv = receiver,
+                MemberType = variable, Sty = any, GeneratedEqualsFieldRead = false }, storage);
             var selected = (BirCallInstance)BindStarFieldThroughCanonicalGetterSource(field, state);
             Require(ReferenceEquals(selected.Recv.Value, receiver) && selected.OwnerType.Value == carrier
                 && selected.DeclarationId.Value == ExistentialSlotIdentity("get-value", "BodyBox")
                 && selected.Ret.Value == any && selected.Sty.Value == any && selected.Virtual.Value
                 && !field.GeneratedEqualsFieldRead.IsPresent,
-                "canonical getter lost its exact selected slot, result or receiver occurrence");
+                "the selected getter was lost after the field label or getter body representation changed");
             var addressed = new BirFieldGet { OwnerType = logical, Name = "value", Recv = receiver,
                 MemberType = variable, _nativeFieldAddress = true, DataClassCopyDefault = true };
             Require(ReferenceEquals(BindStarFieldThroughCanonicalGetterSource(addressed, state), addressed)
                 && addressed.DataClassCopyDefault.Value, "an addressed storage field entered getter binding");
             getter.Virtual = true;
-            var overridable = new BirFieldGet { OwnerType = logical, Name = "value", Recv = receiver, MemberType = variable };
+            var overridable = LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = logical, Name = "value", Recv = receiver, MemberType = variable }, storage);
             Require(ReferenceEquals(BindStarFieldThroughCanonicalGetterSource(overridable, state), overridable),
                 "an overridable source getter was guessed into direct field access");
             getter.Virtual = false;

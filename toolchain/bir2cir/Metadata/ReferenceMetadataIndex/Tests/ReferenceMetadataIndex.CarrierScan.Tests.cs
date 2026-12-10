@@ -800,6 +800,10 @@ sealed partial class ReferenceMetadataIndex
                 || selected.Name != "Shipped"
                 || selected.ReturnType != new TypeNode.Fqn("System.String"))
                 throw new InvalidOperationException("Field reference did not use the selected shipped FieldDef's name and signature");
+            var shippedField = index.ResolveSelectedField(BirMemberReference.FromPhysical(selected), isStatic: true);
+            if (shippedField?.DeclaringType?.FullName != "ShippedSubject" || shippedField.Module.Assembly.GetName().Name != "DotKt.Stdlib"
+                || shippedField.Name != "Shipped" || shippedField.FieldType.FullName != "System.String")
+                throw new InvalidOperationException("Selected field facts did not come from the shipped FieldDef");
             var method = ClrMemberReferences.MemberRefOf(index, null, owner.GetMethod("Read"),
                 MemberRefNode.Kinds.Method, owner, null);
             if (method.Assembly != "DotKt.Stdlib" || method.DeclaringType is not TypeNode.Fqn { Name: "ShippedSubject" }

@@ -2140,17 +2140,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal bool TryResolveLiteralFieldValue(BirMemberReference selected, out TypeNode type, out BirLiteral value)
+        => ReadLiteralFieldValue(ResolveSelectedField(selected, isStatic: true), out type, out value);
+
+    internal FieldInfo ResolveSelectedField(BirMemberReference selected, bool isStatic)
     {
-        FieldInfo field = null;
         if (selected.Kind.OrDefault() == MemberRefNode.Kinds.Field
             && selected.DeclaringType.OrDefault() is TypeNode.Fqn owner
             && ResolvePhysicalMemberOwner(owner, selected.Assembly.OrDefault()) is { } definition)
         {
-            const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
-            field = definition.GetFields(declared).SingleOrDefault(candidate => candidate.Name == selected.Name.Value
+            var declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
+                | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+            return definition.GetFields(declared).SingleOrDefault(candidate => candidate.Name == selected.Name.Value
                 && TypeNodeDataEquality.Equal(LinkFieldSignature(candidate, required: true), selected.ReturnType.Value));
         }
-        return ReadLiteralFieldValue(field, out type, out value);
+        return null;
     }
 
     internal bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
@@ -2965,19 +2968,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    // Address-taking selects the actual declared FieldDef, never its synthesized ordinary-value getter.
-    internal bool HasReferencedFieldLocation(TypeNode.Fqn owner, string name, bool isStatic)
-    {
-        if (owner == null || name == null) return false;
-        var physical = RecordedPhysicalTypeName(owner.Name);
-        var declaration = owner.DeclarationAssembly != null
-            ? ResolveRefType(owner)
-            : ResolveRefType(physical, physical.Contains('`') || physical.Contains('+') ? 0 : owner.Args?.Length ?? 0);
-        var field = declaration?.GetField(name, BindingFlags.Public | BindingFlags.NonPublic
-            | BindingFlags.DeclaredOnly | (isStatic ? BindingFlags.Static : BindingFlags.Instance));
-        return field != null && !field.IsLiteral;
-    }
-
     // Resolve the physical member exposed by a referenced generic's compiler-generated existential. A member whose
     // signature mentions an owner type parameter cannot reuse the Kotlin name: on G<object> the erased bridge would
     // collide with the real closed-generic slot, so FBoundStarProjectionErasure gives it an unspeakable physical name.
@@ -3739,7 +3729,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
             || members.SingleOrDefault(binding => binding.DeclaringReference == declaring
                 && binding.MetadataToken == selected.MetadataToken) is not { } match) return false;
-        declaration = DescribeSelectedMethod(match, owner.Name);
+        declaration = DescribeSelectedMethod(match, owner.Name) with { PhysicalDeclaration = selected };
         return true;
     }
 

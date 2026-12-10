@@ -51,6 +51,8 @@ static partial class NullableTvErasureCallRealign
             Type = nullable, Sty = nullable, Recv = new BirLocal { Name = "intBox" } };
         var store = new BirSetField { OwnerType = field.OwnerType, Name = "value", Recv = new BirLocal { Name = "intBox" },
             Value = new BirLocal { Name = "value", Sty = nullable } };
+        LocalFieldDefinitions.Select(field, box.Fields.Value[0]);
+        LocalFieldDefinitions.Select(store, box.Fields.Value[0]);
         var readElement = new BirArrayGet { Array = new BirLocal { Name = "values", Sty = sourceArray },
             Index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) }, Elem = nullable };
         var loopRead = new BirLocal { Name = "element", Sty = nullable };
@@ -369,6 +371,7 @@ static partial class NullableTvErasureCallRealign
             Methods = new[] { declaration }, Fields = new[] { new BirFieldDeclaration { Name = "value", Type = new TypeNode.Nullable(variable) } },
             Ctors = new[] { new BirConstructor { DeclarationId = "future-ctor",
                 Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(variable) } } } } };
+        var storage = LocalFieldDefinitions.IdentityOf(owner.Fields.Value[0]);
         var canonical = CollectDeclaredMemberRets(Array.Empty<BirFileDeclaration>());
         var before = canonical.BindSourceVisibility();
         var snapshot = CaptureNewSyntheticTypes(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } }, canonical);
@@ -389,7 +392,7 @@ static partial class NullableTvErasureCallRealign
             nameRead.DeclarationId = default;
             var property = (BirCallInstance)read.DeepClone();
             property.PropertyName = "value"; property.PropertyAccessor = "get";
-            var field = new BirFieldGet { OwnerType = application, Name = "value", Type = nullable };
+            var field = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = application, Name = "value", Type = nullable }, storage);
             var construction = new BirNew { Type = application, ConstructorDeclarationId = "future-ctor", ArgTypes = new TypeNode[] { nullable },
                 Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
             var method = new BirFunctionDeclaration { Name = "caller", Ret = new TypeNode.Fqn("void"),

@@ -30,6 +30,9 @@ sealed partial class GenericRepresentationPolicy
             CompanionReceiver = new TypeNode.Nullable(new TypeNode.Fqn("Second")) };
         var cellUse = new BirFieldGet { OwnerType = new TypeNode.Fqn("SourceCell"), Name = "v", Recv = new BirLocal { Name = "cell" } };
         var cell = new BirRefTypeDeclaration { Name = "SourceCell", Elem = text, TypeParams = Array.Empty<BirTypeParameter>() };
+        LocalFieldDefinitions.Select(fieldUse, addressed);
+        LocalFieldDefinitions.Select(companionUse, second);
+        LocalFieldDefinitions.Select(cellUse, LocalFieldDefinitions.IdentityOf(cell));
         var source = new BirClassDefinition { Name = "SourceFrame", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Fields = new[] { exported, addressed, ordinary } };
         var generated = new BirClassDefinition { Name = "GeneratedFrame", Kind = "class", Generated = true,
@@ -69,12 +72,12 @@ sealed partial class GenericRepresentationPolicy
             });
         var actualCell = root.Types.Value.OfType<BirClassDefinition>().Single(type => type.Name.OrDefault() == "SourceCell");
         if (materializedCell == null || !ReferenceEquals(actualCell.Fields.Value[0], materializedCell)
-            || !ReferenceEquals(policy._nativeStorageMaterializations[cell], materializedCell))
+            || !ReferenceEquals(policy._pendingNativeStorage[cell.LocalFieldDefinition], materializedCell))
             throw new InvalidOperationException("Ref-cell materialization did not retain the actual authored storage field");
         var duplicateMaterialization = false;
         try { policy.RegisterNativeStorageMaterialization(cell, materializedCell); }
         catch (InvalidOperationException) { duplicateMaterialization = true; }
-        if (!duplicateMaterialization || policy._nativeStorageMaterializations.Count != 1)
+        if (!duplicateMaterialization || !ReferenceEquals(policy._pendingNativeStorage[cell.LocalFieldDefinition], materializedCell))
             throw new InvalidOperationException("Selected native source storage accepted a second materialization notification");
         var lateField = new BirFieldDeclaration { Name = "late", Type = text, Attrs = new[] { Export() } };
         var lateOwner = new BirClassDefinition { Kind = "class", Name = "LatePhysical", Generated = true,
@@ -85,7 +88,7 @@ sealed partial class GenericRepresentationPolicy
         var custody = SourcePolicyCustody(root);
         policy.CompleteSourceContinuation(new[] { root }, null, custody);
         var lateApplication = new TypeNode.Fqn("LatePhysical", new[] { text });
-        if (root.RefTypes.IsPresent || policy._nativeStorageMaterializations.Count != 0
+        if (root.RefTypes.IsPresent || policy._pendingNativeStorage != null
             || !ReferenceEquals(actualCell.Fields.Value[0], materializedCell)
             || !policy.IsNativeField(materializedCell) || !materializedCell._nativeLocation.OrDefault()
             || !policy.IsNativeField(addressed) || !policy.IsNativeField(lateField)
@@ -112,7 +115,9 @@ sealed partial class GenericRepresentationPolicy
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Fields = new[] {
                 new BirFieldDeclaration { Name = "item", Type = new TypeNode.Tv("type", 0) },
             } };
-        var use = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("Source"), Name = "value", Sty = valueType };
+        var use = LocalFieldDefinitions.Select(new BirStaticFieldGet {
+            OwnerType = new TypeNode.Fqn("Source"), Name = "value", Sty = valueType,
+        }, field);
         var read = new BirFunctionDeclaration { Name = "read", Static = true, Params = Array.Empty<BirParameter>(), Ret = valueType,
             Body = new IBirStatement[] { new BirReturn { Value = use } } };
         var root = new BirFileDeclaration { FileClass = "Placement", Types = new IBirTypeDeclaration[] { source, payload }, Methods = new[] { read } };
@@ -138,9 +143,9 @@ sealed partial class GenericRepresentationPolicy
             (owner, types) => transitions.AdmitMaterializedTypes(owner, types));
         var custody = SourcePolicyCustody(root);
         policy.CompleteSourceContinuation(new[] { root }, transitions, custody);
-        if (!policy.IsNativeField(field)
-            || !policy.IsNativeFieldUse("staticField", new TypeNode.Fqn("PhysicalStorage"), "physicalValue", null)
-            || !policy.IsNativeFieldUse("staticField", new TypeNode.Fqn("Source"), "value", null)
+        if (!policy.IsNativeField(field) || !policy.IsNativeField(use)
+            || !policy.IsNativeField(use with { OwnerType = new TypeNode.Fqn("PhysicalStorage"), Name = "physicalValue" })
+            || policy.IsNativeField(new BirStaticFieldGet { OwnerType = use.OwnerType, Name = use.Name })
             || policy.ProjectArgumentHead(new TypeNode.Fqn("Source", new[] { text }), true, null)
                 is not TypeNode.Fqn { Args: [TypeNode.Star] }
             || policy.ProjectArgumentHead(new TypeNode.Fqn("PhysicalStorage", new[] { text }), true, null)

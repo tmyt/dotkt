@@ -2162,10 +2162,12 @@ internal sealed partial class AssemblyScanner : IDisposable
             .ToDictionary(row => row.Field, row => row.index);
         foreach (var fieldHandle in def.GetFields())
         {
-            // Suppress the exact ABI singleton slot validated from the companion association, not a declaration selected by
-            // source name. A companion may legally declare `val INSTANCE: Int`; that property must survive beside
-            // the compiler-reserved self slot `$INSTANCE`.
-            if (_singletonInstanceFields.Contains(fieldHandle)) continue;
+            // Suppress the selected singleton slot, not a declaration picked
+            // by spelling. Authored properties and fields named INSTANCE survive.
+            if (_singletonInstanceFields.Contains(fieldHandle)
+                || typeFacts?.SingletonFieldId is { } singleton
+                    && _attrs.DeclarationIdentity(fieldHandle) is { PhysicalOnly: true } fieldIdentity && fieldIdentity.Id == singleton)
+                continue;
             if (richEntryIndices?.TryGetValue(fieldHandle, out var entryIndex) == true)
             {
                 // Intern at the physical row as before, but publish in Kotlin declaration order.
@@ -2203,7 +2205,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // its Kotlin declaration is still an ordinary member of that singleton carrier. Do not turn it into a
             // Kotlin 2.4 companion-block static merely because of the required CLR storage bit. The object flag is the
             // exact producer-authored singleton fact; generic-static implementation carriers are a different set.
-            if (_attrs.TypeFacts(handle)?.HasFlag(KotlinTypeFlags.Object) == true)
+            if (isObject)
                 projected.Flags &= ~(1 << 19); // IS_STATIC
             if ((field.Attributes & FieldAttributes.Literal) != 0 &&
                 CompileTimeValue(field, names) is { } constant)
