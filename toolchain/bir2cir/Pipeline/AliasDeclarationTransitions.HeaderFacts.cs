@@ -32,6 +32,13 @@ sealed partial class AliasDeclarationTransitions
     internal LogicalHeaderFacts ReadSelectedLogicalHeader(IBirTypeDeclaration occurrence) =>
         ReadLogicalHeaderFacts(logicalOwnersByHost.GetValueOrDefault(occurrence) ?? occurrence);
 
+    // The shell owns nested TypeDefs, not the original instance slots. Only
+    // the exact member of the displaced declaration can account for a miss.
+    internal bool DisplacedInstanceMember(IBirTypeDeclaration occurrence, string declarationId) =>
+        declarationId != null && logicalOwnersByHost.TryGetValue(occurrence, out var displaced)
+        && displaced.Methods.OrEmpty().Any(method => !method.Static.OrDefault()
+            && method.DeclarationId.OrDefault() == declarationId);
+
     // The caller first checks the captured current-definition inventory. This
     // reader is only the retained logical-header leg of that existing precedence;
     // it never discovers a physical continuation by matching a name.

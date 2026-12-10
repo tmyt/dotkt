@@ -252,6 +252,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		// A new local abstract obligation can inherit the producer's identity ANNOTATION through a fake override.
 		// That annotation still names the ancestor; this declaration owns its own Kotlin parent/signature instead.
 		if (ownsInheritedAbstractDeclaration(fn)) return declarationId(fn)
+		if (projectedClrOwner == null && ownsInheritedOrdinaryGetter(fn)) return declarationId(fn)
 		val carried = carriedDeclarationId(fn)
 		if (carried != null) return carried
 		if (projectedClrOwner != null) return null

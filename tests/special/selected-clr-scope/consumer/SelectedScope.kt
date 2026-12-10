@@ -37,6 +37,19 @@ interface TextReader {
 }
 class InheritedText : Node(), TextReader
 
+private interface LocalSuspendSink<T> {
+    suspend fun load(value: T): T
+}
+
+private interface LocalTextSink : LocalSuspendSink<String>
+
+private open class LocalSuspendBody<T> : LocalSuspendSink<T> {
+    override suspend fun load(value: T): T = value
+    suspend fun load(value: String?): String = "other:$value"
+}
+
+private class LocalInheritedSink : LocalSuspendBody<String>(), LocalTextSink
+
 open class DefaultWithCollision : ISelectedDefault {
     @kotlin.clr.ClrName("ReadDefault") fun ordinaryMethod(): Int = -1
     fun get_Value(): Int = -2

@@ -25,9 +25,10 @@ static partial class KotlinCollectionSlotSynthesis
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
         ValueRepresentationLowering values,
-        Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> onAppended = null)
+        Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> onAppended = null,
+        AliasDeclarationTransitions aliases = null)
     {
-        var inherited = KotlinOverrideSlotBridge.SelectedInheritedCollectionMethods(roots, refs, isValue);
+        var inherited = KotlinOverrideSlotBridge.SelectedInheritedCollectionMethods(roots, refs, isValue, aliases);
         var definitions = new Dictionary<string, SourceDefinition>(StringComparer.Ordinal);
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
             if (declaration.Name.HasValue) definitions[declaration.Name.Value] = new(declaration);
