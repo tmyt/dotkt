@@ -577,7 +577,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 		else ownerSpec(ifaceClass, funIface) ?: birType(funIface)
 	// A SAM body implements the selected Kotlin declaration just like an authored override. Preserve that
 	// relation independently of its substituted signature; bir2cir owns any physical slot adaptation.
-	val samOverride = methodOverrideEdge(sam, ifaceSpec)
+	val samOverride = methodOverrideEdge(sam, ifaceSpec, funIface)
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
 		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend }, overrides = listOf(samOverride), body = body)
 	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
@@ -1579,11 +1579,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		collect(slot)
 		val edges = declarations.map { declaration ->
 			val owner = declaration.parent as IrClass
-			val ownerType = if (owner === propertyInterface) ifaceSpec else
-				birType(correspondingSupertypeInstantiation(node.type, owner)
-					?: error("property reference slot '$member' has no resolved supertype instantiation"))
-			BirOverride(ownerType, declaration.name.asString(), "method", emittedParamCount(declaration),
-				declarationId = declarationIdForPhysicalAllocation(declaration))
+			val application = if (owner === propertyInterface) node.type else
+				correspondingSupertypeInstantiation(node.type, owner)
+					?: error("property reference slot '$member' has no resolved supertype instantiation")
+			methodOverrideEdge(declaration, birType(application), application)
 		}
 		return edges
 	}

@@ -12,10 +12,19 @@ open class ContractBase<T>(value: T?) : Contract<T> {
 }
 class ContractDerived<A, B>(val tag: A, value: B?) : ContractBase<B>(value)
 
-interface Root<T> { val item: Cell<T?> }
-interface Mid<T> : Root<T>
-interface Leaf : Mid<Int?>
-class LeafImpl(value: Int?) : Leaf { override val item = Cell<Int?>(value) }
+interface Root<T> {
+    val item: Cell<T?>
+    fun echo(value: T): T
+}
+interface Mid<T> : Root<T> {
+    override fun echo(value: T): T
+}
+interface Leaf<T> : Mid<T>
+class LeafImpl(value: Int?) : Leaf<Int?> {
+    override val item = Cell<Int?>(value)
+    override fun echo(value: Int?): Int? = value
+}
+fun <T> echoLeaf(leaf: Leaf<T>, value: T): T = leaf.echo(value)
 
 interface DefaultRoot<T> { val answer: Int get() = 47 }
 interface DefaultMid<T> : DefaultRoot<T>

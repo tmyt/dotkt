@@ -5,6 +5,10 @@ import NUnit.Framework.TestAttribute
 private class Key<T>(val value: T)
 private interface Pinger { fun ping(): String }
 private class Receiver(key: Key<String>) : ForwardMiddle<Key<String>>(key), Pinger
+private class ConsumerLeaf : Leaf<String> {
+    override val item = Cell<String?>("consumer")
+    override fun echo(value: String): String = "$value/${item.value}"
+}
 private fun <T> readDerived(value: Derived<Int, T>): T? = value.cell.value
 private fun <T> readContract(value: ContractDerived<Int, T>): T? = value.box.value
 
@@ -27,8 +31,13 @@ class SourceInheritedOwnerTests {
     fun genericReceiversPreserveInheritedClassAndInterfaceArguments() {
         val pinger: Pinger = Receiver(Key("key"))
         check(pinger.ping() == "ping")
-        val leaf: Leaf = LeafImpl(43)
+        val leaf: Leaf<Int?> = LeafImpl(43)
         check(leaf.item.value == 43)
+        check(echoLeaf(leaf, null) == null)
+        val consumer = ConsumerLeaf()
+        check(echoLeaf(consumer, "leaf") == "leaf/consumer")
+        val ancestor: Root<String> = consumer
+        check(ancestor.echo("root") == "root/consumer")
         val defaultLeaf: DefaultLeaf = DefaultLeafImpl()
         check(defaultLeaf.answer == 47)
         check(readDerived(Derived<Int, String>(1, "generic")) == "generic")

@@ -47,6 +47,7 @@ internal object BirMessagePack {
             is BirCallBinding -> writeBirCallBinding(value, packer, depth)
             is BirCallEvaluation -> writeBirCallEvaluation(value, packer, depth)
             is BirDefaultArgument -> writeBirDefaultArgument(value, packer, depth)
+            is BirInheritedOverrideTarget -> writeBirInheritedOverrideTarget(value, packer, depth)
             is BirOverride -> writeBirOverride(value, packer, depth)
             is BirCallStatic -> writeBirCallStatic(value, packer, depth)
             is BirCallInstance -> writeBirCallInstance(value, packer, depth)
@@ -682,9 +683,22 @@ internal object BirMessagePack {
         packer.packString("defaultArg")
     }
 
+    private fun writeBirInheritedOverrideTarget(value: BirInheritedOverrideTarget, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2 + (if (value.indirect == null) 0 else 1))
+        packer.packString("owner")
+        writeType(value.owner, packer, depth + 1)
+        packer.packString("declarationId")
+        MessagePackText.write(packer, value.declarationId)
+        value.indirect?.let { child ->
+            packer.packString("indirect")
+            packer.packBoolean(child)
+        }
+    }
+
     private fun writeBirOverride(value: BirOverride, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.inheritedTargets == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("member")
@@ -696,6 +710,14 @@ internal object BirMessagePack {
         value.declarationId?.let { child ->
             packer.packString("declarationId")
             MessagePackText.write(packer, child)
+        }
+        value.inheritedTargets?.let { child ->
+            packer.packString("inheritedTargets")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirInheritedOverrideTarget(item0, packer, depth + 1 + 1)
+            }
         }
         value.nativeMethodKey?.let { child ->
             packer.packString("nativeMethodKey")

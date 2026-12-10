@@ -1007,6 +1007,25 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "owner": break;
+                case "declarationId": break;
+                case "indirect": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirInheritedOverrideTarget at {source.GetPath()}");
+            }
+        return new BirInheritedOverrideTarget
+        {
+            Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            Indirect = Field<bool>(fields, "indirect", value => value!.GetValue<bool>()),
+        };
+    }
+
     internal static BirOverride ReadBirOverride(JsonNode source)
     {
         var fields = source.AsObject();
@@ -1018,6 +1037,7 @@ internal static class BirGraphDom
                 case "kind": break;
                 case "arity": break;
                 case "declarationId": break;
+                case "inheritedTargets": break;
                 case "nativeMethodKey": break;
                 case "projectedDeclaringOwner": break;
                 case "selectedPublicDeclaration": break;
@@ -1033,6 +1053,7 @@ internal static class BirGraphDom
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            InheritedTargets = Field<BirInheritedOverrideTarget[]>(fields, "inheritedTargets", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedOverrideTarget(item0!)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
