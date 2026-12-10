@@ -10,6 +10,26 @@ static partial class ClrMemberResolution
     sealed record NativeCallSelection(MethodInfo Declaration, BirMemberReference Reference,
         string Dispatch, TypeNode Return);
 
+    // A compiler-authored protocol call supplies its selected owner. Pick the
+    // declared member once and publish the entire bound call, not a descriptor.
+    internal static BirNativeInstance BindDeclaredParameterlessInstance(ReferenceMetadataIndex refs,
+        TypeNode.Fqn type, string name, IBirExpression receiver)
+    {
+        var owner = refs.ResolveSelectedType(type);
+        var declaration = owner.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .SingleOrDefault(method => method.Name == name && !method.IsGenericMethod
+                && method.GetParameters().Length == 0)
+            ?? throw new NotSupportedException($"The selected CLR declaration '{owner}' has no parameterless '{name}'");
+        var plan = NativeMethodSelection(null, refs, declaration, owner, type.Args, Dispatch(declaration, owner, false));
+        var call = new BirNativeInstance {
+            Type = type, Method = name, Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(),
+            Ret = SupertypeGraph.SubstOwnerTvs(plan.Return, ((TypeNode.Fqn)plan.Reference.DeclaringType.Value).Args ?? []),
+            Dispatch = plan.Dispatch,
+        };
+        WriteNativeMethodSelection(call, plan);
+        return call;
+    }
+
     static void ResolveNativeCallsSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node,
         bool metadataBuild = false)
     {

@@ -212,20 +212,18 @@ static partial class SuspendColdLowering
             var tcs = _module.TaskCompletionOf(UnitTn);
             var task = _module.TaskOf(UnitTn);
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
-            var entry = _refs.BindSelectedTaskGetAwaiter(task);
-            var awaiter = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(entry.ReturnType),
-                ((TypeNode.Fqn)entry.DeclaringType).Args);
             var body = BridgePrelude(tcs, root);
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
             var skip = NextLabel();
             body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, false, skip));
             var taskValue = new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
                 Recv = Local(TaskCompletionSourceLocal), Ret = task };
-            var getAwaiter = new BirNativeInstance { Type = task, Method = entry.Name, Recv = taskValue,
-                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = awaiter,
-                MemberRef = BirMemberReference.FromPhysical(entry) };
-            body.Add(new BirExpressionStatement { Expr = new BirNativeInstance { Type = awaiter, Method = "GetResult",
-                Recv = OptionalField<IBirExpression>.Of(getAwaiter), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = UnitTn } });
+            var getAwaiter = ClrMemberResolution.BindDeclaredParameterlessInstance(_refs, task, "GetAwaiter", taskValue);
+            if (getAwaiter.Ret.Value is not TypeNode.Fqn awaiter)
+                throw new InvalidOperationException("The selected Task.GetAwaiter does not return a nominal awaiter type");
+            body.Add(new BirExpressionStatement {
+                Expr = ClrMemberResolution.BindDeclaredParameterlessInstance(_refs, awaiter, "GetResult", getAwaiter),
+            });
             body.Add(Label(skip));
             return new BirFunctionDeclaration { Name = _name, EntryPoint = true, Static = true, Override = false, Virtual = false,
                 DeclarationId = _m.DeclarationId, DeclarationSourceName = _m.DeclarationSourceName, ExplicitClrName = _m.ExplicitClrName,

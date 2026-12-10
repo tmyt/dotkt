@@ -3,9 +3,11 @@ verify_scoped_return_carrier() (
     local out="$1" classpath="$2" dll2klib="$3" inspector="$4"
     local fixture="${BASH_SOURCE[0]%/*}"
     local frameworks producer refs
-    frameworks="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
     producer="$out/ScopedReturnProducer.dll"
     mkdir -p "$out"
+    # An unused reference with framework homonyms must not bind a compiler-authored suspend bridge.
+    dotnet build "$fixture/framework-namesakes/FrameworkNamesakes.csproj" -c Release -o "$out/namesakes" -v:q
+    frameworks="$(refset_join "$out/namesakes/FrameworkNamesakes.dll" "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
     DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
     dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
@@ -47,9 +49,7 @@ verify_scoped_return_carrier() (
         retainsOwners("label"; 1) and retainsOwners("read"; 2)' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null \
         || die "Kotlin selected the local namesake for the producer classifier"
-    # An unused reference with framework homonyms must not bind a compiler-authored suspend bridge.
-    dotnet build "$fixture/framework-namesakes/FrameworkNamesakes.csproj" -c Release -o "$out/namesakes" -v:q
-    refs="$(refset_join "$out/namesakes/FrameworkNamesakes.dll" "$frameworks" "$producer")"
+    refs="$(refset_join "$frameworks" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
     jq -e '
         . as $cir | [
@@ -65,6 +65,16 @@ verify_scoped_return_carrier() (
                         and ($cir | getpath($p[0:-1])).assembly=="System.Runtime")))
     ' "$out/consumer-cir/Consumer.cir.json" >/dev/null \
         || die "a compiler-authored suspend ABI type lost its selected framework declaration"
+    jq -e '
+        [.. | objects | select(.k? == "clrInstance" and .method? == "GetAwaiter")]
+        | length == 1 and (.[0]
+            | .memberRef.declaringType.args as $arguments
+            | .memberRef.assembly == "System.Runtime"
+            and .memberRef.returnType == {"t":"fqn","name":"System.Runtime.CompilerServices.TaskAwaiter`1",
+                "assembly":"System.Runtime","args":[{"t":"tv","scope":"type","i":0}]}
+            and .ret == (.memberRef.returnType | .args = $arguments))
+    ' "$out/consumer-cir/Consumer.cir.json" >/dev/null \
+        || die "the suspend drain did not close the selected GetAwaiter return"
     jq -es '
         ([.[] | .types[]? | select(.name == "scoped.returncarrier.Token$star")] | length == 1)
         and ([.[] | .. | objects | select(.memberRef.name? == "get_projected"
