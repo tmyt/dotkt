@@ -50,7 +50,7 @@ sealed class KotlinIteratorPhysicalProtocol
         Slot Select(string member)
         {
             var declaration = refs.SelectedStdlibProtocolMethod(semantic, member);
-            if (!refs.TryStarProjectionMember(semantic, null, 0, 0, declaration,
+            if (!refs.TryStarProjectionMember(semantic, null, 0, 0, declaration, null,
                     out var owner, out var name, out var signature, out _, out var ret, out var selection)
                 || owner.Name != carrier.Name || refs.LinkAssemblyName(owner.DeclarationAssembly) != carrier.Assembly)
                 throw new InvalidOperationException($"Iterator member {member} has no selected existential physical slot");

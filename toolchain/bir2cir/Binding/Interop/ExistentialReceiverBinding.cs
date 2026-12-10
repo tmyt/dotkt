@@ -116,7 +116,7 @@ static partial class ExistentialReceiverBinding
             // That selected declaration, not the receiver classifier, owns the existential slot.
             if (refs.SelectedReferenceMemberOwner(selectedId) is { } selectedOwner)
                 semanticOwner = selectedOwner;
-            if (selectedId != null && refs.TryStarProjectionMember(semanticOwner, accessorKind, ga, pc, selectedId,
+            if (selectedId != null && refs.TryStarProjectionMember(semanticOwner, accessorKind, ga, pc, selectedId, null,
                     out var erasedOwner, out var erasedMethod, out var erasedSignature, out _,
                     out var erasedResult, out var selection)
                 && IsReachableReferenceCarrier(referencedReceiver, erasedOwner, refs))

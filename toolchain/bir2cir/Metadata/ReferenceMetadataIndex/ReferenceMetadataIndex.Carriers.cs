@@ -16,17 +16,23 @@ sealed partial class ReferenceMetadataIndex
     }
 
     // Initial selection for a compiler-authored protocol call: the configured stdlib owner (from
-    // SelectedStdlibKotlinType) declares exactly one parameterless, non-generic instance method with this source name.
-    internal string SelectedStdlibProtocolMethod(TypeNode.Fqn stdlibOwner, string sourceName)
+    // SelectedStdlibKotlinType) declares or publishes exactly one non-generic instance method (or, with an accessor
+    // kind, property accessor) with this source name and parameter count. The result is that declaration's identity:
+    // its id, or the owner's published inherited projection.
+    internal string SelectedStdlibProtocolMethod(TypeNode.Fqn stdlibOwner, string sourceName, int parameterCount = 0,
+        string accessorKind = null)
     {
         if (stdlibOwner.KotlinAssembly == null || stdlibOwner.KotlinAssembly != CompileStdlibName)
             throw new InvalidOperationException($"'{stdlibOwner.Name}' is not an owner from the configured stdlib");
         if (!TryMembersByBirOwner(stdlibOwner, out var members))
             throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' has no indexed members");
-        var selected = members.Where(member => !member.IsStatic && member.SourcePropertyName == null
-            && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceName
-            && member.ParamCount == 0 && member.MethodArity == 0 && member.DeclarationId != null).ToArray();
-        return selected is [var single] ? single.DeclarationId
+        var selected = members.Where(member => !member.IsStatic && (accessorKind == null
+                ? member.SourcePropertyName == null && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceName
+                : !member.IsPropertyBridge && member.SourcePropertyName == sourceName && member.AccessorKind == accessorKind)
+            && member.ParamCount == parameterCount && member.MethodArity == 0
+            && (member.DeclarationId ?? member.PublishedPhysicalId) != null)
+            .DistinctBy(member => member.DeclarationId ?? member.PublishedPhysicalId).ToArray();
+        return selected is [var single] ? single.DeclarationId ?? single.PublishedPhysicalId
             : throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' declares {selected.Length} '{sourceName}' protocol methods");
     }
 

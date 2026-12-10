@@ -87,8 +87,10 @@ static partial class FBoundStarProjectionErasure
         var sourceMember = property ? sourceProperty : call.Name;
         // Every existential member use rebinds the declaration its producer selected. Nothing below may choose one.
         var selectedIdentity = call.NativeIdentity == null
-            ? SelectedSourceDeclaration(node, context.Preparation.SourceSupertypes, refs) : node.DeclarationIdentityFact.OrDefault();
-        if (selectedIdentity == null && call.NativeIdentity == null && node.LocalMethodDefinition == null && fieldProjection == null)
+            ? SelectedSourceDeclaration(node) : node.DeclarationIdentityFact.OrDefault();
+        var inheritedClosure = call.NativeIdentity == null ? InheritedSelectionClosure(node) : null;
+        if (selectedIdentity == null && inheritedClosure is not { Length: > 0 } && call.NativeIdentity == null
+            && node.LocalMethodDefinition == null && fieldProjection == null)
             throw new InvalidOperationException($"bir2cir: existential member use '{owner.Name}.{sourceMember}' has no selected declaration");
         var authored = signature?.Any(type => type == null) == true ? null : signature;
         var arity = call.Arguments.Length;
@@ -167,8 +169,26 @@ static partial class FBoundStarProjectionErasure
             return Align(EraseOwnerTv(declarationResult, state.Owners, refs), declarationResult, OwnerArguments(declaring.Name));
         }
         if (call.NativeIdentity != null) return node;
+        // An id-less use of an inherited member selects the view's inherited projection of the closure it carries.
+        if (selectedIdentity == null && inheritedClosure is { Length: > 0 }
+            && refs.TryStarProjectionMember(owner, accessor, arity, count, null, inheritedClosure,
+                out var projectedOwner, out var projectedMethod, out var projectedSignature, out var projectedDeclaration,
+                out var projectedPhysical, out var projectedSelection))
+        {
+            CloseResult(projectedDeclaration);
+            call.BindOwner(projectedOwner); call.Name = projectedMethod; call.Parameters(projectedSignature);
+            if (call.Arguments.Length != 0) state.SelectedMethodArgumentSlots[node] = projectedSelection;
+            MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, projectedSelection.Slot);
+            return Align(projectedPhysical, projectedDeclaration, ownerArguments);
+        }
         // A source-local definition without a declaration id selects only a source-local slot.
-        if (selectedIdentity is not { } selectedId) return node;
+        if (selectedIdentity is not { } selectedId)
+        {
+            if (inheritedClosure is { Length: > 0 } && node.LocalMethodDefinition == null && fieldProjection == null)
+                throw new InvalidOperationException($"bir2cir: existential member use '{owner.Name}.{sourceMember}' inherits "
+                    + $"{inheritedClosure.Length} declarations and its view publishes no projection of them");
+            return node;
+        }
         if (start is { Needed: true } && FindInheritedSourceBaseMember(start, count, arity, selectedId, context) is { } inherited)
         {
             var (bridgeOwner, declaring, declaration) = inherited;
@@ -190,7 +210,7 @@ static partial class FBoundStarProjectionErasure
                     return BindReference(refs.ImportManagedReferenceContract(referenceOwner, member, methods),
                         application, member.SourceMethodDeclaration ?? selectedId);
                 }
-        if (refs.TryStarProjectionMember(owner, accessor, arity, count, selectedId,
+        if (refs.TryStarProjectionMember(owner, accessor, arity, count, selectedId, inheritedClosure,
             out var erasedOwner, out var erasedMethod, out var erasedSignature, out var declarationReturn, out var physicalReturn, out var selection))
         {
             CloseResult(declarationReturn);
@@ -240,11 +260,10 @@ static partial class FBoundStarProjectionErasure
 
     // The declaration a source member use selected. A fake-override view of an inherited abstract member is not
     // emitted, so the producer records the use's override closure on its edges instead of a declaration id. The
-    // selection is the edge the producer marked as the selected public declaration; otherwise the closure's one
-    // most-derived declaration, whose owner derives from the owner of every other declaration in the closure. An
-    // intersection of unrelated declarations has no such member and selects none.
-    internal static string SelectedSourceDeclaration(BirGraphValue node,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> sourceSupertypes, ReferenceMetadataIndex refs)
+    // selection is the edge the producer marked as the selected public declaration, or the closure's only
+    // declaration. A closure of several declarations selects none of them by itself: the view's inherited
+    // projection of that closure (InheritedSelectionClosure) is then the only possible target.
+    internal static string SelectedSourceDeclaration(BirGraphValue node)
     {
         if (node.DeclarationIdentityFact.OrDefault() is { } id) return id;
         if (node is not BirCallInstance { Overrides.HasValue: true } call || call.NativeMethodKey.HasValue) return null;
@@ -255,16 +274,14 @@ static partial class FBoundStarProjectionErasure
         if (marked.Length == 1)
             return marked[0].DeclarationId.OrDefault()
                 ?? throw new InvalidOperationException($"bir2cir: member use '{call.Method.OrDefault()}' marks a selected edge without a declaration");
-        var closure = edges.Where(edge => edge.DeclarationId.HasValue && edge.Owner.OrDefault() is TypeNode.Fqn)
-            .GroupBy(edge => edge.DeclarationId.Value, StringComparer.Ordinal)
-            .Select(group => (Id: group.Key, Owners: group.Select(edge => (TypeNode.Fqn)edge.Owner.Value).ToArray())).ToArray();
-        if (closure is [var only]) return only.Id;
-        bool Derives(TypeNode.Fqn owner, TypeNode.Fqn ancestor) => SupertypeGraph.Reachable(
-            new SupertypeGraph.Def { Base = owner }, sourceSupertypes, refs).Any(edge => edge.spec.Name == ancestor.Name);
-        var derived = closure.Where(candidate => closure.All(other => other.Id == candidate.Id
-            || candidate.Owners.Any(owner => other.Owners.Any(ancestor => owner.Name != ancestor.Name && Derives(owner, ancestor))))).ToArray();
-        return derived is [var single] ? single.Id : null;
+        return InheritedSelectionClosure(node) is [var single] ? single : null;
     }
+
+    // The override closure an id-less use inherits through a view that redeclares nothing.
+    static string[] InheritedSelectionClosure(BirGraphValue node) =>
+        node.DeclarationIdentityFact.HasValue || node is not BirCallInstance { Overrides.HasValue: true } call ? null
+            : call.Overrides.Value.Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value)
+                .Distinct(StringComparer.Ordinal).ToArray();
 
     // Exactly one key is the selection: the declaration id, the selected CLR MethodDef or the local MethodDef.
     // The nearest source level that declares it owns the slot; two rows at that level are an ambiguity, not an absence.

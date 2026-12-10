@@ -3160,8 +3160,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Bind a use of a referenced Kotlin declaration through its owner's existential carrier. The use carries the
     // selected declaration; the carrier slot is the one published for exactly that declaration. Neither step reads a
     // member name or compares signatures, and a declaration with two slots is an ambiguity, not an absence.
+    // A use of an inherited member through a view that redeclares nothing carries the override closure it inherits
+    // (and possibly no single declaration). The view's own declaration for it is the inherited projection the owner
+    // published for declarations of that closure; one member family has one such projection.
     public bool TryStarProjectionMember(TypeNode.Fqn sourceOwner, string accessorKind, int methodArity, int paramCount,
-        string declarationId,
+        string declarationId, IReadOnlyCollection<string> inheritedClosure,
         out TypeNode.Fqn erasedOwner, out string erasedMember, out TypeNode[] erasedSignature,
         out TypeNode declarationResult, out TypeNode physicalResult, out (string Source, string Slot) selection)
     {
@@ -3171,17 +3174,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         erasedSignature = null;
         declarationResult = null;
         physicalResult = null;
-        if (declarationId == null) throw new ArgumentNullException(nameof(declarationId));
+        if (declarationId == null && inheritedClosure is not { Count: > 0 })
+            throw new ArgumentNullException(nameof(declarationId));
         if (sourceOwner == null) return false;
         if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
             || !TryMembersByBirOwner(candidateOwner, out var members)) return false;
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
+        var view = ReflectedKotlinType.SourceName(sourceOwner);
+        bool ProjectsClosure(string key) => inheritedClosure is { Count: > 0 }
+            && DeclarationIdentityBinding.TryInheritedProjectionSources(key, view, out var sources)
+            && sources.Any(inheritedClosure.Contains);
         var declarations = (semanticMembers ?? new List<MemberBinding>())
-            .Where(m => !m.IsStatic && (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId).ToList();
+            .Where(m => !m.IsStatic && (m.DeclarationId ?? m.PublishedPhysicalId) is { } key
+                && (key == declarationId || ProjectsClosure(key))).ToList();
         if (declarations.Count > 1)
-            throw new InvalidOperationException($"Declaration '{declarationId}' is published {declarations.Count} times on '{sourceOwner.Name}'");
+            throw new InvalidOperationException($"Declaration '{declarationId ?? string.Join(",", inheritedClosure)}' is published {declarations.Count} times on '{sourceOwner.Name}'");
         if (declarations.Count == 0) return false;
         var declaration = declarations[0];
+        declarationId = declaration.DeclarationId ?? declaration.PublishedPhysicalId;
         if (declaration.MethodArity != methodArity || declaration.ParamCount != paramCount
             || accessorKind != null && declaration.AccessorKind != accessorKind)
             throw new InvalidOperationException($"Declaration '{declarationId}' on '{sourceOwner.Name}' does not have the selected call shape");

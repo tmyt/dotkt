@@ -134,7 +134,7 @@ static partial class ExistentialReceiverBinding
             ? authoredOwner : SourceReceiverType(receiver as BirGraphValue, locals, index) as TypeNode.Fqn;
         if (physicalReceiver == null || !IsCarrier(physicalReceiver)) return node;
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
-        var selectedId = FBoundStarProjectionErasure.SelectedSourceDeclaration(node, index.SourceHierarchy, refs);
+        var selectedId = FBoundStarProjectionErasure.SelectedSourceDeclaration(node);
         var selected = SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
             accessor, count, methodArguments.Length, selectedId,
             authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null);

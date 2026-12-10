@@ -652,7 +652,7 @@ sealed class Pipeline
         for (var sourceIndexInModule = 0; sourceIndexInModule < captured.Length; sourceIndexInModule++)
         {
             var source = captured[sourceIndexInModule];
-            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields);
+            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields, refs);
             LocalStaticOwnerBinding.Apply(source, localStatics);
             // Resolve physical value slots before erasure, retaining the
             // original native-slot/iterable/array/nullable-test dependency order.
