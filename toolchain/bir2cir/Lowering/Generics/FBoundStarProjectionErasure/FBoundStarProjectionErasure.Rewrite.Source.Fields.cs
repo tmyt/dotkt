@@ -44,6 +44,22 @@ static partial class FBoundStarProjectionErasure
         return node is BirSetField ? new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)bound) } : bound;
     }
 
+    // Record a source getter's exact storage while its body still describes
+    // Kotlin access. Representation casts later in that body do not reselect it.
+    internal static void CaptureCanonicalSourceFieldGetters(IReadOnlyList<BirFileDeclaration> files)
+    {
+        foreach (var type in files.SelectMany(file => file.Types.OrEmpty()))
+            foreach (var getter in type.Methods.OrEmpty())
+                if (KotlinPropertyAccessors.TryIdentity(getter, out var property, out var role) && role == "get"
+                    && getter.Params.OrEmpty().Length == 0 && getter.TypeParams.OrEmpty().Length == 0
+                    && getter.Body.OrEmpty().Where(statement => statement is not BirSourcePoint).Take(2).ToArray() is [BirReturn result]
+                    && CanonicalSourceGetterField(result.Value.OrDefault()) is { Recv.HasValue: true } field
+                    && field.Recv.Value is BirThis && field.Name.OrDefault() == property
+                    && field.LocalFieldDefinition is { } storage
+                    && type.Fields.OrEmpty().Any(declaration => declaration.LocalFieldDefinition == storage))
+                    storage.CanonicalGetter = RuntimeMethodDefinitions.IdentityOf(getter);
+    }
+
     static BirGraphValue BindStarFieldThroughCanonicalGetterSource(BirGraphValue node, SourceRewriteState state)
     {
         if (node is not BirFieldGet field || field.Outer.OrDefault() || field._nativeFieldAddress.OrDefault()) return node;
@@ -53,13 +69,16 @@ static partial class FBoundStarProjectionErasure
         field.GeneratedEqualsFieldRead = default;
         if (field.Name.OrDefault() is not string name || field.OwnerType.OrDefault() is not TypeNode.Fqn { Args: { } } owner) return node;
         (Owner Owner, SourceSlot Slot)? canonical = null;
-        if (state.Owners.TryGetValue(owner.Name, out var start) && start.Needed)
-            canonical = FindDeclaringSourceOwner(start, name, "get", 0, 0, Array.Empty<TypeNode>(), null, null, state.Demand, state.Declarations);
-        var exact = canonical is { } local && local.Owner.Name == owner.Name
-            && IsCanonicalSourceFieldGetter(local.Slot.Declaration, owner.Name, name);
-        var generatedExact = generatedEquals && canonical is { } equality && equality.Owner.Name == owner.Name
-            && IsCanonicalSourceFieldGetter(equality.Slot.Declaration, owner.Name, name, allowVirtual: true);
-        if (!exact && !copyDefault && !generatedExact) return node;
+        var definition = field.LocalFieldDefinition?.CanonicalGetter;
+        if (definition != null && state.Owners.TryGetValue(owner.Name, out var start) && start.Needed)
+            canonical = FindDeclaringSourceOwner(start, name, "get", 0, 0, null, null, definition, state.Demand, state.Declarations);
+        if (canonical is not { } selectedGetter || selectedGetter.Owner.Name != owner.Name
+            || selectedGetter.Slot.Declaration.Virtual.OrDefault() && !generatedEquals)
+        {
+            if (!copyDefault) return node;
+            canonical = null;
+            definition = null;
+        }
         var result = field.MemberType.OrDefault() ?? field.Sty.OrDefault() ?? canonical?.Slot.Declaration.Ret.OrDefault();
         if (!field.Recv.HasValue || result == null) return node;
         var receiver = field.Recv.Value;
@@ -67,14 +86,16 @@ static partial class FBoundStarProjectionErasure
         // getter selection fails. A local read has no declaration children.
         if (generatedEquals && receiver is BirLocal read && state.Owners.TryGetValue(owner.Name, out var equalityOwner) && equalityOwner.Needed)
             receiver = read with { Sty = new TypeNode.Fqn(equalityOwner.ErasedName) };
-        var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(owner), Method = name,
+        if (canonical is { } selectedSlot && KotlinPropertyAccessors.TryIdentity(selectedSlot.Slot.Declaration, out var property, out _))
+            name = property;
+        var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(owner), Method = name, LocalMethodDefinition = definition,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
             Ret = BirGraphValue.CopyType(result), Virtual = false, PropertyName = name, PropertyAccessor = "get",
             Sty = field.Sty.HasValue ? BirGraphValue.CopyType(field.Sty.Value) : default };
         var bound = BindInheritedStarMemberSource(call, state, alignResult: false);
         if (bound is not BirCallInstance selected || selected.OwnerType.OrDefault() is not TypeNode.Fqn physical
             || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;
-        if (canonical is { } getter && getter.Slot.Declaration.Ret.OrDefault() is TypeNode getterResult)
+        if (canonical is { } slot && slot.Slot.Declaration.Ret.OrDefault() is TypeNode getterResult)
         {
             var physicalResult = EraseOwnerTv(getterResult, state.Owners, state.References);
             selected.Ret = BirGraphValue.CopyType(physicalResult);
@@ -83,13 +104,6 @@ static partial class FBoundStarProjectionErasure
         return selected;
     }
 
-    static bool IsCanonicalSourceFieldGetter(BirFunctionDeclaration getter, string owner, string fieldName, bool allowVirtual = false)
-        => (allowVirtual || !getter.Virtual.OrDefault()) && getter.Body.HasValue
-            && getter.Body.Value.Where(statement => statement is not BirSourcePoint).Take(2).ToArray() is [BirReturn statement]
-            && CanonicalSourceGetterField(statement.Value.OrDefault()) is { } field
-            && field.Name.OrDefault() == fieldName && field.OwnerType.OrDefault() is TypeNode.Fqn fieldOwner
-            && fieldOwner.Name == owner && field.Recv.OrDefault() is BirThis;
-
     static BirFieldGet CanonicalSourceGetterField(IBirExpression value)
     {
         if (value is BirFieldGet direct) return direct;
@@ -97,14 +111,23 @@ static partial class FBoundStarProjectionErasure
             || block.Result.OrDefault() is not BirConditional conditional
             || variable.Name.OrDefault() is not string name || variable.Init.OrDefault() is not BirFieldGet field
             || conditional.Cond.OrDefault() is not BirUnaryOperation not || not.Op.OrDefault() != "!"
-            || not.E.OrDefault() is not BirBinaryOperation equals
-            || equals.Op.OrDefault() != "==="
-            || SourceReferenceGuardOperand(equals.Lhs.OrDefault()) is not BirLocal lhs || lhs.Name.OrDefault() != name
-            || SourceReferenceGuardOperand(equals.Rhs.OrDefault()) is not BirConstant rhs
-            || rhs.Value.OrDefault() is not (null or BirLiteral.NullLiteral)
+            || !IsSourceNullGuard(not.E.OrDefault(), name)
             || conditional.Then.OrDefault() is not BirLocal then || then.Name.OrDefault() != name
             || conditional.Else.OrDefault() is not BirThrowExpression) return null;
         return field;
+    }
+
+    static bool IsSourceNullGuard(IBirExpression test, string local)
+    {
+        // The source guard is still Kotlin object equality when the FieldDef
+        // is captured. Only the comparison against null is referential.
+        var (left, right) = test switch {
+            BirObjectEquals equals => (equals.Lhs.OrDefault(), equals.Rhs.OrDefault()),
+            BirBinaryOperation equals when equals.Op.OrDefault() == "===" => (equals.Lhs.OrDefault(), equals.Rhs.OrDefault()),
+            _ => (null, null),
+        };
+        return SourceReferenceGuardOperand(left) is BirLocal value && value.Name.OrDefault() == local
+            && KotlinEqualityLowering.IsNull(SourceReferenceGuardOperand(right));
     }
 
     static IBirExpression SourceReferenceGuardOperand(IBirExpression operand)

@@ -93,28 +93,62 @@ static partial class NullableTvErasureCallRealign
 
         var sourceField = new TypeNode.Fqn("Box", new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("type", 0)) });
         var storage = new BirFieldDeclaration { Name = "value", Type = sourceField, _nativeLocation = true };
-        var poisoned = new BirFieldDeclaration { Name = "poisoned", Type = integer };
-        var fields = new BirClassDefinition { Kind = "class", Name = "Fields", Fields = new[] { storage, poisoned }, Properties = new[] {
+        var collision = new BirFieldDeclaration { Name = "collision", Type = integer };
+        var fields = new BirClassDefinition { Kind = "class", Name = "Fields", Fields = new[] { storage, collision }, Properties = new[] {
             new BirPropertyDeclaration { Name = "value", Type = sourceField, IndexParameters = Array.Empty<TypeNode>() },
-            new BirPropertyDeclaration { Name = "poisoned", Type = erased, IndexParameters = Array.Empty<TypeNode>() },
+            new BirPropertyDeclaration { Name = "collision", Type = erased, IndexParameters = Array.Empty<TypeNode>() },
         } };
         fields.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
         var fieldFile = new BirFileDeclaration { FileClass = "FieldsFile", Types = new IBirTypeDeclaration[] { fields } };
+        var read = LocalFieldDefinitions.Select(new BirFieldGet { Name = "collision" }, collision);
+        var write = LocalFieldDefinitions.Select(new BirSetField { Name = "value" }, storage);
         var fieldIndex = CollectDeclaredMemberRets(new[] { fieldFile });
         ProjectDeclarationApplications(fieldIndex);
-        var old = fieldIndex.Slots["Fields"]["value"];
+        var old = fieldIndex.FieldStorage(storage.LocalFieldDefinition);
         storage.Type = erased;
-        ApplyFieldRenames(fieldIndex, BackingFieldRename.ApplyAll(new[] { fieldFile }));
-        Need(fieldIndex.Slots["Fields"]["value"] == old && fieldIndex.Slots["Fields"][BackingFieldRename.Mangle("value")] == old
-            && fieldIndex.Slots["Fields"]["poisoned"] == null && fieldIndex.Slots["Fields"][BackingFieldRename.Mangle("poisoned")] == null
-            && storage._nativeLocation.Value, "field rename recaptured physical storage or repaired poisoned logical snapshots");
+        BackingFieldRename.ApplyAll(new[] { fieldFile });
+        var fieldOwner = new TypeNode.Fqn("Fields", [integer]);
+        Need(fieldIndex.FieldStorage(write.LocalFieldDefinition) == old && storage.Name.Value == BackingFieldRename.Mangle("value")
+            && collision.Name.Value == BackingFieldRename.Mangle("collision")
+            && SelectFieldSlot(read, fieldOwner, fieldIndex) == integer
+            && SelectFieldSlot(new BirFieldGet { Name = "collision" }, fieldOwner, fieldIndex) == null
+            && storage._nativeLocation.Value, "field rename or property shadowing changed the selected storage snapshot");
         var born = new BirFieldDeclaration { Name = "born", Type = integer };
-        var bornOwner = new BirClassDefinition { Kind = "class", Name = "Born", Fields = new[] { born },
-            Properties = new[] { new BirPropertyDeclaration { Name = "born", Type = integer, IndexParameters = Array.Empty<TypeNode>() } } };
-        ApplyFieldRenames(fieldIndex, BackingFieldRename.ApplyAll(new[] { new BirFileDeclaration {
-            Types = new IBirTypeDeclaration[] { bornOwner } } }));
-        Need(fieldIndex.Slots["Born"][BackingFieldRename.Mangle("born")] == integer && !fieldIndex.ByOwner.ContainsKey("Born"),
-            "actual new physical field admission recaptured a source owner/method catalog");
+        fields.Fields = fields.Fields.Value.Append(born).ToArray();
+        CollectNewSyntheticTypes(fieldFile, fieldIndex);
+        Need(fieldIndex.FieldStorage(born.LocalFieldDefinition) == null
+            && fieldIndex.FieldStorage(storage.LocalFieldDefinition) == old, "admission changed a captured field");
+        var bornId = LocalFieldDefinitions.IdentityOf(born);
+        var beforeBirth = fieldIndex.BindSourceVisibility();
+        CollectNewSyntheticTypes(fieldFile, fieldIndex);
+        Need(beforeBirth.FieldStorage(bornId) == null, "late FieldDef admission changed an earlier visibility view");
+        Need(fieldIndex.FieldStorage(bornId) == integer && fieldIndex.FieldStorage(storage.LocalFieldDefinition) == old,
+            "a newly admitted field did not retain its exact type or replaced a captured field");
+        var nestedStorage = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Tv("type", 0) };
+        var nestedOwner = new BirClassDefinition { Name = "Outer.Inner", Kind = "class", SemanticOwner = "Outer",
+            Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1,
+            TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
+            CapturedTypeParams = new[] { new BirTypeParameter { Name = "Enclosing" } },
+            Fields = new[] { nestedStorage } };
+        var nullableInt = new TypeNode.Nullable(integer);
+        var operand = new BirLocal { Name = "input", Sty = integer };
+        var nestedStore = LocalFieldDefinitions.Select(new BirSetField {
+            Name = "display-only", OwnerType = new TypeNode.Fqn("Outer.Inner", [new TypeNode.Fqn("kotlin.String"), nullableInt]),
+            Recv = new BirLocal { Name = "receiver" }, Value = operand,
+        }, nestedStorage);
+        var nestedFile = new BirFileDeclaration { FileClass = "NestedStorage", Types = new IBirTypeDeclaration[] { nestedOwner }, Methods = new[] {
+            new BirFunctionDeclaration { Name = "store", Ret = new TypeNode.Fqn("void"),
+                Params = new[] { new BirParameter { Name = "input", Type = integer } }, Body = new IBirStatement[] { nestedStore } },
+        } };
+        var nestedIndex = CollectDeclaredMemberRets([nestedFile]);
+        TypeOwnershipLowering.ProjectInnerApplications([nestedFile], null);
+        ProjectDeclarationApplications(nestedIndex);
+        ApplyAfterUnsafeAccessorSynthesis(nestedFile, nestedIndex, type => type == integer, null);
+        Need(nestedStore.OwnerType.Value is TypeNode.Fqn { Args: [var enclosing, var own] }
+            && enclosing == nullableInt && own == new TypeNode.Fqn("kotlin.String")
+            && nestedStore.Value.Value is BirNullableWrap { Elem.Value: var element, E.Value: var stored }
+            && element == integer && ReferenceEquals(stored, operand),
+            "the selected field store did not use the placed declaring-type frame");
         Console.WriteLine("[source post-Unsafe nullable] canonical admission, physical flow, ownership and field transitions: OK");
     }
 }

@@ -62,17 +62,13 @@ static partial class BackingFieldRename
         LocalFieldDefinitions.Select(write, storage);
         LocalFieldDefinitions.Select(expressionWrite, setterOnly);
         LocalFieldDefinitions.Select(facadeUse, facadeField);
-        var report = ApplyAll(roots);
-        if (report.Count != 5 || !ReferenceEquals(report[0].Owner, root) || !ReferenceEquals(report[0].Field, facadeField)
-            || report[0].OldName != "top" || report[0].NewName != Mangle("top")
-            || !ReferenceEquals(report[1].Owner, baseType) || !ReferenceEquals(report[1].Field, storage)
-            || !ReferenceEquals(report[4].Owner, sibling) || !ReferenceEquals(report[4].Field, siblingField))
-            throw new InvalidOperationException("Backing rename lost exact field/owner occurrences or declaration order");
+        ApplyAll(roots);
         if (storage.Name.Value != Mangle("value") || singleton.Name.Value != "value" || plain.Name.Value != "plain"
             || getterPriority.Name.Value != "indexed" || setterOnly.Name.Value != Mangle("writeOnly")
             || inherited.Name.Value != Mangle("value") || shadowed.Name.Value != "value" || staticRead.Name.Value != "value"
             || staticWrite.Name.Value != Mangle("shared") || expressionWrite.Name.Value != Mangle("writeOnly")
-            || facadeUse.Name.Value != Mangle("top") || late.Name.Value != "value")
+            || facadeUse.Name.Value != Mangle("top") || facadeField.Name.Value != Mangle("top")
+            || siblingField.Name.Value != Mangle("sibling") || late.Name.Value != "value")
             throw new InvalidOperationException("Backing rename changed storage-kind, accessor-signature priority or selected ownership");
         if (!ReferenceEquals(root.Types.Value[0], baseType) || !ReferenceEquals(baseType.TypeParams.Value, frame)
             || !ReferenceEquals(storage.Type.Value, variable) || !ReferenceEquals(method.Body.Value, body)

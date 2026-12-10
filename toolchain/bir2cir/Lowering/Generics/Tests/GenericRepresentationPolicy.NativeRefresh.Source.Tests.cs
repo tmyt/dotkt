@@ -20,8 +20,7 @@ sealed partial class GenericRepresentationPolicy
         var file = new BirFileDeclaration { FileClass = "Refresh", Fields = new[] { ordinary, other } };
         var policy = CreateSource(new[] { file }, new Dictionary<string, string>(), null);
         policy.PrepareSourceLocations(new[] { file });
-        var originalExpected = policy._pendingNativePhysicalBindings;
-        var originalOrigins = policy._pendingNativeOrigins;
+        var originalExpected = policy._pendingNativeStorage;
         BirFieldGet Field(string owner, string name) => new() { OwnerType = new TypeNode.Fqn(owner), Name = name,
             Recv = new BirThis() };
         var use = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("Refresh"), Name = "ordinary" };
@@ -38,6 +37,10 @@ sealed partial class GenericRepresentationPolicy
         var captureUse = Field("Capture", "captured");
         var cellUse = Field("LateCell", "v");
         var untouchedUse = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("Refresh"), Name = "other" };
+        LocalFieldDefinitions.Select(use, ordinary);
+        LocalFieldDefinitions.Select(captureUse, capture);
+        LocalFieldDefinitions.Select(cellUse, LocalFieldDefinitions.IdentityOf(cell));
+        LocalFieldDefinitions.Select(untouchedUse, other);
         // The complete-module call vector is selected now. The early source
         // selection did not see any of these address uses or the new storage.
         file.Methods = new[] { new BirFunctionDeclaration { Name = "pass", Params = Array.Empty<BirParameter>(),
@@ -56,9 +59,8 @@ sealed partial class GenericRepresentationPolicy
         Require(ReferenceEquals(NativeRefreshParameters(empty, fallback, fallback, fallback), empty)
             && ReferenceEquals(NativeRefreshParameters<TypeNode[]>(null, null, fallback, null), fallback),
             "selected empty/null vector precedence changed");
-        Require(policy._sourceNativeStorage.Count == 0 && ReferenceEquals(originalExpected, policy._pendingNativePhysicalBindings)
-            && ReferenceEquals(originalOrigins, policy._pendingNativeOrigins) && originalExpected.Count == 0
-            && originalOrigins.Count == 0 && ordinary._nativeLocation.OrDefault() && exported._nativeLocation.OrDefault()
+        Require(policy._sourceNativeStorage.Count == 0 && ReferenceEquals(originalExpected, policy._pendingNativeStorage)
+            && originalExpected.Count == 0 && ordinary._nativeLocation.OrDefault() && exported._nativeLocation.OrDefault()
             && capture._nativeLocation.OrDefault() && cell._nativeLocation.OrDefault()
             && use._nativeFieldAddress.OrDefault() && captureUse._nativeFieldAddress.OrDefault()
             && cellUse._nativeFieldAddress.OrDefault() && !other._nativeLocation.IsPresent && !untouchedUse._nativeLocation.IsPresent
@@ -82,8 +84,7 @@ sealed partial class GenericRepresentationPolicy
         policy.AdmitMaterializedNativeTypes(file, new IBirTypeDeclaration[] { materialized });
         Require(policy._nativeRefreshTypeVectors[0].Original.SequenceEqual(originalTypes, ReferenceEqualityComparer.Instance)
             && policy._nativeRefreshTypeVectors[0].Continuing.SequenceEqual(file.Types.Value, ReferenceEqualityComparer.Instance)
-            && ReferenceEquals(originalExpected, policy._pendingNativePhysicalBindings)
-            && ReferenceEquals(originalOrigins, policy._pendingNativeOrigins) && !notSelected._nativeLocation.IsPresent,
+            && ReferenceEquals(originalExpected, policy._pendingNativeStorage) && !notSelected._nativeLocation.IsPresent,
             "reported type append changed the original vector/origin authority or selected new native storage");
         // The following normalization clock can change structured type facts,
         // but not the field's physical identity or actual owning occurrence.
@@ -91,7 +92,7 @@ sealed partial class GenericRepresentationPolicy
         var custody = SourcePolicyCustody(file);
         policy.CompleteSourceContinuation(new[] { file }, null, custody);
         Require(policy._refreshedNativeLocations == null && policy._nativeRefreshRoots == null && policy._nativeRefreshTypeVectors == null
-            && policy._pendingNativeOrigins == null && policy._pendingNativePhysicalBindings == null
+            && policy._pendingNativeStorage == null
             && policy.IsNativeField(ordinary) && policy.IsNativeField(exported) && policy.IsNativeField(capture) && policy.IsNativeField(cell)
             && !notSelected._nativeLocation.IsPresent
             && TypeNodeDataEquality.Equal(exported.Type.Value, new TypeNode.Fqn("Normalized", new[] { text })),
@@ -101,26 +102,26 @@ sealed partial class GenericRepresentationPolicy
 
         // Original native origins remain strict even if the refresh discovers
         // an otherwise valid current physical declaration with the same role.
-        foreach (var replacementName in new[] { "original", "newPhysical" })
+        foreach (var reuseIdentity in new[] { false, true })
         {
             var origin = new BirFieldDeclaration { Name = "original", Type = text,
                 Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrField") } } };
             var missing = new BirFileDeclaration { FileClass = "Missing", Fields = new[] { origin } };
             var missingPolicy = CreateSource(new[] { missing }, new Dictionary<string, string>(), null);
             missingPolicy.PrepareSourceLocations(new[] { missing });
-            var replacement = new BirFieldDeclaration { Name = replacementName, Type = text,
+            var replacement = new BirFieldDeclaration { Name = "original", Type = text,
+                LocalFieldDefinition = reuseIdentity ? origin.LocalFieldDefinition : null,
                 Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrField") } } };
             missing.Fields = new[] { replacement };
             Reject(() => {
                 missingPolicy.RefreshPhysicalNativeLocations(new[] { missing });
                 missingPolicy.CompleteSourceContinuation(new[] { missing }, null, SourcePolicyCustody(missing));
-            }, "missing original source native origin (" + replacementName + ")");
+            }, "a replacement of the selected native source occurrence");
             Require(missingPolicy._sourceNativeStorage.Contains(origin)
-                && missingPolicy._pendingNativePhysicalBindings.Count == 1
-                && missingPolicy._pendingNativeOrigins.ContainsKey(origin)
-                && missingPolicy._nativeStorageMaterializations.Count == 0
-                && (replacementName != "original" || !replacement._nativeLocation.IsPresent),
-                "failed original-origin admission consumed/widened its ledger or stamped a same-key replacement");
+                && missingPolicy._pendingNativeStorage.Count == 1
+                && ReferenceEquals(missingPolicy._pendingNativeStorage[origin.LocalFieldDefinition], origin)
+                && (!reuseIdentity || !replacement._nativeLocation.IsPresent),
+                "failed admission consumed the origin or stamped an unauthorized replacement");
         }
 
         // Admission carries an actual owning occurrence, not a recoverable

@@ -32,8 +32,10 @@ static partial class ExistentialCaptureAlignment
         var second = Closure("Second", logical);
         var field = new BirFieldGet { Name = "value", OwnerType = new TypeNode.Fqn("First"), Recv = new BirThis(),
             Sty = logical, MemberType = logical };
+        LocalFieldDefinitions.Select(field, first.Fields.Value[0]);
+        var namesake = field with { LocalFieldDefinition = null };
         var secondUse = Construction("Second", field);
-        first.Methods = new[] { Method("nested", Statement(secondUse)) };
+        first.Methods = new[] { Method("nested", Statement(secondUse), Statement(namesake)) };
         var delivered = new BirCast { Type = carrier, E = new BirConstant { Type = logical } };
         var firstUse = Construction("First", delivered);
         var source = new BirClassDefinition { Name = "Source", Kind = "class", Methods = new[] { Method("construct", Statement(firstUse)) } };
@@ -48,7 +50,7 @@ static partial class ExistentialCaptureAlignment
             && first.Ctors.Value[0].Params.Value[0].Type.Value == carrier
             && ReferenceEquals(fields, first.Fields.Value) && ReferenceEquals(parameters, first.Ctors.Value[0].Params.Value)
             && ReferenceEquals(firstUse.Captures.Value[0], delivered) && ReferenceEquals(secondUse.Captures.Value[0], field)
-            && field.Sty.Value == carrier && field.MemberType.Value == carrier,
+            && field.Sty.Value == carrier && field.MemberType.Value == carrier && namesake.Sty.Value == logical,
             "FIFO dependencies, exact continuing storage, field reads or construction operands changed");
 
         var ignored = Closure("Raw", variable);
@@ -72,7 +74,8 @@ static partial class ExistentialCaptureAlignment
             Methods = new[] { Method("use", Statement(rawUse)) } };
         var selectedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { raw } };
         var index = new NullableTvErasureCallRealign.DeclIndex();
-        index.Slots["Raw"] = new(StringComparer.Ordinal) { ["value"] = variable };
+        var rawField = LocalFieldDefinitions.IdentityOf(raw.Fields.Value[0]);
+        index.AdmitField(rawField, variable);
         index.Ctors["Raw"] = [new(null, [variable])];
         ApplyAll(new[] { bindingsFile, selectedFile }, owners, refs, recordStorage: (owner, name, position, slot, storage) =>
             NullableTvErasureCallRealign.RebindGeneratedCapture(index, owner, name, position, slot, storage));
@@ -80,7 +83,7 @@ static partial class ExistentialCaptureAlignment
             && raw.Fields.Value[0].KotlinType.Value == variable && ReferenceEquals(raw.Ctors.Value[0].Params.Value[0].KotlinType.Value, preserved)
             && ReferenceEquals(raw.KotlinSupertypesPre.Value.NullableFrame, frame)
             && rawUse.Captures.Value[0] is BirCast cast && ReferenceEquals(cast.E.Value, branch)
-            && index.Slots["Raw"]["value"] == new TypeNode.Fqn("object")
+            && index.FieldStorage(rawField) == new TypeNode.Fqn("object")
             && index.Ctors["Raw"][0].Parameters[0] == new TypeNode.Fqn("object"),
             "last-writer selection, stale wrapper types, first-writer source facts or shared capture index were lost");
 

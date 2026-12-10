@@ -95,7 +95,7 @@ static partial class NullableTvErasureCallRealign
             TopLevelPropertiesByOwner = new(StringComparer.Ordinal);
             FileClasses = new(StringComparer.Ordinal);
             Ctors = new(StringComparer.Ordinal);
-            Slots = new(StringComparer.Ordinal);
+            FieldSlots = new();
         }
 
         DeclIndex(DeclIndex index)
@@ -111,7 +111,7 @@ static partial class NullableTvErasureCallRealign
             TopLevelPropertiesByOwner = index.TopLevelPropertiesByOwner;
             FileClasses = index.FileClasses;
             Ctors = index.Ctors;
-            Slots = index.Slots;
+            FieldSlots = index.FieldSlots;
         }
 
         // A view owns no declaration table. It pins visibility of the same
@@ -143,9 +143,15 @@ static partial class NullableTvErasureCallRealign
         public readonly HashSet<string> FileClasses;
         // Exact declaration order, including rows with no usable parameter facts.
         internal readonly Dictionary<string, ConstructorSnapshot[]> Ctors;
-        // owner -> field/property name -> declared type. The target of a `setField` and the result of a `field` read.
-        public readonly Dictionary<string, Dictionary<string, TypeNode>> Slots;
+        internal readonly Dictionary<FieldDefinitionIdentity, FieldSlot> FieldSlots;
+        internal void AdmitField(FieldDefinitionIdentity identity, TypeNode type)
+            => FieldSlots.TryAdd(identity, new(type, _canonical._admission));
+        internal TypeNode FieldStorage(FieldDefinitionIdentity identity)
+            => identity != null && FieldSlots.TryGetValue(identity, out var field)
+                && (_visibleThrough is not { } through || field.Admission <= through) ? field.Type : null;
     }
+
+    internal readonly record struct FieldSlot(TypeNode Type, int Admission);
 
     // The declaration snapshot outlives source application order. Transition its constructed slots with
     // the live declarations, before physical-use flow substitutes owner variables into those same slots.
@@ -177,9 +183,11 @@ static partial class NullableTvErasureCallRealign
             signature.Ret = Project(signature.Ret);
             signature.Params = signature.Params.Select(Project).ToArray();
         }
-        foreach (var slots in index.Slots.Values)
-            foreach (var name in slots.Keys.ToArray())
-                if (slots[name] != null) slots[name] = Project(slots[name]);
+        foreach (var identity in index.FieldSlots.Keys.ToArray())
+        {
+            var slot = index.FieldSlots[identity];
+            index.FieldSlots[identity] = slot with { Type = Project(slot.Type) };
+        }
         foreach (var constructors in index.Ctors.Values)
             for (var slot = 0; slot < constructors.Length; slot++)
                 if (constructors[slot].Parameters is { } parameters)
@@ -190,15 +198,15 @@ static partial class NullableTvErasureCallRealign
 
     // Capture storage can change after the original declaration snapshot. Update the exact already-owned
     // field and constructor slot together; otherwise later use alignment would restore a stale closed T cast.
-    internal static void RebindGeneratedCapture(DeclIndex index, string owner, string field, int position,
+    internal static void RebindGeneratedCapture(DeclIndex index, string owner, FieldDefinitionIdentity field, int position,
         int constructorSlot, TypeNode storage)
     {
-        if (!index.Slots.TryGetValue(owner, out var fields) || !fields.ContainsKey(field)
+        if (!index.FieldSlots.TryGetValue(field, out var selected)
             || !index.Ctors.TryGetValue(owner, out var constructors) || (uint)constructorSlot >= (uint)constructors.Length
             || constructors[constructorSlot].Parameters is not { } parameters
             || position < 0 || position >= parameters.Length)
-            throw new InvalidOperationException($"Generated capture '{owner}.{field}' has no indexed storage slot");
-        fields[field] = storage;
+            throw new InvalidOperationException($"Generated capture {position} of '{owner}' has no indexed storage slot");
+        index.FieldSlots[field] = selected with { Type = storage };
         parameters[position] = storage;
     }
 
@@ -216,15 +224,6 @@ static partial class NullableTvErasureCallRealign
         if (properties != null && method.PropertyName != null)
             AddCandidate(properties, PropertyKey(method.PropertyName, method.AccessorKind, signature.Params.Length,
                 method.Arity, topLevel || method.Static), signature);
-    }
-
-    static void AddSlotSnapshot(Dictionary<string, TypeNode> slots, string name, TypeNode type)
-    {
-        if (slots.TryGetValue(name, out var prior))
-        {
-            if (prior != null && !prior.Equals(type)) slots[name] = null;
-        }
-        else slots[name] = type;
     }
 
 
@@ -581,14 +580,16 @@ static partial class NullableTvErasureCallRealign
         declarationIndex.PropertiesByOwner["Leaf"] = new() { ["property"] = new() { signature } };
         declarationIndex.TopLevel["member"] = signature;
         declarationIndex.TopLevelPropertiesByOwner["Facade"] = new() { ["property"] = new() { signature } };
-        declarationIndex.Slots["Leaf"] = new() { ["__outer"] = sourceApplication,
-            ["value"] = new TypeNode.Tv("type", 3) };
+        var outerField = new FieldDefinitionIdentity();
+        var valueField = new FieldDefinitionIdentity();
+        declarationIndex.AdmitField(outerField, sourceApplication);
+        declarationIndex.AdmitField(valueField, new TypeNode.Tv("type", 3));
         declarationIndex.Ctors["Leaf"] = [new(null, [sourceApplication])];
         ProjectDeclarationApplications(declarationIndex);
         if (signature.Ret != physicalApplication
             || signature.Params[0] != new TypeNode.ByRef(TypeNode.Array.General(physicalApplication, 2))
-            || declarationIndex.Slots["Leaf"]["__outer"] != physicalApplication
-            || declarationIndex.Slots["Leaf"]["value"] != new TypeNode.Tv("type", 3)
+            || declarationIndex.FieldStorage(outerField) != physicalApplication
+            || declarationIndex.FieldStorage(valueField) != new TypeNode.Tv("type", 3)
             || declarationIndex.Ctors["Leaf"][0].Parameters[0] != physicalApplication
             || declarationIndex.SourceApplicationOrder != null)
             throw new InvalidOperationException("Declaration snapshot lost physical inner order or projected a shared signature twice");
