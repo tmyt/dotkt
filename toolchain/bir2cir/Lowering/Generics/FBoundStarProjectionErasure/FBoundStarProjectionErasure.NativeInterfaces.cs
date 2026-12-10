@@ -43,7 +43,7 @@ static partial class FBoundStarProjectionErasure
             if (!physicalParameters.TryGetValue(key, out var parameters))
                 physicalParameters[key] = parameters = declaration != null
                     ? TypeParameterFrame.Declarations(declaration).ToArray()
-                    : refs.SelectedOwnerTypeParametersInPhysicalFrame(application, scopedConstraints: true);
+                    : refs.SelectedOwnerTypeParametersInPhysicalFrame(application);
             return parameters;
         }
         TypeNode Facet(TypeNode.Tv tv) => tv.Scope == "type" && mappings.TryGetValue(tv.I, out var value) ? value : tv;

@@ -16,7 +16,7 @@ static partial class FBoundStarProjectionErasure
         readonly Func<string, ProjectionDeclaration> declaration;
         readonly CurrentPhysicalTypeView currentPhysical;
         readonly IReadOnlyDictionary<DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> referenceBounds;
-        readonly Dictionary<(string Owner, string Assembly, bool NativeNames), BirTypeParameter[]> referencedWitnessParameters = new();
+        readonly Dictionary<(string Owner, string Assembly), BirTypeParameter[]> referencedWitnessParameters = new();
         readonly Dictionary<string, BirTypeParameter[]> referencedMethodWitnessParameters = new(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SupertypeGraph.Def> synthesizedHierarchy;
         internal CurrentDeclarationPreparation Preparation { get; }
@@ -252,7 +252,7 @@ static partial class FBoundStarProjectionErasure
             internal string Scope => Binder == WitnessBinder.Owner ? "type" : "method";
         }
 
-        internal PhysicalWitnessApplication SelectPhysicalClassApplication(TypeNode.Fqn application, bool nativeNames = false)
+        internal PhysicalWitnessApplication SelectPhysicalClassApplication(TypeNode.Fqn application)
         {
             if (application.DeclarationAssembly == null && SelectLocalPhysicalClass(application.Name) is { } local)
                 return new(WitnessBinder.Owner, application, null, null,
@@ -260,7 +260,7 @@ static partial class FBoundStarProjectionErasure
             return new(WitnessBinder.Owner, application, null, null,
                 application.KotlinAssembly != null ? References.OwnerRepresentationFrame(application)
                     : application.Assembly == null ? References.NullableTypeFrames.GetValueOrDefault(application.Name) : null,
-                ReferencedConstraintParameters(application, nativeNames), application.Args ?? []);
+                ReferencedConstraintParameters(application), application.Args ?? []);
         }
 
         internal PhysicalWitnessApplication SelectPhysicalMethodApplication(BirFunctionDeclaration local, string identity,
@@ -277,18 +277,18 @@ static partial class FBoundStarProjectionErasure
             internal TypeNode.Fqn[] Interfaces => Required.Select(r => r.Bound).Distinct().ToArray();
         }
 
-        BirTypeParameter[] ConstraintParameters(string owner, bool nativeNames = false)
+        BirTypeParameter[] ConstraintParameters(string owner)
         {
             if (Preparation.Bindings.SourceDefinitions.TryGetValue(owner, out var local))
                 return TypeParameterFrame.Declarations((IBirTypeDeclaration)local.Source).ToArray();
-            return ReferencedConstraintParameters(new TypeNode.Fqn(owner), nativeNames);
+            return ReferencedConstraintParameters(new TypeNode.Fqn(owner));
         }
 
-        BirTypeParameter[] ReferencedConstraintParameters(TypeNode.Fqn owner, bool nativeNames = false)
+        BirTypeParameter[] ReferencedConstraintParameters(TypeNode.Fqn owner)
         {
-            var key = (owner.Name, owner.DeclarationAssembly, nativeNames);
+            var key = (owner.Name, owner.DeclarationAssembly);
             if (!referencedWitnessParameters.TryGetValue(key, out var parameters))
-                referencedWitnessParameters[key] = parameters = References.SelectedOwnerTypeParametersInPhysicalFrame(owner, nativeNames);
+                referencedWitnessParameters[key] = parameters = References.SelectedOwnerTypeParametersInPhysicalFrame(owner);
             return parameters;
         }
 
@@ -348,7 +348,7 @@ static partial class FBoundStarProjectionErasure
                     {
                         // A selected CLR constructor needs its declaring TypeDef's physical
                         // primary rows, independently of which overload is invoked.
-                        calls.Add((use, null, JointPrimaryConstraints(ReferencedConstraintParameters(use.Application, nativeNames: true),
+                        calls.Add((use, null, JointPrimaryConstraints(ReferencedConstraintParameters(use.Application),
                             use.Application.Name).ToArray()));
                         continue;
                     }
@@ -510,7 +510,7 @@ static partial class FBoundStarProjectionErasure
             return (required.Distinct().ToArray(), nativeArguments, independent);
 
             BirTypeParameter[] Formals(TypeNode.Fqn head) => head.DeclarationAssembly == null
-                ? ConstraintParameters(head.Name, nativeNames: true) : ReferencedConstraintParameters(head, nativeNames: true);
+                ? ConstraintParameters(head.Name) : ReferencedConstraintParameters(head);
         }
 
         // Only rows on the physical primary must hold jointly. The semantic witness
