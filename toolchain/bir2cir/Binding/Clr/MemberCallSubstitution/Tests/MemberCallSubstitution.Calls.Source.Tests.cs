@@ -331,10 +331,10 @@ sealed partial class ReferenceMetadataIndex
         var collectionType = nominalCollection.FullName;
         metadata.PhysicalTypeBySemanticName["Probe.Collection"] = collectionType;
         metadata.PhysicalTypeKinds[collectionType] = "interface";
-        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
+        metadata.AliasesByTypeDef[collectionType] = new("System.Collections.Generic.ICollection`1");
         metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
         metadata.PhysicalTypeKinds["Probe.Math"] = "class";
-        metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";
+        metadata.AliasesByTypeDef["Probe.Math"] = new("System.Math");
         index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
         index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,

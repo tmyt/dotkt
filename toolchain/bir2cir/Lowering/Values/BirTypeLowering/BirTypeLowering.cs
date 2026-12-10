@@ -402,7 +402,8 @@ static partial class BirTypeLowering
                             : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin),
                     };
                 return context.References.BindAliasTarget(
-                    PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame));
+                    PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame),
+                    representation.AliasBinding);
             case TypeNode.Fqn f:
                 {
                     if (TryLowerNativeSignature(f, context, force, typeArg, out var native)) return native;
@@ -450,8 +451,11 @@ static partial class BirTypeLowering
                         // build, which has no ref.dll to read.
                         if (force && KotlinAllToClr.TryGetValue(f.Name, out var clr)) return new TypeNode.Fqn(clr);
                     }
-                    return PhysicalHead(f.Name, context.Alias(f), loweredArgs,
+                    var alias = context.Alias(f);
+                    var physical = PhysicalHead(f.Name, alias, loweredArgs,
                         context.NullableFrames, context.PhysicalNames, context.LocalNames);
+                    return alias != null && context.References?.DeclaredClrAlias(f) is { Assembly: not null } binding
+                        ? context.References.BindAliasTarget(physical, binding) : physical;
                 }
             case TypeNode.Tv:
                 return t;   // scope+i preserved; ilemit maps scope:"type"->!i / scope:"method"->!!i

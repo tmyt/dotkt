@@ -32,6 +32,10 @@ import kotlin.reflect.typeOf
 import scope.overrideowner.SelectedBound
 import scope.overrideowner.SelectedReader
 
+fun selectedRegex(): Regex = Regex("a+").also {
+    check(it.matches("aa") && !it.matches("ab"))
+}
+
 private fun <T> captureWitness(input: Witness<T>): Any = input
 
 fun readCapturedWitness(input: Witness<*>): Any = captureWitness(input)

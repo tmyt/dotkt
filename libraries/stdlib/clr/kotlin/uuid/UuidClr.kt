@@ -3,7 +3,7 @@
 
 package kotlin.uuid
 
-@kotlin.clr.ClrTypeAlias("System.Security.Cryptography.RandomNumberGenerator")
+@kotlin.clr.ClrTypeAlias("System.Security.Cryptography.RandomNumberGenerator", "System.Security.Cryptography")
 private abstract class ClrUuidRandom {
     @kotlin.clr.ClrIntrinsic("GetBytes")
     fun fill(destination: UByteArray): Unit = TODO("clr binding should be implemented")

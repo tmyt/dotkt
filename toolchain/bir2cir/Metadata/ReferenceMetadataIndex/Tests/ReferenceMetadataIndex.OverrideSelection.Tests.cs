@@ -17,7 +17,7 @@ sealed partial class ReferenceMetadataIndex
         var integer = new TypeNode.Fqn("System.Int32");
         metadata.PhysicalTypeBySemanticName[aliasName] = list.FullName;
         metadata.PhysicalTypeKinds[list.FullName] = "interface";
-        metadata.AliasesByTypeDef[list.FullName] = list.FullName;
+        metadata.AliasesByTypeDef[list.FullName] = new(list.FullName);
         // A name-only requery would reach a different CLR interface.
         index._ownerAlias[aliasName] = typeof(ICollection<>).FullName;
         // The local source owns "Contains"; a name-only query against this

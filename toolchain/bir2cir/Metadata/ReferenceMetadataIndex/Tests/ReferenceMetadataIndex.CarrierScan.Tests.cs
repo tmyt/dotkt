@@ -326,7 +326,7 @@ sealed partial class ReferenceMetadataIndex
                     kotlin with { KotlinAssembly = "DotKt.Stdlib" }, kotlin);
             using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile, objectPath]);
             const string target = "System.Collections.Generic.List";
-            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
+            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = new(target);
             aliasIndex._ownerAlias[BareOwnerFqn(owner)] = target;
             var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
             var capturedAlias = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
@@ -739,7 +739,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("Reflected signature matching consulted the unscoped alias map");
             // The fixture publishes TypeDef provenance; supply the stdlib's binding
             // separately so this check isolates where that existing alias is applied.
-            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = "System.Boolean";
+            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = new("System.Boolean");
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
             var referenceDelegate = index.ResolveRefType("System.Func`1").MakeGenericType(semanticBoolean);
             var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);
@@ -747,6 +747,24 @@ sealed partial class ReferenceMetadataIndex
             if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }]
                 || ClrDeclarationMatching.AliasResolve(index, semanticBoolean) != index.ResolveRefType("System.Boolean"))
                 throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
+
+            var genericTwin = Path.Combine(fixture.CreateSubdirectory("generic").FullName, "DotKt.Private.Stdlib.dll");
+            File.WriteAllBytes(genericTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true));
+            using (var generic = Build([typeof(object).Assembly.Location, native, genericTwin, authored]))
+            {
+                generic._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef[peer] =
+                    new("CarrierScanSubject", "SelectedKotlin");
+                var source = generic.ResolveRefTypeIn(peer, "DotKt.Private.Stdlib");
+                var target = generic.ResolveRefTypeIn(peer, "SelectedKotlin");
+                var argument = generic.ResolveRefType("System.String");
+                if (ClrDeclarationMatching.RefTypeOf(generic, null, source, scoped: true)
+                        is not TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin", Args: null }
+                    || ClrDeclarationMatching.AliasResolve(generic, source) != target
+                    || ClrDeclarationMatching.AliasResolve(generic, source.MakeGenericType(argument)) != target.MakeGenericType(argument))
+                    throw new InvalidOperationException("Open and closed alias types must keep the selected provider in both matchers");
+            }
 
             var runtimeTwin = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");
             File.WriteAllBytes(runtimeTwin, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1,
@@ -839,6 +857,12 @@ sealed partial class ReferenceMetadataIndex
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
             using var scoped = Build([typeof(object).Assembly.Location, reference, runtime, unrelated]);
             TypeNode.Fqn scope = new("CarrierScanSubject");
+            var alias = new ClrAliasBinding(scope.Name, "OtherProducer");
+            var authored = scope with { Assembly = "DotKt.Private.Stdlib" };
+            if (scoped.BindAliasTarget(scope, alias).Assembly != alias.Assembly
+                || scoped.BindAliasTarget(authored, alias) != authored
+                || scoped.ResolveDeclaredAliasTarget(scope.Name, 0, alias with { Assembly = "MissingProducer" }) != null)
+                throw new InvalidOperationException("A CLR alias replaced its declared provider or retargeted an already scoped reference");
             const string physicalId = "selected-callable";
             bool Selects(string assembly, string name)
             {
