@@ -505,21 +505,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    readonly Dictionary<(string Owner, string Member), (TypeNode[] Parameters, TypeNode Return)> _collectionSlotSignatures = new();
-
-    internal TypeNode CollectionSlotReturn(string owner, string member) => CollectionSlotSignature(owner, member).Return;
-
-    internal (TypeNode[] Parameters, TypeNode Return) CollectionSlotSignature(string owner, string member)
-    {
-        if (_collectionSlotSignatures.TryGetValue((owner, member), out var result)) return result;
-        // The slot belongs to the non-generic TypeDef in the stdlib, not to other
-        // references exposing an identically spelled owner at a different arity.
-        var carrier = ResolveRefTypeIn(owner, CompileStdlibName);
-        var method = carrier?.GetMethod(member, BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
-        return _collectionSlotSignatures[(owner, member)] = method == null ? default :
-            (method.GetParameters().Select(parameter => DeclarationTypeNode(parameter.ParameterType)).ToArray(), DeclarationTypeNode(method.ReturnType));
-    }
-
     internal bool IsGenericScalarReturn(string id) =>
         _declarationById.TryGetValue(id, out var binding) && binding.KotlinReturnType is TypeNode.Tv
         && binding.ReturnTypeNode is TypeNode.Fqn { Name: "object" or "System.Object" };
