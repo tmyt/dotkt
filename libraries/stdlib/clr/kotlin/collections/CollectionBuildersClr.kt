@@ -55,7 +55,7 @@ internal class ClrListBuilder<E>(capacity: Int) : AbstractMutableList<E>(), Rand
     override fun retainAll(elements: Collection<E>): Boolean = bulk { this.elements.retainAll(elements) }
 }
 
-@kotlin.clr.ClrTypeAlias("System.Collections.Generic.List")
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.List", "System.Collections")
 private abstract class NativeListStorage<E> : System.Collections.Generic.IList<E>
 
 @kotlin.clr.ClrTypeAlias("System.Collections.ObjectModel.ReadOnlyCollection")

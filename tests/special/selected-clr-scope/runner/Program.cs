@@ -123,6 +123,10 @@ var loader = AssemblyLoadContext.Default;
 foreach (var dependency in args[1..^1])
     loader.LoadFromAssemblyPath(dependency);
 var consumer = loader.LoadFromAssemblyPath(args[0]);
+var regex = consumer.GetType("scope.consumer.SelectedScopeKt", throwOnError: true)!.GetMethod("selectedRegex")!;
+if (regex.ReturnType != typeof(System.Text.RegularExpressions.Regex)
+    || regex.Invoke(null, null) is not System.Text.RegularExpressions.Regex)
+    throw new InvalidOperationException("The selected Regex alias must retain its framework assembly");
 consumer.GetType("scope.consumer.RuntimeContractProvidersKt", throwOnError: true)!
     .GetMethod("checkRuntimeContractProviders")!.Invoke(null, null);
 var collection = consumer.GetType("scope.consumer.CollectionSlotsKt", throwOnError: true)!

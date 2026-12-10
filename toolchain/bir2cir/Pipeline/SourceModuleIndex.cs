@@ -59,10 +59,7 @@ sealed class SourceModuleIndex
                 foreach (var attribute in attributes.OrEmpty())
                 {
                     if (attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" }) continue;
-                    var alias = attribute.Args.OrDefault() is { Length: 1 } arguments
-                        && arguments[0] is BirConstant { Value.HasValue: true } constant
-                        && constant.Value.Value is BirLiteral.TextLiteral text ? text.Value : null;
-                    DeclarationIdentityBinding.AddCollisionAlias(localAliases, name.Value, alias);
+                    DeclarationIdentityBinding.AddCollisionAlias(localAliases, name.Value, ClrAliasBinding.ReadSource(attribute)?.Name);
                 }
             }
         }

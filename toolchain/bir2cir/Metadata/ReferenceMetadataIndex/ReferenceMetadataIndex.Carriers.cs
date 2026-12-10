@@ -56,7 +56,7 @@ sealed partial class ReferenceMetadataIndex
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
 
     HashSet<string> _compilerRuntimeSourceTypes;
-    Dictionary<string, (string Target, string Kind)> _compilerSourceAliases;
+    Dictionary<string, (ClrAliasBinding Target, string Kind)> _compilerSourceAliases;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
     readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters, bool Getter);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
@@ -95,13 +95,8 @@ sealed partial class ReferenceMetadataIndex
             var attribute = owner.Attrs.OrEmpty().FirstOrDefault(value => value.Attr.OrDefault() is TypeNode.Fqn {
                 Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic",
             });
-            var argument = attribute?.Args.OrEmpty().FirstOrDefault() switch {
-                BirConstant value => value.Value.OrDefault(),
-                BirAttributeLiteral value => value.Value.OrDefault(),
-                _ => null,
-            };
-            if (argument is BirLiteral.TextLiteral target)
-                _compilerSourceAliases.Add(owner.Name.Value, (target.Value, owner.Kind.OrDefault() ?? "class"));
+            if (ClrAliasBinding.ReadSource(attribute) is { } alias)
+                _compilerSourceAliases.Add(owner.Name.Value, (alias, owner.Kind.OrDefault() ?? "class"));
         }
         _compilerRuntimeSourceConstructors = types
             .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
