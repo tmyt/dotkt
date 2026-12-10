@@ -795,7 +795,6 @@ data class BirCallStatic(
     val declarationId: String? = null,
     val defaultDeclarationId: String? = null,
     val defaultOwnerType: TypeNode? = null,
-    val dotktFrontendDeclarationConsumed: Boolean? = null,
     val clrFlagsOperation: String? = null,
     val anySlot: Boolean? = null,
     val sty: TypeNode? = null,
@@ -914,10 +913,6 @@ data class BirCallStatic(
             output.append(",\"defaultOwnerType\":")
             value.writeJson(output)
         }
-        dotktFrontendDeclarationConsumed?.let { value ->
-            output.append(",\"dotktFrontendDeclarationConsumed\":")
-            output.append(value)
-        }
         clrFlagsOperation?.let { value ->
             output.append(",\"clrFlagsOperation\":")
             TypeNodeJson.writeString(value, output)
@@ -1006,7 +1001,6 @@ data class BirCallInstance(
     val declarationId: String? = null,
     val defaultDeclarationId: String? = null,
     val defaultOwnerType: TypeNode? = null,
-    val dotktFrontendDeclarationConsumed: Boolean? = null,
     val clrFlagsOperation: String? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
@@ -1138,10 +1132,6 @@ data class BirCallInstance(
         defaultOwnerType?.let { value ->
             output.append(",\"defaultOwnerType\":")
             value.writeJson(output)
-        }
-        dotktFrontendDeclarationConsumed?.let { value ->
-            output.append(",\"dotktFrontendDeclarationConsumed\":")
-            output.append(value)
         }
         clrFlagsOperation?.let { value ->
             output.append(",\"clrFlagsOperation\":")
@@ -2750,7 +2740,7 @@ data class BirClassDefinition(
     val methods: List<BirFunctionDeclaration>,
     val generated: Boolean? = null,
     val localClassifierName: String? = null,
-    val companionCaptureOwner: String? = null,
+    val companionCaptureOwner: TypeNode? = null,
     val typeParams: List<TypeParameterDeclaration>? = null,
     val semanticOwner: String? = null,
     val isAbstract: Boolean? = null,
@@ -2794,7 +2784,7 @@ data class BirClassDefinition(
         }
         companionCaptureOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"companionCaptureOwner\":")
-            TypeNodeJson.writeString(value, output)
+            value.writeJson(output)
         }
         typeParams?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"typeParams\":")
@@ -3469,7 +3459,7 @@ data class BirNewSuspendLambda(
     val capValues: List<BirExpression?>? = null,
     val typeArgs: List<TypeNode>? = null,
     val externalCompanionOwner: TypeNode? = null,
-    val companionCaptureOwner: String? = null
+    val companionCaptureOwner: TypeNode? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"newSuspendLambda\"")
@@ -3534,7 +3524,7 @@ data class BirNewSuspendLambda(
         }
         companionCaptureOwner?.let { value ->
             output.append(",\"companionCaptureOwner\":")
-            TypeNodeJson.writeString(value, output)
+            value.writeJson(output)
         }
         output.append('}')
     }
@@ -4522,7 +4512,7 @@ data class BirNew(
     val argTypes: List<TypeNode>? = null,
     val constructorDeclarationId: String? = null,
     val constructorNativeKey: String? = null,
-    val companionCaptureOwner: String? = null,
+    val companionCaptureOwner: TypeNode? = null,
     val propertyFunction: BirPropertyFunction? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
@@ -4560,7 +4550,7 @@ data class BirNew(
         }
         companionCaptureOwner?.let { value ->
             output.append(",\"companionCaptureOwner\":")
-            TypeNodeJson.writeString(value, output)
+            value.writeJson(output)
         }
         propertyFunction?.let { value ->
             output.append(",\"propertyFunction\":")

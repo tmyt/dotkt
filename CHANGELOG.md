@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep the selected declaration on star-projected member references, `Lazy` delegate reads, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).

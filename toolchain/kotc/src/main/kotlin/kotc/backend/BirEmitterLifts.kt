@@ -1104,7 +1104,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = regs.map { birType(it.type) },
 				ret = liftedFuncType.ret, recv = BirLocal("__self"), args = arguments,
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember,
-				declarationId = memberDeclarationIdentity.takeUnless { selfT.containsStarProjection() })
+				declarationId = memberDeclarationIdentity)
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(call) else BirReturn(call)
 			liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 		}
@@ -1162,8 +1162,7 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 	val companionClass =
 		(boundRecv as? IrGetObjectValue)?.symbol?.owner?.takeIf { it.isCompanion }
 			?: ownerClass?.takeIf { it.isCompanion }
-	val semanticCompanionType = (boundRecv?.let { birType(it.type) } as? TypeNode.Fqn)
-		?.takeIf { ".<companion:" in it.name }
+	val semanticCompanionType = boundRecv?.let(::semanticCompanionReceiverType)
 	val member = fn.name.asString()
 	val companionReceiver = companionReceiverCallType(fn, node)
 	val ret = fnType.ret
@@ -1261,7 +1260,7 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 			// declarations: their declaring class remains the semantic owner that bir2cir must realize physically.
 			// Keep the same owner-bearing call shape as a direct static invocation so the suspend adapter cannot
 			// degrade to an ownerless file-facade call (whose lazy declaration has no calleeOwner in this module).
-			val staticOwner = importedTypeHead(ownerClass) ?: TypeNode.Fqn(typeName(ownerClass))
+			val staticOwner = classifierHead(ownerClass)
 			val args = paramNames.map(::localArg)
 			captures = emptyList(); capValues = null
 			bodyCall = BirCallStatic(ownerType = staticOwner, method = member, sig = overloadSignature(fn),
@@ -1289,8 +1288,8 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 		))
 	val typeParameters = typeParameterDeclarations(freeTps)
 	val typeArgs = liftedTypeArguments(freeTps)
-	val localCompanionCaptureOwner = semanticCompanionType?.name
-		?: companionClass?.takeIf { externalCompanionOwner == null }?.let { typeName(it) }
+	val localCompanionCaptureOwner = semanticCompanionType
+		?: companionClass?.takeIf { externalCompanionOwner == null }?.let(::classifierHead)
 	return BirNewSuspendLambda(physicalParamTypes.size, captures, parameters, ret, typeParameters, listOf(body), fnType,
 		capValues = capValues, typeArgs = typeArgs, externalCompanionOwner = externalCompanionOwner, companionCaptureOwner = localCompanionCaptureOwner)
 }
@@ -1557,13 +1556,12 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val companionCaptureClass = if (capturedRecv == null) null else
 		(boundRecv as? IrGetObjectValue)?.symbol?.owner?.takeIf { it.isCompanion }
 			?: declClass?.takeIf { it.isCompanion }
-	val semanticCompanionType = (capturedRecv?.let { birType(it.type) } as? TypeNode.Fqn)
-		?.takeIf { ".<companion:" in it.name }
+	val semanticCompanionType = capturedRecv?.let(::semanticCompanionReceiverType)
 	val importedCompanion = companionCaptureClass?.let { importedTypeHead(it) }
 	// Imported captures already carry the selected classifier in their types and
 	// values. The marker is only for placing a companion defined in this module.
 	val companionCaptureOwner = if (importedCompanion == null)
-		semanticCompanionType?.name ?: companionCaptureClass?.let { typeName(it) } else null
+		semanticCompanionType ?: companionCaptureClass?.let(::classifierHead) else null
 
 	val ifaceSpec = birType(node.type) as TypeNode.Fqn
 	val ifaceArgs = ifaceSpec.args.orEmpty()
@@ -2347,4 +2345,12 @@ internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	localClassCaptures[klass] = captured
 	liftedTypes.add(sourceClassDefinition(klass, capPairs, captureEnclosingGenerics = true, generated = true))
 	return kotc.bir.BirBlock(emptyList())
+}
+
+/** The scoped semantic companion type of a receiver whose class is a companion that this module places, else null.
+ * A dll2klib-projected companion already names its physical carrier and is not a semantic companion value. */
+private fun BirEmitter.semanticCompanionReceiverType(receiver: IrExpression): TypeNode.Fqn? {
+	val companion = receiver.type.classifierOrNull?.owner as? IrClass ?: return null
+	if (!companion.isCompanion || importedTypeHead(companion) != null) return null
+	return birType(receiver.type) as? TypeNode.Fqn
 }

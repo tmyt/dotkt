@@ -509,7 +509,7 @@
         "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "suspendCall": { "type": "boolean" }, "clrAwaitBridge": { "type": "boolean" }, "awaitResult": { "x-dotkt-representation-role": "Declaration", "$ref": "#/$defs/type" },
         "calleeOwner": { "$ref": "#/$defs/type" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true, "$comment": "Frozen source TypeNode. Typed in kotc; the current JSON wire spells the semantic association as an encoded type string." },
-        "declarationId": { "type": "string" }, "defaultDeclarationId": { "type": "string" }, "defaultOwnerType": { "$ref": "#/$defs/type" }, "dotktFrontendDeclarationConsumed": { "type": "boolean" }, "clrFlagsOperation": { "type": "string" }, "anySlot": { "type": "boolean" },
+        "declarationId": { "type": "string" }, "defaultDeclarationId": { "type": "string" }, "defaultOwnerType": { "$ref": "#/$defs/type" }, "clrFlagsOperation": { "type": "string" }, "anySlot": { "type": "boolean" },
         "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "memberVisibility": { "type": "string" },
         "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberMethodTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "memberSignature": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "memberReturnType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
@@ -545,7 +545,7 @@
         "dynRet": { "$ref": "#/$defs/type" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "suspendCall": { "type": "boolean" }, "clrAwaitBridge": { "type": "boolean" }, "awaitResult": { "x-dotkt-representation-role": "Declaration", "$ref": "#/$defs/type" },
         "overrides": { "x-dotkt-frame-role": "OverrideDeclaration", "type": "array", "items": { "$ref": "#/$defs/birOverride" } }, "anySlot": { "type": "boolean" }, "super": { "type": "boolean", "x-dotkt-kotlin-name": "superCall" },
-        "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "declarationId": { "type": "string" }, "defaultDeclarationId": { "type": "string" }, "defaultOwnerType": { "$ref": "#/$defs/type" }, "dotktFrontendDeclarationConsumed": { "type": "boolean" }, "clrFlagsOperation": { "type": "string" },
+        "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "declarationId": { "type": "string" }, "defaultDeclarationId": { "type": "string" }, "defaultOwnerType": { "$ref": "#/$defs/type" }, "clrFlagsOperation": { "type": "string" },
         "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "memberVisibility": { "type": "string" },
         "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberMethodTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "memberSignature": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "memberReturnType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
@@ -929,7 +929,7 @@
       "properties": {
         "name": { "type": "string" }, "kind": { "const": "class" }, "generated": { "const": true }, "base": { "oneOf": [{ "$ref": "#/$defs/type" }, { "type": "null" }] },
         "localClassifierName": { "type": "string", "description": "Source simple name of a local class, or empty for an anonymous object." },
-        "companionCaptureOwner": { "type": "string" },
+        "companionCaptureOwner": { "$ref": "#/$defs/type" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "semanticOwner": { "type": "string" },
         "interfaces": { "type": "array", "items": { "$ref": "#/$defs/type" } }, "fields": { "type": "array", "items": { "$ref": "#/$defs/birFieldDeclaration" } },
         "ctors": { "type": "array", "items": { "$ref": "#/$defs/birConstructor" } }, "methods": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
@@ -1098,7 +1098,7 @@
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }, "funcType": { "$ref": "#/$defs/type" },
-        "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "type": "string" }
+        "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "$ref": "#/$defs/type" }
       },
       "required": ["k", "arity", "captures", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false
     },
@@ -1408,7 +1408,7 @@
         "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "constructorDeclarationId": { "type": "string" },
         "constructorNativeKey": { "type": "string" },
-        "companionCaptureOwner": { "type": "string" }, "propertyFunction": { "$ref": "#/$defs/birPropertyFunction" },
+        "companionCaptureOwner": { "$ref": "#/$defs/type" }, "propertyFunction": { "$ref": "#/$defs/birPropertyFunction" },
         "memberVisibility": { "enum": ["private", "protected", "internal"] },
         "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "memberMethodTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },

@@ -1089,7 +1089,6 @@ internal static class BirGraphDom
                 case "declarationId": break;
                 case "defaultDeclarationId": break;
                 case "defaultOwnerType": break;
-                case "dotktFrontendDeclarationConsumed": break;
                 case "clrFlagsOperation": break;
                 case "anySlot": break;
                 case "sty": break;
@@ -1153,7 +1152,6 @@ internal static class BirGraphDom
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             DefaultDeclarationId = Field<string>(fields, "defaultDeclarationId", value => value!.GetValue<string>()),
             DefaultOwnerType = Field<TypeNode>(fields, "defaultOwnerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            DotktFrontendDeclarationConsumed = Field<bool>(fields, "dotktFrontendDeclarationConsumed", value => value!.GetValue<bool>()),
             ClrFlagsOperation = Field<string>(fields, "clrFlagsOperation", value => value!.GetValue<string>()),
             AnySlot = Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -1228,7 +1226,6 @@ internal static class BirGraphDom
                 case "declarationId": break;
                 case "defaultDeclarationId": break;
                 case "defaultOwnerType": break;
-                case "dotktFrontendDeclarationConsumed": break;
                 case "clrFlagsOperation": break;
                 case "sty": break;
                 case "memberVisibility": break;
@@ -1295,7 +1292,6 @@ internal static class BirGraphDom
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             DefaultDeclarationId = Field<string>(fields, "defaultDeclarationId", value => value!.GetValue<string>()),
             DefaultOwnerType = Field<TypeNode>(fields, "defaultOwnerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            DotktFrontendDeclarationConsumed = Field<bool>(fields, "dotktFrontendDeclarationConsumed", value => value!.GetValue<bool>()),
             ClrFlagsOperation = Field<string>(fields, "clrFlagsOperation", value => value!.GetValue<string>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
@@ -2748,7 +2744,7 @@ internal static class BirGraphDom
             Generated = Field<bool>(fields, "generated", value => value!.GetValue<bool>()),
             Base = Field<TypeNode>(fields, "base", value => TypeNode.Read(value) ?? throw new FormatException()),
             LocalClassifierName = Field<string>(fields, "localClassifierName", value => value!.GetValue<string>()),
-            CompanionCaptureOwner = Field<string>(fields, "companionCaptureOwner", value => value!.GetValue<string>()),
+            CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             Interfaces = Field<TypeNode[]>(fields, "interfaces", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -3273,7 +3269,7 @@ internal static class BirGraphDom
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ExternalCompanionOwner = Field<TypeNode>(fields, "externalCompanionOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            CompanionCaptureOwner = Field<string>(fields, "companionCaptureOwner", value => value!.GetValue<string>()),
+            CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             TypeFrame = Field<string>(fields, "typeFrame", value => value!.GetValue<string>()),
             _suspendDeclarationTypeArgs = Field<TypeNode[]>(fields, "_suspendDeclarationTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -4291,7 +4287,7 @@ internal static class BirGraphDom
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
-            CompanionCaptureOwner = Field<string>(fields, "companionCaptureOwner", value => value!.GetValue<string>()),
+            CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             PropertyFunction = Field<BirPropertyFunction>(fields, "propertyFunction", value => ReadBirPropertyFunction(value!)),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
