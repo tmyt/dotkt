@@ -198,6 +198,15 @@ static partial class ClrMemberResolution
                 && implementation.ClrOverrideRef.Value.ReturnType.Value == text && !implementation.PendingOverrideOwner.IsPresent
                 && !implementation.PendingOverrideMember.IsPresent && !implementation.PendingOverrideReturn.IsPresent
                 && implementation.Name.Value == "implementationName", "override selected base slot or descriptor consumption changed");
+            var message = typeof(Exception).GetProperty(nameof(Exception.Message))!.GetMethod!;
+            var keyed = new BirFunctionDeclaration { Name = "implementationName",
+                PendingOverrideOwner = ReferenceMetadataIndex.ClrDefinitionType(typeof(Exception)),
+                PendingOverrideNativeKey = Key(pe, message), Params = Array.Empty<BirParameter>() };
+            Resolve(keyed);
+            Need(keyed.RequiresClrOverride.Value
+                && keyed.ClrOverrideRef.Value.StructurallyEquals(implementation.ClrOverrideRef.Value)
+                && !keyed.PendingOverrideOwner.IsPresent && !keyed.PendingOverrideNativeKey.IsPresent,
+                "a selected base MethodDef must bind without reselecting a method by descriptor");
             var untouched = new BirFunctionDeclaration { PendingOverrideOwner = OptionalField<TypeNode>.Null };
             Resolve(untouched);
             Need(untouched.PendingOverrideOwner.IsNull && !untouched.RequiresClrOverride.IsPresent, "noncandidate override presence changed");

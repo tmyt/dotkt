@@ -111,6 +111,53 @@ static class SupertypeGraph
         foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions)) yield return edge;
     }
 
+    // The establishing lowering records the actual projection of each changed
+    // direct edge. Consumers must not reapply erasure to a closed ancestor.
+    internal sealed class NullableEdgeProjections
+    {
+        readonly Dictionary<(string Owner, TypeNode.Fqn Source), TypeNode.Fqn> edges = new();
+        internal bool IsEmpty => edges.Count == 0;
+        internal void Record(string owner, TypeNode.Fqn source, TypeNode.Fqn physical) => edges.Add((owner, source), physical);
+        internal TypeNode.Fqn Physical(string owner, TypeNode.Fqn source) => edges.GetValueOrDefault((owner, source), source);
+    }
+
+    // The two closures follow the same path. A referenced CLR edge can itself
+    // introduce an exact Nullable<V>; only authored edges have erasure facts.
+    internal static IEnumerable<(TypeNode.Fqn Source, TypeNode.Fqn Physical)> NullableProjectedInterfaces(
+        Def owner, IReadOnlyDictionary<string, Def> authored, ReferenceMetadataIndex refs, NullableEdgeProjections projections)
+    {
+        var queue = new Queue<(TypeNode.Fqn Source, TypeNode.Fqn Physical, bool Interface)>();
+        var seen = new HashSet<(TypeNode.Fqn, TypeNode.Fqn, bool)>();
+        void Follow(TypeNode.Fqn edge, bool isInterface, TypeNode[] fromSource, TypeNode[] fromPhysical, string localOwner = null)
+        {
+            var physical = localOwner != null ? projections.Physical(localOwner, edge) : edge;
+            queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(edge, fromSource),
+                (TypeNode.Fqn)SubstOwnerTvs(physical, fromPhysical), isInterface));
+        }
+        void Local(Def definition, TypeNode[] fromSource, TypeNode[] fromPhysical)
+        {
+            foreach (var edge in definition.Interfaces) Follow(edge, true, fromSource, fromPhysical, definition.Name);
+            if (definition.Base != null) Follow(definition.Base, false, fromSource, fromPhysical, definition.Name);
+        }
+        var frame = Enumerable.Range(0, owner.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
+        Local(owner, frame, frame);
+        while (queue.TryDequeue(out var entry))
+        {
+            var (source, physical, isInterface) = entry;
+            if (!seen.Add(entry)) continue;
+            if (source.DeclarationAssembly == null && authored.TryGetValue(source.Name, out var local))
+            {
+                var fromSource = EffectiveArgs(source, local.Arity);
+                var fromPhysical = EffectiveArgs(physical, local.Arity);
+                if (fromSource != null && fromPhysical != null) Local(local, fromSource, fromPhysical);
+                continue;
+            }
+            if (isInterface && source != physical) yield return (source, physical);
+            foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(source))
+                Follow(parent, parentIsInterface, source.Args ?? [], physical.Args ?? []);
+        }
+    }
+
     internal static TypeNode.Fqn[] SelectedOverrideOwners(Def owner, IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex refs,
         IReadOnlyList<(string Id, TypeNode.Fqn Owner)> selections, string id, string declaringOwner, string referencedId)
     {

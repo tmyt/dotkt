@@ -1019,6 +1019,7 @@ internal static class BirGraphDom
                 case "arity": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "projectedDeclaringOwner": break;
                 case "selectedPublicDeclaration": break;
                 case "nativeClassEventOverride": break;
                 case "nativeEvent": break;
@@ -1033,6 +1034,7 @@ internal static class BirGraphDom
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             NativeClassEventOverride = Field<bool>(fields, "nativeClassEventOverride", value => value!.GetValue<bool>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
@@ -2068,6 +2070,7 @@ internal static class BirGraphDom
                 case "pendingOverrideOwner": break;
                 case "pendingOverrideReturn": break;
                 case "pendingOverrideMember": break;
+                case "pendingOverrideNativeKey": break;
                 case "methodTypeParameterBoundsPre": break;
                 case "nullableRepresentationFrame": break;
                 case "kotlinPropertyAccessorCarrier": break;
@@ -2173,6 +2176,7 @@ internal static class BirGraphDom
             PendingOverrideOwner = Field<TypeNode>(fields, "pendingOverrideOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             PendingOverrideReturn = Field<TypeNode>(fields, "pendingOverrideReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
             PendingOverrideMember = Field<string>(fields, "pendingOverrideMember", value => value!.GetValue<string>()),
+            PendingOverrideNativeKey = Field<string>(fields, "pendingOverrideNativeKey", value => value!.GetValue<string>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             NullableRepresentationFrame = Field<NullableRepresentationFrame>(fields, "nullableRepresentationFrame", value => DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(value!.GetValue<string>())),
             KotlinPropertyAccessorCarrier = Field<EventPropertySourceFacts>(fields, "kotlinPropertyAccessorCarrier", value => ReadEventPropertySourceFacts(value!)),

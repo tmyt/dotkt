@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the selected CLR override and its constructed declaring type through projected methods, properties, and indexers (#2390).
 - Keep the selected local base constructor when a base type is named by its scoped CLR metadata identity (#2390).
 - Preserve the defining assembly of generic constraints read from selected CLR declarations, including inherited Kotlin methods (#2390).
 - Preserve both selected CLR comparison operators when Kotlin projects a `compareTo` view (#2390).

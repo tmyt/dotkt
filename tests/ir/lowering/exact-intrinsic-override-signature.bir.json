@@ -25,6 +25,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
+            "declarationId": "A",
             "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
             "args": [
@@ -35,6 +36,7 @@
                 "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
                 "member": "select",
                 "kind": "method",
+                "declarationId": "A",
                 "arity": 1
               }
             ]
@@ -48,6 +50,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
+            "declarationId": "B",
             "sig": [{ "t": "fqn", "name": "kotlin.String" }],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
             "args": [
@@ -58,6 +61,7 @@
                 "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
                 "member": "select",
                 "kind": "method",
+                "declarationId": "B",
                 "arity": 1
               }
             ]
@@ -71,6 +75,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "transform",
+            "declarationId": "C",
             "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
             "typeArgs": [],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
@@ -82,6 +87,7 @@
                 "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
                 "member": "transform",
                 "kind": "method",
+                "declarationId": "C",
                 "arity": 1
               }
             ]
@@ -95,6 +101,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "transform",
+            "declarationId": "D",
             "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
             "typeArgs": [{ "t": "fqn", "name": "kotlin.String" }],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
@@ -106,6 +113,7 @@
                 "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
                 "member": "transform",
                 "kind": "method",
+                "declarationId": "D",
                 "arity": 1
               }
             ]
@@ -148,6 +156,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
+            "declarationId": "E",
             "sig": [{ "t": "tv", "scope": "type", "i": 0 }],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
             "args": [{ "k": "local", "name": "value" }],
@@ -160,6 +169,7 @@
                 },
                 "member": "select",
                 "kind": "method",
+                "declarationId": "E",
                 "arity": 1
               }
             ]
@@ -199,6 +209,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
+            "declarationId": "E",
             "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
             "args": [
@@ -213,6 +224,7 @@
                 },
                 "member": "select",
                 "kind": "method",
+                "declarationId": "E",
                 "arity": 1
               }
             ]
@@ -256,6 +268,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
+            "declarationId": "E",
             "sig": [{ "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } }],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
             "args": [{ "k": "local", "name": "value" }],
@@ -268,6 +281,7 @@
                 },
                 "member": "select",
                 "kind": "method",
+                "declarationId": "E",
                 "arity": 1
               }
             ]
@@ -309,12 +323,14 @@
               "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface" },
               "member": "select",
               "kind": "method",
+              "declarationId": "G",
               "arity": 1
             },
             {
               "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
               "member": "select",
               "kind": "method",
+              "declarationId": "A",
               "arity": 1
             }
           ],
@@ -337,74 +353,14 @@
               "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface" },
               "member": "select",
               "kind": "method",
+              "declarationId": "H",
               "arity": 1
             },
             {
               "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
               "member": "select",
               "kind": "method",
-              "arity": 1
-            }
-          ],
-          "body": [],
-          "attrs": []
-        }
-      ],
-      "properties": [],
-      "attrs": []
-    },
-    {
-      "name": "ExactIntrinsicFallbackProbe",
-      "kind": "class",
-      "abstract": false,
-      "vis": "public",
-      "base": null,
-      "interfaces": [
-        { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" }
-      ],
-      "fields": [],
-      "ctors": [
-        { "params": [], "baseArgs": null, "thisArgs": null, "vis": "public", "body": [] }
-      ],
-      "methods": [
-        {
-          "name": "select",
-          "static": false,
-          "override": false,
-          "virtual": true,
-          "abstract": false,
-          "vis": "public",
-          "params": [
-            { "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }
-          ],
-          "ret": { "t": "fqn", "name": "kotlin.Unit" },
-          "overrides": [
-            {
-              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface" },
-              "member": "select",
-              "kind": "method",
-              "arity": 1
-            }
-          ],
-          "body": [],
-          "attrs": []
-        },
-        {
-          "name": "select",
-          "static": false,
-          "override": false,
-          "virtual": true,
-          "abstract": false,
-          "vis": "public",
-          "params": [
-            { "name": "value", "type": { "t": "fqn", "name": "kotlin.String" } }
-          ],
-          "ret": { "t": "fqn", "name": "kotlin.Unit" },
-          "overrides": [
-            {
-              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface" },
-              "member": "select",
-              "kind": "method",
+              "declarationId": "B",
               "arity": 1
             }
           ],
@@ -453,6 +409,7 @@
               },
               "member": "select",
               "kind": "method",
+              "declarationId": "I",
               "arity": 1
             },
             {
@@ -463,54 +420,7 @@
               },
               "member": "select",
               "kind": "method",
-              "arity": 1
-            }
-          ],
-          "body": [],
-          "attrs": []
-        }
-      ],
-      "properties": [],
-      "attrs": []
-    },
-    {
-      "name": "ExactConstructedOwnerFallbackProbe",
-      "kind": "class",
-      "abstract": false,
-      "vis": "public",
-      "base": null,
-      "interfaces": [
-        {
-          "t": "fqn",
-          "name": "DotKt.Tests.GenericDerivedSurface",
-          "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-        }
-      ],
-      "fields": [],
-      "ctors": [
-        { "params": [], "baseArgs": null, "thisArgs": null, "vis": "public", "body": [] }
-      ],
-      "methods": [
-        {
-          "name": "select",
-          "static": false,
-          "override": false,
-          "virtual": true,
-          "abstract": false,
-          "vis": "public",
-          "params": [
-            { "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }
-          ],
-          "ret": { "t": "fqn", "name": "kotlin.Unit" },
-          "overrides": [
-            {
-              "owner": {
-                "t": "fqn",
-                "name": "DotKt.Tests.GenericBaseSurface",
-                "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-              },
-              "member": "select",
-              "kind": "method",
+              "declarationId": "E",
               "arity": 1
             }
           ],

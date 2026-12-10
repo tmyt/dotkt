@@ -150,6 +150,14 @@ private fun <Y> callFixedPair(chooser: LastNativeChoice, first: NativeChoice<*>,
 
 private class NestedChoice : LastNativeChoice() {
     override fun <T> Choose(first: T, last: T, visits: ClrRef<Int>): T where T : Base, T : IMarker<String> = first
+    var visitedByOverride = false
+        private set
+
+    protected override fun <T> Visit(item: T, count: ClrRef<Int>): T where T : Base, T : IMarker<String> {
+        visitedByOverride = true
+        return super.Visit<T>(item, count)
+    }
+
     inner class Caller {
         fun base(first: NativeChoice<*>, last: NativeChoice<*>): Boolean {
             var visits = 0
@@ -605,6 +613,8 @@ class ConstrainedNullableBoundTests {
         check(NestedChoice().Caller().base(a, b))
         val other = LastNativeChoice()
         check(chooser.visitOther(other, a) && chooser.Visits == 0 && other.Visits == 1)
+        val derived = NestedChoice()
+        check(chooser.visitOther(derived, a) && derived.visitedByOverride && derived.Visits == 1)
     }
 
     @TestAttribute

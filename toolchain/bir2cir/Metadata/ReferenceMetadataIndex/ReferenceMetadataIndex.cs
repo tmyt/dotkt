@@ -1229,7 +1229,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     // The portable key records the open CLR owner, physical name and signature.
-    internal bool MatchesNativeMethod(MethodInfo method, string key)
+    internal string NativeMethodKeyOf(MethodInfo method)
     {
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
@@ -1238,8 +1238,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(method.MetadataToken));
             _nativeMethodKeys.Add(method, actual);
         }
-        return RawSignatureTypeProvider<object>.SameDeclaration(actual, key, _universe.SameDefinition);
+        return actual;
     }
+
+    internal bool MatchesNativeMethod(MethodInfo method, string key) =>
+        RawSignatureTypeProvider<object>.SameDeclaration(NativeMethodKeyOf(method), key, _universe.SameDefinition);
 
     internal Dictionary<int, IBirExpression> DefaultValuesForSelectedConstructor(TypeNode.Fqn owner, string identity, string nativeKey)
     {
@@ -3634,38 +3637,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    internal bool TryProjectedIndexerSlot(TypeNode.Fqn owner, string sourceMember, int methodArity,
-        IReadOnlyList<TypeNode> signature, out string accessor, out TypeNode slotReturn)
-    {
-        accessor = null;
-        slotReturn = null;
-        if (sourceMember is not ("get" or "set") || methodArity != 0 || signature == null
-            || ResolveNetType(owner) is not Type reflectedOwner
-            || !TryMembersByBirOwner(owner.Name, out var members)) return false;
-        var overridableTokens = reflectedOwner.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
-                | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(method => method.IsVirtual && !method.IsFinal
-                && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly))
-            .Select(method => method.MetadataToken).ToHashSet();
-        // SourceMethodName comes from the indexed Property's MethodSemantics association, not its CLR spelling.
-        // Close the declaration in the override owner's frame; type variables are identities, not wildcards.
-        var matches = members.Where(member => !member.IsStatic && member.IsVirtual
-            && overridableTokens.Contains(member.MetadataToken)
-            && member.AssociatedPropertyName != null && member.SourceMethodName == sourceMember
-            && member.AccessorKind == sourceMember && member.MethodArity == methodArity
-            && member.ParamTypeNodes is { } parameters && parameters.Length == signature.Count
-            && parameters.Select((type, index) => SourceDeclarationDescribesCall(
-                SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? Array.Empty<TypeNode>()), signature[index]))
-                .All(match => match)).ToList();
-        if (matches.Count > 1)
-            throw new InvalidDataException($"ambiguous projected indexer slot for {owner.Name}.{sourceMember}");
-        if (matches.Count == 0) return false;
-        accessor = matches[0].Name;
-        slotReturn = SupertypeGraph.SubstOwnerTvs(matches[0].ReturnTypeNode,
-            owner.Args ?? Array.Empty<TypeNode>());
-        return true;
-    }
-
     List<MemberBinding> ExactBoundMembers(string ownerFqn, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, IReadOnlyList<TypeNode> ownerTypeArguments = null)
     {
@@ -4478,6 +4449,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
         TypeNode[] parameters) => SelectNativePropertyOverride(open, owner, member, role, parameters, out _);
+
+    internal MethodInfo SelectedNativePropertyOverride(Type open, string role, string key, out PropertyInfo property)
+    {
+        property = null;
+        if (key == null) return null;
+        var selected = ClrDeclarationMatching.MethodForNativeKey(this, open, 0, true, key, declaredOnly: true);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        property = open.GetProperties(flags).SingleOrDefault(row =>
+            (role == "set" ? row.GetSetMethod(true) : row.GetGetMethod(true))?.MetadataToken == selected.MetadataToken);
+        if (property == null)
+            throw new InvalidOperationException($"bir2cir: selected CLR method '{open.FullName}.{selected.Name}' is not the recorded property {role} accessor");
+        return selected is { IsVirtual: true, IsFinal: false } ? selected : null;
+    }
 
     // Crossing a type alias is an initial selection of a CLR Property row.
     // Its name comes from the already selected Kotlin accessor's binding,
@@ -5758,33 +5742,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     Array.Empty<TypeNode>(), new TypeNode.Fqn("OtherCarrier"), new TypeNode[] { source },
                     Array.Empty<BirTypeParameter>(), Array.Empty<TypeNode>(), out _, propertyAccessor: "get"))
                 throw new InvalidOperationException("Owning selected declaration changed the same getter constraint-shape decision");
-        }
-        {
-            var index = Build(Array.Empty<string>());
-            var logical = new TypeNode.Tv("type", 0);
-            var storage = new TypeNode.Tv("type", 1);
-            index._membersByOwner["NativeSlots"] = new List<MemberBinding> {
-                new("NativeSlots", "accept", 1, "Accept", true, false,
-                    ParamTypeNodes: new TypeNode[] { logical }),
-            };
-            index._declarationById["selected-value-slot"] = new MemberBinding(
-                "StoredSlots", "accept", 1, null, false, false,
-                ParamTypeNodes: new TypeNode[] { storage },
-                NullableGenericParams: new TypeNode[] { logical });
-            var call = new JsonObject {
-                ["k"] = "callInstance", ["method"] = "accept",
-                [DeclarationIdentityBinding.Key] = "selected-value-slot",
-                ["sig"] = new JsonArray(TypeJson.Write(storage)), ["args"] = new JsonArray(new JsonObject()),
-            };
-            var overrides = JsonNode.Parse("""
-            [{"owner":{"t":"fqn","name":"NativeSlots","args":[{"t":"tv","scope":"type","i":0}]},
-              "member":"accept","kind":"method","arity":1}]
-            """)!.AsArray();
-            if (DeclarationRename.ResolveSlot(call, overrides, index) != "Accept")
-                throw new InvalidOperationException("Override call selection used the storage slot instead of its selected source descriptor");
-            call.Remove(DeclarationIdentityBinding.Key);
-            if (DeclarationRename.ResolveSlot(call, overrides, index) != null)
-                throw new InvalidOperationException("Override selection equated distinct generic positions without declaration evidence");
         }
         {
             var index = Build(Array.Empty<string>());
