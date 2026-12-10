@@ -4,10 +4,13 @@ using DotKt.Cir;
 
 static partial class CovariantInterfaceReturnBridge
 {
-    static void ListGetSourceSelfTest(ReferenceMetadataIndex refs)
+    static void ListGetSourceSelfTest()
     {
         foreach (var metadata in new[] { false, true })
         {
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location],
+                metadataBuild: metadata, runtimeStdlibBuild: !metadata);
+            refs.SetLocalEmittedTypes(new HashSet<string> { ListGetContract });
             var variable = new TypeNode.Tv("type", 0);
             var sourceInt = new TypeNode.Fqn("kotlin.Int");
             var sourceBool = new TypeNode.Fqn("kotlin.Boolean");

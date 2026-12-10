@@ -48,8 +48,10 @@ static partial class CovariantInterfaceReturnBridge
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var completions = new List<Action>();
         var localTypes = definitions.Keys.ToHashSet(StringComparer.Ordinal);
-        BirFunctionDeclaration Contract(string member) => definitions.TryGetValue(ListGetContract, out var contract)
-            ? contract.Methods.Single(method => method.Name.OrDefault() == member) : null;
+        var contract = refs.CompilerRuntimeDeclaration(ListGetContract);
+        BirFunctionDeclaration Contract(string member) => contract.DeclarationAssembly == null
+            && definitions.TryGetValue(contract.Name, out var definition)
+            ? definition.Methods.Single(method => method.Name.OrDefault() == member) : null;
         foreach (var owner in definitions.Values) Ensure(owner);
         return new(() => { foreach (var completion in completions) completion(); });
 
@@ -175,7 +177,8 @@ static partial class CovariantInterfaceReturnBridge
             };
             var get = Method(Fresh("dotkt$listGetValue", owner.Methods.Select(m => m.Name.OrDefault())),
                 "index", getInput, getResult, new IBirStatement[] { new BirReturn { Value = E(value) } });
-            owner.Declaration.Interfaces = owner.Declaration.Interfaces.OrEmpty().Append(new TypeNode.Fqn(ListGetContract)).ToArray();
+            if (!owner.Declaration.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(contract, type)))
+                owner.Declaration.Interfaces = owner.Declaration.Interfaces.OrEmpty().Append(contract).ToArray();
             Publish(matches, ListGetMatches, matchesInput, matchesResult);
             Publish(get, ListGetValue, getInput, getResult);
             providers.Add(owner.Name, new(sourceSelf, matches));
@@ -185,7 +188,7 @@ static partial class CovariantInterfaceReturnBridge
                 RoundtripMetadata.PublishPhysicalDeclaration(method,
                     DeclarationIdentityBinding.PhysicalOnlyId(owner.Name, "list-source-get:" + member));
                 PublishSourceBridge(owner, method, publish);
-                KotlinOverrideSlotBridge.AddSourceImpl(method, SourceDescriptor(new TypeNode.Fqn(ListGetContract), member,
+                KotlinOverrideSlotBridge.AddSourceImpl(method, SourceDescriptor(contract, member,
                     0, new[] { parameter }, result, null, false), true);
             }
         }

@@ -23,7 +23,8 @@ static partial class KotlinCollectionSlotSynthesis
             bridge.Visit(node => { if (node is BirCallInstance call) result = call; });
             return result ?? throw new InvalidOperationException("Collection bridge has no forwarding call");
         }
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location], runtimeStdlibBuild: true);
+        refs.SetLocalEmittedTypes(SlotInterfaces);
         var any = T("kotlin.Any");
         var boolean = T("kotlin.Boolean");
         var integer = T("System.Int32");
@@ -159,7 +160,7 @@ static partial class KotlinCollectionSlotSynthesis
         inheritedSizeHeader.ExplicitClrName = inheritedSizeHeader.Name;
         var inheritedSize = new SourceTarget(new TypeNode.Fqn("SelectedBase"),
             inheritedSizeHeader, true, sourceSize.Overrides.Value, Array.Empty<TypeNode>());
-        var inheritedSizeBridge = SourceBridge(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceSize"),
+        var (inheritedSizeBridge, _) = SourceBridge(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceSize"),
             inheritedSize, new Dictionary<string, SourceDefinition> {
                 ["DotKt.Runtime.CompilerServices.KotlinListReadSlots"] = new(Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")) }, refs, null);
         var inheritedSizeCall = Forward(inheritedSizeBridge);
@@ -182,7 +183,7 @@ static partial class KotlinCollectionSlotSynthesis
         selected.RetKotlinType = T("kotlin.Nothing");
         var row = new SourceTarget(new TypeNode.Fqn("ReferenceOwner", new[] { text }), SelectedMethodHeader.FromSource(selected), true,
             selected.Overrides.Value, new TypeNode[] { new TypeNode.Tv("type", 0) }, "reference-exact-id", new TypeNode[] { new TypeNode.Nullable(text) });
-        var closedBridge = SourceBridge(new SourceDefinition(queryOwner), Slots.Single(slot => slot.SlotMember == "dotktContains"), row,
+        var (closedBridge, _) = SourceBridge(new SourceDefinition(queryOwner), Slots.Single(slot => slot.SlotMember == "dotktContains"), row,
             new Dictionary<string, SourceDefinition> { [CollectionDefaultSlots] = new(collectionCarrier) }, refs, null);
         var closedCall = Forward(closedBridge);
         var closedGuard = (BirConditional)((BirConditional)((BirReturn)closedBridge.Body.Value[0]).Value.Value).Cond.Value;

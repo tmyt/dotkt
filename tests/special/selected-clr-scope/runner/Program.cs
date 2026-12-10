@@ -20,7 +20,9 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         "Authored$companion$Companion"]);
     var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
     var expectedFuncScopes = new HashSet<string>(["System.Runtime", "ScopePublic"]);
-    var expectedRuntimeContracts = new HashSet<string>(["KotlinFunctionSource", "KotlinCallbackEntry"]);
+    var runtimeContracts = new HashSet<string>(["KotlinFunctionSource", "KotlinCallbackEntry",
+        "KotlinListClassifier", "KotlinListGetSource", "KotlinListReadSlots"]);
+    var expectedRuntimeContracts = new HashSet<string>(runtimeContracts);
     var wideDelegateSeen = false;
     foreach (var handle in metadata.TypeReferences)
     {
@@ -28,7 +30,7 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         var ns = metadata.GetString(type.Namespace);
         var typeName = metadata.GetString(type.Name);
         if (ns == "DotKt.Runtime.CompilerServices"
-            && typeName is "KotlinFunctionSource" or "KotlinCallbackEntry" or "FunctionDelegate")
+            && (runtimeContracts.Contains(typeName) || typeName == "FunctionDelegate"))
         {
             if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
                 metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != "DotKt.Stdlib")
@@ -100,8 +102,8 @@ var loader = AssemblyLoadContext.Default;
 foreach (var dependency in args[1..^1])
     loader.LoadFromAssemblyPath(dependency);
 var consumer = loader.LoadFromAssemblyPath(args[0]);
-consumer.GetType("scope.consumer.RuntimeFunctionProvidersKt", throwOnError: true)!
-    .GetMethod("checkRuntimeFunctionProviders")!.Invoke(null, null);
+consumer.GetType("scope.consumer.RuntimeContractProvidersKt", throwOnError: true)!
+    .GetMethod("checkRuntimeContractProviders")!.Invoke(null, null);
 var collection = consumer.GetType("scope.consumer.CollectionSlotsKt", throwOnError: true)!
     .GetMethod("selectedCollection")!.Invoke(null, null);
 if (collection is not ICollection<string> selected || selected.Count != 2 || !selected.IsReadOnly
