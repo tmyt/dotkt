@@ -112,27 +112,24 @@ sealed partial class ReferenceMetadataIndex
         var index = Build(new[] { typeof(object).Assembly.Location });
         var text = new TypeNode.Fqn("System.String");
         var logical = new TypeNode.Tv("type", 0);
-        index._membersByOwner["Slots"] = new List<MemberBinding> {
-            new("Slots", "source", 1, "Physical", true, false, ParamTypeNodes: new TypeNode[] { text }),
-        };
-        index._declarationById["bound-slot"] = index._membersByOwner["Slots"][0];
-        index._declarationById["unbound-slot"] = index._membersByOwner["Slots"][0] with { Intrinsic = null };
-        index._membersByOwner["FrameSlots"] = new List<MemberBinding> {
-            new("FrameSlots", "source", 1, "FramePhysical", true, false, ParamTypeNodes: new TypeNode[] { logical }),
-        };
-        index._declarationById["frame-slot"] = index._membersByOwner["FrameSlots"][0];
+        var catalog = new ReferenceDotKtMetadata()
+            .Declare("Slots", kotlin: true)
+            .Member("Slots", new("Slots", "source", 1, "Physical", true, false, ParamTypeNodes: new TypeNode[] { text }))
+            .Declare("FrameSlots", kotlin: true)
+            .Member("FrameSlots", new("FrameSlots", "source", 1, "FramePhysical", true, false, ParamTypeNodes: new TypeNode[] { logical }));
         foreach (var owner in new[] { "AliasClass", "AliasInterface" })
-        {
-            index._ownerAlias[owner] = "System.String";
-            index._ownerAliasKind[owner] = owner == "AliasInterface" ? "interface" : "class";
-            index._membersByOwner[owner] = new List<MemberBinding> {
-                new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }),
-            };
-        }
-        index._membersByOwner["System.Exception"] = new List<MemberBinding> {
-            new("System.Exception", "get_Message", 0, null, false, false, ParamTypeNodes: Array.Empty<TypeNode>(),
-                SourcePropertyName: "message", AccessorKind: "get", AssociatedPropertyName: "Message", ReturnTypeNode: text),
-        };
+            catalog.Declare(owner, kind: owner == "AliasInterface" ? "interface" : "class", kotlin: true, alias: "System.String")
+                .Member(owner, new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }));
+        index.WithFixtureReference("declaration-rename", catalog);
+        var slots = catalog.MemberBindings.Single(member => member.Owner == "Slots");
+        index._declarationById["bound-slot"] = slots;
+        index._declarationById["unbound-slot"] = slots with { Intrinsic = null };
+        index._declarationById["frame-slot"] = catalog.MemberBindings.Single(member => member.Owner == "FrameSlots");
+        // The scanned System.Exception.get_Message row, carrying the Kotlin property association of its source surface.
+        var message = index.SemanticMembersOf(index.TypeKeyOf(typeof(Exception)).Value)
+            .Single(member => member.Name == "get_Message");
+        index.ReplaceFixtureMember(message, message with { SourcePropertyName = "message", AccessorKind = "get",
+            AssociatedPropertyName = "Message" });
         return index;
     }
 }

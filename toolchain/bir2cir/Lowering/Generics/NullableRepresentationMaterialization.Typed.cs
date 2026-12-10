@@ -12,7 +12,7 @@ static partial class NullableRepresentationMaterialization
         GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null)
     {
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
-        var importedTypes = new Dictionary<string, NullableRepresentationFrame>(references?.NullableTypeFrames
+        var importedTypes = new Dictionary<string, NullableRepresentationFrame>(references?.Unscoped.NullableFrames
             ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
         void FindCalls(BirGraphValue node)
         {

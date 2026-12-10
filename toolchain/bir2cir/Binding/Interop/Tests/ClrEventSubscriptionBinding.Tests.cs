@@ -120,9 +120,8 @@ static partial class ClrEventSubscriptionBinding
         file.Visit(node => { if (node is BirNewClosure { SynthClass.IsPresent: true }) remainingIngredients++; });
         Require(remainingIngredients == 0, "nested callback ingredients survived materialized closure synthesis");
 
-        var metadata = new ReferenceDotKtMetadata();
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, storageIndices: new[] { 0 });
-        metadata.NullableFrames["kotlin.clr.ClrEvent"] = frame;
+        var metadata = new ReferenceDotKtMetadata().Declare("kotlin.clr.ClrEvent", arity: 2, kotlin: true, frame: frame);
         var physicalRefs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var complete = new TypeNode.Fqn("kotlin.clr.ClrEvent", frame.Close(new TypeNode[] { handler },
             ordinary => ordinary, nullable => nullable, _ => new TypeNode.Fqn("object"), nullableStorage => nullableStorage));

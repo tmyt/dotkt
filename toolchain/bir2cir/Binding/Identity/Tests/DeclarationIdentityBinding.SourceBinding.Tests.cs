@@ -13,14 +13,14 @@ static partial class DeclarationIdentityBinding
         var metadata = new ReferenceDotKtMetadata();
         var producer = new DeclaringReference("ProducerLibrary", "PhysicalProducer", Guid.Empty);
         var namesake = producer with { AssemblyName = "OtherProducerLibrary" };
-        metadata.MemberBindings.Add(new MemberBinding("Producer", "physicalRead", 1, null, false, true,
+        metadata.Member("Producer", new MemberBinding("Producer", "physicalRead", 1, null, false, true,
             ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "ordinary", DeclarationSourceName: "read",
             DeclarationPhysicalOwner: "PhysicalProducer") { DeclaringReference = producer });
-        metadata.MemberBindings.Add(new MemberBinding("Producer", "intrinsic", 1, "System.Math.Abs", false, true,
+        metadata.Member("Producer", new MemberBinding("Producer", "intrinsic", 1, "System.Math.Abs", false, true,
             ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "intrinsic"));
-        metadata.MemberBindings.Add(new MemberBinding("Producer", "physicalFactory", 1, null, false, true,
+        metadata.Member("Producer", new MemberBinding("Producer", "physicalFactory", 1, null, false, true,
             ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "factory", ArrayFactoryKind: "vararg") { DeclaringReference = namesake });
-        metadata.MemberBindings.Add(new MemberBinding("kotlin.Array", "physicalMember", 0, null, false, false,
+        metadata.Member("kotlin.Array", new MemberBinding("kotlin.Array", "physicalMember", 0, null, false, false,
             ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: "alias"));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var function = new TypeNode.Fn(false, integer, new TypeNode[] { text });

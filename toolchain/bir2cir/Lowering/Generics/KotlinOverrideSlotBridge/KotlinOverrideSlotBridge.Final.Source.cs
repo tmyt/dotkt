@@ -48,7 +48,7 @@ static partial class KotlinOverrideSlotBridge
             this.materialized = materialized;
             foreach (var file in roots)
                 foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
-            var frames = references.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var frames = new SpellingOverlay<NullableRepresentationFrame>(references.Unscoped.NullableFrames);
             foreach (var definition in Index.Definitions.Values)
                 if (Views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
             applications = new InnerApplicationFrames(roots, references).Project(frames, retainPhysicalOrder: true);

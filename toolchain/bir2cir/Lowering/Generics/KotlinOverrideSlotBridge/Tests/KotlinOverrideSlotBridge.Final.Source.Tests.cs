@@ -317,8 +317,8 @@ static partial class KotlinOverrideSlotBridge
                 Interfaces=new TypeNode[] { new TypeNode.Fqn("LocalSurface") } };
             var file=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { contract,owner } };
             var metadata=new ReferenceDotKtMetadata();
-            metadata.DotKtOwners.Add("LocalSurface");
-            metadata.MemberBindings.Add(new("LocalSurface","ReadForeign",0,null,true,false,ParamTypeNodes:[],
+            metadata.Declare("LocalSurface",kind:"interface",kotlin:true);
+            metadata.Member("LocalSurface",new("LocalSurface","ReadForeign",0,null,true,false,ParamTypeNodes:[],
                 ReturnTypeNode:obj,SourcePropertyName:"value",AccessorKind:"get",AssociatedPropertyName:"value"));
             using var namesakes=ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
             ApplyAll([file],_=>false,namesakes,new HashSet<string> { "LocalSurface","LocalConsumer" },

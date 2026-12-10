@@ -270,7 +270,7 @@ static partial class KotlinOverrideSlotBridge
         TypeNode.Nullable n => LowersToObject(n.Of, refs),
         TypeNode.Fn f => f.Suspend,
         TypeNode.Fqn { Args: null } f => f.Name is "object" or "System.Object" or "kotlin.Any"
-            || refs?.Aliases.TryGetValue(f.Name, out var alias) == true && alias is "object" or "System.Object",
+            || refs?.Unscoped.Aliases.TryGetValue(f.Name, out var alias) == true && alias is "object" or "System.Object",
         _ => false,
         };
     }

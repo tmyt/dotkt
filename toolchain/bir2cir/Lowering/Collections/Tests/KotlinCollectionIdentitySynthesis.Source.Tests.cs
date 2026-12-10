@@ -7,7 +7,8 @@ static partial class KotlinCollectionIdentitySynthesis
     internal static void SourceSelfTest()
     {
         var metadata = new ReferenceDotKtMetadata();
-        metadata.DotKtOwners.UnionWith(new[] { Iterable, MutableIterable, Collection, MutableCollection, List, MutableList, Set, MutableSet });
+        foreach (var classifier in new[] { Iterable, MutableIterable, Collection, MutableCollection, List, MutableList, Set, MutableSet })
+            metadata.Declare(classifier + "`1", kind: "interface", arity: 1, kotlin: true, sourceName: classifier);
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var mutableSet = new BirClassDefinition { Name = "MutableSetOwner", Kind = "class",
             Interfaces = new TypeNode[] { new TypeNode.Fqn(MutableSet) } };
@@ -83,11 +84,9 @@ sealed partial class ReferenceMetadataIndex
     internal static ReferenceMetadataIndex BottomCollectionProofTestIndex()
     {
         var metadata = new ReferenceDotKtMetadata();
-        metadata.DotKtOwners.Add("ReferencedList");
-        var index = DefaultDemandTestIndex(metadata);
-        index._physicalTypeBySemanticName["ReferencedList"] = "ReferencedList`1";
-        index._referenceTypeShapesByPhysicalOwner["ReferencedList`1"] = new ReferenceTypeShape(1, "class", null,
-            new[] { new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) }) });
-        return index;
+        metadata.Declare("ReferencedList`1", arity: 1, kotlin: true, sourceName: "ReferencedList",
+            shape: new ReferenceTypeShape(1, "class", null,
+                new[] { new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) }) }));
+        return DefaultDemandTestIndex(metadata);
     }
 }

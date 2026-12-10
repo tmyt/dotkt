@@ -72,9 +72,10 @@ sealed partial class ReferenceMetadataIndex
     internal static ReferenceMetadataIndex CollectionClassifierTestIndex()
     {
         var index = Build(new[] { typeof(object).Assembly.Location });
-        index._ownerAlias["kotlin.collections.MutableList"] = "System.Collections.Generic.IList";
-        index._ownerTypeParamDeclarations["kotlin.collections.MutableList"] = Array.AsReadOnly(
-            new[] { new BirTypeParameter { Name = "T" } });
+        index.WithFixtureReference("collection-classifier", new ReferenceDotKtMetadata()
+            .Declare("kotlin.collections.MutableList`1", kind: "interface", arity: 1, kotlin: true,
+                sourceName: "kotlin.collections.MutableList", alias: "System.Collections.Generic.IList",
+                typeParameters: new[] { new BirTypeParameter { Name = "T" } }));
         index._kotlinMapStorageDefinitions = new[] { "Storage.First", "Storage.Second" };
         return index;
     }

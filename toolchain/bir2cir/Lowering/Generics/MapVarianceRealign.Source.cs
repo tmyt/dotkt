@@ -7,7 +7,7 @@ static partial class MapVarianceRealign
     internal static BirFileDeclaration Apply(BirFileDeclaration root,
         IReadOnlyDictionary<string, TypeNode[]> calleeTypeParams, ReferenceMetadataIndex refs)
     {
-        var typeFrames = CollectTypeFrames(root, refs?.NullableTypeFrames);
+        var typeFrames = CollectTypeFrames(root, refs?.Unscoped.NullableFrames);
         ProcessMethods(root.Methods.OrEmpty(), calleeTypeParams, typeFrames);
         foreach (var owner in root.Types.OrEmpty())
             ProcessMethods(owner.Methods.OrEmpty(), calleeTypeParams, typeFrames);

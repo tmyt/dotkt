@@ -4,23 +4,11 @@ using DotKt.Bir.Lowering;
 
 sealed partial class ReferenceMetadataIndex
 {
-    // Retain the producer's catalog. The unscoped maps supply only names
-    // with a unique owner; their entries cannot satisfy a selected scope.
-    static bool AddUnscopedFrame(Dictionary<string, NullableRepresentationFrame> unscoped,
-        HashSet<string> ambiguous, KeyValuePair<string, NullableRepresentationFrame> entry)
-    {
-        if (ambiguous.Contains(entry.Key)) return false;
-        if (unscoped.TryAdd(entry.Key, entry.Value)) return true;
-        unscoped.Remove(entry.Key);
-        ambiguous.Add(entry.Key);
-        return false;
-    }
-
-    readonly Dictionary<string, ReferenceDotKtMetadata> _unscopedInnerFrameCatalogs = new(StringComparer.Ordinal);
-
-    internal ReferenceDotKtMetadata UnscopedInnerFrameCatalog(string name, NullableRepresentationFrame frame) =>
-        _unscopedInnerFrameCatalogs.TryGetValue(name, out var catalog)
-            && ReferenceEquals(frame, catalog.NullableFrames.GetValueOrDefault(name)) ? catalog : null;
+    // An imported inner frame read through an unscoped spelling still has its own producer. Its outer need not be
+    // unambiguous across references; project it through the catalog that declared the inner TypeDef.
+    internal (ReferenceDotKtMetadata Catalog, string Exact)? UnscopedInnerFrameCatalog(string name, NullableRepresentationFrame frame) =>
+        Unscoped.Type(name) is { } key && Catalog(key).InnerCapturedCount.ContainsKey(key.MetadataName)
+            && ReferenceEquals(frame, NullableFrameOf(key)) ? (Catalog(key), key.MetadataName) : null;
 
     ReferenceDotKtMetadata ScopedOwnerMetadata(string assembly)
     {
@@ -65,7 +53,7 @@ sealed partial class ReferenceMetadataIndex
         // An already-physical CLR head does not acquire a Kotlin frame from a
         // namesake declaration. That head already has its physical arguments.
         if (owner.Assembly != null) return null;
-        return (constructor ? _kotlinConstructorOwnerFrames : _ownerNullableFrames).GetValueOrDefault(owner.Name);
+        return (constructor ? Unscoped.ConstructorFrames : Unscoped.NullableFrames).GetValueOrDefault(owner.Name);
     }
 
     // The physical construction witness may come from a Kotlin producer.
@@ -81,8 +69,7 @@ sealed partial class ReferenceMetadataIndex
         if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } metadata) return null;
         var declarations = constructor ? metadata.KotlinConstructorOwnerFrames : metadata.NullableFrames;
         if (KotlinMetadataName(metadata, owner) is not { } exact || !declarations.TryGetValue(exact, out var frame)) return null;
-        var key = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(exact));
-        if (!metadata.InnerSemanticOwner.ContainsKey(key)) return frame;
+        if (!metadata.InnerSemanticOwner.ContainsKey(exact)) return frame;
         return new InnerApplicationFrames(Array.Empty<BirFileDeclaration>(), this)
             .Project(declarations, retainPhysicalOrder, exact, metadata)[exact];
     }
@@ -106,15 +93,8 @@ sealed partial class ReferenceMetadataIndex
         count = 0;
         enclosing = null;
         if (owner.Assembly != null) return false; // an exact CLR TypeSpec is already in declaration order
-        var name = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(owner.Name));
-        var scope = owner.KotlinAssembly;
-        var catalog = scope == null ? null : ScopedOwnerMetadata(scope);
-        var counts = scope == null ? _innerCapturedCount : catalog?.InnerCapturedCount;
-        var parents = scope == null ? _innerSemanticOwner : catalog?.InnerSemanticOwner;
-        if (counts?.TryGetValue(name, out count) != true) return false;
-        if (parents?.TryGetValue(name, out var parent) != true)
-            throw new InvalidOperationException($"Referenced Kotlin inner type '{owner.Name}' has no semantic owner fact");
-        enclosing = new TypeNode.Fqn(parent) { KotlinAssembly = scope };
+        if (ReferenceTypeOf(owner, null) is not { } key || !TryInnerCapture(key, out count, out var declaring)) return false;
+        enclosing = new TypeNode.Fqn(declaring.MetadataName) { KotlinAssembly = owner.KotlinAssembly };
         return true;
     }
 

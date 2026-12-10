@@ -6,7 +6,7 @@ static partial class CollectionIdentityRecord
 {
     internal static void RecordAliasedInterfaces(IEnumerable<BirFileDeclaration> files, ReferenceMetadataIndex references)
     {
-        var aliases = references.Aliases;
+        var aliases = references.Unscoped.Aliases;
         var context = new BirTypeLowering.PhysicalTypeContext(references, includeFrames: false);
         // Only a many-to-one binding loses the choice of protocol. Leave the existing
         // import policy for unrelated, uniquely bound classifiers alone.

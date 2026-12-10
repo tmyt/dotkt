@@ -13,11 +13,11 @@ static partial class UncheckedGenericCastReturnErasure
         var methodVariable = new TypeNode.Tv("method", 0);
         var ownerVariable = new TypeNode.Tv("type", 0);
         var metadata = new ReferenceDotKtMetadata();
-        metadata.MemberBindings.Add(new("Producer", "read", 0, null, false, true,
+        metadata.Member("Producer", new("Producer", "read", 0, null, false, true,
             ReturnType: erased, MethodArity: 1, KotlinReturnType: methodVariable));
-        metadata.MemberBindings.Add(new("Owner", "readOwner", 0, null, false, false,
+        metadata.Member("Owner", new("Owner", "readOwner", 0, null, false, false,
             ReturnType: erased, KotlinReturnType: ownerVariable));
-        metadata.MemberBindings.Add(new("Owner", "getItem", 0, null, false, false,
+        metadata.Member("Owner", new("Owner", "getItem", 0, null, false, false,
             KotlinReturnType: ownerVariable, ReturnTypeNode: erased, AccessorKind: "get", DeclarationId: "item-id"));
         var references = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         BirCallStatic Read() => new() { Method = "read", Owner = new TypeNode.Fqn("Producer"),

@@ -15,15 +15,16 @@ sealed partial class ReferenceMetadataIndex
         var metadata = index._assembliesByName[scope].DotKt;
         const string aliasName = "Probe.AliasedFace";
         var integer = new TypeNode.Fqn("System.Int32");
-        metadata.PhysicalTypeBySemanticName[aliasName] = list.FullName;
+        metadata.KotlinAbiTypeDefs.Add(list.FullName);
+        metadata.AddTypeSpelling(aliasName, list.FullName, semantic: true);
         metadata.PhysicalTypeKinds[list.FullName] = "interface";
         metadata.AliasesByTypeDef[list.FullName] = list.FullName;
-        // A name-only requery would reach a different CLR interface.
-        index._ownerAlias[aliasName] = typeof(ICollection<>).FullName;
-        // The local source owns "Contains"; a name-only query against this
-        // reference view would use the equally-shaped "Remove" instead.
-        index._membersByOwner[aliasName] = [new MemberBinding(aliasName, "testItem", 1, "Remove", true,
-            false, ParamTypeNodes: [integer], DeclarationId: "ReferencedTestItem")];
+        // A name-only requery would reach a different CLR interface. The local source owns "Contains"; a name-only
+        // query against this reference view would use the equally-shaped "Remove" instead.
+        index.WithFixtureReference("name-only-alias", new ReferenceDotKtMetadata()
+            .Declare(aliasName, kind: "interface", kotlin: true, alias: typeof(ICollection<>).FullName)
+            .Member(aliasName, new MemberBinding(aliasName, "testItem", 1, "Remove", true,
+                false, ParamTypeNodes: [integer], DeclarationId: "ReferencedTestItem")));
         BirInheritedOverrideTarget Target(string id, string member)
         {
             var owner = new TypeNode.Fqn("Probe." + id);
@@ -47,8 +48,9 @@ sealed partial class ReferenceMetadataIndex
         var fieldOwner = index.ResolveRefTypeIn("System.DateTime", core.GetName().Name);
         // The source alias table may contain a spelling also present in a
         // foreign TypeDef. It must not affect already selected metadata rows.
-        index._ownerAlias.Add("System.Collections.ObjectModel.Collection", "System.Collections.Generic.List");
-        index._ownerAlias.Add(fieldOwner.FullName, "System.Object");
+        index.WithFixtureReference("source-aliases", new ReferenceDotKtMetadata()
+            .Declare("System.Collections.ObjectModel.Collection", alias: "System.Collections.Generic.List")
+            .Declare(fieldOwner.FullName, kind: "struct", alias: "System.Object"));
         // KeyedCollection<TKey,TItem> uses its second slot for Collection<TItem>.
         var method = ClrMemberReferences.MemberRefOf(index, null, methodOwner.GetMethod("get_Item"),
             MemberRefNode.Kinds.Method, receiver, [new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32")]);
@@ -63,21 +65,18 @@ sealed partial class ReferenceMetadataIndex
     {
         using var index = Build([typeof(IReadOnlyCollection<>).Assembly.Location]);
         var empty = Array.Empty<TypeNode>();
-        void Getter(string owner, string method)
-        {
-            var bare = ReferenceMetadataReader.StripGenericArity(owner);
-            index._membersByOwner[bare] = index._membersByPhysicalOwner[owner] = new() {
-                new(bare, method, 0, null, false, false, ParamTypeNodes: empty, DeclarationPhysicalOwner: owner,
-                    SourcePropertyName: "P", AccessorKind: "get", AssociatedPropertyName: "P")
-            };
-        }
+        var native = new ReferenceDotKtMetadata()
+            .Declare("NativeClass", shape: new(0, "class", null, new[] { new TypeNode.Fqn("NativeInterface") }))
+            .Declare("NativeInterface", kind: "interface")
+            .Declare("Middle`1", arity: 1)
+            .Declare("Middle", shape: new(0, "class", new TypeNode.Fqn("NativeClass"), new[] { new TypeNode.Fqn("NativeInterface") }));
+        void Getter(string owner, string method) => native.Member(owner, new(ReferenceMetadataReader.StripGenericArity(owner),
+            method, 0, null, false, false, ParamTypeNodes: empty,
+            SourcePropertyName: "P", AccessorKind: "get", AssociatedPropertyName: "P"));
         Getter("NativeClass", "ReadClass");
         Getter("NativeInterface", "ReadInterface");
         Getter("Middle`1", "WrongArity");
-        index._referenceTypeShapes[new("NativeClass", 0)] = index._referenceTypeShapesByPhysicalOwner["NativeClass"] = new(
-            0, "class", null, new[] { new TypeNode.Fqn("NativeInterface") });
-        index._referenceTypeShapes[new("Middle", 0)] = index._referenceTypeShapesByPhysicalOwner["Middle"] = new(
-            0, "class", new TypeNode.Fqn("NativeClass"), new[] { new TypeNode.Fqn("NativeInterface") });
+        index.WithFixtureReference("native-properties", native);
         foreach (var (receiver, owner, method) in new[] { ("NativeClass", "NativeClass", "ReadClass"),
                      ("Middle", "NativeClass", "ReadClass"), ("NativeInterface", "NativeInterface", "ReadInterface") })
             if (!index.TryExternalPropertyAccessor(receiver, "P", "get", 0, 0, empty, null,
@@ -86,11 +85,15 @@ sealed partial class ReferenceMetadataIndex
 
         var aliased = new TypeNode.Fqn("AliasCollection", [new TypeNode.Fqn("kotlin.String")]);
         var target = typeof(IReadOnlyCollection<>);
-        index._ownerAlias[aliased.Name] = ReferenceMetadataReader.StripGenericArity(target.FullName);
         var binding = new MemberBinding(aliased.Name, "get_size", 0, "Count", true, false,
             ParamTypeNodes: [], SourcePropertyName: "size", AccessorKind: "get");
         // A namesake with a different binding does not participate after selection.
-        index._membersByOwner[aliased.Name] = [binding with { Intrinsic = "NotCount" }, binding];
+        var aliasCatalog = new ReferenceDotKtMetadata().Declare("AliasCollection`1", kind: "interface", arity: 1,
+                kotlin: true, sourceName: aliased.Name, alias: ReferenceMetadataReader.StripGenericArity(target.FullName))
+            .Member("AliasCollection`1", binding with { Intrinsic = "NotCount" })
+            .Member("AliasCollection`1", binding);
+        binding = aliasCatalog.MemberBindings[1];
+        index.WithFixtureReference("alias-collection", aliasCatalog);
         if (index.SelectAliasedPropertyOverride(aliased, aliased, binding, out var declaration, out var property)
                 is not { Name: "get_Count" } accessor
             || declaration.Name != target.FullName || declaration.DeclarationAssembly != target.Assembly.GetName().Name
@@ -104,14 +107,17 @@ sealed partial class ReferenceMetadataIndex
         var nested = typeof(List<>).GetNestedType("Enumerator");
         using var index = Build([nested.Assembly.Location]);
         var definition = index.ResolveRefTypeIn(nested.FullName, nested.Assembly.GetName().Name);
-        index._exactPhysicalTypeByDottedName[ReferenceMetadataReader.OwnerIdentity("ShapeOwner", 1)] = nested.FullName;
+        var shapeScope = nested.Assembly.GetName().Name;
+        index._assembliesByName[shapeScope].DotKt.AddTypeSpelling("ShapeOwner", nested.FullName, semantic: false);
+        index.ReindexFixtureReference(shapeScope);
+        var shapeKey = index.TypeKeyOf(definition).Value;
         var bound = new TypeNode.Fqn("Bound");
         var ownerVariable = new TypeNode.Tv("type", 0);
         var result = new TypeNode.Fqn("object");
         var metadataParameters = new[] { new BirTypeParameter {
             Name = "T", Constraints = new TypeNode[] { ownerVariable },
         } };
-        index._membersByOwner["ShapeOwner"] = new List<MemberBinding> {
+        index.SetFixtureSemanticMembers(shapeKey, new List<MemberBinding> {
             new(nested.FullName, "get_physical", 0, null, false, false, MethodArity: 1,
                 ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: result,
                 KotlinReturnType: new TypeNode.Tv("method", 0),
@@ -119,10 +125,10 @@ sealed partial class ReferenceMetadataIndex
                 MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters) {
                 DeclaringReference = DeclaringReference.Of(definition),
             },
-        };
-        var binding = index._membersByOwner["ShapeOwner"].Single();
+        });
+        var binding = index.SemanticMembersOf(shapeKey).Single();
         index._declarationById.Add(binding.DeclarationId, binding);
-        index._membersByOwner["ShapeOwner"].Add(binding with {
+        index.SemanticMembersOf(shapeKey).Add(binding with {
             Name = "get_namesake", DeclarationId = "shape-namesake",
         });
         var selected = new[] { new BirTypeParameter {
@@ -167,10 +173,10 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("Typed nullable slot selection bypassed selected constraints or changed the referenced declaration frame");
         var carrier = new TypeNode.Nullable(ownerVariable);
         index._declarationById["shape-selected"] = binding with { NullableGenericRet = carrier, KotlinReturnType = carrier };
-        var names = index._membersByOwner["ShapeOwner"];
+        var names = index.SemanticMembersOf(shapeKey);
         foreach (var candidates in new[] { names, names.AsEnumerable().Reverse().ToList(), new List<MemberBinding> { names[1] } })
         {
-            index._membersByOwner["ShapeOwner"] = candidates;
+            index.SetFixtureSemanticMembers(shapeKey, candidates);
             if (!index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-selected", "get", false, 0, 1,
                     out var nullableReturn, out _, out _) || nullableReturn != carrier)
                 throw new InvalidOperationException($"Selected referenced getter returned '{nullableReturn}', expected '{carrier}'");
@@ -181,7 +187,7 @@ sealed partial class ReferenceMetadataIndex
                     out _, out _, out _))
                 throw new InvalidOperationException("A selected referenced getter supplied facts in a different declaring frame");
         }
-        index._membersByOwner["ShapeOwner"] = names;
+        index.SetFixtureSemanticMembers(shapeKey, names);
         var closedValue = new TypeNode.Fqn("kotlin.Int");
         index._declarationById["shape-setter"] = binding with {
             Name = "set_physical",
@@ -207,7 +213,7 @@ sealed partial class ReferenceMetadataIndex
         if (index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
                 [], declaringArgs, out _, out _, out _, selectedOwner: selectedOwner))
             throw new InvalidOperationException("Initial nullable property lookup left the selected TypeDef's scope");
-        index._membersByPhysicalOwner[definition.FullName] = [namesake];
+        index.SetFixtureDeclaredMembers(shapeKey, [namesake]);
         if (!index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
                 [], declaringArgs, out var scopedReturn, out _, out _, selectedOwner: selectedOwner)
             || scopedReturn != carrier)

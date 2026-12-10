@@ -34,11 +34,13 @@ sealed partial class ReferenceMetadataIndex
         var frame = new NullableRepresentationFrame(1, new[] { 0 });
         var sourceRows = new[] { new BirTypeParameter { Name = "Source", Variance = "out" },
             new BirTypeParameter { Name = "Nullable" } };
-        index._dotKtOwners.Add(logicalOwner);
-        index._physicalTypeBySemanticName[logicalOwner] = "System.Collections.Generic.Dictionary`2";
-        index._ownerArity[logicalOwner] = frame.PhysicalArity;
-        index._ownerTypeParamDeclarations[logicalOwner] = Array.AsReadOnly(sourceRows);
-        index._ownerNullableFrames[logicalOwner] = frame;
+        const string dictionary = "System.Collections.Generic.Dictionary`2";
+        var core = index._assembliesByName[typeof(object).Assembly.GetName().Name];
+        core.DotKt.KotlinAbiTypeDefs.Add(dictionary);
+        core.DotKt.AddTypeSpelling(logicalOwner, dictionary, semantic: true);
+        core.DotKt.TypeParamDeclarationsByTypeDef[dictionary] = sourceRows;
+        core.DotKt.NullableFrames[dictionary] = frame;
+        index.ReindexFixtureReference(core.Name);
         var source = index.OwnerTypeParametersInPhysicalFrame(logicalOwner);
         var physical = index.PhysicalOwnerTypeParametersInPhysicalFrame(logicalOwner);
         var reflectedOwner = typeof(Dictionary<,>).GetGenericArguments();
@@ -46,13 +48,13 @@ sealed partial class ReferenceMetadataIndex
             && physical.Length == frame.PhysicalArity && physical.Length != frame.SourceArity
             && physical.Select(parameter => parameter.Name.Value).SequenceEqual(reflectedOwner.Select(parameter => parameter.Name))
             && physical.All(parameter => !parameter.Variance.IsPresent)
-            && ReferenceEquals(index.NullableTypeFrames[logicalOwner], frame),
+            && ReferenceEquals(index.Unscoped.NullableFrames[logicalOwner], frame),
             "source rows or nullable correspondence replaced/rewrote physical GenericParam rows");
         physical[0].Name = "mutated";
         var repeated = index.PhysicalOwnerTypeParametersInPhysicalFrame(logicalOwner);
         Require(repeated[0].Name.Value == reflectedOwner[0].Name && !ReferenceEquals(repeated[0], physical[0])
             && source[0].Name.Value == "Source", "physical owner queries share mutable records or source facts");
-        index._dotKtOwners.Add("System.Collections.Generic.List");
+        core.DotKt.KotlinAbiTypeDefs.Add("System.Collections.Generic.List`1");
         Require(index.PhysicalOwnerTypeParametersInPhysicalFrame("System.Collections.Generic.List`1") == null,
             "an unadmitted Kotlin implementation acquired reflected proof rows");
         index.SetLocalEmittedTypes(new HashSet<string> { logicalOwner });
@@ -67,7 +69,7 @@ sealed partial class ReferenceMetadataIndex
                 && method.GetGenericArguments().Length == 2 && method.GetParameters() is [var span, var comparable]
                 && span.ParameterType.IsGenericType && span.ParameterType.GetGenericTypeDefinition() == typeof(Span<>)
                 && comparable.ParameterType.IsGenericParameter);
-        var native = index._membersByOwner["System.MemoryExtensions"].Single(binding => binding.MetadataToken == reflectedMethod.MetadataToken);
+        var native = index.SemanticMembersOf(index.TypeKeyOf(typeof(MemoryExtensions)).Value).Single(binding => binding.MetadataToken == reflectedMethod.MetadataToken);
         const string identity = "physical-parameter-test";
         index._declarationById[identity] = native with {
             Owner = "Source.Search", DeclarationPhysicalOwner = "System.MemoryExtensions", DeclarationId = identity,
@@ -94,7 +96,7 @@ sealed partial class ReferenceMetadataIndex
                 && constraint.Assembly == constraintAssembly),
             "shipped MethodDef facts exposed shared mutable constraint arrays");
         var plain = typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(object), typeof(object) });
-        var plainBinding = index._membersByOwner["System.String"].Single(binding => binding.MetadataToken == plain.MetadataToken);
+        var plainBinding = index.SemanticMembersOf(index.TypeKeyOf(typeof(string)).Value).Single(binding => binding.MetadataToken == plain.MetadataToken);
         index._declarationById["physical-nongeneric-test"] = plainBinding;
         Require(index.PhysicalMethodTypeParametersInPhysicalFrame("physical-nongeneric-test") is { Length: 0 },
             "an existing nongeneric physical MethodDef was treated as a missing identity");

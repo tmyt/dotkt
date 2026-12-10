@@ -215,7 +215,7 @@ sealed partial class ReferenceMetadataIndex
     {
         var face = target.Owner.Definition;
         if (!face.IsInterface || !target.Method.IsPublic || !target.Method.IsVirtual
-            || ScopedOwnerMetadata(face.Assembly.GetName().Name)?.DotKtOwners.Contains(StripGenericArity(DottedFqn(face.FullName))) == true)
+            || TypeKeyOf(face) is { } faceKey && IsKotlinAbiType(faceKey))
             return null;
         var frames = MetadataClassFrames(nativeBase).Select(frame => frame.Closed).ToArray();
         if (frames.Any(frame => MetadataInterfaceAncestors([frame]).Contains(target.Owner))) return null;

@@ -111,9 +111,9 @@ sealed partial class ReferenceMetadataIndex
     internal static ReferenceMetadataIndex PropertyAllocationSourceTestIndex()
     {
         var metadata = new ReferenceDotKtMetadata();
-        metadata.DotKtOwners.Add("Property.Ref");
+        metadata.Declare("Property.Ref", kotlin: true);
         foreach (var name in new[] { "value", "local" })
-            metadata.MemberBindings.Add(new MemberBinding("Property.Ref", "referenced-get", 0, null, false, false,
+            metadata.Member("Property.Ref", new MemberBinding("Property.Ref", "referenced-get", 0, null, false, false,
                 ParamTypeNodes: Array.Empty<TypeNode>(), IsVirtual: true, ReturnTypeNode: new TypeNode.Fqn("kotlin.String"),
                 SourcePropertyName: name, AccessorKind: "get"));
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> {

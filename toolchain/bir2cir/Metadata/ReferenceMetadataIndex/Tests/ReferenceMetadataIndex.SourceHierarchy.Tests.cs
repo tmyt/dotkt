@@ -8,17 +8,19 @@ sealed partial class ReferenceMetadataIndex
 {
     static void SelfTestSourceHierarchyFrames()
     {
-        var index = Build(Array.Empty<string>());
+        var catalog = new ReferenceDotKtMetadata();
+        var index = Build(Array.Empty<string>()).WithFixtureReference("probe", catalog);
+        var physicalOf = new Dictionary<string, string>(StringComparer.Ordinal);
         void Declare(string semantic, string physical, int arity, string owner = null, int captured = 0)
         {
-            index._physicalTypeBySemanticName[semantic] = physical;
-            index._referenceTypeShapesByPhysicalOwner[physical] =
-                new ReferenceTypeShape(arity, "class", null, Array.Empty<TypeNode.Fqn>());
+            physicalOf[semantic] = physical;
+            catalog.Declare(physical, arity: arity, kotlin: true, sourceName: semantic);
             if (owner != null)
             {
-                index._innerCapturedCount[semantic] = captured;
-                index._innerSemanticOwner[semantic] = owner;
+                catalog.InnerCapturedCount[physical] = captured;
+                catalog.InnerSemanticOwner[physical] = physicalOf[owner];
             }
+            index.ReindexFixtureReference("probe");
         }
         Declare("probe.Outer", "probe.Outer`1", 1);
         Declare("probe.Outer.Middle", "probe.Outer`1+Middle`1", 2, "probe.Outer", 1);
@@ -35,7 +37,7 @@ sealed partial class ReferenceMetadataIndex
         var expectedBase = new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
             new TypeNode.Fqn(innerName, variables),
         });
-        index._referenceTypeShapesByPhysicalOwner[innerName] = new ReferenceTypeShape(
+        catalog.PhysicalTypeShapes[innerName] = new ReferenceTypeShape(
             3, "class", expectedBase, Array.Empty<TypeNode.Fqn>());
         if (!index.TryReferenceSourceTypeShape(new TypeNode.Fqn(innerName), out var arity,
                 out var restoredBase, out _) || arity != 3 || restoredBase != expectedBase)
@@ -43,7 +45,7 @@ sealed partial class ReferenceMetadataIndex
         var sourceBase = new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
             new TypeNode.Fqn("probe.Outer.Middle.Inner", variables.Reverse().ToArray()),
         });
-        index._referenceTypeShapesByPhysicalOwner[innerName] = new ReferenceTypeShape(
+        catalog.PhysicalTypeShapes[innerName] = new ReferenceTypeShape(
             3, "class", expectedBase, Array.Empty<TypeNode.Fqn>(),
             new TypeHierarchyMetadata(Base: sourceBase));
         if (!index.TryReferenceSourceTypeShape(new TypeNode.Fqn(innerName), out _, out restoredBase, out _)
@@ -62,11 +64,14 @@ sealed partial class ReferenceMetadataIndex
                 new[] { 4, 5, 2, 3, 0, 1 }.Select(i => wideArguments[i])))
             throw new InvalidOperationException("Default carrier lost declaration argument ordering within nested groups");
         // Same path and flattened width, different enclosing groups in the selected producer.
-        var selected = new ReferenceDotKtMetadata();
-        selected.InnerCapturedCount["probe.Wide.Middle.Inner"] = 3;
-        selected.InnerSemanticOwner["probe.Wide.Middle.Inner"] = "probe.Wide.Middle";
-        selected.InnerCapturedCount["probe.Wide.Middle"] = 1;
-        selected.InnerSemanticOwner["probe.Wide.Middle"] = "probe.Wide";
+        var selected = new ReferenceDotKtMetadata()
+            .Declare("probe.Wide`1", arity: 1, kotlin: true, sourceName: "probe.Wide")
+            .Declare("probe.Wide`1+Middle`2", arity: 3, kotlin: true, sourceName: "probe.Wide.Middle")
+            .Declare("probe.Wide`1+Middle`2+Inner`3", arity: 6, kotlin: true, sourceName: "probe.Wide.Middle.Inner");
+        selected.InnerCapturedCount["probe.Wide`1+Middle`2+Inner`3"] = 3;
+        selected.InnerSemanticOwner["probe.Wide`1+Middle`2+Inner`3"] = "probe.Wide`1+Middle`2";
+        selected.InnerCapturedCount["probe.Wide`1+Middle`2"] = 1;
+        selected.InnerSemanticOwner["probe.Wide`1+Middle`2"] = "probe.Wide`1";
         index._assembliesByName.Add("Selected", new ReferenceAssembly(null, "Selected", "1.0", selected));
         var scoped = new TypeNode.Fqn("probe.Wide`1+Middle`2+Inner`3", wideArguments) { KotlinAssembly = "Selected" };
         var local = new TypeNode.Fqn("probe.Wide.Middle.Inner", [wideArguments[0]]);
@@ -80,8 +85,8 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("A local nested declaration acquired the enclosing frame of a referenced namesake");
         selected.PhysicalTypeShapes[scoped.Name] = new(6, "class", null, []);
         selected.NullableFrames[scoped.Name] = new(6, []);
-        selected.NullableFrames["probe.Wide.Middle"] = new(3, []);
-        selected.NullableFrames["probe.Wide"] = new(1, []);
+        selected.NullableFrames["probe.Wide`1+Middle`2"] = new(3, []);
+        selected.NullableFrames["probe.Wide`1"] = new(1, []);
         var captureTypes = index.CaptureParameterTypes(new MemberBinding("Producer", "Capture", 1, null, false, true),
             new Dictionary<string, NullableRepresentationFrame>());
         var witnessArguments = ((TypeNode.Fqn)captureTypes.Slot(scoped)).Args;
@@ -90,7 +95,8 @@ sealed partial class ReferenceMetadataIndex
         Declare("probe.NullableOuter", "probe.NullableOuter`1", 1);
         Declare("probe.NullableOuter.Inner", "probe.NullableOuter`1+Inner`2", 3, "probe.NullableOuter", 1);
         const string nullableName = "probe.NullableOuter`1+Inner`2";
-        index._ownerNullableFrames[nullableName] = new NullableRepresentationFrame(2, new[] { 1 });
+        catalog.NullableFrames[nullableName] = new NullableRepresentationFrame(2, new[] { 1 });
+        index.ReindexFixtureReference("probe");
         var application = index.SourceHierarchyFrame(nullableName);
         var sourceUse = new TypeNode.Fqn(nullableName, new TypeNode[] {
             new TypeNode.Tv("method", 1), new TypeNode.Tv("method", 0),
@@ -118,17 +124,18 @@ sealed partial class ReferenceMetadataIndex
         const string storageName = "probe.StorageOuter`2+Inner`2";
         Declare("probe.StorageOuter", "probe.StorageOuter`2", 2);
         Declare("probe.StorageOuter.Inner", storageName, 4, "probe.StorageOuter", 1);
-        index._ownerNullableFrames["probe.StorageOuter`2"] =
+        catalog.NullableFrames["probe.StorageOuter`2"] =
             new NullableRepresentationFrame(1, Array.Empty<int>(), storageIndices: new[] { 0 });
-        index._ownerNullableFrames[storageName] =
+        catalog.NullableFrames[storageName] =
             new NullableRepresentationFrame(2, new[] { 1 }, new[] { 0, 3, 1, 2 }, storageIndices: new[] { 0 });
+        index.ReindexFixtureReference("probe");
         if (!index.SourceDeclarationArguments(TypeJson.Write(new TypeNode.Fqn(storageName, sourceUse.Args)))
                 .Select(TypeJson.Read).SequenceEqual(sourceUse.Args.Reverse()))
             throw new InvalidOperationException("Default carrier lost ordinary slots among reordered storage companions");
         var carrierBase = new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
             new TypeNode.Nullable(new TypeNode.Tv("type", 1)),
         });
-        index._referenceTypeShapesByPhysicalOwner[nullableName] = new ReferenceTypeShape(
+        catalog.PhysicalTypeShapes[nullableName] = new ReferenceTypeShape(
             3, "class", null, Array.Empty<TypeNode.Fqn>(), new TypeHierarchyMetadata(Base: carrierBase));
         if (!index.TryReferenceSourceTypeShape(new TypeNode.Fqn(nullableName), out var sourceArity, out var nullableBase, out _)
             || sourceArity != 2 || nullableBase != new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
@@ -150,11 +157,11 @@ sealed partial class ReferenceMetadataIndex
         };
         if (!TypeNodeDataEquality.Equal(index.DeclarationSourceReturn("producer-return"), sourceReturn))
             throw new InvalidOperationException("Imported source return changed the resolved semantic signature");
-        index._referenceTypeShapesByPhysicalOwner[inheritedOwner] = index._referenceTypeShapes[new(inheritedOwner, 0)] =
-            new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []);
-        index._membersByPhysicalOwner[slotOwner] = index._membersByOwner["probe.Slots"] =
-            [new("probe.Slots", "Read", 1, null, false, false, MethodArity: 1, ParamTypeNodes: [parameter],
-                ReturnTypeNode: result, DeclarationPhysicalOwner: slotOwner) { SignatureParameters = [parameter] }];
+        catalog.Declare(inheritedOwner, shape: new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []))
+            .Declare(slotOwner, arity: 1)
+            .Member(slotOwner, new("probe.Slots", "Read", 1, null, false, false, MethodArity: 1, ParamTypeNodes: [parameter],
+                ReturnTypeNode: result) { SignatureParameters = [parameter] });
+        index.ReindexFixtureReference("probe");
         if (!index.TryNullableGenericSlot(inheritedOwner, "Read", false, 1, 1, out var returned, out var parameters,
                 out var refusals, includeUnchanged: true)
             || !TypeNodeDataEquality.Equal(returned, TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2))

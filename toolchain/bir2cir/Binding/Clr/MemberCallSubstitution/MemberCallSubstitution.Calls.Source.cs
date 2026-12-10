@@ -297,7 +297,7 @@ static partial class MemberCallSubstitution
             && !refs.TryResolveClrOwner(owner, out _, out _))
         {
             var plan = SelectMissingCollectionIterator(node.Method.OrDefault(), companionArguments.Length,
-                ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Aliases, out var enumeratorOwner),
+                ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Unscoped.Aliases, out var enumeratorOwner),
                 node.HasIdentity(out _, out _), node.TypeArgs.OrEmpty().Length, node.Sty.OrDefault() ?? node.Ret.OrDefault(), enumeratorOwner);
             if (plan != null) return CollectionHelperBinding.RenderCollectionOperation(plan, node.Instance, null, CollectionOperationPhase.Physical);
         }
@@ -655,7 +655,7 @@ static partial class MemberCallSubstitution
         if (RetToken(node) is { } result) call.Ret = result;
         if (refs.DeclarationSourceParameters(node.DeclarationId.OrDefault()) is { Length: > 0 } source
             && source[0] is TypeNode.Fqn { Args.Length: > 0 } sourceReceiver
-            && refs.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
+            && refs.Unscoped.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
             && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),

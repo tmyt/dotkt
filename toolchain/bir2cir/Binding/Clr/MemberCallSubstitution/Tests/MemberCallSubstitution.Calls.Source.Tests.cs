@@ -295,19 +295,27 @@ sealed partial class ReferenceMetadataIndex
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
+        var producer = authored.Assembly.GetName().Name;
+        var metadata = index._assembliesByName[producer].DotKt;
         foreach (var (owner, physical, kind) in new[] {
-            ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
-            ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
+            ("Probe.String", "System.String", "class"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
             ("Probe.RawComparable", "System.IComparable", "interface"),
-        }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
-        index._ownerArity["Probe.Collection"] = 1;
-        index._membersByOwner["Probe.Collection"] = new() {
+        }) metadata.Declare(owner, kind: kind, alias: physical);
+        metadata.Declare("Probe.Math", kotlin: true, alias: "System.Math");
+        var nominalCollection = typeof(SourceCallsBoundCollection<>);
+        var collectionType = nominalCollection.FullName;
+        metadata.KotlinAbiTypeDefs.Add(collectionType);
+        metadata.AddTypeSpelling("Probe.Collection", collectionType, semantic: true);
+        metadata.PhysicalTypeKinds[collectionType] = "interface";
+        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
+        MemberBinding[] collectionMembers = {
             new("Probe.Collection", "clear", 0, "Clear", true, false, ParamTypeNodes: Array.Empty<TypeNode>()),
             new("Probe.Collection", "contains", 1, "Contains", true, false, ParamTypeNodes: new TypeNode[] { integer }),
         };
-        var nominalCollection = typeof(SourceCallsBoundCollection<>);
-        foreach (var binding in index._membersByOwner["Probe.Collection"])
+        foreach (var binding in collectionMembers) metadata.Member(collectionType, binding);
+        index.ReindexFixtureReference(producer);
+        foreach (var binding in collectionMembers)
         {
             index._declarationById["native-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(nominalCollection) };
             index._declarationById["unbound-" + binding.Name] = binding with { Intrinsic = null };
@@ -326,15 +334,6 @@ sealed partial class ReferenceMetadataIndex
                 DeclaringReference = DeclaringReference.Of(authored),
             };
         }
-        var producer = authored.Assembly.GetName().Name;
-        var metadata = index._assembliesByName[producer].DotKt;
-        var collectionType = nominalCollection.FullName;
-        metadata.PhysicalTypeBySemanticName["Probe.Collection"] = collectionType;
-        metadata.PhysicalTypeKinds[collectionType] = "interface";
-        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
-        metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
-        metadata.PhysicalTypeKinds["Probe.Math"] = "class";
-        metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";
         index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
         index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,

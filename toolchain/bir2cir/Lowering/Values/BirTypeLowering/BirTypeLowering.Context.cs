@@ -20,7 +20,7 @@ static partial class BirTypeLowering
         internal IReadOnlyDictionary<string, string> Aliases { get; }
         internal ValueTypeOracle IsValue { get; }
         readonly IReadOnlyDictionary<string, string> physicalNames;
-        internal IReadOnlyDictionary<string, string> PhysicalNames => physicalNames ?? References?.PhysicalTypeNames ?? EmptyNames;
+        internal IReadOnlyDictionary<string, string> PhysicalNames => physicalNames ?? References?.Unscoped.PhysicalTypeNames ?? EmptyNames;
         internal IReadOnlySet<string> LocalNames { get; }
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames { get; }
         internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
@@ -36,11 +36,11 @@ static partial class BirTypeLowering
         {
             RefBuild = refBuild;
             References = references;
-            Aliases = aliases ?? references?.Aliases ?? EmptyNames;
+            Aliases = aliases ?? references?.Unscoped.Aliases ?? EmptyNames;
             IsValue = isValue ?? (references == null ? _ => false : references.IsValueType);
             this.physicalNames = physicalNames;
             LocalNames = localTypes ?? EmptyLocals;
-            NullableFrames = nullableFrames ?? (includeFrames ? references?.NullableTypeFrames : null);
+            NullableFrames = nullableFrames ?? (includeFrames ? references?.Unscoped.NullableFrames : null);
             InterfaceMarkers = interfaceMarkers ?? EmptyMarkers;
             File = string.IsNullOrEmpty(file) ? "<unknown>" : file;
         }

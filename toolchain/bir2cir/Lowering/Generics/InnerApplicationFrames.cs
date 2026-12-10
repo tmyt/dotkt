@@ -55,15 +55,14 @@ sealed class InnerApplicationFrames
         NullableRepresentationFrame Frame(string name)
         {
             if (selectedReference != null)
-                name = selectedReference.PhysicalTypeBySemanticName.GetValueOrDefault(name) ?? name;
+                name = selectedReference.PhysicalTypeShapes.ContainsKey(name) ? name
+                    : selectedReference.ResolveTypeDef(name, null, semanticOnly: true) ?? name;
             else if (!_locals.ContainsKey(name)) name = _references?.RecordedPhysicalTypeName(name) ?? name;
             if (declarations.TryGetValue(name, out var frame)) return frame;
             if (selectedReference != null)
             {
                 if (selectedReference.PhysicalTypeShapes.TryGetValue(name, out var selectedShape))
                     return new NullableRepresentationFrame(selectedShape.TypeParamCount, Array.Empty<int>());
-                if (selectedReference.TypeArity.TryGetValue(name, out var selectedArity))
-                    return new NullableRepresentationFrame(selectedArity, Array.Empty<int>());
                 throw new InvalidOperationException($"Referenced inner semantic owner '{name}' has no declaration frame in its assembly");
             }
             if (_locals.TryGetValue(name, out var local))
@@ -81,8 +80,7 @@ sealed class InnerApplicationFrames
                 string parent = null;
                 var offset = 0;
                 if (selectedReference != null)
-                    selectedReference.InnerSemanticOwner.TryGetValue(
-                        ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(name)), out parent);
+                    selectedReference.InnerSemanticOwner.TryGetValue(name, out parent);
                 else if (_locals.TryGetValue(name, out var local))
                 {
                     if (local.Inner)
@@ -120,8 +118,8 @@ sealed class InnerApplicationFrames
             // An unambiguous imported inner frame still has its own producer. Its outer need not be
             // unambiguous in the aggregate view; project through the catalog that declared the inner.
             if (selectedReference == null && !_locals.ContainsKey(pair.Key)
-                && _references?.UnscopedInnerFrameCatalog(pair.Key, pair.Value) is { } catalog)
-                return Project(catalog.NullableFrames, retainPhysicalOrder, pair.Key, catalog)[pair.Key];
+                && _references?.UnscopedInnerFrameCatalog(pair.Key, pair.Value) is { } producer)
+                return Project(producer.Catalog.NullableFrames, retainPhysicalOrder, producer.Exact, producer.Catalog)[producer.Exact];
             var order = Order(pair.Key, pair.Value);
             return pair.Value.ForApplication(order.Sources, retainPhysicalOrder
                 ? Enumerable.Range(0, pair.Value.PhysicalArity).ToArray() : order.Physical);

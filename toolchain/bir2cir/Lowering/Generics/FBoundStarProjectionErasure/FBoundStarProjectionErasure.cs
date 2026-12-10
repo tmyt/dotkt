@@ -221,7 +221,7 @@ static partial class FBoundStarProjectionErasure
             return refs.CallerDefinition(target);
         }
         return type.Assembly != null ? refs.ResolveNetType(type)
-            : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
+            : refs.ResolveNetType(refs.Unscoped.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
     }
 
     internal static bool IsReferenceRoot(TypeNode type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
@@ -839,7 +839,7 @@ static partial class FBoundStarProjectionErasure
             && localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical))
         {
             if (!BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)) return true;
-            var aliases = new Dictionary<string, string>(refs.Aliases, StringComparer.Ordinal);
+            var aliases = new SpellingOverlay<string>(refs.Unscoped.Aliases);
             foreach (var (name, target) in localClrAliases) aliases[name] = target;
             return BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args,
                 new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, includeFrames: false));

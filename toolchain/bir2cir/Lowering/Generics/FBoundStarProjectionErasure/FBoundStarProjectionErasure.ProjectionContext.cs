@@ -128,7 +128,7 @@ static partial class FBoundStarProjectionErasure
 
         internal NullableRepresentationFrame ClassApplicationLayout(string name) =>
             SelectLocalPhysicalClass(name) is { } local ? ClassLayout(local)
-                : References.NullableTypeFrames.GetValueOrDefault(name);
+                : References.Unscoped.NullableFrames.GetValueOrDefault(name);
 
         internal NullableRepresentationFrame ClassApplicationLayout(TypeNode.Fqn owner) =>
             owner.KotlinAssembly != null ? References.OwnerRepresentationFrame(owner)
@@ -259,7 +259,7 @@ static partial class FBoundStarProjectionErasure
                     ClassLayout(local), TypeParameterFrame.Declarations(local).ToArray(), application.Args ?? []);
             return new(WitnessBinder.Owner, application, null, null,
                 application.KotlinAssembly != null ? References.OwnerRepresentationFrame(application)
-                    : application.Assembly == null ? References.NullableTypeFrames.GetValueOrDefault(application.Name) : null,
+                    : application.Assembly == null ? References.Unscoped.NullableFrames.GetValueOrDefault(application.Name) : null,
                 ReferencedConstraintParameters(application), application.Args ?? []);
         }
 
