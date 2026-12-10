@@ -20,12 +20,24 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         "Authored$companion$Companion"]);
     var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
     var expectedFuncScopes = new HashSet<string>(["System.Runtime", "ScopePublic"]);
+    var runtimeContracts = new HashSet<string>(["KotlinFunctionSource", "KotlinCallbackEntry",
+        "KotlinListClassifier", "KotlinListGetSource", "KotlinListReadSlots",
+        "KotlinMutableCollectionAddSlot", "KotlinMutableListSetSlot", "KotlinMutableListRemoveAtSlot"]);
+    var expectedRuntimeContracts = new HashSet<string>(runtimeContracts);
     var wideDelegateSeen = false;
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
         var ns = metadata.GetString(type.Namespace);
         var typeName = metadata.GetString(type.Name);
+        if (ns == "DotKt.Runtime.CompilerServices"
+            && (runtimeContracts.Contains(typeName) || typeName == "FunctionDelegate"))
+        {
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
+                metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != "DotKt.Stdlib")
+                throw new InvalidOperationException($"Wrong runtime contract scope for {typeName}");
+            expectedRuntimeContracts.Remove(typeName);
+        }
         if ((ns, typeName) is ("System.Collections", "IEnumerator" or "IEnumerable")
                 or ("System.Collections.Generic", "IEnumerator`1" or "ICollection`1")
             && (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
@@ -76,6 +88,28 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         throw new InvalidOperationException("Both selected IntRange TypeRefs must be emitted");
     if (expectedFuncScopes.Count != 0 || !wideDelegateSeen)
         throw new InvalidOperationException("All three selected delegate TypeRefs must be emitted");
+    if (expectedRuntimeContracts.Count != 0)
+        throw new InvalidOperationException($"Missing runtime contract TypeRefs: {string.Join(", ", expectedRuntimeContracts)}");
+
+    var expectedCollectionSlots = new HashSet<(string Owner, string Member)>([
+        ("KotlinFunctionSource", "dotktCreateFunctionView"),
+        ("KotlinListGetSource", "dotktListGetValue"), ("KotlinListGetSource", "dotktListUsesSourceGet"),
+        ("KotlinListReadSlots", "dotktSourceSize")]);
+    foreach (var definition in metadata.TypeDefinitions.Select(metadata.GetTypeDefinition))
+    foreach (var handle in definition.GetMethodImplementations())
+    {
+        var row = metadata.GetMethodImplementation(handle);
+        if (row.MethodDeclaration.Kind != HandleKind.MemberReference)
+            continue;
+        var declaration = metadata.GetMemberReference((MemberReferenceHandle)row.MethodDeclaration);
+        if (declaration.Parent.Kind != HandleKind.TypeReference)
+            continue;
+        var owner = metadata.GetTypeReference((TypeReferenceHandle)declaration.Parent);
+        if (metadata.GetString(owner.Namespace) == "DotKt.Runtime.CompilerServices")
+            expectedCollectionSlots.Remove((metadata.GetString(owner.Name), metadata.GetString(declaration.Name)));
+    }
+    if (expectedCollectionSlots.Count != 0)
+        throw new InvalidOperationException($"Missing compiler-owned MethodImpl declarations: {string.Join(", ", expectedCollectionSlots)}");
 
     var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
         .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"
@@ -93,6 +127,8 @@ var regex = consumer.GetType("scope.consumer.SelectedScopeKt", throwOnError: tru
 if (regex.ReturnType != typeof(System.Text.RegularExpressions.Regex)
     || regex.Invoke(null, null) is not System.Text.RegularExpressions.Regex)
     throw new InvalidOperationException("The selected Regex alias must retain its framework assembly");
+consumer.GetType("scope.consumer.RuntimeContractProvidersKt", throwOnError: true)!
+    .GetMethod("checkRuntimeContractProviders")!.Invoke(null, null);
 var collection = consumer.GetType("scope.consumer.CollectionSlotsKt", throwOnError: true)!
     .GetMethod("selectedCollection")!.Invoke(null, null);
 if (collection is not ICollection<string> selected || selected.Count != 2 || !selected.IsReadOnly

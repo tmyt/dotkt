@@ -62,7 +62,26 @@ sealed partial class ReferenceMetadataIndex
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
-    internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, MethodInfo Reference = null);
+    internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, MethodInfo Reference = null)
+    {
+        internal BirMethodImpl Bind(BirMethodImpl descriptor)
+        {
+            descriptor.Owner = Owner;
+            descriptor.SelectedReferenceMethod = Reference;
+            descriptor.LocalOverrideTarget = Reference == null ? Identity : null;
+            return descriptor;
+        }
+
+        internal (TypeNode[] Parameters, TypeNode Return) Signature(IEnumerable<BirFunctionDeclaration> localMethods)
+        {
+            if (Reference != null)
+                return (Reference.GetParameters().Select(parameter => DeclarationTypeNode(parameter.ParameterType)).ToArray(),
+                    DeclarationTypeNode(Reference.ReturnType));
+            var declaration = localMethods.Single(method => method.DeclarationId.OrDefault() == Identity);
+            return (declaration.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+                declaration.Ret.OrDefault());
+        }
+    }
     readonly Dictionary<(string Owner, int OwnerArity, string Member, int Parameters, bool Getter), RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
 
     internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
@@ -97,6 +116,16 @@ sealed partial class ReferenceMetadataIndex
                         method.DeclarationId.Value, recipeName, method.Params.OrEmpty().Length, property));
                 }).Where(row => row.Method.Name != null))
             .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
+    }
+
+    // A late producer may already be past semantic type projection. Select
+    // the same compiler declaration, but publish its exact physical TypeDef.
+    internal TypeNode.Fqn CompilerRuntimePhysicalDeclaration(string name)
+    {
+        var owner = CompilerRuntimeDeclaration(name);
+        if (owner.DeclarationAssembly == null) return owner;
+        var definition = ClrDefinitionType(ResolveSelectedType(owner));
+        return definition with { Assembly = LinkAssemblyName(definition.Assembly) };
     }
 
     // Compiler recipes name a stdlib constructor role, not a candidate in an

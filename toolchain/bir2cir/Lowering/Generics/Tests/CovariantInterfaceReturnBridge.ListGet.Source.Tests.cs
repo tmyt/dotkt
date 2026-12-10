@@ -4,10 +4,13 @@ using DotKt.Cir;
 
 static partial class CovariantInterfaceReturnBridge
 {
-    static void ListGetSourceSelfTest(ReferenceMetadataIndex refs)
+    static void ListGetSourceSelfTest()
     {
         foreach (var metadata in new[] { false, true })
         {
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location],
+                metadataBuild: metadata, runtimeStdlibBuild: !metadata);
+            refs.SetLocalEmittedTypes(new HashSet<string> { ListGetContract });
             var variable = new TypeNode.Tv("type", 0);
             var sourceInt = new TypeNode.Fqn("kotlin.Int");
             var sourceBool = new TypeNode.Fqn("kotlin.Boolean");
@@ -16,7 +19,8 @@ static partial class CovariantInterfaceReturnBridge
                 Name = name, Params = new[] { new BirParameter { Name = "p", Type = input } }, Ret = result,
             };
             var contract = new BirInterfaceDefinition { Name = ListGetContract, Kind = "interface", Methods = new[] {
-                Header(ListGetMatches, new TypeNode.Fqn("kotlin.Any"), sourceBool), Header(ListGetValue, sourceInt, sourceObject),
+                Header(ListGetMatches, new TypeNode.Fqn("kotlin.Any"), sourceBool) with { DeclarationId = "contract-matches" },
+                Header(ListGetValue, sourceInt, sourceObject) with { DeclarationId = "contract-get" },
             } };
             BirFunctionDeclaration Getter(string identity) => Header("selected-source-get", ListGetInt, ListGetObject) with {
                 DeclarationId = identity, Overrides = new[] { new BirOverride {
@@ -33,6 +37,7 @@ static partial class CovariantInterfaceReturnBridge
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Getter("child-get") },
                 Base = new TypeNode.Fqn(owner.Name.Value, new TypeNode[] { variable }) };
             var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { child, owner, contract } };
+            refs.CaptureCompilerRuntimeDeclarations([file]);
             var baseDefinition = new SourceDefinition(file, owner, null);
             var face = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList`1", new TypeNode[] { variable });
             native.ClrInterfaceImpls = new[] { SourceDescriptor(face, "get_Item", 0,
@@ -61,6 +66,8 @@ static partial class CovariantInterfaceReturnBridge
             matches.Visit(node => { if (node is BirNewBoundDelegate capture) captures.Add(capture); });
             if (callbacks != 4 || matches.Ret.Value != sourceBool || get.Params.Value.Single().Type.Value != sourceInt
                 || get.Ret.Value != sourceObject || matches.Vis.Value != "protected"
+                || matches.ClrInterfaceImpls.Value.Single().LocalOverrideTarget != "contract-matches"
+                || get.ClrInterfaceImpls.Value.Single().LocalOverrideTarget != "contract-get"
                 || parentCall?.Method.Value != matches.Name.Value || parentCall.Virtual.Value || !parentCall.Super.Value
                 || parentCall.OwnerType.Value != child.Base.Value
                 || owner.Methods.Value.Count(m => m.Name.Value == native.Name.Value) != 1
