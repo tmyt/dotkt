@@ -1015,6 +1015,7 @@ internal static class BirGraphDom
             {
                 case "owner": break;
                 case "declarationId": break;
+                case "nativeMethodKey": break;
                 case "indirect": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInheritedOverrideTarget at {source.GetPath()}");
             }
@@ -1022,6 +1023,7 @@ internal static class BirGraphDom
         {
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             Indirect = Field<bool>(fields, "indirect", value => value!.GetValue<bool>()),
         };
     }
@@ -1043,6 +1045,9 @@ internal static class BirGraphDom
                 case "selectedPublicDeclaration": break;
                 case "nativeClassEventOverride": break;
                 case "nativeEvent": break;
+                case "eventDeclarationId": break;
+                case "nativeFieldKey": break;
+                case "iteratorProtocol": break;
                 case "physicalDeclarationId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOverride at {source.GetPath()}");
             }
@@ -1059,6 +1064,9 @@ internal static class BirGraphDom
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             NativeClassEventOverride = Field<bool>(fields, "nativeClassEventOverride", value => value!.GetValue<bool>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
+            NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
+            IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
             PhysicalDeclarationId = Field<string>(fields, "physicalDeclarationId", value => value!.GetValue<string>()),
         };
     }

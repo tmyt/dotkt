@@ -459,10 +459,11 @@
       "type": "object", "x-dotkt-model": { "name": "BirInheritedOverrideTarget", "domain": "birCoreValues" },
       "properties": {
         "owner": { "$ref": "#/$defs/type" },
-        "declarationId": { "type": "string" },
+        "declarationId": { "type": "string", "description": "The reached Kotlin declaration." },
+        "nativeMethodKey": { "type": "string", "description": "The reached imported CLR MethodDef, which has no Kotlin declaration ID." },
         "indirect": { "type": "boolean", "description": "The lineage reaches this declaration through a closer declared override." }
       },
-      "required": ["owner", "declarationId"], "additionalProperties": false
+      "required": ["owner"], "oneOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]}], "additionalProperties": false
     },
     "birOverride": {
       "type": "object", "x-dotkt-model": { "name": "BirOverride", "domain": "birCoreValues", "loweringProperties": { "physicalDeclarationId": { "type": "string" } } },
@@ -477,9 +478,15 @@
         "projectedDeclaringOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType", "x-dotkt-json-content": "#/$defs/type", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "$comment": "The selected CLR MethodDef's declaring application in the projected owner's open frame. bir2cir closes it using owner before representation changes its arguments." },
         "selectedPublicDeclaration": { "type": "boolean", "description": "For an inherited abstract interface method, this edge identifies its uniquely selected, publicly accessible Kotlin redeclaration and constructed owner." },
         "nativeClassEventOverride": { "type": "boolean", "description": "This selected projected event edge is the class override, not an interface obligation." },
-        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" }
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
+        "eventDeclarationId": { "type": "string", "description": "The selected base is a Kotlin clrEvent declaration (event-add/event-remove edges)." },
+        "nativeFieldKey": { "type": "string", "description": "The selected base is an imported CLR field projected as a Kotlin property; it owns no accessor MethodDef." },
+        "iteratorProtocol": { "type": "string", "description": "The selected base is an imported iteration-protocol view; the encoded protocol names its native factory and cursor declarations." }
       },
-      "required": ["owner", "member", "kind", "arity"], "additionalProperties": false
+      "required": ["owner", "member", "kind", "arity"],
+      "$comment": "Every edge names the base it selects: a Kotlin declaration or event, an imported MethodDef, field or event, an imported iteration protocol, or (for an inherited view) the declarations its lineage reaches.",
+      "anyOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["nativeEvent"]},{"required":["eventDeclarationId"]},{"required":["nativeFieldKey"]},{"required":["iteratorProtocol"]},{"required":["inheritedTargets"]}],
+      "additionalProperties": false
     },
     "birCallStatic": {
       "type": "object", "x-dotkt-model": { "name": "BirCallStatic", "domain": "birCore", "role": "expression", "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } }, "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },

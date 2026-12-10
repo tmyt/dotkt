@@ -696,7 +696,8 @@ data object BirDefaultArgument : BirExpression() {
 
 data class BirInheritedOverrideTarget(
     val owner: TypeNode,
-    val declarationId: String,
+    val declarationId: String? = null,
+    val nativeMethodKey: String? = null,
     val indirect: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -704,8 +705,14 @@ data class BirInheritedOverrideTarget(
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
         owner.writeJson(output)
-        if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
-        TypeNodeJson.writeString(declarationId, output)
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeMethodKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         indirect?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"indirect\":")
             output.append(value)
@@ -725,7 +732,10 @@ data class BirOverride(
     val projectedDeclaringOwner: String? = null,
     val selectedPublicDeclaration: Boolean? = null,
     val nativeClassEventOverride: Boolean? = null,
-    val nativeEvent: BirNativeEventBinding? = null
+    val nativeEvent: BirNativeEventBinding? = null,
+    val eventDeclarationId: String? = null,
+    val nativeFieldKey: String? = null,
+    val iteratorProtocol: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -770,6 +780,18 @@ data class BirOverride(
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
             value.writeJson(output)
+        }
+        eventDeclarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeFieldKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        iteratorProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorProtocol\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

@@ -351,9 +351,12 @@ private fun BirEmitter.inheritedImplementationSelection(
 	}
 	record(target, targetOwner)
 	val scoped = selections.filter { it.owner.assembly != null || it.owner.kotlinAssembly != null }.ifEmpty { selections.toList() }
-	val selected = scoped.filter { it.declarationId != null || it.nativeMethodKey != null || it.isIteratorProtocol }.ifEmpty { scoped }
+	// The fact carries the selected implementation's identity; an owner/member spelling alone selects nothing.
+	val selected = scoped.filter { it.declarationId != null || it.nativeMethodKey != null || it.isIteratorProtocol }
 	if (scoped.map { it.owner }.distinct().size > 1 || selected.size > 1)
 		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has conflicting declarations: ${scoped.joinToString()}")
+	if (selected.isEmpty() && scoped.isNotEmpty())
+		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has no declaration identity")
 	return selected.singleOrNull()
 }
 
@@ -1512,7 +1515,7 @@ private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty
 	val owner = declaration.parent as IrClass
 	return BirOverride(overrideOwnerType(property.getter!!, owner), declaration.name.asString(), kind, 1,
 		nativeClassEventOverride = true.takeIf { classOverride && selected != null },
-		nativeEvent = selected?.second)
+		nativeEvent = selected?.second, eventDeclarationId = if (selected == null) eventDeclarationId(declaration) else null)
 }
 
 internal fun BirEmitter.selectedLocalEvent(property: IrProperty): IrProperty? {
@@ -1662,12 +1665,17 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 		if (!seen.add(Triple(fn, application, indirect))) return
 		val declared = !isInheritedSynthetic(fn)
 		if (fn !== declaration && (declared || ownsInheritedAbstractDeclaration(fn))) {
-			declarationIdForPhysicalAllocation(fn)?.let { id ->
+			// A declared ancestor is either a Kotlin declaration or an imported CLR MethodDef. Both are the lineage's
+			// identity; a native one is named by its MethodDef key because it has no Kotlin declaration ID.
+			val id = declarationIdForPhysicalAllocation(fn)
+			val nativeKey = if (id == null && declared) nativeDeclarationKey(fn, "methodKey") else null
+			if (id != null || nativeKey != null) {
 				val target = birType(application)
-				val key = target to id
+				val key = target to (id ?: "native:$nativeKey")
 				val throughDeclaration = indirect || !declared
 				if (!throughDeclaration || key !in selected)
-					selected[key] = BirInheritedOverrideTarget(target, id, indirect = true.takeIf { throughDeclaration })
+					selected[key] = BirInheritedOverrideTarget(target, declarationId = id, nativeMethodKey = nativeKey,
+						indirect = true.takeIf { throughDeclaration })
 			}
 		}
 		for (edge in fn.overriddenSymbols) {
@@ -1682,16 +1690,28 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 	return selected.values.toList().takeIf { it.isNotEmpty() }
 }
 
-private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeNode, member: String, kind: String, arity: Int,
+/** Every override fact names the base declaration it selects. A declared base is named by its Kotlin declaration ID,
+ *  its imported MethodDef key, its imported field key (a CLR field projected as a Kotlin property), or its imported
+ *  iteration protocol; an inherited view (fake override) is named by the declarations its lineage reaches. A fact
+ *  without one of those is a producer defect: no consumer may recover it from the member's name or shape. */
+private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction, owner: TypeNode, member: String, kind: String, arity: Int,
 	ownerApplication: IrType? = null): BirOverride {
-	val selected = declaration?.takeUnless(::isInheritedSynthetic)
+	val selected = declaration.takeUnless(::isInheritedSynthetic)
 	val key = selected?.let { nativeDeclarationKey(it, "methodKey") }
-	val owned = selected ?: declaration?.takeIf(::ownsInheritedAbstractDeclaration)
+	val owned = selected ?: declaration.takeIf(::ownsInheritedAbstractDeclaration)
+	val declarationId = owned?.let(::declarationIdForPhysicalAllocation)
+	val anonymous = selected?.takeIf { key == null && declarationId == null }
+	val fieldKey = anonymous?.let { nativeDeclarationKey(it.correspondingPropertySymbol?.owner ?: it, "fieldKey") }
+	val iteratorProtocol = anonymous?.takeIf { fieldKey == null }?.let(::clrExternalMember)?.iteratorProtocol
+	val inheritedTargets = if (selected == null) inheritedOverrideTargets(declaration, ownerApplication
+		?: error("inherited override view '${declaration.name}' has no constructed owner application")) else null
+	if (declarationId == null && key == null && fieldKey == null && iteratorProtocol == null && inheritedTargets.isNullOrEmpty())
+		error("override of '${(owner as? TypeNode.Fqn)?.name}.$member' ($kind) selects no declaration identity")
 	return BirOverride(owner, member, kind, arity,
-		declarationId = owned?.let(::declarationIdForPhysicalAllocation), nativeMethodKey = key,
-		inheritedTargets = if (selected == null && declaration != null && ownerApplication != null)
-			inheritedOverrideTargets(declaration, ownerApplication) else null,
-		projectedDeclaringOwner = selected?.takeIf { key != null }?.let(::clrExternalMember)?.owner)
+		declarationId = declarationId, nativeMethodKey = key,
+		inheritedTargets = inheritedTargets,
+		projectedDeclaringOwner = selected?.takeIf { key != null }?.let(::clrExternalMember)?.owner,
+		nativeFieldKey = fieldKey, iteratorProtocol = iteratorProtocol)
 }
 
 internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode, ownerApplication: IrType?): BirOverride =
@@ -1734,7 +1754,8 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 			!(isClrEventProperty(target) && (target.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 				target.getter?.let(::isInheritedSynthetic) == true)
 		}.mapNotNull { p -> (p.parent as? IrClass)?.let { owner ->
-			val targetAccessor = if (kind == "getter") p.getter else p.setter
+			// A `var` overriding a `val` has a setter that overrides nothing: the base property declares no setter.
+			val targetAccessor = (if (kind == "getter") p.getter else p.setter) ?: return@let null
 			val application = overrideOwnerInstantiation(fn, owner)
 			overrideEdge(targetAccessor, application?.let(::birType) ?: classifierHead(owner), p.name.asString(), kind, accArity, application) } }
 	} else {
