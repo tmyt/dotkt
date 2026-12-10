@@ -27,6 +27,10 @@ for codec in json msgpack; do
                     .body[-1].value.memberRef.assembly == "ScopeLibrary"
                     and .body[-1].value.memberRef.declaringType.name == "scope.collections.LibraryList")' \
                 "$output/obj/Release/net10.0/cir/RuntimeContractProviders.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.ScopedOverrideReader")
+                | [.methods[].typeParams[]?.constraints[]? | select(.name | startswith("scope.overrideowner."))]
+                | length > 0 and all(.[]; .name == "scope.overrideowner.SelectedBound" and .assembly == "ScopeLibrary")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '[.. | objects | .fieldRef? | select(.assembly? == "ScopeLibrary")
                 | select(.declaringType.name | startswith("ScopeCase.Authored")) | .name] | sort
                 | index("Companion") != null and index("$INSTANCE") != null' \
@@ -114,3 +118,4 @@ for codec in json msgpack; do
     done
 done
 bash "$ROOT/tests/special/selected-clr-scope/visibility/run.sh" "$OUT"
+bash "$ROOT/tests/special/selected-clr-scope/constraints/run.sh" "$OUT"

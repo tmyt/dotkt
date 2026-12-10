@@ -95,8 +95,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A referenced concrete type satisfies the CLR new() constraint exactly when it is a non-abstract reference type
     // with a public parameterless instance constructor, or any value type. This is a physical metadata fact used by
     // ExternalGenericConstraintValidation; Kotlin has no nominal upper bound that can encode it.
-    readonly HashSet<OwnerTypeIdentity> _publicParameterlessConstructibleOwners = new();
-    readonly HashSet<string> _publicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
     // Per owner-FQN, the CLR generic-parameter CONSTRAINT class of each flattened type-param position:
     // "struct" (NotNullableValueTypeConstraint), "class" (ReferenceTypeConstraint), or "unconstrained". Drives the
     // struct-ness ORACLE for a type variable (#37/#48 nullability fold): a struct-constrained `T?` is `Nullable<T>`,
@@ -931,6 +929,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ["kotlin.Nothing"] = "System.Object",
     };
 
+    internal static string FoundationalReferenceAlias(string name) => FoundationalRefAliases.GetValueOrDefault(name);
+
     // The foundational VALUE-type identities (seed for the struct-ness ORACLE): the numeric/bool/char primitives and
     // the unsigned set, in BOTH their kotlin.* spelling and the CLR shorthand a lowered/synthesized node may carry.
     // A nullable value type is the structural `System.Nullable<T>` (a DISTINCT type), so it keeps its `{t:nullable}`
@@ -1071,10 +1071,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 else if (asm.DotKt.InnerSemanticOwner.ContainsKey(StripGenericArity(DottedFqn(kv.Key))))
                     _unscopedInnerFrameCatalogs.Add(kv.Key, asm.DotKt);
             }
-            foreach (var owner in asm.DotKt.PublicParameterlessConstructibleOwners)
-                _publicParameterlessConstructibleOwners.Add(owner);
-            foreach (var owner in asm.DotKt.PublicParameterlessConstructiblePhysicalOwners)
-                _publicParameterlessConstructiblePhysicalOwners.Add(owner);
             foreach (var kv in asm.DotKt.TypeParamConstraints) _ownerTypeParamConstraints[kv.Key] = kv.Value;
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
             foreach (var m in asm.DotKt.MemberBindings)
@@ -1168,7 +1164,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             _ownerKind.Remove(ambiguous);
             _byRefLikeOwners.Remove(ambiguous);
-            _publicParameterlessConstructibleOwners.Remove(ambiguous);
             _referenceTypeShapes.Remove(ambiguous);
         }
     }
@@ -1620,7 +1615,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryResolveClrOwner(string ownerToken, out string bcl, out string kind)
     {
         var fqn = BareOwnerFqn(ownerToken);
-        if (FoundationalRefAliases.TryGetValue(fqn, out bcl)) { kind = "class"; return true; }
+        if ((bcl = FoundationalReferenceAlias(fqn)) != null) { kind = "class"; return true; }
         if (_ownerAlias.TryGetValue(fqn, out bcl)) { kind = _ownerAliasKind.GetValueOrDefault(fqn, "class"); return true; }
         bcl = null; kind = null; return false;
     }
@@ -2703,9 +2698,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ?? _ownerTypeParamDeclarations.GetValueOrDefault(StripGenericArity(DottedFqn(ownerFqn)));
     }
 
-    public BirTypeParameter[] OwnerTypeParamDeclarations(string ownerFqn) =>
-        CloneReferencedTypeParameters(OwnerTypeParameterRows(ownerFqn));
-
     // Source declaration facts retain CLR parameter positions. Map source indices
     // through NullableRepresentationFrame.SourcePosition before indexing this list.
     internal IReadOnlyList<BirTypeParameter> OwnerTypeParametersInPhysicalFrame(string ownerFqn)
@@ -2830,17 +2822,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // A reference-only declaration absent from its required runtime twin has no physical rows. It must not
         // become a runtime proof merely because PhysicalOwnerOf also returns null for ordinary non-twin assemblies.
         return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? reference : PhysicalOwnerOf(reference);
-    }
-
-    public bool HasPublicParameterlessConstructor(TypeNode.Fqn owner)
-    {
-        if (owner == null) return false;
-        var identity = OwnerIdentity(owner.Name, owner.Args?.Length ?? 0);
-        if (HasExactOwnerPunctuation(owner.Name))
-            return _publicParameterlessConstructiblePhysicalOwners.Contains(owner.Name);
-        if (_exactPhysicalTypeByDottedName.TryGetValue(identity, out var exact))
-            return exact != null && _publicParameterlessConstructiblePhysicalOwners.Contains(exact);
-        return _publicParameterlessConstructibleOwners.Contains(identity);
     }
 
     public bool TryExactPhysicalTypeName(string ownerFqn, int arity, out string exact)
@@ -6016,8 +5997,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, BirTypeParameter[]> TypeParamDeclarationsByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> NullableFrames = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
-    public readonly HashSet<ReferenceMetadataReader.OwnerTypeIdentity> PublicParameterlessConstructibleOwners = new();
-    public readonly HashSet<string> PublicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string[]> TypeParamConstraints = new(StringComparer.Ordinal); // ownerFqn -> per-param "struct"/"class"/"unconstrained"
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape

@@ -434,13 +434,6 @@ static class ReferenceMetadataReader
                     var declarationKind = TypeKind(type);
                     metadata.TypeKinds[typeDeclarationIdentity] = declarationKind;
                     metadata.PhysicalTypeKinds[exactPhysicalOwner] = declarationKind;
-                    if (type.IsValueType || !type.IsAbstract && !type.IsInterface &&
-                        MetadataDeclaredMembers.HasPublicParameterlessConstructor(type))
-                    {
-                        metadata.PublicParameterlessConstructibleOwners.Add(
-                            typeDeclarationIdentity);
-                        metadata.PublicParameterlessConstructiblePhysicalOwners.Add(exactPhysicalOwner);
-                    }
                     // Both spellings: the reflection name nests with `+`, every bir2cir type token is DOTTED, and a
                     // NESTED `ref struct` (`Span<T>.Enumerator`, `MemoryExtensions.SpanSplitEnumerator`) is exactly
                     // the shape a spill of `for (x in span)` would mint a field of.
