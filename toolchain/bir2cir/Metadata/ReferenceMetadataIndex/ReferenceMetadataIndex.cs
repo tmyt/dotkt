@@ -1229,7 +1229,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     // The portable key records the open CLR owner, physical name and signature.
-    internal bool MatchesNativeMethod(MethodInfo method, string key)
+    internal string NativeMethodKeyOf(MethodInfo method)
     {
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
@@ -1238,8 +1238,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(method.MetadataToken));
             _nativeMethodKeys.Add(method, actual);
         }
-        return RawSignatureTypeProvider<object>.SameDeclaration(actual, key, _universe.SameDefinition);
+        return actual;
     }
+
+    internal bool MatchesNativeMethod(MethodInfo method, string key) =>
+        RawSignatureTypeProvider<object>.SameDeclaration(NativeMethodKeyOf(method), key, _universe.SameDefinition);
 
     internal Dictionary<int, IBirExpression> DefaultValuesForSelectedConstructor(TypeNode.Fqn owner, string identity, string nativeKey)
     {

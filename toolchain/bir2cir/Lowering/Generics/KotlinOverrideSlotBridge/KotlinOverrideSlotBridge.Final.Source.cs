@@ -455,14 +455,20 @@ static partial class KotlinOverrideSlotBridge
                 bool selectedAccessor = slot.PropertyAccessor != null && slot.NativeBaseMethod is {} accessor
                     && SupertypeGraph.Reachable(new Def { Base=pendingOwner },defs,refs).Any(edge => !edge.isInterface
                         && refs.ResolveNetType(edge.spec) == accessor.DeclaringType);
+                bool retire = actual.PendingOverrideNativeKey.OrDefault() is { } key
+                    ? selectedAccessor && refs.MatchesNativeMethod(slot.NativeBaseMethod, key)
+                    : selectedAccessor || PendingOwner(pendingOwner)
+                        && actual.PendingOverrideReturn.OrDefault() is {} pendingReturn
+                        && ReferenceMetadataIndex.SourceDeclarationDescribesCall(pendingReturn,slot.SemanticReturn ?? slot.Return);
                 bool PendingOwner(TypeNode pending) => slot.SemanticReturn == null
                     ? ReferenceMetadataIndex.SourceDeclarationDescribesCall(pending,slot.DescriptorSpec)
                     : pending is TypeNode.Fqn pendingSpec && SupertypeGraph.Reachable(new Def { Base=pendingSpec },defs,refs)
                         .Any(edge => !edge.isInterface && ReferenceMetadataIndex.SourceDeclarationDescribesCall(edge.spec,slot.SemanticSpec));
-                if (selectedAccessor || PendingOwner(pendingOwner)
-                    && actual.PendingOverrideReturn.OrDefault() is {} pendingReturn
-                    && ReferenceMetadataIndex.SourceDeclarationDescribesCall(pendingReturn,slot.SemanticReturn ?? slot.Return))
-                { actual.PendingOverrideOwner=default; actual.PendingOverrideMember=default; actual.PendingOverrideReturn=default; }
+                if (retire)
+                {
+                    actual.PendingOverrideOwner=default; actual.PendingOverrideMember=default; actual.PendingOverrideReturn=default;
+                    actual.PendingOverrideNativeKey=default;
+                }
             }
         }
     }

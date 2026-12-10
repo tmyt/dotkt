@@ -40,6 +40,13 @@ if (args is ["--scoped-indexers", var directory, var framework])
         var intermediate = indexModule.DefineType("ScopedIndexers.Middle", TypeAttributes.Public, type.CreateType());
         intermediate.DefineDefaultConstructor(MethodAttributes.Public);
         intermediate.CreateType();
+        var face = indexModule.DefineType("ScopedIndexers.IndexedFace",
+            TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+        face.SetCustomAttribute(defaultMember, [1, 0, 4, (byte)'F', (byte)'a', (byte)'c', (byte)'e', 0, 0]);
+        var faceGetter = face.DefineMethod("get_Face", slot | MethodAttributes.Abstract, integer, [integer]);
+        faceGetter.DefineParameter(1, ParameterAttributes.None, "index");
+        face.DefineProperty("Face", PropertyAttributes.None, integer, [integer]).SetGetMethod(faceGetter);
+        face.CreateType();
         fixture.Save(Path.Combine(directory, assemblyName + ".dll"));
     }
 }

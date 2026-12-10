@@ -46,6 +46,12 @@ static partial class MemberCallSubstitution
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
 
+    static BirOverride[] SelectedInheritedAliasEdges(BirOverride[] edges)
+    {
+        var explicitSelection = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
+        return explicitSelection.Length != 0 ? explicitSelection : edges;
+    }
+
     internal static (TypeNode Receiver, ExactClrMemberBinding Binding)? SelectedInheritedAliasIntrinsic(
         BirCallInstance call, ReferenceMetadataIndex refs)
     {
@@ -54,27 +60,26 @@ static partial class MemberCallSubstitution
             || owner.KotlinAssembly == null
             || KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
                 call.Method.OrDefault(), call.Prop.OrDefault(), out _, out _)) return null;
-        var edges = call.Overrides.OrEmpty();
-        var explicitSelection = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
-        if (explicitSelection.Length != 0) edges = explicitSelection;
-        ExactClrMemberBinding selected = null;
-        foreach (var edge in edges)
-        {
-            if (edge.Kind.OrDefault() != "method"
-                || !refs.TryDeclarationClrBinding(edge.DeclarationId.OrDefault(), out var binding)
-                || binding.Intrinsic == null) continue;
-            if (selected == null) { selected = binding; continue; }
-            if (selected.Intrinsic != binding.Intrinsic || selected.CountStart != binding.CountStart
-                || selected.CountEnd != binding.CountEnd
-                || !(selected.ByrefPositions ?? []).SequenceEqual(binding.ByrefPositions ?? []))
-                throw new InvalidOperationException($"bir2cir: inherited call '{owner.Name}.{call.Method.OrDefault()}' has conflicting selected CLR bindings");
-        }
-        if (selected == null) return null;
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
         var frame = representation.Frame;
         if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
                 is not { IsInterface: true }) return null;
+        ExactClrMemberBinding selected = null;
+        (string Declaration, TypeNode.Fqn Owner) selectedSlot = default;
+        foreach (var edge in SelectedInheritedAliasEdges(call.Overrides.OrEmpty()))
+        {
+            if (edge.Kind.OrDefault() != "method"
+                || edge.Owner.OrDefault() is not TypeNode.Fqn declaringOwner
+                || edge.DeclarationId.OrDefault() is not { } declaration
+                || !refs.TryDeclarationClrBinding(declaration, declaringOwner, out var binding)
+                || binding.Intrinsic == null) continue;
+            var slot = (declaration, declaringOwner);
+            if (selected == null) { selected = binding; selectedSlot = slot; continue; }
+            if (selectedSlot != slot)
+                throw new InvalidOperationException($"bir2cir: inherited call '{owner.Name}.{call.Method.OrDefault()}' has distinct exact slot bindings");
+        }
+        if (selected == null) return null;
         // The edge owns the binding; the exact classifier of the caller's
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
@@ -191,34 +196,33 @@ static partial class MemberCallSubstitution
             var directArguments = owner.Args ?? Array.Empty<TypeNode>();
             var inheritedSignature = (refs.DeclarationOverrideParameters(selectedId) ?? declarationSignature)?
                 .Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray();
-            var inherited = new List<(TypeNode.Fqn Owner, string Member, ExactClrMemberBinding Binding)>();
-            foreach (var candidate in node.Overrides)
+            var inherited = new List<(TypeNode.Fqn Owner, string Declaration, string Member, ExactClrMemberBinding Binding)>();
+            foreach (var candidate in SelectedInheritedAliasEdges(node.Instance.Overrides.OrEmpty()))
             {
                 if (candidate.Kind.OrDefault() != "method" || candidate.Owner.OrDefault() is not TypeNode.Fqn candidateOwner
+                    || candidate.DeclarationId.OrDefault() is not { } declaration
                     || !candidate.Member.HasValue || !candidate.Arity.HasValue || candidate.Arity.Value != companionArguments.Length) continue;
-                var constructed = candidateOwner with {
+                var constructed = candidate.SelectedPublicDeclaration.OrDefault() ? candidateOwner : candidateOwner with {
                     Args = candidateOwner.Args?.Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray(),
                 };
                 if (!refs.TryResolveClrOwner(constructed, out _, out var candidateKind) || candidateKind != "interface"
-                    || !refs.TryDeclarationClrBinding(candidate.DeclarationId.OrDefault(), constructed, out var binding)
+                    || !refs.TryDeclarationClrBinding(declaration, constructed, out var binding)
                     || binding.Intrinsic == null || binding.Intrinsic != renamed) continue;
-                inherited.Add((constructed, candidate.Member.Value, binding));
+                inherited.Add((constructed, declaration, candidate.Member.Value, binding));
             }
-            var distinct = inherited.GroupBy(candidate => string.Join("\u001f", candidate.Member, candidate.Binding.Intrinsic,
-                candidate.Binding.CountStart, candidate.Binding.CountEnd,
-                string.Join(",", candidate.Binding.ByrefPositions ?? Array.Empty<int>())), StringComparer.Ordinal).Select(group => group.First()).ToList();
+            // Adapter settings are not a declaration identity. The same CLR name
+            // can occur on several declarations or several closed applications.
+            var distinct = inherited.DistinctBy(candidate => (candidate.Declaration, candidate.Owner)).ToList();
+            // An authored callable owns this operation regardless of how many
+            // native obligations appear in its ancestors.
+            if (distinct.Count != 0 && IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
+                return null;
             if (distinct.Count > 1)
                 throw new InvalidOperationException($"bir2cir: inherited CLR interface call '{ownerToken}.{renamed}' has "
                     + $"{distinct.Count} distinct exact slot bindings: " + string.Join(", ", distinct.Select(candidate =>
                         $"{SupertypeGraph.TypeKey(candidate.Owner)}.{candidate.Member}->{candidate.Binding.Intrinsic}")));
             if (distinct.Count == 1)
             {
-                // Protect the selected Kotlin slot from this native substitution,
-                // not from the independent lowerings below when no slot matched.
-                // A referenced implementation may belong to a base; its exact ID
-                // owns that declaration and the later binder closes its owner.
-                if (IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
-                    return null;
                 var chosen = distinct[0];
                 owner = chosen.Owner with { Args = chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray() };
                 ownerToken = memberOwner = chosen.Owner.Name;

@@ -80,6 +80,46 @@ static partial class MemberCallSubstitution
                 mismatched.Overrides.Value[0].DeclarationId = "foreign-" + member;
                 Require(TransformCall(mismatched, refs, context) == null,
                     "a scoped edge must not close a declaration from a different TypeDef");
+
+                var scopedReceiver = scoped with { OwnerType = edge.Owner };
+                Require(SelectedInheritedAliasIntrinsic(scopedReceiver, refs)?.Binding.Intrinsic == physical,
+                    "a scoped alias receiver must accept the binding from the selected TypeDef");
+                var mismatchedReceiver = mismatched with { OwnerType = edge.Owner };
+                Require(SelectedInheritedAliasIntrinsic(mismatchedReceiver, refs) == null,
+                    "a scoped alias receiver must not borrow a binding from a different TypeDef");
+
+                if (member != "clear") continue;
+                var duplicate = (BirOverride)edge.DeepClone();
+                var sibling = (BirOverride)edge.DeepClone();
+                sibling.Owner = ((TypeNode.Fqn)sibling.Owner.Value) with { Args = [text] };
+                var ordinaryCall = Authored(null);
+                var scopedCall = Authored(null) with { OwnerType = edge.Owner };
+                ordinaryCall.Overrides = scopedCall.Overrides = new[] { edge, duplicate };
+                Require(TransformCall(ordinaryCall, refs, context) is BirNativeInstance
+                    && SelectedInheritedAliasIntrinsic(scopedCall, refs) != null,
+                    "duplicate records of one selected application must not be treated as competing declarations");
+                void RejectSibling(Action select)
+                {
+                    try { select(); }
+                    catch (InvalidOperationException exception) when (exception.Message.Contains("distinct exact slot bindings")) { return; }
+                    Require(false, "the same open alias declaration on a sibling construction must not win by edge order");
+                }
+                foreach (var edges in new[] { new[] { edge, sibling }, new[] { sibling, edge } })
+                {
+                    ordinaryCall = Authored(null);
+                    scopedCall = Authored(null) with { OwnerType = edge.Owner };
+                    ordinaryCall.Overrides = scopedCall.Overrides = edges;
+                    RejectSibling(() => TransformCall(ordinaryCall, refs, context));
+                    RejectSibling(() => SelectedInheritedAliasIntrinsic(scopedCall, refs));
+                }
+                var explicitEdge = (BirOverride)edge.DeepClone();
+                explicitEdge.SelectedPublicDeclaration = true;
+                ordinaryCall = Authored(null);
+                scopedCall = Authored(null) with { OwnerType = edge.Owner };
+                ordinaryCall.Overrides = scopedCall.Overrides = new[] { sibling, explicitEdge };
+                Require(TransformCall(ordinaryCall, refs, context) is BirNativeInstance
+                    && SelectedInheritedAliasIntrinsic(scopedCall, refs) != null,
+                    "the frontend's explicit selection must precede another constructed edge");
             }
 
             _localDeclarationIds = new HashSet<string> { "array-object" };

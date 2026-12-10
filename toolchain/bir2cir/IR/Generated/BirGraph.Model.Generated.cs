@@ -12947,6 +12947,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<TypeNode> PendingOverrideOwner { get; set; }
     public OptionalField<TypeNode> PendingOverrideReturn { get; set; }
     public OptionalField<string> PendingOverrideMember { get; set; }
+    public OptionalField<string> PendingOverrideNativeKey { get; set; }
     public OptionalField<SourceBoundsSnapshot> MethodTypeParameterBoundsPre { get; set; }
     public OptionalField<NullableRepresentationFrame> NullableRepresentationFrame { get; set; }
     public OptionalField<EventPropertySourceFacts> KotlinPropertyAccessorCarrier { get; set; }
@@ -13118,6 +13119,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (PendingOverrideOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)PendingOverrideOwner.Value, visit); }
         if (PendingOverrideReturn.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)PendingOverrideReturn.Value, visit); }
         if (PendingOverrideMember.HasValue) { visit((string)PendingOverrideMember.Value); }
+        if (PendingOverrideNativeKey.HasValue) { visit((string)PendingOverrideNativeKey.Value); }
         if (SignatureOverrideDeclarations.HasValue) { foreach (var item0 in SignatureOverrideDeclarations.Value) { visit((string)item0); } }
         if (RetSuspendFnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)RetSuspendFnType.Value, visit); }
     }
@@ -13665,6 +13667,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(PendingOverrideOwner, value.PendingOverrideOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(PendingOverrideReturn, value.PendingOverrideReturn, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(PendingOverrideMember, value.PendingOverrideMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(PendingOverrideNativeKey, value.PendingOverrideNativeKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MethodTypeParameterBoundsPre, value.MethodTypeParameterBoundsPre, (left, right) => left.FrozenText == right.FrozenText)
             && EqualField(NullableRepresentationFrame, value.NullableRepresentationFrame, (left, right) => EqualFrame(left, right))
             && EqualField(KotlinPropertyAccessorCarrier, value.KotlinPropertyAccessorCarrier, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
@@ -13769,6 +13772,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "pendingOverrideOwner", PendingOverrideOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "pendingOverrideReturn", PendingOverrideReturn, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "pendingOverrideMember", PendingOverrideMember, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "pendingOverrideNativeKey", PendingOverrideNativeKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "methodTypeParameterBoundsPre", MethodTypeParameterBoundsPre, (writer, value) => { SourceBoundsSnapshot.Write(writer, value); });
         WriteOptional(writer, "nullableRepresentationFrame", NullableRepresentationFrame, (writer, value) => { DotKt.Bir.NullableRepresentationFrame.Write(writer, value); });
         WriteOptional(writer, "kotlinPropertyAccessorCarrier", KotlinPropertyAccessorCarrier, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
@@ -13875,6 +13879,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (PendingOverrideOwner.IsPresent) result["pendingOverrideOwner"] = PendingOverrideOwner.IsNull ? null : TypeNode.Write(PendingOverrideOwner.Value);
         if (PendingOverrideReturn.IsPresent) result["pendingOverrideReturn"] = PendingOverrideReturn.IsNull ? null : TypeNode.Write(PendingOverrideReturn.Value);
         if (PendingOverrideMember.IsPresent) result["pendingOverrideMember"] = PendingOverrideMember.IsNull ? null : JsonValue.Create(PendingOverrideMember.Value);
+        if (PendingOverrideNativeKey.IsPresent) result["pendingOverrideNativeKey"] = PendingOverrideNativeKey.IsNull ? null : JsonValue.Create(PendingOverrideNativeKey.Value);
         if (MethodTypeParameterBoundsPre.IsPresent) result["methodTypeParameterBoundsPre"] = MethodTypeParameterBoundsPre.IsNull ? null : SourceBoundsSnapshot.ToDom(MethodTypeParameterBoundsPre.Value);
         if (NullableRepresentationFrame.IsPresent) result["nullableRepresentationFrame"] = NullableRepresentationFrame.IsNull ? null : DotKt.Bir.NullableRepresentationFrame.ToDom(NullableRepresentationFrame.Value);
         if (KotlinPropertyAccessorCarrier.IsPresent) result["kotlinPropertyAccessorCarrier"] = KotlinPropertyAccessorCarrier.IsNull ? null : ((BirGraphValue)KotlinPropertyAccessorCarrier.Value).ToDom(projected);

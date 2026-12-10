@@ -30,10 +30,12 @@ static partial class DeclarationRename
 
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string member, string overrideKind, string selectedDeclarationId, string nativeMethodKey,
-        out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn)
+        out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn,
+        out MethodInfo selectedNativeMethod)
     {
         physicalOwner = physicalProperty = physicalMethod = null;
         slotReturn = null;
+        selectedNativeMethod = null;
         if (overrideKind is not ("getter" or "setter")) return false;
         if (owner.Assembly != null)
         {
@@ -44,6 +46,7 @@ static partial class DeclarationRename
             physicalOwner = native.FullName;
             physicalProperty = property.Name;
             physicalMethod = selected.Name;
+            selectedNativeMethod = selected;
             slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(selected, required: true).Return, owner.Args ?? []);
             return true;
         }
@@ -58,6 +61,7 @@ static partial class DeclarationRename
                 physicalOwner = nativeOwner.Name;
                 physicalProperty = property.Name;
                 physicalMethod = nativeAccessor.Name;
+                selectedNativeMethod = nativeAccessor;
                 slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(nativeAccessor, required: true).Return,
                     nativeOwner.Args ?? []);
                 return true;

@@ -24,6 +24,11 @@ verify_scoped_indexer_overrides() (
         ([.[].body[]? | .. | objects | .memberRef? // empty
             | select(.assembly == "SelectedIndexers") | .name] | sort) == ["get_Selected","set_Selected"]' \
         "$cir" >/dev/null || die "the indexer override or super call lost its selected CLR slot"
+    jq -e '[.types[] | select(.name == "InterfaceFirst" or .name == "BaseFirst") |
+        .methods[] | select(.override)] |
+        length == 2 and all(.[]; .name == "get_Selected" and
+            [.clrInterfaceImpls[]?.memberRef | [.assembly, .name]] == [["SelectedIndexers", "get_Face"]])' \
+        "$cir" >/dev/null || die "the class indexer and interface indexer must both be implemented"
     jq '(.types[] | select(.name == "SelectedOverride") | .methods[].overrides[]
         | select(.owner.assembly == "SelectedIndexers" and .nativeMethodKey != null) | .owner.assembly) = "NamesakeIndexers"' \
         "$input" > "$out/wrong-owner.bir.json"

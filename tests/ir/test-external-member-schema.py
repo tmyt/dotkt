@@ -57,6 +57,15 @@ assert errors(ordinary), "ordinary owner strings must still fail"
 ordinary["ownerType"] = native_array
 assert errors(ordinary), "physical foreign types must not become ordinary BIR types"
 
+override = {"owner": {"t": "fqn", "name": "Foreign.Order"}, "member": "compareTo",
+            "kind": "method", "arity": 1, "nativeMethodKey": "selected-slot",
+            "projectedDeclaringOwner": json.dumps(dict(owner, args=[native_array]))}
+assert not errors({"overrides": [override]}), errors({"overrides": [override]})
+assert errors({"overrides": [override]}, "cir"), "the projected frame must be consumed before CIR"
+assert errors(override), "the projected frame only belongs to a BIR override edge"
+assert errors({"overrides": [dict(override, nativeMethodKey="")]}), "the projected frame accompanies an exact key"
+assert errors({"overrides": [dict(override, projectedDeclaringOwner="not JSON")]}), "the projected frame must contain a type"
+
 scoped = dict(owner, assembly="Foreign")
 class_ref = {"k": "classRef", "type": scoped}
 assert not errors(class_ref), errors(class_ref)

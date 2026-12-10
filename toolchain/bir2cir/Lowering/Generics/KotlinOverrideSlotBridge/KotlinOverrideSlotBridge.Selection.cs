@@ -69,7 +69,8 @@ static partial class KotlinOverrideSlotBridge
                 // constructed base rather than the interface), and the emitter resolves that base externally.
                 SelectReferenceSlots(owner, defs, spec, supIsInterface, candidates, ownArgs, isValue, refs, phase, sourceMapping, representations,
                     Select, suspendValues: phase == Phase.SuspendValueBridges, inheritedSignatures: inheritedSignatures,
-                    sourceParameters: sourceParameters, nativeAliases: !refBuild, metadataProjection: metadataProjection);
+                    sourceParameters: sourceParameters, nativeAliases: !refBuild, metadataProjection: metadataProjection,
+                    physicalSlotType: physicalSlotType);
                 continue;
             }
             var supArgs = SupertypeGraph.EffectiveArgs(spec, sup.Arity);
@@ -262,11 +263,13 @@ static partial class KotlinOverrideSlotBridge
         Action<SelectedSlot> fill, bool suspendValues = false,
         IReadOnlyDictionary<OverrideMethod, TypeNode[]> inheritedSignatures = null,
         IReadOnlyDictionary<OverrideMethod, TypeNode[]> sourceParameters = null, bool nativeAliases = false,
-        BirTypeLowering.PhysicalTypeContext metadataProjection = null)
+        BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode, TypeNode> physicalSlotType = null)
     {
         var cls = implementingTypeView.Definition;
         if (refs == null) return;
         var supArgs = spec.Args ?? Array.Empty<TypeNode>();
+        TypeNode ApplicationKey(TypeNode type) =>
+            ClrMemberResolution.SelectedPhysicalSlotKey(physicalSlotType?.Invoke(type) ?? type, refs);
         ILookup<string, TypeNode.Fqn> reachedApplications = null;
         TypeNode.Fqn DescriptorApplication(TypeNode.Fqn marker, bool sameNativeDeclaration)
         {
@@ -311,6 +314,16 @@ static partial class KotlinOverrideSlotBridge
                 // exact physical CLR slot independently of the implementation MethodDef name.
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
+                var nativeKey = o.Row?.NativeMethodKey.OrDefault();
+                if (phase == Phase.PhysicalBridges && owner.Assembly != null)
+                {
+                    // An intermediate edge without a declaration cannot select a slot by shape.
+                    if (nativeKey == null && o.PhysicalDeclarationId == null && o.DeclarationId == null) continue;
+                    // A MethodDef key is open: I<string>.M and I<object>.M use the same key,
+                    // but only the selected application can authorize its interface slot.
+                    if (nativeKey != null && supIsInterface
+                        && ApplicationKey(sourceMapping.Slot(owner)) != ApplicationKey(spec)) continue;
+                }
                 // Resolve the declaration before two distinct Kotlin applications can become
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.
                 if (phase == Phase.DeclarationMoves && !supIsInterface && o.Row != null
@@ -357,12 +370,12 @@ static partial class KotlinOverrideSlotBridge
                 System.Reflection.MethodInfo nativeInterfaceSlot = null;
                 System.Reflection.MethodInfo nativeKeySlot = null;
                 if (phase == Phase.PhysicalBridges && accessorKind == null
-                    && o.Row?.NativeMethodKey.OrDefault() is { } nativeKey
+                    && nativeKey != null
                     && refs.ResolveNetType(owner) is { } markerDefinition && markerDefinition.IsInterface == supIsInterface)
                 {
-                    // The persisted CLR declaration key selects the MethodDef.
-                    // The reached edge supplies only the declaring TypeSpec.
-                    nativeKeySlot = ClrDeclarationMatching.OverrideForNativeKey(refs, markerDefinition, nativeKey);
+                    // The key belongs to the named declarer, not to another type in its hierarchy.
+                    nativeKeySlot = ClrDeclarationMatching.OverrideForNativeKey(refs, markerDefinition, nativeKey,
+                        declaredOnly: owner.Assembly != null);
                     if (refs.ResolveNetType(spec) != nativeKeySlot.DeclaringType) continue;
                     if (supIsInterface) nativeInterfaceSlot = nativeKeySlot;
                 }

@@ -33,6 +33,16 @@ static partial class DeclarationRename
     // declaration and its call sites, regardless of the caller's storage types.
     static string ResolveSlot(SlotOverride[] overrides, ReferenceMetadataIndex refs, CallableSlot callable)
     {
+        // A single class slot owns the inherited virtual name. Interface
+        // obligations can use MethodImpl independently of source edge order.
+        foreach (var marker in overrides)
+        {
+            if (marker.Kind == "method" && marker.NativeMethodKey is { } classKey
+                && refs.ResolveNetType(marker.Owner) is { IsClass: true } classOwner
+                && ClrDeclarationMatching.OverrideForNativeKey(refs, classOwner, classKey, declaredOnly: true)
+                    is { IsVirtual: true, IsFinal: false } classSlot)
+                return classSlot.Name;
+        }
         foreach (var marker in overrides)
         {
             var owner = marker.Owner;
@@ -43,7 +53,7 @@ static partial class DeclarationRename
                 if (callable.Declaration && callable.Signature != null
                     && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs,
                         owner, member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
-                        out _, out _, out var accessor, out _)) return accessor;
+                        out _, out _, out var accessor, out _, out _)) return accessor;
                 continue;
             }
             if (marker.Kind == "method" && marker.NativeMethodKey is { } key)

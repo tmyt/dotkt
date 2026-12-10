@@ -764,6 +764,7 @@
         "pendingOverrideOwner": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
         "pendingOverrideReturn": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
         "pendingOverrideMember": { "type": "string" },
+        "pendingOverrideNativeKey": { "type": "string" },
         "methodTypeParameterBoundsPre": { "$ref": "#/$defs/sourceMethodBoundsText" },
         "nullableRepresentationFrame": { "type": "string", "x-dotkt-csharp-type": "NullableRepresentationFrame", "x-dotkt-csharp-codec": "DotKt.Bir.NullableRepresentationFrame", "x-dotkt-json-content": "#/$defs/nullableRepresentationFrame" },
         "kotlinPropertyAccessorCarrier": { "$ref": "#/$defs/eventPropertySourceFacts" },

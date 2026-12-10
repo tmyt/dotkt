@@ -75,6 +75,8 @@ static partial class DeclarationRename
                                 throw new InvalidOperationException(
                                     $"conflicting CLR base accessor slots '{method.PendingOverrideMember.Value}' and '{target.Accessor}'");
                             method.PendingOverrideMember = target.Accessor;
+                            if (target.Method is { } selected)
+                                method.PendingOverrideNativeKey = refs.NativeMethodKeyOf(selected);
                         }
                     }
                     break;
@@ -99,7 +101,7 @@ static partial class DeclarationRename
 
     // The nearest Kotlin accessor can have a different CLR name from the native
     // virtual it implements. The MethodImpl operand belongs to one override edge.
-    static (TypeNode.Fqn Owner, string Accessor, TypeNode Return)? ResolveNetClassSlot(
+    static (TypeNode.Fqn Owner, string Accessor, TypeNode Return, MethodInfo Method)? ResolveNetClassSlot(
         SlotOverride[] overrides, CallableSlot callable, ReferenceMetadataIndex refs)
     {
         foreach (var marker in overrides)
@@ -108,9 +110,9 @@ static partial class DeclarationRename
             if (refs.ResolveNetType(owner) is not { IsClass: true } native) continue;
             if (!callable.Declaration || callable.Signature == null
                 || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
-                    out _, out var property, out var accessor, out var result)
+                    out _, out var property, out var accessor, out var result, out var selected)
                 || owner.Assembly == null && !HasOverridableAccessor(native, property, marker.Kind)) continue;
-            return (owner, accessor, result);
+            return (owner, accessor, result, selected);
         }
         // A Kotlin alias class reaches its actual BCL base through the same
         // exact projected property identity, not an accessor-name convention.
@@ -120,11 +122,11 @@ static partial class DeclarationRename
             if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true } native
                 && callable.Declaration && callable.Signature != null
                 && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
-                    out _, out var property, out var accessor, out var result)
+                    out _, out var property, out var accessor, out var result, out var selected)
                 // Exact alias selection has already checked the selected MethodDef.
                 && (marker.DeclarationId != null || HasOverridableAccessor(native, property, marker.Kind)))
             {
-                return (ReferenceMetadataIndex.ClrDefinitionType(native) with { Args = owner.Args }, accessor, result);
+                return (ReferenceMetadataIndex.ClrDefinitionType(native) with { Args = owner.Args }, accessor, result, selected);
             }
         }
         return null;

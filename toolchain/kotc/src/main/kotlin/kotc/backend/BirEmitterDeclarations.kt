@@ -1616,7 +1616,7 @@ private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): 
 }
 
 private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeNode, member: String, kind: String, arity: Int): BirOverride {
-	val selected = declaration?.takeUnless { it.isFakeOverride }
+	val selected = declaration?.takeUnless(::isInheritedSynthetic)
 	val key = selected?.let { nativeDeclarationKey(it, "methodKey") }
 	return BirOverride(owner, member, kind, arity,
 		declarationId = declaration?.let(::declarationIdForPhysicalAllocation), nativeMethodKey = key,

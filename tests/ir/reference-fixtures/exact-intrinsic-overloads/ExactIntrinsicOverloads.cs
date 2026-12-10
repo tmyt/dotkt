@@ -7,6 +7,13 @@ using System.Runtime.CompilerServices;
 namespace DotKt.Runtime.CompilerServices
 {
     [CompilerGenerated]
+    internal sealed class KotlinDeclarationIdentityAttribute(string codec, byte[] content) : Attribute
+    {
+        public string Codec { get; } = codec;
+        public byte[] Content { get; } = content;
+    }
+
+    [CompilerGenerated]
     internal sealed class KotlinTypeMetadataAttribute(string codec, byte[] content) : Attribute
     {
         public string Codec { get; } = codec;
@@ -38,7 +45,9 @@ namespace DotKt.Tests
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface IntrinsicBaseSurface
     {
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'G' })]
         void select(int value);
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'H' })]
         void select(string value);
         void transform(int value);
         void transform<T>(int value);
@@ -48,15 +57,20 @@ namespace DotKt.Tests
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface IntrinsicDerivedSurface : IntrinsicBaseSurface
     {
+        // MessagePack { 0: id }, where key zero is the compiler's declaration ID.
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'A' })]
         [kotlin.clr.ClrIntrinsic("Numeric")]
         new void select(int value);
 
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'B' })]
         [kotlin.clr.ClrIntrinsic("Text")]
         new void select(string value);
 
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'C' })]
         [kotlin.clr.ClrIntrinsic("NonGeneric")]
         new void transform(int value);
 
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'D' })]
         [kotlin.clr.ClrIntrinsic("Generic")]
         new void transform<T>(int value);
     }
@@ -73,6 +87,7 @@ namespace DotKt.Tests
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface GenericBaseSurface<T>
     {
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'I' })]
         void select(T value);
         void select(string value);
     }
@@ -81,9 +96,11 @@ namespace DotKt.Tests
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface GenericDerivedSurface<T> : GenericBaseSurface<T>
     {
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'E' })]
         [kotlin.clr.ClrIntrinsic("Value")]
         new void select(T value);
 
+        [DotKt.Runtime.CompilerServices.KotlinDeclarationIdentity("bir-msgpack/1", new byte[] { 0x81, 0, 0xa1, (byte)'F' })]
         [kotlin.clr.ClrIntrinsic("Text")]
         new void select(string value);
     }
