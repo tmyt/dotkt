@@ -101,14 +101,14 @@ static partial class PInvokeLowering
     {
         var external = method.Mods.OrDefault()?.External.OrDefault() == true;
         var attrs = method.Attrs.OrEmpty();
-        var imports = attrs.Where(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: DllImport }).ToArray();
+        var imports = attrs.Where(attr => IsCoreDllImport(attr, refs)).ToArray();
         if (!external && imports.Length == 0) return;
 
         var name = method.Name.OrDefault() ?? "<unnamed>";
         if (!external)
-            throw Error(method, $"'{name}' carries DllImportAttribute without the Kotlin external declaration fact");
+            throw Error(method, $"'{name}': @DllImportAttribute requires an external function with no Kotlin body");
         if (imports.Length != 1)
-            throw Error(method, $"external method '{name}' requires exactly one DllImportAttribute application");
+            throw Error(method, $"'{name}': an external CLR function requires exactly one @DllImportAttribute application");
         if (!method.Static.OrDefault())
             throw Error(method, $"'{name}' must be static");
         if (method.TypeParams.OrEmpty().Length != 0)
@@ -117,10 +117,6 @@ static partial class PInvokeLowering
             throw Error(method, $"'{name}' must not occupy a managed virtual slot");
 
         var import = imports[0];
-        var ctorRef = import.MemberRef.OrDefault();
-        if (!import.AttrExternal.OrDefault() || ctorRef?.Kind.OrDefault() != "ctor"
-            || ctorRef.DeclaringType.OrDefault() is not TypeNode.Fqn { Name: DllImport })
-            throw Error(method, $"'{name}' does not carry the exact external DllImportAttribute constructor identity");
         if (!import.Args.HasValue || import.Args.Value.Length != 1)
             throw Error(method, $"'{name}' requires the DllImportAttribute(String) constructor");
 
@@ -201,7 +197,7 @@ static partial class PInvokeLowering
             // Reflection.Emit exposes DllImport as a pseudo-custom-attribute API. The exact constructor operand is
             // already resolved by bir2cir; ilemit consumes it only as that API's metadata handle, never as an emitted
             // CustomAttribute row or a member-selection request.
-            AttributeCtorRef = (BirMemberReference)ctorRef.DeepClone(),
+            AttributeCtorRef = (BirMemberReference)import.MemberRef.Value.DeepClone(),
         };
         method.Extern = true;
         method.Body = Array.Empty<IBirStatement>();
@@ -272,6 +268,18 @@ static partial class PInvokeLowering
     }
 
     // These pseudo-attributes must refer to the real CLR constructors: Reflection.Emit recognizes their names.
+    // DllImportAttribute is a well-known platform pseudo-custom attribute. An application is an import exactly when its
+    // selected constructor is declared by that type in the scope the application names; a same-named attribute in
+    // another assembly is an ordinary attribute.
+    static bool IsCoreDllImport(BirAttribute attr, ReferenceMetadataIndex refs)
+    {
+        var member = attr.MemberRef.OrDefault();
+        return attr.AttrExternal.OrDefault() && member?.Kind.OrDefault() == "ctor"
+            && member.DeclaringType.OrDefault() is TypeNode.Fqn { Name: DllImport }
+            && member.Assembly.OrDefault() is { Length: > 0 } scope
+            && refs.WellKnownType(DllImport) is { } platform && refs.ResolveRefTypeIn(DllImport, scope) == platform;
+    }
+
     static BirMemberReference StandardStringCtor(BirFunctionDeclaration method, string label, BirAttribute attr,
         string fullName, string contract, ReferenceMetadataIndex refs)
     {

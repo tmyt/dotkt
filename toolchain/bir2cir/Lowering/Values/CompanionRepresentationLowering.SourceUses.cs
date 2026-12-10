@@ -17,9 +17,9 @@ static partial class CompanionRepresentationLowering
     {
         if (node is IBirExecutablePayload) return;
         var marker = node switch {
-            BirClassDefinition value => (TypeNode.Fqn?)value.CompanionCaptureOwner.OrDefault(),
-            BirNew value => (TypeNode.Fqn?)value.CompanionCaptureOwner.OrDefault(),
-            BirNewSuspendLambda value => (TypeNode.Fqn?)value.CompanionCaptureOwner.OrDefault(),
+            BirClassDefinition value => (TypeNode.Fqn)value.CompanionCaptureOwner.OrDefault(),
+            BirNew value => (TypeNode.Fqn)value.CompanionCaptureOwner.OrDefault(),
+            BirNewSuspendLambda value => (TypeNode.Fqn)value.CompanionCaptureOwner.OrDefault(),
             _ => null,
         };
         if (marker != null)
