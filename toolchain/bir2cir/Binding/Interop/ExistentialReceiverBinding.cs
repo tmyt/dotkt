@@ -36,7 +36,8 @@ static partial class ExistentialReceiverBinding
 
     static SlotSelection SelectSlot(Index index, ReferenceMetadataIndex refs, TypeNode.Fqn receiverType,
         TypeNode.Fqn authoredOwner, string sourceMethod, string accessorKind, int pc, int ga,
-        TypeNode[] authoredSignature, string selectedId, MethodDefinitionIdentity selectedDefinition = null)
+        TypeNode[] authoredSignature, string selectedId, MethodDefinitionIdentity selectedDefinition = null,
+        TypeNode.Fqn selectedSourceOwner = null)
     {
         string physicalMethod = null;
         string physicalDeclarationId = null;
@@ -107,7 +108,7 @@ static partial class ExistentialReceiverBinding
                 ? sourceOwner with { Args = authoredOwner.Args } : sourceOwner;
             // Splicing can retain a base member's declaration identity while projecting its receiver owner.
             // That selected declaration, not the receiver classifier, owns the existential slot.
-            if (refs.SelectedReferenceMemberOwner(selectedId) is { } selectedOwner)
+            if ((selectedSourceOwner ?? refs.SelectedReferenceMemberOwner(selectedId)) is { } selectedOwner)
                 semanticOwner = selectedOwner;
             if (refs.TryStarProjectionMember(semanticOwner, sourceMethod, accessorKind,
                     ga, authoredSignature, pc, selectedId,
