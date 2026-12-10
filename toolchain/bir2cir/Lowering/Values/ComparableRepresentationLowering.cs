@@ -20,11 +20,15 @@ static class ComparableRepresentationLowering
     static readonly TypeNode.Fn ErasedComparison = new(false, Result, [Object, new TypeNode.Nullable(Object)]);
     static readonly TypeNode Parameter = new TypeNode.Tv("method", 0);
     internal static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
-        ReferenceMetadataIndex references = null)
+        ReferenceMetadataIndex references) =>
+        Apply(roots, referenceBuild, references,
+            () => references.CompilerRuntimeInstanceSlot(RichEnumComparisonSynthesis.Face, "compareEnumTo", 1));
+
+    static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
+        ReferenceMetadataIndex references, Func<ReferenceMetadataIndex.RuntimeInstanceSlot> selectEnumSlot)
     {
-        var enumFace = references?.CompilerRuntimeDeclaration(RichEnumComparisonSynthesis.Face)
-            ?? new TypeNode.Fqn(RichEnumComparisonSynthesis.Face);
-        var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, enumFace, references)).ToArray();
+        var enumSlot = new Lazy<ReferenceMetadataIndex.RuntimeInstanceSlot>(selectEnumSlot);
+        var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, () => enumSlot.Value, references)).ToArray();
         var helperNames = enriched.Where(root => root.FileClass.HasValue)
             .GroupBy(root => root.FileClass.Value).ToDictionary(group => group.Key, group => {
                 var names = group.SelectMany(root => root.Methods.OrEmpty().Select(method => method.Name.OrDefault())).ToHashSet();
@@ -60,7 +64,9 @@ static class ComparableRepresentationLowering
                 };
             }
             var rewritten = (BirFileDeclaration)Rewrite(input);
-            if (used && inserted.Add(owner)) rewritten = rewritten with { Methods = rewritten.Methods.Value.Append(Helper(helperName, identity, enumFace)).ToArray() };
+            if (used && inserted.Add(owner)) rewritten = rewritten with {
+                Methods = rewritten.Methods.Value.Append(Helper(helperName, identity, enumSlot.Value)).ToArray(),
+            };
             return referenceBuild ? rewritten : (BirFileDeclaration)EraseBounds(rewritten);
         }).ToArray();
     }
@@ -92,8 +98,9 @@ static class ComparableRepresentationLowering
             .SingleOrDefault();
     }
 
-    static BirFunctionDeclaration Helper(string name, string identity, TypeNode.Fqn enumFace)
+    static BirFunctionDeclaration Helper(string name, string identity, ReferenceMetadataIndex.RuntimeInstanceSlot enumSlot)
     {
+        var enumFace = enumSlot.Owner;
         var generic = new TypeNode.Fqn("System.IComparable`1", new[] { Parameter });
         BirLocal Read(string local) => new() { Name = local };
         BirCast Convert(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
@@ -127,7 +134,7 @@ static class ComparableRepresentationLowering
                 }, comparison with { Ret = Result, Sty = Result }, otherwise);
         }
         var dispatch = Choose(Is(enumFace, Read("receiver")), new BirCallInstance {
-            OwnerType = enumFace, Method = "compareEnumTo", Virtual = true,
+            OwnerType = enumFace, Method = "compareEnumTo", Virtual = true, DeclarationId = enumSlot.Identity,
             Recv = Convert(enumFace, Read("receiver")), Sig = new[] { Object },
             Args = new IBirExpression[] { Convert(Object, Read("other")) }, Ret = Result,
         }, Choose(Is(generic, Read("receiver")), Compare(generic, Parameter),
@@ -157,11 +164,16 @@ static class ComparableRepresentationLowering
     }, includeEmptyBounds: false);
 
     // Authored sparse self-test inputs cross the same typed consumer boundary.
+    static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot() =>
+        new(new TypeNode.Fqn(RichEnumComparisonSynthesis.Face), "fixture-enum-comparison");
+    internal static BirFileDeclaration[] ApplySelfTest(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild) =>
+        Apply(roots, referenceBuild, null, FixtureComparisonSlot);
+
     internal static JsonObject[] ApplyFixtures(IEnumerable<JsonNode> roots, bool referenceBuild)
     {
         var inputs = roots.Select(root => BirGraphJson.ReadFile(Encoding.UTF8.GetBytes(root.ToJsonString(BirJson.Writer)))).ToArray();
         var before = inputs.Select(input => input.ToDom()).ToArray();
-        var outputs = Apply(inputs, referenceBuild);
+        var outputs = ApplySelfTest(inputs, referenceBuild);
         for (var index = 0; index < inputs.Length; index++)
             if (!JsonNode.DeepEquals(before[index], inputs[index].ToDom()))
                 throw new InvalidOperationException("Comparison rewrote its caller-owned typed input graph");
@@ -208,11 +220,16 @@ static class ComparableRepresentationLowering
                 || !JsonNode.DeepEquals(before, declaration.ToDom()))
                 throw new InvalidOperationException("Source bound carrier/ownership changed for " + declaration.GetType().Name);
         }
-        var typedHelper = Helper("typedComparison", "typed-comparison", new TypeNode.Fqn(RichEnumComparisonSynthesis.Face));
+        var typedHelper = Helper("typedComparison", "typed-comparison", FixtureComparisonSlot());
         var selectedHelpers = new List<BirCallStatic>();
-        typedHelper.Visit(node => { if (node is BirCallStatic call) selectedHelpers.Add(call); });
+        BirCallInstance enumCall = null;
+        typedHelper.Visit(node => {
+            if (node is BirCallStatic call) selectedHelpers.Add(call);
+            if (node is BirCallInstance callInstance) enumCall = callInstance;
+        });
         if (typedHelper.DeclarationId.Value != "typed-comparison"
             || typedHelper.TypeParams.Value.Single().Name.Value != "T"
+            || enumCall?.DeclarationId.OrDefault() != FixtureComparisonSlot().Identity
             || selectedHelpers.Count != 4
             || selectedHelpers.Any(call => call.TypeArgs.IsPresent || call.Args.Value.Length != 2
                 || call.RuntimeStaticSlot is not { RequireLocal: false, ReferenceSignature.Params.Length: 2,

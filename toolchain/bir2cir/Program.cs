@@ -605,7 +605,7 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
-            RangeForLowering.Apply(source, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null),
+            RangeForLowering.Apply(source, role => refs.CompilerRuntimeInstanceSlot(ForInLowering.IntProgressionFqn, role, 0, getter: true),
                 appBuild ? null : () => localProgression.Value);
             RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
             RangeConstructionLowering.Apply(source, rangeConstructors);

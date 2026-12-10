@@ -160,8 +160,9 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration AwaitResumeMethod(string name)
         {
+            var intercepted = _refs.CompilerRuntimeInstanceSlot(ContinuationImplFqn, "intercepted", 0);
             var resume = ResumeContinuation(
-                new BirCallInstance { OwnerType = _refs.CompilerRuntimeDeclaration(ContinuationImplFqn), Virtual = true, Recv = new BirThis(),
+                new BirCallInstance { OwnerType = intercepted.Owner, DeclarationId = intercepted.Identity, Virtual = true, Recv = new BirThis(),
                     Method = "intercepted", Sig = Array.Empty<TypeNode>(), Ret = ContAny(), Args = Array.Empty<IBirExpression>() },
                 CompanionFactoryCall("kotlin.Result", "success", new TypeNode[] { AnyTn },
                     new TypeNode[] { new TypeNode.Tv("method", 0) }, new IBirExpression[] { NullConst(AnyTn) },

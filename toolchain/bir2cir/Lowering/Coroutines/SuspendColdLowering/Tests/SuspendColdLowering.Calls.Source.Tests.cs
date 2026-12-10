@@ -12,6 +12,10 @@ static partial class SuspendColdLowering
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
             Types = new IBirTypeDeclaration[] { new BirClassDefinition {
                 Name = ContinuationImplFqn,
+                Methods = new[] { new BirFunctionDeclaration {
+                    Name = "intercepted", DeclarationId = "continuation-intercepted", Static = false,
+                    Params = Array.Empty<BirParameter>(), Ret = ContAnyTn,
+                } },
                 Ctors = new[] {
                     new BirConstructor { Primary = true, DeclarationId = "continuation-primary" },
                     new BirConstructor { Primary = false, DeclarationId = "continuation-completion" },
@@ -131,8 +135,13 @@ static partial class SuspendColdLowering
             && ReferenceEquals(boundCallback.LocalMethodDefinition, callback.LocalMethodDefinition),
             "await registration did not keep the generated callback declaration");
         BirCallStatic success = null;
-        callback.Visit(node => { if (node is BirCallStatic call && call.Method.OrDefault() == "success") success = call; });
-        Require(success?.DeclarationId.OrDefault() == "result-success" && success.TypeArgs.Value.Length == 1,
+        BirCallInstance intercepted = null;
+        callback.Visit(node => {
+            if (node is BirCallStatic call && call.Method.OrDefault() == "success") success = call;
+            if (node is BirCallInstance instance && instance.Method.OrDefault() == "intercepted") intercepted = instance;
+        });
+        Require(success?.DeclarationId.OrDefault() == "result-success" && success.TypeArgs.Value.Length == 1
+            && intercepted?.DeclarationId.OrDefault() == "continuation-intercepted",
             "await callback bypassed the shared selected authored-helper authority");
 
         var captured = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(9) };
