@@ -6275,7 +6275,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
 {
     public OptionalField<SourceDeclarationType> Owner { get; set; }
     public OptionalField<string> Member { get; set; }
-    public OptionalField<string> PairedMember { get; set; }
+    public OptionalField<string> PairedMethodKey { get; set; }
     public OptionalField<int> ReadonlyOperands { get; set; }
     public OptionalField<bool> ConversionTarget { get; set; }
     public OptionalField<string> IteratorProtocol { get; set; }
@@ -6300,7 +6300,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
     public override void VisitStringFields(Action<string> visit)
     {
         if (Member.HasValue) { visit((string)Member.Value); }
-        if (PairedMember.HasValue) { visit((string)PairedMember.Value); }
+        if (PairedMethodKey.HasValue) { visit((string)PairedMethodKey.Value); }
         if (IteratorProtocol.HasValue) { visit((string)IteratorProtocol.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
@@ -6365,7 +6365,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         => other is BirExternalMemberBinding value
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right))
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(PairedMember, value.PairedMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(PairedMethodKey, value.PairedMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ReadonlyOperands, value.ReadonlyOperands, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(ConversionTarget, value.ConversionTarget, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(IteratorProtocol, value.IteratorProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
@@ -6374,7 +6374,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         writer.WriteStartObject();
         WriteOptional(writer, "owner", Owner, (writer, value) => { SourceDeclarationType.Write(writer, value); });
         WriteOptional(writer, "member", Member, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "pairedMember", PairedMember, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "pairedMethodKey", PairedMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "readonlyOperands", ReadonlyOperands, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "conversionTarget", ConversionTarget, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "iteratorProtocol", IteratorProtocol, (writer, value) => { writer.WriteStringValue(value); });
@@ -6385,7 +6385,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         var result = new JsonObject();
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : SourceDeclarationType.ToDom(Owner.Value);
         if (Member.IsPresent) result["member"] = Member.IsNull ? null : JsonValue.Create(Member.Value);
-        if (PairedMember.IsPresent) result["pairedMember"] = PairedMember.IsNull ? null : JsonValue.Create(PairedMember.Value);
+        if (PairedMethodKey.IsPresent) result["pairedMethodKey"] = PairedMethodKey.IsNull ? null : JsonValue.Create(PairedMethodKey.Value);
         if (ReadonlyOperands.IsPresent) result["readonlyOperands"] = ReadonlyOperands.IsNull ? null : JsonValue.Create(ReadonlyOperands.Value);
         if (ConversionTarget.IsPresent) result["conversionTarget"] = ConversionTarget.IsNull ? null : JsonValue.Create(ConversionTarget.Value);
         if (IteratorProtocol.IsPresent) result["iteratorProtocol"] = IteratorProtocol.IsNull ? null : JsonValue.Create(IteratorProtocol.Value);
