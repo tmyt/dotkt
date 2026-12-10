@@ -701,6 +701,7 @@ data class BirOverride(
     val arity: Int,
     val declarationId: String? = null,
     val nativeMethodKey: String? = null,
+    val projectedDeclaringOwner: String? = null,
     val selectedPublicDeclaration: Boolean? = null,
     val nativeClassEventOverride: Boolean? = null,
     val nativeEvent: BirNativeEventBinding? = null
@@ -722,6 +723,10 @@ data class BirOverride(
         }
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        projectedDeclaringOwner?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"projectedDeclaringOwner\":")
             TypeNodeJson.writeString(value, output)
         }
         selectedPublicDeclaration?.let { value ->

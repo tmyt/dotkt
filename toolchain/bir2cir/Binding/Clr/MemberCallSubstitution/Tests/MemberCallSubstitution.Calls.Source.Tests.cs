@@ -40,7 +40,7 @@ static partial class MemberCallSubstitution
                     Args = signature.Select(_ => (IBirExpression)new BirConstant {
                         Type = integer, Value = new BirLiteral.IntegerLiteral(7) }).ToArray(),
                     Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
-                        Member = member, Kind = "method", Arity = signature.Length } },
+                        Member = member, Kind = "method", Arity = signature.Length, DeclarationId = "native-" + member } },
                 };
                 foreach (var identity in new[] { "local-" + member, "referenced-" + member })
                 {
@@ -58,7 +58,28 @@ static partial class MemberCallSubstitution
                 foreach (var identity in new[] { null, "native-" + member })
                     Require(TransformCall(Authored(identity), refs, context) is BirNativeInstance { Method.HasValue: true } nativeSlot
                         && nativeSlot.Method.Value == physical,
-                        "an unselected or explicitly mapped native slot must remain available");
+                        "the exact inherited slot must remain available with or without a direct call ID");
+
+                var unbound = Authored(null);
+                unbound.Overrides.Value[0].DeclarationId = "unbound-" + member;
+                Require(TransformCall(unbound, refs, context) == null && unbound.OwnerType.Value is TypeNode.Fqn { Name: "Own" },
+                    "an inherited declaration without a CLR binding must not borrow a same-shaped member's intrinsic");
+
+                var intermediate = Authored(null);
+                intermediate.Overrides.Value[0].DeclarationId = default;
+                Require(TransformCall(intermediate, refs, context) == null,
+                    "an intermediate edge without a declaration must not select a member by its spelling");
+
+                var scoped = Authored(null);
+                var edge = scoped.Overrides.Value[0];
+                edge.Owner = ((TypeNode.Fqn)edge.Owner.Value) with { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };
+                Require(TransformCall(scoped, refs, context) is BirNativeInstance scopedSlot && scopedSlot.Method.Value == physical,
+                    "the selected scoped declaration must keep the interface's CLR binding");
+                var mismatched = Authored(null);
+                mismatched.Overrides.Value[0].Owner = edge.Owner;
+                mismatched.Overrides.Value[0].DeclarationId = "foreign-" + member;
+                Require(TransformCall(mismatched, refs, context) == null,
+                    "a scoped edge must not close a declaration from a different TypeDef");
             }
 
             _localDeclarationIds = new HashSet<string> { "array-object" };
@@ -219,6 +240,8 @@ static partial class MemberCallSubstitution
 
 sealed partial class ReferenceMetadataIndex
 {
+    interface SourceCallsBoundCollection<T> { }
+
     sealed class SourceCallsAuthoredReference
     {
         public void Clear() { }
@@ -243,8 +266,13 @@ sealed partial class ReferenceMetadataIndex
             new("Probe.Collection", "clear", 0, "Clear", true, false, ParamTypeNodes: Array.Empty<TypeNode>()),
             new("Probe.Collection", "contains", 1, "Contains", true, false, ParamTypeNodes: new TypeNode[] { integer }),
         };
+        var nominalCollection = typeof(SourceCallsBoundCollection<>);
         foreach (var binding in index._membersByOwner["Probe.Collection"])
-            index._declarationById["native-" + binding.Name] = binding;
+        {
+            index._declarationById["native-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(nominalCollection) };
+            index._declarationById["unbound-" + binding.Name] = binding with { Intrinsic = null };
+            index._declarationById["foreign-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(typeof(object)) };
+        }
         foreach (var (member, physical, parameters) in new[] {
             ("clear", "Clear", Array.Empty<TypeNode>()), ("contains", "Contains", new TypeNode[] { integer }),
         })
@@ -260,6 +288,10 @@ sealed partial class ReferenceMetadataIndex
         }
         var producer = authored.Assembly.GetName().Name;
         var metadata = index._assembliesByName[producer].DotKt;
+        var collectionType = nominalCollection.FullName;
+        metadata.PhysicalTypeBySemanticName["Probe.Collection"] = collectionType;
+        metadata.PhysicalTypeKinds[collectionType] = "interface";
+        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
         metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
         metadata.PhysicalTypeKinds["Probe.Math"] = "class";
         metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";

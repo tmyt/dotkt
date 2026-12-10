@@ -1602,8 +1602,7 @@ private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): 
 	val currentOwner = (fn.parent as? IrClass)
 		?: (fn.correspondingPropertySymbol?.owner?.parent as? IrClass)
 	val directOwner = currentOwner?.superTypes?.firstOrNull { superType ->
-		val superClass = superType.classifierOrNull?.owner as? IrClass
-		superClass != null && (superClass === owner || typeName(superClass) == typeName(owner))
+		superType.classifierOrNull == owner.symbol
 	}
 	val instantiatedOwner = directOwner
 		?: currentOwner?.defaultType?.let { correspondingSupertypeInstantiation(it, owner) }
@@ -1613,10 +1612,19 @@ private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): 
 	// Use the frontend's constructed supertype itself. External IR stubs may not expose their declaration type
 	// parameters even though the subclass supertype carries concrete arguments; ownerSpec intentionally treats such
 	// declarations as non-generic and would discard those arguments.
-	return instantiatedOwner?.let { birType(it) }
-		?: TypeNode.Fqn(owner.fqNameWhenAvailable?.asString()
-			?: error("override owner '${owner.name}' has no Kotlin qualified name"))
+	return instantiatedOwner?.let(::birType) ?: classifierHead(owner)
 }
+
+private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeNode, member: String, kind: String, arity: Int): BirOverride {
+	val selected = declaration?.takeUnless { it.isFakeOverride }
+	val key = selected?.let { nativeDeclarationKey(it, "methodKey") }
+	return BirOverride(owner, member, kind, arity,
+		declarationId = declaration?.let(::declarationIdForPhysicalAllocation), nativeMethodKey = key,
+		projectedDeclaringOwner = selected?.takeIf { key != null }?.let(::clrExternalMember)?.owner)
+}
+
+internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode): BirOverride =
+	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration))
 
 internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPropertySlots: Boolean = false): List<kotc.bir.BirOverride>? {
 	val prop = fn.correspondingPropertySymbol?.owner
@@ -1639,10 +1647,7 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 				target.getter?.let(::isInheritedSynthetic) == true)
 		}.mapNotNull { p -> (p.parent as? IrClass)?.let { owner ->
 			val targetAccessor = if (kind == "getter") p.getter else p.setter
-			kotc.bir.BirOverride(overrideOwnerType(fn, owner), p.name.asString(), kind, accArity,
-				declarationId = targetAccessor?.let(::declarationIdForPhysicalAllocation),
-				nativeMethodKey = targetAccessor?.takeUnless { it.isFakeOverride }
-					?.let { nativeDeclarationKey(it, "methodKey") }) } }
+			overrideEdge(targetAccessor, overrideOwnerType(fn, owner), p.name.asString(), kind, accArity) } }
 	} else {
 		val ordered = LinkedHashSet<IrSimpleFunction>()
 		fun walk(f: IrSimpleFunction) { for (ov in f.overriddenSymbols) { val o = ov.owner; if (ordered.add(o)) walk(o) } }
@@ -1654,10 +1659,8 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 			declarationIdForPhysicalAllocation(m) in selectedIds ||
 			(m.isFakeOverride && m.overriddenSymbols.any { replaced(it.owner) })
 		ordered.filterNot { selected.isNotEmpty() && replaced(it) }.mapNotNull { m -> (m.parent as? IrClass)?.let { owner ->
-			kotc.bir.BirOverride(overrideOwnerType(fn, owner), m.name.asString(), "method", emittedParamCount(m),
-				declarationId = declarationIdForPhysicalAllocation(m), nativeMethodKey = if (m.isFakeOverride) null else nativeDeclarationKey(m, "methodKey")) } } + selected.map { (m, owner) ->
-			kotc.bir.BirOverride(birType(owner), m.name.asString(), "method", emittedParamCount(m),
-				declarationId = declarationIdForPhysicalAllocation(m), nativeMethodKey = nativeDeclarationKey(m, "methodKey")) }
+			methodOverrideEdge(m, overrideOwnerType(fn, owner)) } } + selected.map { (m, owner) ->
+			methodOverrideEdge(m, birType(owner)) }
 	}
 	return items.takeIf { it.isNotEmpty() }
 }

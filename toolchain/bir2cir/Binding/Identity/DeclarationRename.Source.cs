@@ -10,17 +10,13 @@ static partial class DeclarationRename
     // source IDs and the authored override closure remain declaration authority.
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, bool implementsReferenceSurface = false)
     {
-        Walk(root, false, null);
+        Walk(root, false);
 
-        void Walk(BirGraphValue node, bool inInterface, NullableRepresentationFrame ownerFrame)
+        void Walk(BirGraphValue node, bool inInterface)
         {
             if (node == null || node is IBirExecutablePayload) return;
             if (node is IBirTypeDeclaration type && type.Kind.HasValue)
-            {
                 inInterface = type.Kind.Value == "interface";
-                if (type.Kind.Value is "class" or "interface" or "struct" or "enum")
-                    ownerFrame = NullableRepresentationViews.TypeFacts(node)?.NullableFrame;
-            }
             switch (node)
             {
                 case BirCallInstance call when call.Overrides.HasValue:
@@ -34,7 +30,7 @@ static partial class DeclarationRename
                     break;
                 case BirFunctionDeclaration method when method.Overrides.HasValue && method.Name.IsPresent:
                     var property = KotlinPropertyAccessors.TryIdentity(method, out _, out _);
-                    if (ResolveSlot(method, refs, ownerFrame) is not { } slot) break;
+                    if (ResolveSlot(method, refs) is not { } slot) break;
                     if (!property)
                     {
                         if (method.Name.HasValue && method.Name.Value != slot)
@@ -49,7 +45,7 @@ static partial class DeclarationRename
                     // class slot. Only classes need the physical adjustment.
                     if (!inInterface)
                     {
-                        var nativeSlot = ResolveNetClassSlot(Overrides(method.Overrides.Value), Callable(method, ownerFrame), refs);
+                        var nativeSlot = ResolveNetClassSlot(Overrides(method.Overrides.Value), Callable(method), refs);
                         if (property)
                         {
                             // The runtime stdlib implements its reference twin. Its published
@@ -64,7 +60,10 @@ static partial class DeclarationRename
                                 .FirstOrDefault(name => name != null);
                             method.Name = method.SelectedClrAccessorName = nativeSlot?.Accessor ?? declared ?? inherited ?? slot;
                         }
-                        if (nativeSlot == null && method.Vis.IsPresent) method.Vis = "public";
+                        if (nativeSlot == null && method.Vis.IsPresent && !method.Overrides.Value.Any(edge =>
+                                edge.Kind.OrDefault() == "method" && edge.NativeMethodKey.HasValue
+                                && edge.Owner.OrDefault() is TypeNode.Fqn nativeOwner
+                                && refs.ResolveNetType(nativeOwner) is { IsClass: true })) method.Vis = "public";
                         // A virtual class accessor needs the exact base operand
                         // for MethodImpl binding, not implicit interface naming.
                         if (nativeSlot is { } target)
@@ -83,7 +82,7 @@ static partial class DeclarationRename
             // Property rows have kotlinAccessors, inherited implementation facts
             // have no Name, and event reads carry property markers but no callable
             // signature. None owns an additional rename in the current vocabulary.
-            node.VisitChildren(child => Walk(child, inInterface, ownerFrame));
+            node.VisitChildren(child => Walk(child, inInterface));
         }
     }
 
@@ -107,13 +106,10 @@ static partial class DeclarationRename
         {
             var owner = marker.Owner;
             if (refs.ResolveNetType(owner) is not { IsClass: true } native) continue;
-            if (marker.Kind == "method" && callable.Signature != null
-                && refs.TryProjectedIndexerSlot(owner, marker.Member, callable.MethodArity, callable.Signature,
-                    out var indexer, out var indexerReturn)) return (owner, indexer, indexerReturn);
             if (!callable.Declaration || callable.Signature == null
-                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId,
+                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
                     out _, out var property, out var accessor, out var result)
-                || !HasOverridableAccessor(native, property, marker.Kind)) continue;
+                || owner.Assembly == null && !HasOverridableAccessor(native, property, marker.Kind)) continue;
             return (owner, accessor, result);
         }
         // A Kotlin alias class reaches its actual BCL base through the same
@@ -123,7 +119,7 @@ static partial class DeclarationRename
             var owner = marker.Owner;
             if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true } native
                 && callable.Declaration && callable.Signature != null
-                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId,
+                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
                     out _, out var property, out var accessor, out var result)
                 // Exact alias selection has already checked the selected MethodDef.
                 && (marker.DeclarationId != null || HasOverridableAccessor(native, property, marker.Kind)))

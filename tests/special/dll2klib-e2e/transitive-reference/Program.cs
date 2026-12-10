@@ -1,6 +1,49 @@
 using System.Reflection;
 using System.Reflection.Emit;
 
+if (args is ["--scoped-indexers", var directory, var framework])
+{
+    using var context = new MetadataLoadContext(new PathAssemblyResolver(
+        Directory.EnumerateFiles(framework, "*.dll")), "System.Runtime");
+    var core = context.CoreAssembly!;
+    var integer = core.GetType("System.Int32", throwOnError: true)!;
+    var text = core.GetType("System.String", throwOnError: true)!;
+    var unit = core.GetType("System.Void", throwOnError: true)!;
+    var defaultMember = core.GetType("System.Reflection.DefaultMemberAttribute", throwOnError: true)!
+        .GetConstructor([text])!;
+    WriteIndexer("SelectedIndexers", "Selected");
+    WriteIndexer("NamesakeIndexers", "Decoy");
+    return;
+
+    void WriteIndexer(string assemblyName, string propertyName)
+    {
+        var fixture = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), core);
+        var indexModule = fixture.DefineDynamicModule(assemblyName);
+        var type = indexModule.DefineType("ScopedIndexers.Indexed", TypeAttributes.Public);
+        type.DefineDefaultConstructor(MethodAttributes.Public);
+        type.SetCustomAttribute(defaultMember, [1, 0, (byte)propertyName.Length,
+            .. System.Text.Encoding.UTF8.GetBytes(propertyName), 0, 0]);
+        var property = type.DefineProperty(propertyName, PropertyAttributes.None, integer, [integer]);
+        const MethodAttributes slot = MethodAttributes.Public | MethodAttributes.Virtual
+            | MethodAttributes.NewSlot | MethodAttributes.SpecialName | MethodAttributes.HideBySig;
+        var getter = type.DefineMethod("get_" + propertyName, slot, integer, [integer]);
+        getter.DefineParameter(1, ParameterAttributes.None, "index");
+        var get = getter.GetILGenerator();
+        get.Emit(OpCodes.Ldarg_1);
+        get.Emit(OpCodes.Ret);
+        property.SetGetMethod(getter);
+        var setter = type.DefineMethod("set_" + propertyName, slot, unit, [integer, integer]);
+        setter.DefineParameter(1, ParameterAttributes.None, "index");
+        setter.DefineParameter(2, ParameterAttributes.None, "value");
+        setter.GetILGenerator().Emit(OpCodes.Ret);
+        property.SetSetMethod(setter);
+        var intermediate = indexModule.DefineType("ScopedIndexers.Middle", TypeAttributes.Public, type.CreateType());
+        intermediate.DefineDefaultConstructor(MethodAttributes.Public);
+        intermediate.CreateType();
+        fixture.Save(Path.Combine(directory, assemblyName + ".dll"));
+    }
+}
+
 if (args is ["--closed-kotlin-slots", var contract, var kotlinRuntime, var refPack, var destination])
 {
     using var context = new MetadataLoadContext(new PathAssemblyResolver(

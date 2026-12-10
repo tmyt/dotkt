@@ -377,6 +377,7 @@ sealed class Pipeline
         {
             var path = Path.GetFullPath(input);
             var inputSource = BirFileCodec.Read(path);
+            InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
             DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)

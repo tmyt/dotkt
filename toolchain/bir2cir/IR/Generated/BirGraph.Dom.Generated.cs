@@ -1019,6 +1019,7 @@ internal static class BirGraphDom
                 case "arity": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "projectedDeclaringOwner": break;
                 case "selectedPublicDeclaration": break;
                 case "nativeClassEventOverride": break;
                 case "nativeEvent": break;
@@ -1033,6 +1034,7 @@ internal static class BirGraphDom
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             NativeClassEventOverride = Field<bool>(fields, "nativeClassEventOverride", value => value!.GetValue<bool>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),

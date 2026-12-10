@@ -313,12 +313,15 @@ static partial class KotlinOverrideSlotBridge
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 // Resolve the declaration before two distinct Kotlin applications can become
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.
-                if (phase == Phase.DeclarationMoves && !supIsInterface && o.Row != null && !refs.HasDotKtOwner(owner.Name)
+                if (phase == Phase.DeclarationMoves && !supIsInterface && o.Row != null
+                    && (owner.Assembly != null || !refs.HasDotKtOwner(owner.Name))
                     && !o.Row.ProjectedNativeBase.Selected && (accessorKind != null || FBoundStarProjectionErasure.ContainsExistentialProjection(owner))
                     && refs.ResolveNetType(owner) is { IsInterface: false } open)
                     o.Row.ProjectedNativeBase = (true, accessorKind == null
                         ? refs.SelectProjectedNativeBase(open, member, o.Row.NativeMethodKey.OrDefault())
-                        : refs.SelectNativePropertyOverride(open, owner, member, accessorKind, ps.Select(p => p.Type).ToArray()));
+                        : owner.Assembly != null
+                            ? refs.SelectedNativePropertyOverride(open, accessorKind, o.Row.NativeMethodKey.OrDefault(), out _)
+                            : refs.SelectNativePropertyOverride(open, owner, member, accessorKind, ps.Select(p => p.Type).ToArray()));
                 var nativeSelection = o.Row?.ProjectedNativeBase ?? default;
                 if (nativeSelection.Selected && (supIsInterface || nativeSelection.Method == null
                     || refs.ResolveNetType(spec) != nativeSelection.Method.DeclaringType)) continue;
@@ -378,8 +381,12 @@ static partial class KotlinOverrideSlotBridge
                 var selectedArgs = selectedSpec.Args ?? Array.Empty<TypeNode>();
                 var physicalSelectedSpec = accessorKind != null
                     ? (TypeNode.Fqn)sourceMapping.Slot(selectedSpec) : selectedSpec;
-                var nativeOwner = accessorKind != null && !refs.HasDotKtOwner(selectedSpec.Name)
+                var nativeOwner = accessorKind != null && (selectedSpec.Assembly != null || !refs.HasDotKtOwner(selectedSpec.Name))
                     ? refs.ResolveNetType(selectedSpec) : null;
+                var scopedNativeProperty = accessorKind != null && selectedSpec.Assembly != null;
+                // The closure also contains fake overrides. They do not own
+                // MethodDefs and cannot authorize a second metadata selection.
+                if (scopedNativeProperty && o.Row?.NativeMethodKey.OrDefault() == null) continue;
                 if (nativeOwner != null)
                 {
                     // Wait for the actual erased graph, then close this declaration through its reached
@@ -472,10 +479,14 @@ static partial class KotlinOverrideSlotBridge
                         semanticConstraints: semanticSelection,
                         selectedDeclarationId: o.DeclarationId, physicalValueSignature: phase == Phase.PhysicalBridges))
                     continue;
-                if (phase == Phase.PhysicalBridges
-                    && (projectedMethod ?? nativeKeySlot ?? nativeSelection.Method ?? (selectedSpec.Assembly != null && nativeOwner != null
-                        ? refs.SelectNativePropertyOverride(nativeOwner, selectedSpec, member, accessorKind, implementationSignature) : null))
-                        is { } selectedNative)
+                var selectedNative = projectedMethod ?? nativeKeySlot ?? nativeSelection.Method;
+                if (phase == Phase.PhysicalBridges && scopedNativeProperty)
+                {
+                    selectedNative ??= refs.SelectedNativePropertyOverride(nativeOwner, accessorKind,
+                        o.Row.NativeMethodKey.Value, out _);
+                    if (selectedNative == null) continue;
+                }
+                if (phase == Phase.PhysicalBridges && selectedNative != null)
                 {
                     if (selectedNative.DeclaringType.IsInterface) nativeInterfaceSlot = selectedNative;
                     else nativeBaseMethod = selectedNative;

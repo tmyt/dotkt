@@ -112,7 +112,10 @@ static partial class NetInteropBinding
     // Dispatch and default expansion run at different clocks, but must both
     // apply the exact same selected interface construction.
     internal static TypeNode.Fqn SelectedProjectedInstanceOwner(TypeNode sourceOwner, BirExternalMemberBinding binding)
-        => SupertypeGraph.SubstOwnerTvs(binding.Owner.Value.Type,
+        => SelectedProjectedInstanceOwner(sourceOwner, binding.Owner.Value);
+
+    internal static TypeNode.Fqn SelectedProjectedInstanceOwner(TypeNode sourceOwner, SourceDeclarationType declarationOwner)
+        => SupertypeGraph.SubstOwnerTvs(declarationOwner.Type,
             (sourceOwner as TypeNode.Fqn ?? throw new InvalidOperationException("Selected external member has no declaration owner frame")).Args ?? [])
             as TypeNode.Fqn ?? throw new InvalidOperationException("Selected external member owner is not a named declaration");
 }

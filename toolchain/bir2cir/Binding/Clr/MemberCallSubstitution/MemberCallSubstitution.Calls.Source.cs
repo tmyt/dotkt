@@ -169,9 +169,7 @@ static partial class MemberCallSubstitution
         var carrier = refs.TryCompanionPhysicalOwner(owner, out var mappedCarrier) ? mappedCarrier : owner;
         var companionOwner = ReferenceMetadataIndex.BareOwnerFqn(carrier.Name);
         var selectedId = node.DeclarationId.OrDefault();
-        var hasCompanionBinding = refs.TryDeclarationClrBinding(selectedId, out var companionBinding)
-            || carrier.DeclarationAssembly == null
-                && refs.TryExactMemberClrBinding(companionOwner, companionMember, methodArity, declarationSignature, out companionBinding);
+        var hasCompanionBinding = refs.TryDeclarationClrBinding(selectedId, out var companionBinding);
         ExactClrMemberBinding inheritedBinding = null;
         IBirExpression mappedReceiver = null;
         if (instance && hasCompanionBinding && refs.TryCompanionSemanticOwner(carrier, out var semanticOwner)
@@ -202,9 +200,7 @@ static partial class MemberCallSubstitution
                     Args = candidateOwner.Args?.Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray(),
                 };
                 if (!refs.TryResolveClrOwner(constructed, out _, out var candidateKind) || candidateKind != "interface"
-                    || refs.OwnerArity(constructed.Name) != (constructed.Args?.Length ?? 0)
-                    || !refs.TryExactMemberClrBinding(ReferenceMetadataIndex.BareOwnerFqn(constructed.Name),
-                        candidate.Member.Value, methodArity, inheritedSignature, constructed.Args ?? Array.Empty<TypeNode>(), out var binding)
+                    || !refs.TryDeclarationClrBinding(candidate.DeclarationId.OrDefault(), constructed, out var binding)
                     || binding.Intrinsic == null || binding.Intrinsic != renamed) continue;
                 inherited.Add((constructed, candidate.Member.Value, binding));
             }
@@ -326,8 +322,7 @@ static partial class MemberCallSubstitution
         var staticProperty = !instance ? node.Prop.OrDefault() : null;
         if (staticProperty != null) { node.PreserveIdentity(name, staticProperty); node.Prop = default; }
         var bindingExact = inheritedBinding;
-        var hasExact = bindingExact != null || refs.TryDeclarationClrBinding(selectedId, out bindingExact)
-            || refs.TryExactMemberClrBinding(ownerName, name, methodArity, declarationSignature, out bindingExact);
+        var hasExact = bindingExact != null || refs.TryDeclarationClrBinding(selectedId, out bindingExact);
         if (instance && arguments.Length == 0 && hasExact && bindingExact.Conv && bindingExact.ConvTo != null)
             return new BirConvert { To = CopyCallType(bindingExact.ConvTo), E = CopyCallExpression(node.Receiver.OrDefault()) };
         var inlineGetter = node.HasIdentity(out var inlineProperty, out var inlineKind)
