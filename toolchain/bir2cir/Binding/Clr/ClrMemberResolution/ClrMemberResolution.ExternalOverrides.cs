@@ -6,17 +6,12 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// DECLARATION-SIDE external class override binding. A reference-KLIB-projected CLR base member normally survives Fir2Ir
-// through `overriddenSymbols`; kotc then emits `override:true` + its pure-Kotlin `overrides` closure, and
-// DeclarationRename confirms the external slot. Fir2Ir can, however, lose that edge when two projected parameter
-// classifiers share a simple name in different namespaces (InjfqnAaa.Args / InjfqnBbb.Args): the BIR still carries the
-// correct resolved FQNs, but the method arrives as a virtual NewSlot and silently hides the CLR base virtual.
-//
-// Resolve the CLR relation here, where compile-reference reflection belongs. This runs on CLR-lowered type nodes, before
-// ilemit: CIR therefore carries the final `override:true` decision and ilemit remains a 1:1 emitter. There is deliberately
-// NO simple-name or arity-only fallback. A candidate must be a non-final virtual on the external base-class chain and its
-// complete parameter structure must match the declaration's FQN-preserving CIR signature. Zero matches means "not an
-// external override"; more than one is malformed and fails loudly rather than choosing a reflection-order winner.
+// DECLARATION-SIDE external class override binding. A method that implements a CLR base-class slot through an
+// explicit base MethodImpl (`clrBaseImpls`) reuses that slot when the selected MethodDef is the same-named, non-final
+// virtual with this declaration's parameter structure; CIR then carries the final `override:true` decision and ilemit
+// remains a 1:1 emitter. The selected MethodDef is the descriptor's own; nothing is searched for by name. A Kotlin
+// `override` that reaches this pass with neither an override edge nor a base MethodImpl lost its selected declaration
+// upstream, and fails loudly rather than being re-selected from the base type by name.
 static partial class ClrMemberResolution
 {
     static void ResolveExternalClassOverrides(BirFileDeclaration root, ReferenceMetadataIndex refs)
@@ -28,8 +23,8 @@ static partial class ClrMemberResolution
                 || !type.Methods.HasValue)
                 continue;
 
-            // ResolveNetType intentionally excludes DotKt-authored dependencies and local types. Their Kotlin override
-            // edges must already be present in BIR; this fallback is only for CLR classes loaded from reference KLIBs.
+            // ResolveNetType intentionally excludes DotKt-authored dependencies and local types: their Kotlin override
+            // edges already select the slot. Only a CLR base class reached through a reference KLIB is decided here.
             var baseType = refs.ResolveNetType(baseNode);
             if (baseType == null || !baseType.IsClass) continue;
 
@@ -39,32 +34,33 @@ static partial class ClrMemberResolution
                 // DeclarationRename before their exact DOM base-slot binding.
                 // This owner changes only otherwise-unbound class declarations.
                 if (method.Static.OrDefault() || method.Override.OrDefault()
-                    || method.ClrBaseImpls.OrEmpty().Length == 0
-                        && (method.Mods.OrDefault()?.Override.OrDefault() != true || method.Overrides.OrEmpty().Length != 0)
                     || method.Name.OrDefault() is not string name || !method.Params.HasValue)
                     continue;
+                if (method.ClrBaseImpls.OrEmpty().Length == 0)
+                {
+                    if (method.Mods.OrDefault()?.Override.OrDefault() == true && method.Overrides.OrEmpty().Length == 0)
+                        throw new InvalidOperationException(
+                            $"bir2cir: override '{type.Name}.{name}' over CLR base '{baseNode.Name}' carries no selected declaration");
+                    continue;
+                }
 
                 var declared = method.Params.Value.Select((parameter, i) =>
                     parameter?.Type.OrDefault()
                     ?? throw new InvalidOperationException(
                         $"bir2cir: external override '{baseNode.Name}.{name}' param #{i} has an unreadable type node"))
                     .ToList();
-
-                var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-                var candidates = new List<MethodInfo>();
-                try
-                {
-                    candidates.AddRange(baseType.GetMethods(flags).Where(m =>
-                        m.Name == name && m.IsVirtual && !m.IsFinal && m.GetParameters().Length == declared.Count));
-                }
-                catch { }
-
-                var matches = ClrDeclarationMatching.MostDerived(candidates.Where(c => OverrideMatch(refs, c.GetParameters(), declared)).ToList());
-                if (matches.Count == 0) continue;
-                if (matches.Count > 1)
+                var reused = method.ClrBaseImpls.Value.Where(descriptor =>
+                        (descriptor.SelectedReferenceMethod
+                            ?? throw new InvalidOperationException(
+                                $"bir2cir: base MethodImpl of '{type.Name}.{name}' carries no selected MethodDef"))
+                        is { IsVirtual: true, IsFinal: false } selected
+                        && selected.Name == name
+                        && OverrideMatch(refs, selected.GetParameters(), declared))
+                    .Select(descriptor => descriptor.SelectedReferenceMethod).Distinct().ToList();
+                if (reused.Count == 0) continue;
+                if (reused.Count > 1)
                     throw ClrDeclarationMatching.Malformed(
-                        $"external override base={baseNode.Name}.{name}({DescArgs(declared)})",
-                        matches);
+                        $"external override base={baseNode.Name}.{name}({DescArgs(declared)})", reused);
 
                 method.Override = true;
             }

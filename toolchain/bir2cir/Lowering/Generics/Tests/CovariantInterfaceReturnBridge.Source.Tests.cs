@@ -185,27 +185,29 @@ static partial class CovariantInterfaceReturnBridge
     {
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Owning covariant external/suspend bridge: " + message); }
+        // A CLR interface edge names its selected MethodDef. This pass never re-selects it by shape; the final slot
+        // pass closes that exact declaration in the reached CLR frame, including its covariant return.
         var exception = new TypeNode.Fqn("System.Exception");
         var invalid = new TypeNode.Fqn("System.InvalidOperationException");
+        var enumerable = typeof(System.Collections.Generic.IEnumerable<>);
+        using var corelib = new System.Reflection.PortableExecutable.PEReader(System.IO.File.OpenRead(enumerable.Assembly.Location));
+        var getEnumerator = enumerable.GetMethod("GetEnumerator")!;
         var implementation = new BirFunctionDeclaration { Name = "GetEnumerator", Params = Array.Empty<BirParameter>(),
             Ret = new TypeNode.Fqn("System.Collections.Generic.IEnumerator", new TypeNode[] { invalid }),
-            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { exception }),
-                Member = "GetEnumerator", Kind = "method" } } };
+            Overrides = new[] { new BirOverride {
+                Owner = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { exception }) {
+                    Assembly = enumerable.Assembly.GetName().Name },
+                Member = "GetEnumerator", Kind = "method",
+                NativeMethodKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(
+                    System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(corelib),
+                    (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(getEnumerator.MetadataToken)) } } };
         var owner = new BirClassDefinition { Kind = "class", Name = "ReferencedCovariant", Methods = new[] { implementation },
             Interfaces = new TypeNode[] { implementation.Overrides.Value[0].Owner.Value } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         var roots = new[] { file };
         var slots = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
-        var descriptor = owner.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault()).ClrInterfaceImpls.Value.Single();
-        var enumerator = typeof(System.Collections.Generic.IEnumerator<>);
-        var selectedReturn = new TypeNode.Fqn(enumerator.FullName, new TypeNode[] { exception }) {
-            Assembly = enumerator.Assembly.GetName().Name,
-        };
-        Require(slots.Count == 1 && ReferenceEquals(slots.Single().Implementation, implementation)
-            && descriptor.Member.Value == "GetEnumerator"
-            && descriptor.Owner.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Exception" }] }
-            && descriptor.Ret.Value == selectedReturn,
-            "referenced exact MethodDef selection or constructed physical descriptor changed");
+        Require(slots.Count == 0 && owner.Methods.Value.Length == 1 && !implementation.ClrInterfaceImpls.HasValue,
+            "a native interface edge must be left to the final slot pass, not re-selected by shape");
 
         TypeNode Box(TypeNode value) => new TypeNode.Fqn("CovariantBox", new[] { value });
         var slot = new BirFunctionDeclaration { Name = "read", DeclarationId = "suspend-slot", Params = Array.Empty<BirParameter>(), Ret = Box(broad),

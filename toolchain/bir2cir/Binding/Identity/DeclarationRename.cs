@@ -76,20 +76,8 @@ static partial class DeclarationRename
             slotReturn = SupertypeGraph.SubstOwnerTvs(result, owner.Args ?? []);
             return true;
         }
-        // A scoped Kotlin edge without an accessor identity is an inherited
-        // view, not a declaration. The closure also carries the real accessor;
-        // do not build a CLR descriptor from this edge's projected signature.
-        if (owner.KotlinAssembly != null) return false;
-        if (!refs.TryExternalPropertyAccessor(owner.Name, member,
-            overrideKind == "setter" ? "set" : "get", signature.Length, methodArity, signature,
-            owner.Args ?? Array.Empty<TypeNode>(), out physicalOwner, out physicalProperty, out physicalMethod)
-            || !refs.TryNullableGenericPropertySlot(owner.Name, member,
-                overrideKind == "setter" ? "set" : "get", isStatic: false, signature.Length, methodArity,
-                signature, owner.Args ?? Array.Empty<TypeNode>(), out var declaredReturn, out _, out var refused,
-                includeUnchanged: true)
-            || declaredReturn == null || refused?.Any(value => value) == true)
-            return false;
-        slotReturn = SupertypeGraph.SubstOwnerTvs(declaredReturn, owner.Args ?? Array.Empty<TypeNode>());
-        return true;
+        // An edge without an accessor identity is an inherited view, not a declaration. The closure also carries the
+        // accessors it reaches; do not build a CLR descriptor from this edge's projected signature or member name.
+        return false;
     }
 }

@@ -92,9 +92,9 @@ static partial class CovariantInterfaceReturnBridge
                     => slotId != null
                         ? SupertypeGraph.SelectsLocalMethodSlot(edge, slotId, application, RepresentsSelectedApplication)
                         : !edge.DeclarationId.HasValue && !edge.PhysicalDeclarationId.HasValue
-                            && edge.InheritedTargets.OrDefault() is { Length: > 0 } targets
+                            && RoundtripMetadata.InheritedKotlinTargetIds(edge) is { Length: > 0 } targets
                             && SupertypeGraph.SelectsLocalApplication(edge, application, RepresentsSelectedApplication)
-                            && inheritedIds.SetEquals(targets.Select(target => target.DeclarationId.Value));
+                            && inheritedIds.SetEquals(targets);
                 var suspend = SourceSuspend(slot);
                 var arity = slot.TypeParams.OrEmpty().Length;
                 var slotParameters = SourceParameterTypes(slot).Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray();
@@ -198,7 +198,6 @@ static partial class CovariantInterfaceReturnBridge
                 // them in the emitted owner's frame, including a covariant return.
                 if (metadataBuild && !refs.HasDotKtOwner(semanticOwner.Name)) continue;
                 var sourceMember = edge.Member.Value;
-                var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
                 var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Value.Slot(semanticOwner),
                     new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
                     typeArg: false) as TypeNode.Fqn;
@@ -210,125 +209,136 @@ static partial class CovariantInterfaceReturnBridge
                 if (accessor == "set") continue;
                 var selectedId = edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault()
                     ?? refs.PublishedInheritedProjection(semanticOwner, edge);
-                if (semanticOwner.DeclarationAssembly != null && selectedId == null) continue;
-                // This is the actual post-erasure selector, not the earlier
-                // semantic-constraint declaration-materialization overload.
-                if (!refs.TrySelectedOverrideDeclarationByShape(semanticOwner, sourceMember, accessor, arity,
-                        parameters, ownerArguments, KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                            implementation.TypeParams.OrDefault(), ownArguments, refs.PhysicalConstraintType),
-                        suspend, out var declaration, semanticConstraints: false,
-                        selectedDeclarationId: selectedId,
-                        physicalValueSignature: true)) continue;
-                // A projected Kotlin interface can expose a nonvirtual
-                // facade over its actual virtual entry. A MethodImpl cannot
-                // target that facade; the projected callable owns the slot.
-                if (!declaration.IsOverridable) continue;
-                var alias = refs.IsAliasedOwner(semanticOwner);
-                var selectedMethod = declaration.PhysicalDeclaration;
-                var descriptorOwner = projectedOwner;
-                if (!alias)
+                // Only a selected declaration names a slot. An inherited view on an aliased owner declares nothing of
+                // its own: each Kotlin declaration it reaches selects its slot in that declaration's own frame, and the
+                // alias face supplies the CLR member. Any other view without a selected declaration selects nothing.
+                (TypeNode.Fqn Frame, string Id)[] selections = selectedId != null ? [(semanticOwner, selectedId)]
+                    : edge.NativeMethodKey.HasValue || !refs.IsAliasedOwner(semanticOwner) ? []
+                    : edge.InheritedTargets.OrEmpty()
+                        .Where(target => target.DeclarationId.HasValue && target.Owner.OrDefault() is TypeNode.Fqn)
+                        .Select(target => ((TypeNode.Fqn)target.Owner.Value, target.DeclarationId.Value)).ToArray();
+                foreach (var (frame, frameId) in selections)
                 {
-                    if (refs.BindNativeInterfaceSlot(projectedOwner, selectedMethod) is not { } selected) continue;
-                    descriptorOwner = selected.Owner.Owner;
-                    physicalArguments = descriptorOwner.Args ?? [];
-                }
-                var declarationParameters = declaration.TypeParams;
-                var slotParameters = declaration.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, physicalArguments)).ToArray();
-                var declaredReturn = declaration.PhysicalReturn;
-                var returnsValue = declaration.ReturnsValue;
-                if (suspend)
-                {
-                    // The selected hot MethodDef owns its invariant completion ABI;
-                    // The logical suspend result describes the source result, not its CLR slot.
-                    if (declaredReturn is not TypeNode.Fqn task ||
-                        ReferenceMetadataReader.StripGenericArity(task.Name) != "System.Threading.Tasks.Task")
-                        throw new InvalidOperationException($"Selected suspend declaration '{semanticOwner.Name}.{sourceMember}' does not return Task");
-                    returnsValue = task.Args is { Length: 1 };
-                    declaredReturn = returnsValue ? task.Args[0] : new TypeNode.Fqn("kotlin.Unit");
-                }
-                var slotReturn = SupertypeGraph.SubstOwnerTvs(declaredReturn, physicalArguments);
-                var logicalResult = suspend ? SupertypeGraph.SubstOwnerTvs(declaration.Return, ownerArguments) : null;
-                var valueReturn = IsUnit(slotReturn) && returnsValue;
-                var descriptorMember = declaration.PhysicalMember;
-                if (alias)
-                {
-                    var context = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue);
-                    if (accessor != null && selectedId != null)
+                    var declarationArguments = frame == semanticOwner ? null
+                        : (BirTypeLowering.LowerPhysicalType(mapping.Value.Slot(frame),
+                            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false) as TypeNode.Fqn)?.Args ?? [];
+                    // This is the actual post-erasure selector, not the earlier
+                    // semantic-constraint declaration-materialization overload.
+                    if (!refs.TrySelectedOverrideDeclaration(frame, sourceMember, accessor, arity,
+                            frame.Args ?? [], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                                implementation.TypeParams.OrDefault(), ownArguments, refs.PhysicalConstraintType),
+                            suspend, out var declaration, semanticConstraints: false,
+                            selectedDeclarationId: frameId,
+                            physicalValueSignature: true)) continue;
+                    // A projected Kotlin interface can expose a nonvirtual
+                    // facade over its actual virtual entry. A MethodImpl cannot
+                    // target that facade; the projected callable owns the slot.
+                    if (!declaration.IsOverridable) continue;
+                    var alias = refs.IsAliasedOwner(semanticOwner);
+                    var selectedMethod = declaration.PhysicalDeclaration;
+                    var descriptorOwner = projectedOwner;
+                    if (!alias)
                     {
-                        if (!refs.TrySelectedNullableDeclaration(semanticOwner, selectedId, accessor, false,
-                                parameters.Length, arity, out var selectedAccessor)) continue;
-                        selectedMethod = refs.SelectAliasedPropertyOverride(semanticOwner, descriptorOwner, selectedAccessor,
-                            out descriptorOwner, out _);
-                        if (selectedMethod == null) continue;
-                        descriptorMember = selectedMethod.Name;
-                        var signature = refs.LinkMethodSignature(selectedMethod, required: true);
-                        slotParameters = signature.Parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(
-                            SignatureValueTypes.Of(parameter), descriptorOwner.Args ?? [])).ToArray();
-                        slotReturn = SupertypeGraph.SubstOwnerTvs(signature.Return, descriptorOwner.Args ?? []);
+                        if (refs.BindNativeInterfaceSlot(projectedOwner, selectedMethod) is not { } selected) continue;
+                        descriptorOwner = selected.Owner.Owner;
+                        physicalArguments = descriptorOwner.Args ?? [];
                     }
-                    else
+                    var declarationParameters = declaration.TypeParams;
+                    var frameArguments = declarationArguments ?? physicalArguments;
+                    var slotParameters = declaration.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, frameArguments)).ToArray();
+                    var declaredReturn = declaration.PhysicalReturn;
+                    var returnsValue = declaration.ReturnsValue;
+                    if (suspend)
                     {
+                        // The selected hot MethodDef owns its invariant completion ABI;
+                        // The logical suspend result describes the source result, not its CLR slot.
+                        if (declaredReturn is not TypeNode.Fqn task ||
+                            ReferenceMetadataReader.StripGenericArity(task.Name) != "System.Threading.Tasks.Task")
+                            throw new InvalidOperationException($"Selected suspend declaration '{semanticOwner.Name}.{sourceMember}' does not return Task");
+                        returnsValue = task.Args is { Length: 1 };
+                        declaredReturn = returnsValue ? task.Args[0] : new TypeNode.Fqn("kotlin.Unit");
+                    }
+                    var slotReturn = SupertypeGraph.SubstOwnerTvs(declaredReturn, frameArguments);
+                    var logicalResult = suspend ? SupertypeGraph.SubstOwnerTvs(declaration.Return, frame.Args ?? []) : null;
+                    var valueReturn = IsUnit(slotReturn) && returnsValue;
+                    var descriptorMember = declaration.PhysicalMember;
+                    if (alias)
+                    {
+                        var context = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue);
                         if (accessor != null)
                         {
-                            if (!refs.TryExternalPropertyAccessor(semanticOwner.Name, sourceMember, accessor, parameters.Length, arity,
-                                    parameters, ownerArguments, out _, out _, out descriptorMember)) continue;
+                            if (!refs.TrySelectedNullableDeclaration(frame, frameId, accessor, false,
+                                    parameters.Length, arity, out var selectedAccessor)) continue;
+                            selectedMethod = refs.SelectAliasedPropertyOverride(semanticOwner, descriptorOwner, selectedAccessor,
+                                out descriptorOwner, out _, declaringArguments: frame.Args);
+                            if (selectedMethod == null) continue;
+                            descriptorMember = selectedMethod.Name;
+                            var signature = refs.LinkMethodSignature(selectedMethod, required: true);
+                            slotParameters = signature.Parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(
+                                SignatureValueTypes.Of(parameter), descriptorOwner.Args ?? [])).ToArray();
+                            slotReturn = SupertypeGraph.SubstOwnerTvs(signature.Return, descriptorOwner.Args ?? []);
                         }
-                        else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
-                            descriptorMember = intrinsic;
-                        var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, context, typeArg: false)).ToArray();
-                        selectedMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs, descriptorOwner, descriptorMember, arity,
-                            comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                                declarationParameters, physicalArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
-                            out slotParameters, out slotReturn);
-                        if (selectedMethod == null) continue;
+                        else
+                        {
+                            // The selected declaration's own binding names the aliased CLR member.
+                            if (refs.TryDeclarationClrBinding(edge.DeclarationId.OrDefault() ?? frameId, frame, out var binding)
+                                && binding.Intrinsic != null)
+                                descriptorMember = binding.Intrinsic;
+                            var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, context, typeArg: false)).ToArray();
+                            selectedMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs, descriptorOwner, descriptorMember, arity,
+                                comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                                    declarationParameters, frameArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
+                                out slotParameters, out slotReturn);
+                            if (selectedMethod == null) continue;
+                        }
+                        // Alias binding selected the CLR declaration and its
+                        // application together; retain its scope for emission.
+                        descriptorOwner = ReferenceMetadataIndex.ClrDefinitionType(selectedMethod.DeclaringType)
+                            with { Args = descriptorOwner.Args };
+                        var referenceReturn = SupertypeGraph.SubstOwnerTvs(declaration.PhysicalReturn, frameArguments);
+                        if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn, slotReturn, context,
+                            returnPosition: true, compareSlotOwners: true)) continue;
                     }
-                    // Alias binding selected the CLR declaration and its
-                    // application together; retain its scope for emission.
-                    descriptorOwner = ReferenceMetadataIndex.ClrDefinitionType(selectedMethod.DeclaringType)
-                        with { Args = descriptorOwner.Args };
-                    var referenceReturn = SupertypeGraph.SubstOwnerTvs(declaration.PhysicalReturn, physicalArguments);
-                    if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn, slotReturn, context,
-                        returnPosition: true, compareSlotOwners: true)) continue;
+                    if (slotParameters.Any(type => type == null) || slotReturn == null
+                        || !ParametersPhysicallyEqual(SourceParameterTypes(implementation), slotParameters, ownArguments, refs, isValue)) continue;
+                    // Compare the two Task entries. The implementation may deliberately
+                    // resume Kotlin callers with a different (unwrapped) representation.
+                    var implementationReturn = SupertypeGraph.SubstOwnerTvs(suspend
+                        ? implementation.SuspendTaskResult.OrDefault() ?? implementationReturnOriginal
+                        : implementationReturnOriginal, ownArguments);
+                    if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn,
+                        implementationReturn,
+                        new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                        returnPosition: true,
+                        leftReturnsValue: returnsValue,
+                        compareSlotOwners: true)
+                        || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
+                    TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false);
+                    if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
+                        && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
+                            descriptorOwner, selectedMethod, explicitOnly: true)
+                        && !KotlinOverrideSlotBridge.ReachesFromDeclaredPhysicalInterface(KotlinOverrideSlotBridge.DeclaredFaces(cls, owner.Carrier), descriptorOwner,
+                            hierarchy.Value, refs, isValue, null)) continue;
+                    var slotSignature = refs.EmittedMethodSignature(selectedMethod).Parameters
+                        .Select(type => SupertypeGraph.SubstOwnerTvs(type, descriptorOwner.Args ?? [])).ToArray();
+                    var key = SourceBridgeKey(implementation, arity,
+                        KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declarationParameters, frameArguments),
+                        slotSignature, slotReturn, valueReturn, refs, isValue);
+                    if (!bridges.TryGetValue(key, out var bridge))
+                    {
+                        bridge = BuildSourceBridge(owner, implementation, slotSignature, slotReturn, logicalResult,
+                            $"dotkt$covar${SafeName(implementation.Name.Value)}${ordinal++}", valueReturn);
+                        bridges[key] = bridge;
+                        PublishSourceBridge(owner, bridge, onMaterialized);
+                        AssociateSourceProperty(owner, bridge, implementation, accessor == null ? null : sourceMember, accessor, slotParameters, slotReturn);
+                    }
+                    var descriptor = SourceDescriptor(descriptorOwner, descriptorMember, arity, slotSignature, slotReturn,
+                        KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(declarationParameters, frameArguments), valueReturn);
+                    descriptor.SelectedReferenceMethod = selectedMethod;
+                    KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
+                    RecordSourceListGetter(owner, implementation, bridge, SourceListGet(edge), metadataBuild);
+                    bridged.Add(new(implementation, DescriptorKey(descriptorOwner, descriptorMember, arity, slotParameters, slotReturn, refs, isValue)));
                 }
-                if (slotParameters.Any(type => type == null) || slotReturn == null
-                    || !ParametersPhysicallyEqual(SourceParameterTypes(implementation), slotParameters, ownArguments, refs, isValue)) continue;
-                // Compare the two Task entries. The implementation may deliberately
-                // resume Kotlin callers with a different (unwrapped) representation.
-                var implementationReturn = SupertypeGraph.SubstOwnerTvs(suspend
-                    ? implementation.SuspendTaskResult.OrDefault() ?? implementationReturnOriginal
-                    : implementationReturnOriginal, ownArguments);
-                if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn,
-                    implementationReturn,
-                    new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
-                    returnPosition: true,
-                    leftReturnsValue: returnsValue,
-                    compareSlotOwners: true)
-                    || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
-                TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false);
-                if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
-                    && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
-                        descriptorOwner, selectedMethod, explicitOnly: true)
-                    && !KotlinOverrideSlotBridge.ReachesFromDeclaredPhysicalInterface(KotlinOverrideSlotBridge.DeclaredFaces(cls, owner.Carrier), descriptorOwner,
-                        hierarchy.Value, refs, isValue, null)) continue;
-                var slotSignature = refs.EmittedMethodSignature(selectedMethod).Parameters
-                    .Select(type => SupertypeGraph.SubstOwnerTvs(type, descriptorOwner.Args ?? [])).ToArray();
-                var key = SourceBridgeKey(implementation, arity,
-                    KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declarationParameters, physicalArguments),
-                    slotSignature, slotReturn, valueReturn, refs, isValue);
-                if (!bridges.TryGetValue(key, out var bridge))
-                {
-                    bridge = BuildSourceBridge(owner, implementation, slotSignature, slotReturn, logicalResult,
-                        $"dotkt$covar${SafeName(implementation.Name.Value)}${ordinal++}", valueReturn);
-                    bridges[key] = bridge;
-                    PublishSourceBridge(owner, bridge, onMaterialized);
-                    AssociateSourceProperty(owner, bridge, implementation, accessor == null ? null : sourceMember, accessor, slotParameters, slotReturn);
-                }
-                var descriptor = SourceDescriptor(descriptorOwner, descriptorMember, arity, slotSignature, slotReturn,
-                    KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(declarationParameters, physicalArguments), valueReturn);
-                descriptor.SelectedReferenceMethod = selectedMethod;
-                KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
-                RecordSourceListGetter(owner, implementation, bridge, SourceListGet(edge), metadataBuild);
-                bridged.Add(new(implementation, DescriptorKey(descriptorOwner, descriptorMember, arity, slotParameters, slotReturn, refs, isValue)));
             }
         }
     }

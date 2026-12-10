@@ -1,3 +1,4 @@
+using System.Reflection.Metadata;
 using System.Text;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -16,6 +17,14 @@ static partial class DeclarationRename
             if (selected != null) marker.DeclarationId = selected;
             return marker;
         }
+        // A CLR property override names its selected accessor MethodDef; nothing is re-selected by member name.
+        using var corelib = new System.Reflection.PortableExecutable.PEReader(System.IO.File.OpenRead(typeof(object).Assembly.Location));
+        BirOverride NativeMarker(System.Reflection.MethodInfo accessor) => new() {
+            Owner = new TypeNode.Fqn(accessor.DeclaringType!.FullName!) { Assembly = accessor.Module.Assembly.GetName().Name },
+            Member = "message", Kind = "getter", Arity = 0,
+            NativeMethodKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(corelib.GetMetadataReader(),
+                (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(accessor.MetadataToken)),
+        };
         BirFunctionDeclaration Method(string name) => new() {
             Name = name, Ret = text, Params = new[] { new BirParameter { Name = "p", Type = text } },
             TypeParams = Array.Empty<BirTypeParameter>(), Overrides = new[] { Marker("Slots", "source", selected: "bound-slot") },
@@ -44,12 +53,12 @@ static partial class DeclarationRename
         var property = new BirFunctionDeclaration { Name = KotlinPropertyAccessors.PhysicalName("message", "get"),
             PropertyName = "message", PropertyAccessor = "get", PropertyAssociation = "property-id", Ret = text,
             Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(),
-            Overrides = new[] { Marker("System.Exception", "message", "getter", 0) }, Override = false, Vis = "protected" };
+            Overrides = new[] { NativeMarker(typeof(Exception).GetProperty("Message")!.GetGetMethod()!) }, Override = false, Vis = "protected" };
         var propertyRow = new BirPropertyDeclaration { Name = "message", KotlinAccessors = new[] { "get" },
             Overrides = property.Overrides, PropertyAssociation = "property-id" };
         var eventRead = new BirEventGet { Name = "message", Type = new TypeNode.Fqn("Owner"), Overrides = property.Overrides };
         property.Body = new IBirStatement[] { new BirExpressionStatement { Expr = eventRead } };
-        var priorOwner = new TypeNode.Fqn("System.Exception");
+        var priorOwner = new TypeNode.Fqn("System.Exception") { Assembly = typeof(Exception).Assembly.GetName().Name };
         property.PendingOverrideOwner = priorOwner;
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>(), storageIndices: new[] { 0 });
         var source = new TypeNode.Tv("type", 0);

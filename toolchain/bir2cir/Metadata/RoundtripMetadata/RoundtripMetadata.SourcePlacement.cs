@@ -88,6 +88,11 @@ static partial class RoundtripMetadata
     internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => method.Overrides.OrEmpty()
         .Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value).ToArray();
 
+    // The Kotlin declarations an inherited view reaches. Its imported MethodDef targets are the same lineage's native
+    // part; they have no Kotlin identity and never contribute to a published projection.
+    internal static string[] InheritedKotlinTargetIds(BirOverride edge) => edge.InheritedTargets.OrEmpty()
+        .Where(target => target.DeclarationId.HasValue).Select(target => target.DeclarationId.Value).ToArray();
+
     internal static void AddSourceMethodIdentity(BirFunctionDeclaration method, string sourceName,
         string sourceDeclaration = null)
     {

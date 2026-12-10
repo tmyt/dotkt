@@ -144,7 +144,7 @@ sealed partial class ReferenceMetadataIndex
                 var constraintMethod = index.CallerDefinition(constraintOwner).GetMethod("Describe");
                 var disposable = ClrDefinitionType(typeof(IDisposable));
                 var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
-                if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, "Describe", false, 0, 1, [], result,
+                if (!index.TrySelectedNullableGenericSlot(constraintOwner, false, 0, 1,
                         [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
                         out _, out _, out _, out _, out var selectedBounds, out _, out _, out _,
                         semanticConstraints: true, selectedNativeSlot: constraintMethod)
@@ -219,6 +219,9 @@ sealed partial class ReferenceMetadataIndex
                     var right = Target(rightSlot);
                     var closed = Target(closedSlot, leftArgument);
                     var defaultTarget = Target(defaultSlot);
+                    // The index reads the saved image; select the same MethodDef row there.
+                    MethodInfo LoadedBody(TypeNode.Fqn owner, MethodInfo built) => index.CallerDefinition(owner)
+                        .GetMethods(DeclaredInstanceSlots).Single(method => method.MetadataToken == built.MetadataToken);
                     var classMethod = index.CallerDefinition(baseOwner).GetMethods(DeclaredInstanceSlots)
                         .Single(method => method.MetadataToken == implicitBody.MetadataToken);
                     var classRow = index.SelectedInheritedNativeClassAccessor(derived, "projectedItem", "get",
@@ -236,20 +239,20 @@ sealed partial class ReferenceMetadataIndex
                         || !index.HasInheritedNativeInterfaceMap(derived, right)
                         || index.HasInheritedNativeInterfaceMap(derived, right, explicitOnly: true)
                         || index.HasInheritedNativeInterfaceMap(derived, Target(decoySlot))
-                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, explicitBody.MetadataToken, left)
-                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, right)
-                        || index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, left)
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, LoadedBody(baseOwner, explicitBody), left)
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, LoadedBody(baseOwner, implicitBody), right)
+                        || index.InheritsNativeInterfaceBody(derived, baseOwner, LoadedBody(baseOwner, implicitBody), left)
                         || index.HasInheritedNativeInterfaceMap(unmappedOwner, left)
-                        || !index.InheritsNativeInterfaceBody(genericOwner, genericOwner, genericBody.MetadataToken,
+                        || !index.InheritsNativeInterfaceBody(genericOwner, genericOwner, LoadedBody(genericOwner, genericBody),
                             closed)
                         || index.HasInheritedNativeInterfaceMap(genericOwner, Target(closedSlot, rightArgument))
-                        || !index.InheritsNativeInterfaceBody(redeclaredOwner, baseOwner, explicitBody.MetadataToken, left)
+                        || !index.InheritsNativeInterfaceBody(redeclaredOwner, baseOwner, LoadedBody(baseOwner, explicitBody), left)
                         || index.InheritsNativeInterfaceBody(redeclaredOwner, Scoped("ScopedAccessor.HiddenMap", providerScope),
-                            hiddenBody.MetadataToken, left)
+                            LoadedBody(Scoped("ScopedAccessor.HiddenMap", providerScope), hiddenBody), left)
                         || index.HasInheritedNativeInterfaceMap(shadowOwner, defaultTarget)
-                        || index.InheritsNativeInterfaceBody(shadowOwner, shadowOwner, shadowBody.MetadataToken, defaultTarget)
+                        || index.InheritsNativeInterfaceBody(shadowOwner, shadowOwner, LoadedBody(shadowOwner, shadowBody), defaultTarget)
                         || !index.UsesInheritedNativeBodyForNewInterface(unmappedOwner, unmappedOwner,
-                            newFaceBody.MetadataToken, Scoped(root, rootScope), leftSlot))
+                            LoadedBody(unmappedOwner, newFaceBody), Scoped(root, rootScope), leftSlot))
                         throw new InvalidOperationException("Exact inherited interface map selected another slot or body");
                 }
             }

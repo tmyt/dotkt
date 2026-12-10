@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind override slots through the base declaration the frontend selected: every override edge and inherited-implementation fact now names that declaration (inherited views name the Kotlin and CLR declarations they reach). Override selection, covariant-return bridges, inherited CLR property accessors and CLR base-class overrides consume that identity, and a missing one fails the build instead of being re-selected by member name or erased shape (#2390).
 - Keep the selected declaration on CLR slot views and generated forwarders of Kotlin classes in referenced assemblies, including explicitly implemented collection slots, so `CopyTo`, `Count` and `IndexOf` calls no longer abort or bind by name (#2390).
 - Keep the selected declaration on star-projected member references, `Lazy` delegate reads, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).

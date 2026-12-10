@@ -102,8 +102,10 @@ static partial class KotlinOverrideSlotBridge
                         "early binding of a selected CLR MethodDef depended on its spelling or accepted a sibling application");
                 }
                 implementation.Overrides.Value[0].NativeMethodKey = default;
-                Require(Select(selected).Count == 0,
-                    "a CLR interface edge without a declaration must not authorize a slot by shape");
+                var rejected = false;
+                try { Select(selected); }
+                catch (InvalidOperationException error) when (error.Message.Contains("carries no declaration identity")) { rejected = true; }
+                Require(rejected, "a CLR interface edge without a declaration must fail loudly, never authorize a slot by shape");
             }
         }
 

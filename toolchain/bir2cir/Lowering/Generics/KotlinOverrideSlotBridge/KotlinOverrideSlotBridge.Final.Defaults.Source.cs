@@ -39,10 +39,10 @@ static partial class KotlinOverrideSlotBridge
             var parameters = implementation.TypeParams.OrDefault();
             if (arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
             var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
-            var identities = fact.Overrides.OrEmpty().Where(edge => edge.Owner.OrDefault() is TypeNode.Fqn owner
-                    && selectedOwner(owner) && edge.Member.OrDefault() == implementation.Member.Value)
-                .Select(edge => edge.DeclarationId.OrDefault()).Where(id => id != null).Distinct().ToArray();
-            var selectedId = implementation.DeclarationId.OrDefault() ?? (identities.Length == 1 ? identities[0] : null);
+            // The fact names its implementation by Kotlin declaration ID or imported MethodDef key.
+            var selectedId = implementation.DeclarationId.OrDefault();
+            if (selectedId == null && !implementation.NativeMethodKey.HasValue)
+                throw new InvalidOperationException($"bir2cir: inherited default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected declaration");
             foreach (var spec in reachable.Where(selectedOwner)
                          .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
             {
@@ -75,18 +75,15 @@ static partial class KotlinOverrideSlotBridge
                 var semanticArguments = refs.NullableTypeFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
                 ReferencedMethodDeclaration selected;
                 var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
-                if (implementationOwner.Assembly != null && selectedId == null && nativeMethodKey == null)
-                    throw new InvalidOperationException($"bir2cir: inherited CLR default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected MethodDef");
                 var found = nativeMethodKey is { } key
                     ? refs.TrySelectedInheritedNativeDeclaration(spec,implementation.Member.Value,key,out selected)
                     : selectedId != null && spec.DeclarationAssembly != null
                     ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
                     : selectedId != null && refs.HasDotKtOwner(spec.Name)
-                    ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,
-                        selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,out selected,
-                        selectedDeclarationId:selectedId)
-                    : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
-                        selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
+                    ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,
+                        selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,selectedId,out selected)
+                    : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,
+                        selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,selectedId,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var owner = spec.DeclarationAssembly != null ? spec
                     : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
