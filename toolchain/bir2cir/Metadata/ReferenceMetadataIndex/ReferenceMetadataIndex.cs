@@ -891,8 +891,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // SCOPE: this filters both reflection-backed resolver axes. The ref.dll's DotKt sidecar indexes (TypeKinds/IsValueType,
     // owner arity, ctor param types) are NOT filtered by this set — in the #15 layout they are populated from the SAME
     // source that produced the local decl, so they agree; a genuinely divergent stale-dll is out of scope (source-wins
-    // is still the right precedence there, matching Roslyn CS0436). `@ClrTypeAlias`/`@ClrIntrinsic` maps are empty for a
-    // user lib, so TryResolveClrOwner never mis-binds a local user type.
+    // is still the right precedence there, matching Roslyn CS0436). Consumers of alias facts must use the typed owner
+    // lookup so a referenced alias cannot replace a same-named local declaration.
     IReadOnlySet<string> _localEmittedTypes = new HashSet<string>(StringComparer.Ordinal);
     IReadOnlyDictionary<string, string> _localCarrierBindings;
     public void SetLocalEmittedTypes(IReadOnlySet<string> fqns)
@@ -1771,7 +1771,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (source.KotlinAssembly != null)
             return DescribeSelectedType(source).ClrAlias is { } alias
                 ? ResolveForeignAliasProjection(source.Name, alias, arguments) : null;
-        return ResolveForeignProjectionType(source.Name, arguments);
+        if (_metadataBuild && TryGetLocalTypeAlias(source, out _, out _)) return null;
+        if (TryResolveClrOwner(source, out var target, out _))
+            return ResolveForeignAliasProjection(source.Name, target, arguments);
+        return ResolveNetType(ReflectedOwnerFqn(source.Name), arguments?.Count ?? 0);
     }
 
     internal bool UsesNativeInterfaceSlots(TypeNode.Fqn owner)
@@ -1814,19 +1817,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         KotlinAssembly = OwnsStdlibRuntimeDeclaration(name) || _compilerRuntimeSourceTypes?.Contains(name) == true
             ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
     };
-
-    // A projected generic whose Kotlin classifier is a trusted @ClrTypeAlias is physically just as external as a
-    // classifier authored directly in a CLR assembly: the already-emitted aliased TypeDef cannot implement a DotKt
-    // existential carrier. Resolve that physical definition here while keeping ordinary DotKt-authored generics on
-    // their metadata-backed nominal-carrier path. Callers must not bypass ResolveNetType's Kotlin-owner guard by
-    // guessing from namespace or from the lowered spelling.
-    public Type ResolveForeignProjectionType(string sourceOwner, IReadOnlyList<TypeNode> arguments)
-    {
-        if (TryResolveClrOwner(sourceOwner, out var aliasOwner, out _))
-            return ResolveForeignAliasProjection(sourceOwner, aliasOwner, arguments);
-        if (HasDotKtOwner(sourceOwner)) return null;
-        return ResolveNetType(ReflectedOwnerFqn(sourceOwner), arguments?.Count ?? 0);
-    }
 
     Type ResolveForeignAliasProjection(string source, string target, IReadOnlyList<TypeNode> arguments)
     {
@@ -3588,10 +3578,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => TryExactMemberClrBinding(ownerFqn, memberName, methodArity, signature, null, out binding);
 
     internal bool TryDeclarationClrBinding(string id, out ExactClrMemberBinding binding)
+        => TryDeclarationClrBinding(id, null, out binding);
+
+    internal bool TryDeclarationClrBinding(string id, TypeNode.Fqn declaringFrame, out ExactClrMemberBinding binding)
     {
         binding = null;
         if (id == null || !_declarationById.TryGetValue(id, out var declaration)
-            || declaration.Intrinsic == null && declaration.PropertyName == null && !declaration.Conv)
+            || declaration.Intrinsic == null && declaration.PropertyName == null && !declaration.Conv
+            || declaringFrame != null && !SuppliesDeclaringFrame(declaringFrame, declaration))
             return false;
         binding = new ExactClrMemberBinding(declaration.Intrinsic, declaration.PropertyAccess,
             declaration.PropertyName, declaration.Conv, declaration.ConvTo, declaration.ByrefPositions,
@@ -3981,17 +3975,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // classifier names. Lower both sides into the same vocabulary; early semantic selection remains exact.
     internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
         BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(this), typeArg: true));
-
-    // FULL-SIGNATURE @ClrIntrinsic lookup for the member-STRIP: is owner.name(paramKeys) a bound stub? Matches the
-    // @ClrIntrinsic member whose canonicalized param types equal the emitted method's — so `StringBuilder.append(Char)`
-    // (@ClrIntrinsic, dropped) is distinguished from `append(CharSequence?)` (rule-3, kept), which share name+arity.
-    public bool IsBoundStub(string ownerFqn, string memberName, IReadOnlyList<TypeKey> birParamKeys)
-    {
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
-        return list.Any(m => m.Name == memberName && m.Intrinsic != null && m.ParamTypeNodes != null
-            && m.ParamTypeNodes.Length == birParamKeys.Count
-            && m.ParamTypeNodes.Select(ParamKey).SequenceEqual(birParamKeys));
-    }
 
     public static SignatureKey SignatureKeyOf(JsonArray signature, bool relaxed = false) =>
         SignatureKeyOf(signature.Select(TypeJson.Read).ToArray(), relaxed);
@@ -5430,9 +5413,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // @ClrTypeAlias owners are not CLR declaration owners: their calls must go through
     // MemberCallSubstitution (which also selects/renames the target member).  Late inherited
     // binding across this boundary would leave a Kotlin name on a BCL owner.
-    internal bool IsAliasedOwner(TypeNode.Fqn owner) => owner.Assembly == null &&
-        (owner.KotlinAssembly == null ? IsAliasedOwner(owner.Name)
-            : FindSelectedType(owner) is { } selected && SelectedKotlinType(selected).Alias != null);
+    internal bool IsAliasedOwner(TypeNode.Fqn owner) => TryResolveClrOwner(owner, out _, out _);
 
     bool IsAliasedOwner(string ownerToken)
     {

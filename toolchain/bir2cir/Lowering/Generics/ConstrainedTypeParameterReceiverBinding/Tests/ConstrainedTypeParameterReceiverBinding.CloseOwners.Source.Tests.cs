@@ -73,6 +73,81 @@ static partial class ConstrainedTypeParameterReceiverBinding
             || !typeReceiver._erasedConstraintDispatch.Value || !ReferenceEquals(owner.KotlinSupertypesPre.Value, facts)
             || !method.MethodTypeParameterBoundsPre.HasValue)
             throw new InvalidOperationException("Owning physical owner closing lost bound provenance, actual frames, scope or record identity");
-        Console.WriteLine("[source physical owner closing] self-test OK (phase1 owners, retained/projected bounds, physical frame, capture scope)");
+        ScopedCloseOwnersSelfTest();
+        ProjectedCloseOwnersSelfTest();
+        Console.WriteLine("[source physical owner closing] self-test OK (phase1 owners, retained/projected bounds, physical frame and selected scope)");
+    }
+
+    static void ScopedCloseOwnersSelfTest()
+    {
+        var selected = new TypeNode.Fqn("Twin.Contract") { Assembly = "SelectedProducer" };
+        var correct = selected with { Args = [new TypeNode.Fqn("System.String")] };
+        var namesake = new TypeNode.Fqn(selected.Name, [new TypeNode.Fqn("System.Int32")]) { Assembly = "NamesakeProducer" };
+        BirCallInstance Call(string receiver) => new() { OwnerType = selected, Recv = new BirLocal { Name = receiver },
+            Method = "read", Args = Array.Empty<IBirExpression>(), DeclarationId = "selected-read" };
+        var wrongOnly = Call("wrongOnly");
+        var twoBounds = Call("twoBounds");
+        var function = new BirFunctionDeclaration {
+            Name = "use", Params = new[] {
+                new BirParameter { Name = "wrongOnly", Type = new TypeNode.Tv("method", 0) },
+                new BirParameter { Name = "twoBounds", Type = new TypeNode.Tv("method", 1) },
+            }, TypeParams = new[] {
+                new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { namesake } },
+                new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { namesake, correct } },
+            }, Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = wrongOnly }, new BirExpressionStatement { Expr = twoBounds },
+            },
+        };
+        CloseOpenOwners([new BirFileDeclaration { FileClass = "Use", Methods = new[] { function } }]);
+        if (!TypeNodeDataEquality.Equal(wrongOnly.OwnerType.Value, selected) || wrongOnly._erasedConstraintDispatch.IsPresent
+            || !TypeNodeDataEquality.Equal(twoBounds.OwnerType.Value, correct) || twoBounds._erasedConstraintDispatch.Value
+            || twoBounds.DeclarationId.Value != "selected-read")
+            throw new InvalidOperationException("Constraint closing used a different same-named TypeDef or lost its selected method");
+    }
+
+    static void ProjectedCloseOwnersSelfTest()
+    {
+        using var refs = ReferenceMetadataIndex.ConstraintAliasTestIndex(out var alias, out var native);
+        var first = new TypeNode.Fqn("System.String");
+        var companion = new TypeNode.Fqn("System.Int32");
+        var second = new TypeNode.Fqn("System.Int64");
+        var bound = alias with { Args = [first, companion, second] };
+        var closed = native with { Args = [first, second] };
+        var unrelated = alias with { Args = [second, companion, first] };
+        var route = ConstrainedReceiverPolicy.SelectOwner([(unrelated, true), (bound, false)], closed, refs);
+        if (route.Bound != bound || route.Erased)
+            throw new InvalidOperationException("Constraint matching ignored the selected CLR alias argument frame");
+
+        var read = new BirNativeInstance { Type = native, Recv = new BirLocal { Name = "value" },
+            Method = "ContainsKey", Args = new IBirExpression[] { new BirLocal { Name = "key" } } };
+        var method = new BirFunctionDeclaration { Name = "probe", TypeParams = new[] {
+                new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { bound } },
+            }, Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 0) } },
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = read } } };
+        CloseOpenOwners([new BirFileDeclaration { FileClass = "Probe", Methods = new[] { method } }], refs);
+        if (!TypeNodeDataEquality.Equal(read.Type.Value, closed) || read._erasedConstraintDispatch.Value)
+            throw new InvalidOperationException("Constraint closing copied Kotlin companion arguments into a CLR TypeSpec");
+    }
+}
+
+sealed partial class ReferenceMetadataIndex
+{
+    interface ConstraintMetadataAlias<A, NullableA, B> { }
+
+    internal static ReferenceMetadataIndex ConstraintAliasTestIndex(out TypeNode.Fqn alias, out TypeNode.Fqn native)
+    {
+        var declaration = typeof(ConstraintMetadataAlias<,,>);
+        var target = typeof(IDictionary<,>);
+        var index = Build(new[] { declaration.Assembly.Location, target.Assembly.Location, typeof(object).Assembly.Location }.Distinct().ToArray());
+        var producer = declaration.Assembly.GetName().Name;
+        alias = new TypeNode.Fqn("Probe.ConstraintAlias") { KotlinAssembly = producer };
+        native = ClrDefinitionType(target);
+        var exact = declaration.FullName;
+        var metadata = index._assembliesByName[producer].DotKt;
+        metadata.PhysicalTypeBySemanticName[alias.Name] = exact;
+        metadata.PhysicalTypeKinds[exact] = "interface";
+        metadata.AliasesByTypeDef[exact] = target.FullName;
+        metadata.NullableFrames[exact] = new NullableRepresentationFrame(2, new[] { 0 }, new[] { 0, 2, 1 });
+        return index;
     }
 }

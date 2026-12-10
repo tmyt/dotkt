@@ -56,6 +56,7 @@ sealed partial class ReferenceMetadataIndex
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
 
     HashSet<string> _compilerRuntimeSourceTypes;
+    Dictionary<string, (string Target, string Kind)> _compilerSourceAliases;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
@@ -65,6 +66,20 @@ sealed partial class ReferenceMetadataIndex
         if (!CompilesStdlib) return;
         var types = roots.SelectMany(root => root.Types.OrEmpty()).Where(owner => owner.Name.HasValue).ToArray();
         _compilerRuntimeSourceTypes = types.Select(owner => owner.Name.Value).ToHashSet(StringComparer.Ordinal);
+        _compilerSourceAliases = new(StringComparer.Ordinal);
+        foreach (var owner in types)
+        {
+            var attribute = owner.Attrs.OrEmpty().FirstOrDefault(value => value.Attr.OrDefault() is TypeNode.Fqn {
+                Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic",
+            });
+            var argument = attribute?.Args.OrEmpty().FirstOrDefault() switch {
+                BirConstant value => value.Value.OrDefault(),
+                BirAttributeLiteral value => value.Value.OrDefault(),
+                _ => null,
+            };
+            if (argument is BirLiteral.TextLiteral target)
+                _compilerSourceAliases.Add(owner.Name.Value, (target.Value, owner.Kind.OrDefault() ?? "class"));
+        }
         _compilerRuntimeSourceConstructors = types
             .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
                 .Select(ctor => (Owner: owner.Name.Value, Constructor: new RuntimeSourceConstructor(

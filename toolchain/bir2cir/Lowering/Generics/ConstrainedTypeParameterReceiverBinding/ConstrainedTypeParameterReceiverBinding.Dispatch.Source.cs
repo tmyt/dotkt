@@ -51,7 +51,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 : refs?.TryReferenceExistentialCarrier(selected, out var referenced) == true
                     ? referenced : null;
         bool AllocatedConstraint(TypeNode.Tv variable, TypeNode.Fqn selected) =>
-            Allocated(selected) is { } physical && ConstraintAt(variable, physical.Name, owner, method, out _) != null;
+            Allocated(selected) is { } physical && ConstraintAt(variable, physical, owner, method, out _, refs) != null;
         var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parameter in parameters) RecordLocal(locals, ambiguous, parameter.Name.OrDefault(), parameter.Type.OrDefault());
@@ -93,16 +93,17 @@ static partial class ConstrainedTypeParameterReceiverBinding
 
             if (node is BirConstrainedCall constrained && refs != null
                 && constrained.Iface.OrDefault() is TypeNode.Fqn constrainedOwner
-                && constrained.Recv.HasValue && constrained.RecvType.OrDefault() is TypeNode.Tv constrainedVariable
-                && (ConstraintAtPhysical(constrainedVariable, constrainedOwner.Name, owner, method, refs, out var removed) != null
-                    && removed || AllocatedConstraint(constrainedVariable, constrainedOwner)))
+                && constrained.Recv.HasValue && constrained.RecvType.OrDefault() is TypeNode.Tv constrainedVariable)
             {
-                var source = ConstraintAtPhysical(constrainedVariable, constrainedOwner.Name, owner, method, refs, out _);
-                var foreign = ProjectedForeignConstraint(source, refs);
-                var local = Allocated(constrainedOwner);
-                var dispatchOwner = local ?? foreign ?? constrainedOwner;
-                if (foreign == null) constrained.Recv = SourceDispatchCast(constrained.Recv.Value, dispatchOwner);
-                node = RestoreSourceDispatch(constrained, dispatchOwner, local != null);
+                var source = ConstraintAt(constrainedVariable, constrainedOwner, owner, method, out var removed, refs);
+                if (removed || AllocatedConstraint(constrainedVariable, constrainedOwner))
+                {
+                    var foreign = ProjectedForeignConstraint(source, refs);
+                    var local = Allocated(constrainedOwner);
+                    var dispatchOwner = local ?? foreign ?? constrainedOwner;
+                    if (foreign == null) constrained.Recv = SourceDispatchCast(constrained.Recv.Value, dispatchOwner);
+                    node = RestoreSourceDispatch(constrained, dispatchOwner, local != null);
+                }
             }
 
             var (propertyOwner, propertyReceiver) = node switch {
@@ -112,7 +113,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             };
             if (refs != null && propertyOwner is TypeNode.Fqn propertyType && propertyReceiver != null
                 && Receiver(propertyReceiver) is { } propertyVariable
-                && ConstraintAtPhysical(propertyVariable, propertyType.Name, owner, method, refs, out var propertyErased) is { } propertyConstraint)
+                && ConstraintAt(propertyVariable, propertyType, owner, method, out var propertyErased, refs) is { } propertyConstraint)
             {
                 var projected = propertyErased ? ProjectedForeignConstraint(propertyConstraint, refs) : null;
                 if (node is BirPropertyGet get) { get._erasedConstraintDispatch = propertyErased; if (projected != null) get.Type = projected; }
@@ -123,12 +124,10 @@ static partial class ConstrainedTypeParameterReceiverBinding
             if (call != null && call.Owner.OrDefault() is TypeNode.Fqn selected && call.Receiver.HasValue
                 && Receiver(call.Receiver.Value) is { } variable && ClosedOwner(selected, arities) is { } iface)
             {
-                var physicalErased = false;
-                var source = refs == null ? null : ConstraintAtPhysical(variable, iface.Name, owner, method, refs, out physicalErased);
-                var erased = call.Erased.OrDefault() || physicalErased
-                    || ConstraintDispatchWasErased(variable, iface.Name, owner, method) || AllocatedConstraint(variable, iface);
+                var source = ConstraintAt(variable, iface, owner, method, out var physicalErased, refs);
+                var erased = call.Erased.OrDefault() || physicalErased || AllocatedConstraint(variable, iface);
                 call.Erased = default;
-                if (Allocated(iface) is { } physical && ConstraintAt(variable, physical.Name, owner, method, out _) != null)
+                if (Allocated(iface) is { } physical && ConstraintAt(variable, physical, owner, method, out _, refs) != null)
                 { iface = physical; erased = false; }
                 if (erased)
                 {

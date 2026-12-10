@@ -96,7 +96,9 @@ static partial class AliasHelperHoist
                 new BirExpressionStatement { Expr = boundUse },
             } } } };
         var transitions = new AliasDeclarationTransitions();
-        Apply(rehomeRoot, ReferenceMetadataIndex.Build(Array.Empty<string>()), policy, transitions, _ => { });
+        using var runtimeRefs = ReferenceMetadataIndex.Build(Array.Empty<string>(), runtimeStdlibBuild: true);
+        runtimeRefs.SetLocalEmittedTypes(new HashSet<string> { "kotlin.Array" });
+        Apply(rehomeRoot, runtimeRefs, policy, transitions, _ => { });
         Require(ReferenceEquals(rehomeRoot.Types.Value[0], plain) && ReferenceEquals(plain.Methods.Value[0], source)
             && ReferenceEquals(rehomeRoot.Methods.Value[0], target) && target.SemanticOwner.Value == "Facade"
             && target.Params.Value[0].Type.Value is TypeNode.Array { Rank: 2, SzArray: false,
@@ -267,7 +269,9 @@ static partial class AliasHelperHoist
             IBirTypeDeclaration[] declarations = { alias, physical, semantic, unrelated };
             var file = new BirFileDeclaration { Types = reverse ? declarations.Reverse().ToArray() : declarations };
             var transitions = new AliasDeclarationTransitions();
-            Apply(file, ReferenceMetadataIndex.Build(Array.Empty<string>()),
+            using var refs = ReferenceMetadataIndex.Build(Array.Empty<string>(), runtimeStdlibBuild: true);
+            refs.SetLocalEmittedTypes(new HashSet<string> { "kotlin.Array" });
+            Apply(file, refs,
                 new GenericRepresentationPolicy(new Dictionary<string, string>()), transitions, _ => { });
             if (physical.Vis.Value != "internal" || semantic.Vis.Value != "internal" || unrelated.Vis.Value != "private"
                 || !file.Types.Value.Any(type => ReferenceEquals(type, physical))
@@ -300,7 +304,8 @@ static partial class AliasHelperHoist
             CompanionCarrier = new BirCompanionCarrier(), Vis = "private" };
         var original = new IBirTypeDeclaration[] { first, removed, kept, child };
         var file = new BirFileDeclaration { FileClass = "AliasHandoff", Types = original };
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        using var refs = ReferenceMetadataIndex.Build(Array.Empty<string>(), runtimeStdlibBuild: true);
+        refs.SetLocalEmittedTypes(new HashSet<string> { "kotlin.Array", "kotlin.IntArray" });
         var policy = GenericRepresentationPolicy.CreateSource(new[] { file }, new Dictionary<string, string> {
             ["kotlin.Array"] = "System.Array", ["kotlin.IntArray"] = "System.Int32[]" }, refs);
         policy.PrepareSourceLocations(new[] { file });

@@ -359,6 +359,10 @@ sealed partial class ReferenceMetadataIndex
                     || !aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single().StorageOnly)
                     throw new InvalidOperationException("Selected opaque alias consulted the local spelling of its CLR target");
             }
+            var localApplication = applicationType with { KotlinAssembly = null };
+            if (aliasIndex.ResolveForeignProjectionType(localApplication) != null
+                || AliasVarianceRepresentation.RequiresErasureFromSource(localApplication, aliasIndex, ["out"], target))
+                throw new InvalidOperationException("A namesake alias replaced an already selected local generic declaration");
         }
         finally { directory.Delete(recursive: true); }
     }

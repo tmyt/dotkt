@@ -411,6 +411,8 @@ sealed class Pipeline
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
         }
+        refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
+            .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal));
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
@@ -475,7 +477,7 @@ sealed class Pipeline
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
             edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
-            && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner.Name)
+            && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
             && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null);
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
@@ -831,7 +833,7 @@ sealed class Pipeline
         // Close bound-owned receivers and normalize repeated variance before
         // FBound snapshots declarations and exact native proof requirements.
         genericRepresentations.RefreshPhysicalNativeLocations(captured);
-        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured);
+        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
         FBoundStarProjectionErasure.NormalizeRedundantProjections(captured, refs);
         var currentDeclarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(captured, genericRepresentations,
             out var currentDeclarationPreparation);
@@ -991,7 +993,7 @@ sealed class Pipeline
 
         if (!referenceBuild)
         {
-            ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured);
+            ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
             InheritedMemberOwnerBinding.ApplyAll(captured, refs);
             foreach (var source in captured)
             {
@@ -1365,7 +1367,7 @@ sealed class Pipeline
         // Consume their receiver-dispatch facts on the same owning typed graph;
         // retain each exact MemberRef and each resolved file's own arity snapshot.
         foreach (var root in physicalDocuments)
-            ConstrainedTypeParameterReceiverBinding.ApplyResolvedProperties(root);
+            ConstrainedTypeParameterReceiverBinding.ApplyResolvedProperties(root, refs);
         // Fixed BCL operands depend only on the reference universe. Author their
         // complete physical role table directly on the continuing typed roots.
         foreach (var root in physicalDocuments) ClrMemberResolution.ResolveWellKnown(emittedLocalTypes, root, refs);
