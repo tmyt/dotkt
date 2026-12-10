@@ -6,6 +6,35 @@ using DotKt.Cir;
 
 sealed partial class ReferenceMetadataIndex
 {
+    internal static (ReferenceMetadataIndex Index, TypeNode.Fqn Alias, BirInheritedOverrideTarget[] Lineage) InheritedAliasSelectionFixture()
+    {
+        var list = typeof(IList<>);
+        var core = list.Assembly;
+        var index = Build([core.Location, System.Reflection.Assembly.Load("System.Runtime").Location]);
+        var scope = core.GetName().Name;
+        var metadata = index._assembliesByName[scope].DotKt;
+        const string aliasName = "Probe.AliasedFace";
+        var integer = new TypeNode.Fqn("System.Int32");
+        metadata.PhysicalTypeBySemanticName[aliasName] = list.FullName;
+        metadata.PhysicalTypeKinds[list.FullName] = "interface";
+        metadata.AliasesByTypeDef[list.FullName] = list.FullName;
+        // A name-only requery would reach a different CLR interface.
+        index._ownerAlias[aliasName] = typeof(ICollection<>).FullName;
+        // The local source owns "Contains"; a name-only query against this
+        // reference view would use the equally-shaped "Remove" instead.
+        index._membersByOwner[aliasName] = [new MemberBinding(aliasName, "testItem", 1, "Remove", true,
+            false, ParamTypeNodes: [integer], DeclarationId: "ReferencedTestItem")];
+        BirInheritedOverrideTarget Target(string id, string member)
+        {
+            var owner = new TypeNode.Fqn("Probe." + id);
+            index._declarationById[id] = new MemberBinding(owner.Name, "pick", 1, member, true, false,
+                ParamTypeNodes: [integer], ReturnTypeNode: integer, IsVirtual: true, IsPublic: true, DeclarationId: id);
+            return new BirInheritedOverrideTarget { Owner = owner, DeclarationId = id };
+        }
+        return (index, new TypeNode.Fqn(aliasName, [integer]) { KotlinAssembly = scope },
+            [Target("ReadSource", "get_Item"), Target("SearchSource", "IndexOf"), Target("OtherReadSource", "get_Item")]);
+    }
+
     static void SelectedReflectedDeclaringOwnerSelfTest()
     {
         var core = typeof(object).Assembly;

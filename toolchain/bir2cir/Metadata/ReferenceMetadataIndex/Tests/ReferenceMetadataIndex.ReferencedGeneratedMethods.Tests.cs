@@ -95,12 +95,11 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("A general rank-one array and an SZ array describe different CLR slots");
             var arrayElement = new TypeNode.Tv("type", 0);
             var arrayOwner = new TypeNode.Fqn("GeneratedLookup.ArrayTarget`1", [arrayElement]) { Assembly = "GeneratedLookupTarget" };
-            foreach (var exact in new[] { false, true })
             foreach (var rank in new[] { 1, 2 })
             {
                 var parameter = new TypeNode.Array(arrayElement, rank, SzArray: rank == 1);
                 if (!index.TryResolveStaticMemberSignature(arrayOwner, "Choose", 0, true, [parameter],
-                        out var method, out _, requireExactDeclaration: exact)
+                        out var method, out _)
                     || method.GetParameters()[0].ParameterType is not { IsArray: true } array
                     || array.GetArrayRank() != rank || array.IsSZArray != parameter.SzArray)
                     throw new InvalidOperationException("Generated descriptor lookup lost the shape of an open CLR array");

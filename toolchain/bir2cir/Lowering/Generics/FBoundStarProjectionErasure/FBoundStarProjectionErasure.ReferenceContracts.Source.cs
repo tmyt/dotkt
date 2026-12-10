@@ -38,11 +38,17 @@ static partial class FBoundStarProjectionErasure
         var name = owner.ErasedName + "$ref$" + Convert.ToHexString(Encoding.UTF8.GetBytes(slot.Name.OrDefault()));
         var allocated = context.Demand.AllocateTypeName(name);
         var invoker = ReferenceInvokerSource(allocated, indices.Length, slot);
+        var slotId = slot.DeclarationId.OrDefault() ?? slot.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()
+            ?? DeclarationIdentityBinding.PhysicalOnlyId(allocated, "reference-slot");
+        if (!slot.DeclarationId.HasValue && !slot.RoundtripDeclarationIdentity.HasValue)
+            RoundtripMetadata.PublishPhysicalMethodDefinition(slot, slotId);
+        var invokerId = DeclarationIdentityBinding.PhysicalOnlyId(allocated, "reference-invoker");
+        RoundtripMetadata.PublishPhysicalMethodDefinition(invoker, invokerId);
         var definition = new BirInterfaceDefinition {
             Name = allocated, Kind = "interface", Generated = true, TypeParams = parameters,
             ManagedReferenceContract = new BirManagedReferenceContract {
                 Owner = owner.Name, Declaration = declaration.IsPresent ? declaration : OptionalField<string>.Null,
-                Invoke = "$ref$invoke", Slots = indices.ToArray(),
+                SlotId = slotId, InvokerId = invokerId, Slots = indices.ToArray(),
             },
             Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
             Methods = new[] { slot, invoker },
@@ -57,10 +63,7 @@ static partial class FBoundStarProjectionErasure
         context.Bindings.GetSource(slot);
         var implemented = new TypeNode.Fqn(allocated, indices.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         source.Interfaces = source.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(implemented)).ToArray();
-        return new(implemented, slot, invoker.Name.Value) {
-            SlotBinding = context.Bindings.GetCapturedSource(slot),
-            LocalInvoker = RuntimeMethodDefinitions.IdentityOf(invoker),
-        };
+        return new(implemented, slot, invoker, context.Bindings.GetCapturedSource(slot));
     }
 
     // A constraint on the contract's B may be proved by A in the constructing

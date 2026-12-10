@@ -83,7 +83,7 @@ internal sealed partial class AssemblyScanner
                     : marshal?.GetValueOrDefault(name)) is not { } value ||
                 !pseudo.ValidNamedIntegral(name, value)) return null;
             var argument = slot.Enum is { } enumName
-                ? NamedAnnotationEnum(type, field: true, name, enumName, vector: false)?.Value(value.ToString(CultureInfo.InvariantCulture))
+                ? NamedAnnotationEnum(type, field: true, name, enumName, vector: false, pseudo: true)?.Value(value.ToString(CultureInfo.InvariantCulture))
                 : NativeAnnotationValues.Scalar(slot.Code,
                     slot.Code == SignatureTypeCode.Int16 && value <= short.MaxValue ? (object)(short)value : value);
             if (argument == null) return null;

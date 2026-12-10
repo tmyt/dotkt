@@ -85,6 +85,16 @@ public abstract partial record TypeNode
     {
         /// <summary>The general (non-vector) array of the given rank — <c>T[*]</c> at rank 1.</summary>
         public static Array General(TypeNode elem, int rank) => new(elem, rank, SzArray: false);
+
+        public bool Equals(Array? other) => other is not null && Elem == other.Elem
+            && Rank == other.Rank && SzArray == other.SzArray
+            && SameVector(Sizes, other.Sizes) && SameVector(LowerBounds, other.LowerBounds);
+
+        static bool SameVector(int[]? left, int[]? right) => ReferenceEquals(left, right)
+            || left is not null && right is not null && left.AsSpan().SequenceEqual(right);
+
+        public override int GetHashCode() =>
+            System.HashCode.Combine(Elem, Rank, SzArray, Sizes?.Length, LowerBounds?.Length);
     }
 
     /// <summary>The CLR's own limit on array rank; a document beyond it describes no representable type.</summary>
@@ -244,14 +254,9 @@ public abstract partial record TypeNode
             case "oblivious":
                 return new Oblivious(Read(Required(e, "of")));
             case "array":
-            {
-                if (!TryProperty(e, "rank", out var rk))
-                    return new Array(Read(Required(e, "elem")));
-                int rank = ReadInt32(rk);
-                if (rank < 1 || rank > MaxArrayRank)
-                    throw new FormatException($"array.rank must be between 1 and {MaxArrayRank}, got {rank}");
-                return Array.General(Read(Required(e, "elem")), rank);
-            }
+                return ArrayFromWire(Read(Required(e, "elem")), TryProperty(e, "rank", out var rk) ? ReadInt32(rk) : null,
+                    TryProperty(e, "sizes", out var sizes) ? ReadIntegerVector(sizes) : null,
+                    TryProperty(e, "lowerBounds", out var bounds) ? ReadIntegerVector(bounds) : null);
             case "byRef":
                 return new ByRef(Read(Required(e, "of")));
             case "ptr":
@@ -274,13 +279,28 @@ public abstract partial record TypeNode
     }
 
     // These are model/wire projections and cross-field invariants, not type lowering.
-    internal static Array ArrayFromWire(TypeNode elem, int? rank)
-        => rank is int r ? Array.General(elem, r) : new Array(elem);
+    static int[] ReadIntegerVector(JsonNode? node)
+        => (node as JsonArray ?? node?.DeepClone() as JsonArray
+            ?? throw new FormatException("ArrayShape vectors must be arrays")).Select(ReadInt32).ToArray();
+
+    internal static Array ArrayFromWire(TypeNode elem, int? rank, int[]? sizes = null, int[]? lowerBounds = null)
+    {
+        var array = new Array(elem, rank ?? 1, rank is null) { Sizes = sizes, LowerBounds = lowerBounds };
+        if (!ValidArrayWire(array)) throw new FormatException("Malformed array shape");
+        return array;
+    }
+
+    static bool ValidArrayWire(Array node) => node.Rank is >= 1 and <= MaxArrayRank
+        && (!node.SzArray || node.Rank == 1)
+        && (node.Sizes is null && node.LowerBounds is null
+            || !node.SzArray && node.Sizes is { } sizes && node.LowerBounds is { } lowerBounds
+                && sizes.Length <= node.Rank && lowerBounds.Length <= node.Rank
+                && sizes.All(size => size is >= 0 and <= 0x1fffffff)
+                && lowerBounds.All(bound => bound is >= -0x10000000 and <= 0x0fffffff));
 
     internal static void ValidateArrayWire(Array node)
     {
-        if (node.Rank < 1 || node.Rank > MaxArrayRank || node.SzArray && node.Rank != 1)
-            throw new ArgumentException("Malformed array shape");
+        if (!ValidArrayWire(node)) throw new ArgumentException("Malformed array shape");
     }
 
     internal static void ValidateFunctionPointerWire(FnPtr node)
@@ -402,14 +422,16 @@ public abstract partial record TypeNode
                 return new JsonObject { ["t"] = "oblivious", ["of"] = Write(ob.Of) };
             case Array a:
             {
-                if (a.Rank < 1 || a.Rank > MaxArrayRank)
-                    throw new ArgumentException($"array rank must be between 1 and {MaxArrayRank}, got {a.Rank}");
-                if (a.SzArray && a.Rank != 1)
-                    throw new ArgumentException($"an SZ array has rank 1 by definition, got {a.Rank}");
+                ValidateArrayWire(a);
                 var o = new JsonObject { ["t"] = "array", ["elem"] = Write(a.Elem) };
                 // The vector omits its rank; every general array states one, rank 1 included — that is the
                 // only thing separating `T[*]` from `T[]` in this document.
                 if (!a.SzArray) o["rank"] = a.Rank;
+                if (a.Sizes is { } sizes && a.LowerBounds is { } bounds)
+                {
+                    o["sizes"] = new JsonArray(sizes.Select(size => (JsonNode?)JsonValue.Create(size)).ToArray());
+                    o["lowerBounds"] = new JsonArray(bounds.Select(bound => (JsonNode?)JsonValue.Create(bound)).ToArray());
+                }
                 return o;
             }
             case ByRef b:
@@ -572,6 +594,8 @@ public static class TypeNodeSelfTest
             // int[,] — a DIFFERENT member signature from int[]; rank is absent for an SZ array.
             (TypeNode.Array.General(new TypeNode.Fqn("System.Int32"), 2),
                 "{\"t\":\"array\",\"elem\":{\"t\":\"fqn\",\"name\":\"System.Int32\"},\"rank\":2}"),
+            (TypeNode.Array.General(new TypeNode.Fqn("System.Int32"), 2) with { Sizes = [4], LowerBounds = [-1, 0] },
+                """{"t":"array","elem":{"t":"fqn","name":"System.Int32"},"rank":2,"sizes":[4],"lowerBounds":[-1,0]}"""),
             // int[*] — the single-dimensional NON-vector. ECMA keeps it distinct from int[], and a stated
             // rank of 1 is the only thing that says so.
             (TypeNode.Array.General(new TypeNode.Fqn("System.Int32"), 1),

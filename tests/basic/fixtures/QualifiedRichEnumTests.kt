@@ -12,7 +12,10 @@ private enum class State(val score: Int) {
 }
 
 class NestedEnumOwner {
-    enum class State(val score: Int) { ONE(1), TWO(2) }
+    enum class State(val score: Int) {
+        ONE(1) { override fun toString() = name },
+        TWO(2)
+    }
 }
 
 fun privateName(): String = State.ONE.name

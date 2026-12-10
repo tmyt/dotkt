@@ -84,7 +84,8 @@ sealed class InnerApplicationOrder
         int count;
         TypeNode.Fqn owner;
         if (local != null) (count, owner) = (local.Count, new TypeNode.Fqn(local.Owner));
-        else if (_references?.TryInnerCapturedOwner(application, out count, out owner) != true) return arguments;
+        else if (application.KotlinAssembly == null ||
+            _references?.TryInnerCapturedOwner(application, out count, out owner) != true) return arguments;
         if (count == 0) return arguments;
         if (count > arguments.Length)
             throw new InvalidOperationException($"Kotlin inner application '{application.Name}' supplies {arguments.Length} arguments for {count} captured slots");

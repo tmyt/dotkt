@@ -87,7 +87,7 @@ static partial class DeclarationSignatureIdentity
             {
                 BirFunctionDeclaration method => method with {
                     Params = CaptureParameters(method.Params, method.TypeParams),
-                    HasNativeOverrideSlot = method.Overrides.OrEmpty().Any(edge => !edge.DeclarationId.HasValue),
+                    HasNativeOverrideSlot = method.Overrides.OrEmpty().Any(edge => edge.NativeMethodKey.HasValue),
                     SourceCallableVirtual = method.Virtual.OrDefault() || method.Override.OrDefault() || method.Abstract.OrDefault(),
                     OwnerDependentSourceSlots = OwnerDependentSlots(method.TypeParams.OrEmpty()),
                     SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue

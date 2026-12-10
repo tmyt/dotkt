@@ -259,15 +259,18 @@ public sealed class NativeSignatureReader
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
         var type = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
-            .DecodeSignature(new Provider<TypeNode>(_linkNodes), reader);
+            .DecodeSignature(new Provider<TypeNode>(_linkNodes, exactArrayShape: true), reader);
         _fields.Add(key, type);
         return type;
     }
 
-    sealed class Provider<T>(IFactory<T> factory, T[]? arguments = null) : ISignatureTypeProvider<T, MetadataReader>
+    sealed class Provider<T>(IFactory<T> factory, T[]? arguments = null, bool exactArrayShape = false) : ISignatureTypeProvider<T, MetadataReader>
     {
         public T GetArrayType(T element, ArrayShape shape)
         {
+            if (exactArrayShape)
+                return factory.Compose(nodes => TypeNode.ArrayFromWire(nodes[0], shape.Rank,
+                    shape.Sizes.ToArray(), shape.LowerBounds.ToArray()), [element]);
             if (shape.Sizes.Length != 0 || shape.LowerBounds.Any(bound => bound != 0))
                 throw new UnrepresentableArrayShape();
             return factory.Compose(nodes => TypeNode.Array.General(nodes[0], shape.Rank), [element]);

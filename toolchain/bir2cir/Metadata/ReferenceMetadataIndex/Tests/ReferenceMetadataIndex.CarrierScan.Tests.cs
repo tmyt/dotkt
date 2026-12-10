@@ -359,6 +359,10 @@ sealed partial class ReferenceMetadataIndex
                     || !aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single().StorageOnly)
                     throw new InvalidOperationException("Selected opaque alias consulted the local spelling of its CLR target");
             }
+            var localApplication = applicationType with { KotlinAssembly = null };
+            if (aliasIndex.ResolveForeignProjectionType(localApplication) != null
+                || AliasVarianceRepresentation.RequiresErasureFromSource(localApplication, aliasIndex, ["out"], target))
+                throw new InvalidOperationException("A namesake alias replaced an already selected local generic declaration");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -543,7 +547,8 @@ sealed partial class ReferenceMetadataIndex
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
         bool WrongTarget = false, int NativePropertyRows = 0, bool SuspendProbe = false);
     sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false, bool ContractInterface = false,
-        GenericParameterAttributes Variance = GenericParameterAttributes.None, bool WrongInvoker = false, bool Existential = false);
+        GenericParameterAttributes Variance = GenericParameterAttributes.None, bool WrongInvoker = false,
+        bool Existential = false, string InvokerName = "RenamedInvoker");
 
     static void ScopedExistentialCarrierNormalization()
     {
@@ -568,17 +573,18 @@ sealed partial class ReferenceMetadataIndex
                 var source = left with { Args = [new TypeNode.Tv("method", 0)] };
                 var carrier = new TypeNode.Fqn("CarrierScope.Box$star") { Assembly = "CarrierLeft" };
                 var foreignCarrier = carrier with { Assembly = "CarrierRight" };
-                foreach (var written in new[] { source, source with { KotlinAssembly = null } })
-                {
-                    refs._declarationById["captured-box"] = new MemberBinding(name, "apply", 1, null, false, true,
-                        MethodArity: 1, KotlinParameterTypes: [written], NullableFrame: new(1, [])) {
-                        DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
-                    };
-                    var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
-                    if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
-                        || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
-                        throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
-                }
+                var captured = new MemberBinding(name, "apply", 1, null, false, true,
+                    MethodArity: 1, KotlinParameterTypes: [source], NullableFrame: new(1, [])) {
+                    DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
+                };
+                refs._declarationById["captured-box"] = captured;
+                var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
+                if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
+                    || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
+                    throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
+                refs._declarationById["captured-box"] = captured with { KotlinParameterTypes = [source with { KotlinAssembly = null }] };
+                if (refs.CapturedParameterWitnesses("captured-box", [carrier]).Single() != (carrier, false))
+                    throw new InvalidOperationException("Captured parameter witness inferred the declaration from an unscoped name");
                 var declaration = refs.Assemblies.Single(reference => reference.Name == "CarrierLeft");
                 const string marker = "CarrierScope.Box";
                 declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
@@ -632,6 +638,7 @@ sealed partial class ReferenceMetadataIndex
     static void TypeMetadataReadback()
     {
         var file = Path.Combine(Path.GetTempPath(), "dotkt-type-metadata-" + Guid.NewGuid().ToString("N") + ".dll");
+        var namesake = Path.ChangeExtension(file, ".namesake.dll");
         var expected = new TypeMetadata(KotlinTypeRole.Authored);
         try
         {
@@ -649,30 +656,40 @@ sealed partial class ReferenceMetadataIndex
             Reject(expected with { Hierarchy = new(NullableFrame: new(1, [0])) }, new());
 
             var contract = new TypeMetadata(KotlinTypeRole.Implementation,
-                ManagedReference: new("SemanticOwner", null, [3], "Read"));
+                ManagedReference: new("SemanticOwner", null, [3], "reference-slot", "reference-invoker"));
             var generatedInterface = new TypeScanOptions(ContractInterface: true);
             Write(contract, generatedInterface);
-            using (var index = Build([typeof(object).Assembly.Location, file]))
+            Write(contract, generatedInterface with { InvokerName = "NamesakeInvoker" }, namesake);
+            foreach (var files in new[] { new[] { namesake, file }, new[] { file, namesake } })
             {
+                using var index = Build([typeof(object).Assembly.Location, .. files]);
                 var metadata = index.Assemblies.Single(assembly => assembly.Path == file).DotKt;
                 var relation = metadata.ManagedReferenceContracts["SemanticOwner"].Single();
-                if (relation.Declaration != null || relation.Invoke != "Read" || !relation.Slots.SequenceEqual(new[] { 3 }))
+                if (relation.Declaration != null || !relation.Slots.SequenceEqual(new[] { 3 }))
                     throw new InvalidOperationException("Managed-reference view changed invocation identity or owner-relative slot");
-                var owner = new TypeNode.Fqn("SemanticOwner", [new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Fqn("System.String")]);
+                var scope = Path.GetFileNameWithoutExtension(file);
+                var owner = new TypeNode.Fqn("SemanticOwner`4", [new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Fqn("System.String")]) {
+                    Assembly = scope,
+                };
                 if (!index.TryManagedReferenceContract(owner, "Access", null, 0, [new TypeNode.ByRef(new TypeNode.Tv("type", 0))],
-                        1, null, out var carrier, out var slot, out var invoke) ||
+                        1, null, out var carrier, out var slot, out var methods) ||
                     carrier.Args?.Single() is not TypeNode.Tv { Scope: "type", I: 3 }
-                    || slot.Name != "ReadSlot" || invoke != "Read")
+                    || slot.MetadataToken != methods.Slot || methods != relation.Methods)
                     throw new InvalidOperationException("Identity-less managed-reference contract did not bind its exact slot and owner argument");
+                var imported = index.ImportManagedReferenceContract(carrier, slot, methods);
+                if (imported.ImportedInvoker.Assembly.OrDefault() != scope || imported.ImportedSlot.Assembly.OrDefault() != scope
+                    || imported.ImportedInvoker.Name.OrDefault() != "RenamedInvoker")
+                    throw new InvalidOperationException("Imported reference methods escaped the selected producer");
             }
             Reject(contract, generatedInterface with { Variance = GenericParameterAttributes.Covariant });
-            Reject(contract with { ManagedReference = contract.ManagedReference with { Invoke = "Missing" } }, generatedInterface);
+            Reject(contract with { ManagedReference = contract.ManagedReference with { InvokerId = "missing-invoker" } }, generatedInterface);
+            Reject(contract with { ManagedReference = contract.ManagedReference with { SlotId = "missing-slot" } }, generatedInterface);
             Reject(contract, generatedInterface with { WrongInvoker = true });
         }
-        finally { File.Delete(file); }
+        finally { File.Delete(file); File.Delete(namesake); }
 
-        void Write(TypeMetadata value, TypeScanOptions options) =>
-            File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), BirCarrier.MessagePackV1,
+        void Write(TypeMetadata value, TypeScanOptions options, string path = null) =>
+            File.WriteAllBytes(path ?? file, CarrierScanImage(Path.GetFileNameWithoutExtension(path ?? file), BirCarrier.MessagePackV1,
                 TypeMetadataCodec.Encode(value), marked: true, generated: true, typeMetadata: options));
 
         void Reject(TypeMetadata value, TypeScanOptions options)
@@ -795,7 +812,7 @@ sealed partial class ReferenceMetadataIndex
                 var path = Path.Combine(slotDirectory.FullName, assembly + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [], marked: true,
                     generated: true, fields: [], physicalMethod: (name, "selected-override"),
-                    modifiedArrayReturn: shipped, authoredVirtualMethod: true));
+                    modifiedArrayReturn: shipped, authoredVirtualMethod: true, sourceMethodName: "originalRead"));
                 return path;
             }
             using (var slots = Build([typeof(object).Assembly.Location,
@@ -804,9 +821,11 @@ sealed partial class ReferenceMetadataIndex
                 var declaring = slots.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
                 var target = ClrMemberReferences.MemberRefOf(slots, null, declaring.GetMethod("Read"),
                     MemberRefNode.Kinds.Method, declaring, null);
+                var recipe = slots.CompilerRuntimeInstanceSlot("CarrierScanSubject", "originalRead", 0);
                 if (!slots.TryDeclarationSignatureSlot("selected-override", out var slot, requireOverridable: true)
                     || slot.Owner != declaring.FullName || slot.Return != target.ReturnType
-                    || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
+                    || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } }
+                    || recipe.Identity != "selected-override" || recipe.Reference != declaring.GetMethod("Read"))
                     throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");
             }
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
@@ -1001,7 +1020,7 @@ sealed partial class ReferenceMetadataIndex
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
-        string subjectClassConstraint = null, bool authoredVirtualMethod = false)
+        string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1090,9 +1109,9 @@ sealed partial class ReferenceMetadataIndex
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
-        BlobHandle IdentityBody(string identity, bool physicalOnly = true)
+        BlobHandle IdentityBody(string identity, bool physicalOnly = true, string sourceName = null)
         {
-            var bytes = DeclarationIdentityCodec.Encode(new(identity, PhysicalOnly: physicalOnly));
+            var bytes = DeclarationIdentityCodec.Encode(new(identity, DistinctName: sourceName, PhysicalOnly: physicalOnly));
             return AttributeBody(blob => {
                 blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
             });
@@ -1109,7 +1128,7 @@ sealed partial class ReferenceMetadataIndex
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
                 | (virtualMethod ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
-            Text(physicalMethod?.Name ?? "Read"), contractInterface
+            Text(physicalMethod?.Name ?? (contractInterface ? typeMetadata!.InvokerName : "Read")), contractInterface
                 ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
                 : modifiedArrayReturn ? Signature(virtualMethod ? (byte)0x20 : (byte)0, 0, 0x1d, 0x20,
                     checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
@@ -1118,7 +1137,8 @@ sealed partial class ReferenceMetadataIndex
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
         if (physicalMethod is { } methodIdentity)
-            metadata.AddCustomAttribute(read, carrierCtor, IdentityBody(methodIdentity.Identity, physicalOnly: !authoredVirtualMethod));
+            metadata.AddCustomAttribute(read, carrierCtor,
+                IdentityBody(methodIdentity.Identity, physicalOnly: !authoredVirtualMethod, sourceName: sourceMethodName));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
@@ -1144,6 +1164,14 @@ sealed partial class ReferenceMetadataIndex
             metadata.AddCustomAttribute(slot, memberCtor, AttributeBody(blob => {
                 blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(origin.Length); blob.WriteBytes(origin);
             }));
+            var identityCarrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
+                Text("DotKt.Runtime.CompilerServices"), Text("KotlinDeclarationIdentityAttribute"), attributeType,
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(5));
+            metadata.AddCustomAttribute(identityCarrier, generatedCtor, generatedBody);
+            var identityCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
+                Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
+            metadata.AddCustomAttribute(read, identityCtor, IdentityBody("reference-invoker"));
+            metadata.AddCustomAttribute(slot, identityCtor, IdentityBody("reference-slot"));
         }
         if (member?.NativePropertyRows is > 0)
         {

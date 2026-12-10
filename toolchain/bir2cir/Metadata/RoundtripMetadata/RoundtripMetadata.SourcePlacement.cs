@@ -40,12 +40,11 @@ static partial class RoundtripMetadata
         placement.StorageField = field;
     }
 
-    internal static void StampLateinitState(BirFunctionDeclaration getter, string owner, string method, bool isStatic)
+    internal static void StampLateinitState(BirFunctionDeclaration getter, string owner, string declaration)
     {
         var placement = PropertyPlacement(getter);
         placement.StateOwner = owner;
-        placement.StateMethod = method;
-        placement.StateStatic = isStatic;
+        placement.StateDeclaration = declaration;
     }
 
     static BirPendingPropertyPlacement PropertyPlacement(BirFunctionDeclaration method)

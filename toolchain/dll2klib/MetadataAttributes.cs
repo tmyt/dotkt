@@ -68,6 +68,10 @@ internal sealed class MetadataAttributes
     public bool IsDotKtAssembly => _dotKtAssembly;
 
     public bool IsStandardLibrary => _standardLibrary;
+    // The two CLR stdlib twins share the compiler-supplied KLIB authority.
+    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
+    internal string? ClassifierAssembly => !_md.IsAssembly ? null
+        : _standardLibrary ? StdlibClassifierAssembly : _md.GetString(_md.GetAssemblyDefinition().Name);
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
         && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
@@ -388,8 +392,8 @@ internal sealed class MetadataAttributes
                 ((definition.Attributes & TypeAttributes.Interface) == 0 ||
                  !Has(owner, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false) ||
                  parameters.Any(handle => (_md.GetGenericParameter(handle).Attributes & GenericParameterAttributes.VarianceMask) != 0) ||
-                 !HasExactManagedReferenceInvoker(definition, contract.Invoke)))
-                throw new BadImageFormatException("managed-reference contract requires its exact invoker on a generated invariant interface");
+                 !HasExactManagedReferenceMethods(definition, contract)))
+                throw new BadImageFormatException("managed-reference contract requires its selected methods on a generated invariant interface");
             return facts;
         }
         catch (BadImageFormatException ex)
@@ -398,13 +402,15 @@ internal sealed class MetadataAttributes
         }
     }
 
-    private bool HasExactManagedReferenceInvoker(TypeDefinition definition, string name)
+    private bool HasExactManagedReferenceMethods(TypeDefinition definition, ManagedReferenceTypeMetadata contract)
     {
-        var methods = definition.GetMethods().Select(_md.GetMethodDefinition).ToArray();
-        var slots = methods.Where(method => (method.Attributes & MethodAttributes.Static) == 0).Take(2).ToArray();
-        var invokers = methods.Where(method => _md.StringComparer.Equals(method.Name, name) &&
-            (method.Attributes & MethodAttributes.Static) != 0).Take(2).ToArray();
+        var methods = definition.GetMethods().Select(handle => (Id: DeclarationIdentity(handle)?.Id,
+            Method: _md.GetMethodDefinition(handle))).ToArray();
+        var slots = methods.Where(method => method.Id == contract.SlotId).Take(2).ToArray();
+        var invokers = methods.Where(method => method.Id == contract.InvokerId).Take(2).ToArray();
         if (slots.Length != 1 || invokers.Length != 1) return false;
+        if ((slots[0].Method.Attributes & MethodAttributes.Static) != 0
+            || (invokers[0].Method.Attributes & MethodAttributes.Static) == 0) return false;
 
         // Compare in the same declaring PE, including class/value kind,
         // exact nominal scope, custom modifiers and separate !/!! binders.
@@ -412,8 +418,8 @@ internal sealed class MetadataAttributes
             handle.Kind == HandleKind.TypeReference
                 ? RawSignatureTypeProvider<object?>.ScopedReferenceIdentity(reader, (TypeReferenceHandle)handle)
                 : MetadataTokens.GetToken(handle).ToString(CultureInfo.InvariantCulture));
-        var slot = slots[0].DecodeSignature(shape, genericContext: null);
-        var invoke = invokers[0].DecodeSignature(shape, genericContext: null);
+        var slot = slots[0].Method.DecodeSignature(shape, genericContext: null);
+        var invoke = invokers[0].Method.DecodeSignature(shape, genericContext: null);
         return slot.Header.IsInstance && !invoke.Header.IsInstance &&
             (slot.Header.RawValue & ~0x20) == invoke.Header.RawValue &&
             slot.GenericParameterCount == invoke.GenericParameterCount &&

@@ -61,6 +61,113 @@ static partial class KotlinOverrideSlotBridge
                 "reached native interface overrode the selected source operation identity");
         }
 
+        {
+            // A method/accessor whose signature does not use T cannot distinguish two
+            // TypeSpecs by signature. The selected owner application must do so.
+            var definitions = new Dictionary<string, SupertypeGraph.Def>();
+            var definition = new SupertypeGraph.Def { Name = "NativeImplementation" };
+            var declaration = new BirClassDefinition { Name = definition.Name };
+            var views = new OverrideViews(new Dictionary<string, IBirTypeDeclaration>());
+            var bodyOwner = new OverrideOwner(definition, declaration, views);
+            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+            foreach (var (interfaceType, member, keyName, kind, result) in new (Type, string, string, string, TypeNode)[] {
+                (typeof(IObserver<>), "OnCompleted", "OnCompleted", "method", MemberRefNode.Void),
+                (typeof(IReadOnlyCollection<>), "Count", "get_Count", "getter", new TypeNode.Fqn("System.Int32")),
+            })
+            {
+                var selected = ReferenceMetadataIndex.ClrDefinitionType(interfaceType) with { Args = [text] };
+                definitions[selected.Name] = new SupertypeGraph.Def { Name = selected.Name, Kind = "interface", Arity = 1 };
+                var target = references.ResolveNetType(selected).GetMethod(keyName);
+                var implementation = Method(member, "selected", result);
+                implementation.Overrides = new[] { new BirOverride {
+                    Owner = selected, Member = member, Kind = kind, NativeMethodKey = references.NativeMethodKeyOf(target),
+                } };
+                List<SelectedSlot> Select(TypeNode.Fqn spec)
+                {
+                    var slots = new List<SelectedSlot>();
+                    SelectReferenceSlots(bodyOwner, definitions, spec, true, [views.Method(implementation)], [], _ => false,
+                        references, Phase.PhysicalBridges, mapping, null, slots.Add);
+                    return slots;
+                }
+                var bound = Select(selected).Single();
+                Require(bound.NativeInterfaceMethod == target && bound.DescriptorSpec.Args.Single() == text,
+                    "the selected CLR interface MethodDef lost its owner application");
+                Require(Select(selected with { Args = [obj] }).Count == 0,
+                    "the selected CLR interface MethodDef acquired a sibling TypeSpec");
+                implementation.Overrides.Value[0].NativeMethodKey = default;
+                Require(Select(selected).Count == 0,
+                    "a CLR interface edge without a declaration must not authorize a slot by shape");
+            }
+        }
+
+        {
+            var (index, alias, lineage) = ReferenceMetadataIndex.InheritedAliasSelectionFixture();
+            using var scopedIndex = index;
+            var integer = new TypeNode.Fqn("System.Int32");
+            var definition = new SupertypeGraph.Def { Name = "AliasImplementation" };
+            var views = new OverrideViews(new Dictionary<string, IBirTypeDeclaration>());
+            var bodyOwner = new OverrideOwner(definition, new BirClassDefinition { Name = definition.Name }, views);
+            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+            var implementation = Method("pick", "body", integer, integer);
+            var inherited = new BirOverride { Owner = alias, Member = "pick", Kind = "method", InheritedTargets = lineage };
+            implementation.Overrides = new[] { inherited };
+            Require(index.TryResolveClrOwner(alias, out var target, out _) && target == typeof(IList<>).FullName,
+                "test alias lacks its scoped representation: " + target);
+            List<SelectedSlot> Select(TypeNode.Fqn spec)
+            {
+                var slots = new List<SelectedSlot>();
+                SelectReferenceSlots(bodyOwner, new Dictionary<string, SupertypeGraph.Def>(), spec, true,
+                    [views.Method(implementation)], [], _ => false, index, Phase.PhysicalBridges, mapping, null, slots.Add,
+                    nativeAliases: true);
+                return slots;
+            }
+            foreach (var order in new[] { lineage, lineage.Reverse().ToArray() })
+            {
+                inherited.InheritedTargets = order;
+                var selected = Select(alias);
+                Require(selected.Select(slot => slot.NativeInterfaceMethod?.Name).Order(StringComparer.Ordinal).SequenceEqual(new[] { "IndexOf", "get_Item" })
+                    && selected.All(slot => slot.NativeInterfaceMethod.DeclaringType.FullName == typeof(IList<>).FullName
+                        && slot.DescriptorSpec.Args.Single() == integer),
+                    "unexpected inherited alias slots: " + string.Join(", ", selected.Select(slot =>
+                        slot.NativeInterfaceMethod?.Name + " on " + SupertypeGraph.TypeKey(slot.DescriptorSpec))));
+            }
+            Require(Select(alias with { Args = [text] }).Count == 0,
+                "inherited alias lineage authorized a sibling CLR construction");
+            inherited.InheritedTargets = new[] { lineage[0], lineage[1] with { Indirect = true } };
+            Require(Select(alias).Single().NativeInterfaceMethod?.Name == "get_Item",
+                "an override behind a nearer declaration supplied a second CLR alias slot");
+
+            var localFace = new TypeNode.Fqn(alias.Name, [integer]);
+            var localSlot = Method("testItem", "LocalTestItem", boolean, integer);
+            localSlot.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic"),
+                Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("Contains") } } } };
+            var localBody = Method("testItem", "TestItemBody", boolean, integer);
+            localBody.Overrides = new[] { Edge(alias.Name, "testItem", "LocalTestItem") with { Owner = localFace } };
+            var localParent = new SupertypeGraph.Def { Name = alias.Name, Kind = "interface", Arity = 1 };
+            var localDerived = new SupertypeGraph.Def { Name = "LocalAliasImplementation", Kind = "class", Interfaces = [localFace] };
+            var defs = new Dictionary<string, SupertypeGraph.Def> { [localParent.Name] = localParent, [localDerived.Name] = localDerived };
+            var localViews = new OverrideViews(new Dictionary<string, IBirTypeDeclaration> {
+                [localParent.Name] = new BirInterfaceDefinition { Name = localParent.Name, Methods = new[] { localSlot } },
+                [localDerived.Name] = new BirClassDefinition { Name = localDerived.Name, Methods = new[] { localBody } },
+            });
+            var owner = localViews.Owner(localDerived);
+            SelectedSlot LocalSelection(bool refBuild)
+            {
+                var slots = new List<SelectedSlot>();
+                SelectSlots(owner, defs, localViews, owner.Methods, [], _ => false, index, Phase.PhysicalBridges,
+                    refBuild, defs.Keys.ToHashSet(), mapping, null, null, slots.Add);
+                return slots.Single();
+            }
+            var collection = index.ResolveNetType(ReferenceMetadataIndex.ClrDefinitionType(typeof(ICollection<>)));
+            var runtimeSlot = LocalSelection(false);
+            Require(runtimeSlot.NativeInterfaceMethod == collection.GetMethod("Contains")
+                    && runtimeSlot.DescriptorSpec.Args.Single() == integer,
+                "expected the selected local declaration's ICollection<int>.Contains, got "
+                + runtimeSlot.NativeInterfaceMethod + " on " + SupertypeGraph.TypeKey(runtimeSlot.DescriptorSpec));
+            Require(LocalSelection(true).SelectedLocal?.DeclarationId == "LocalTestItem",
+                "the metadata twin projected a local Kotlin declaration into its runtime alias");
+        }
+
         foreach (var isInterface in new[] { false,true })
         {
             var source=Method("NativeAccept","selected-base",boolean,obj);

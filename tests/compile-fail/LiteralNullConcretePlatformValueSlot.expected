@@ -1,3 +1,3 @@
-bir2cir: cannot assign `null` to the value-type platform slot
-LiteralNullConcretePlatformValueSlotFixture.PlatformIntBox.Value
+bir2cir: cannot pass `null` to the value-type platform slot
+LiteralNullConcretePlatformValueSlotFixture.PlatformIntBox.set_Value
 value type has no null representation

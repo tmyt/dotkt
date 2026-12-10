@@ -160,14 +160,13 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration AwaitResumeMethod(string name)
         {
-            var resume = new BirCallInstance { OwnerType = ContAny(), Virtual = true,
-                Recv = new BirCallInstance { OwnerType = new TypeNode.Fqn(ContinuationImplFqn), Virtual = true, Recv = new BirThis(),
+            var intercepted = _refs.CompilerRuntimeInstanceSlot(ContinuationImplFqn, "intercepted", 0);
+            var resume = ResumeContinuation(
+                new BirCallInstance { OwnerType = intercepted.Owner, DeclarationId = intercepted.Identity, Virtual = true, Recv = new BirThis(),
                     Method = "intercepted", Sig = Array.Empty<TypeNode>(), Ret = ContAny(), Args = Array.Empty<IBirExpression>() },
-                Method = "resumeWith", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Result", new TypeNode[] { AnyTn }) }, Ret = VoidTn,
-                Args = new[] { CompanionFactoryCall("kotlin.Result", "success", new TypeNode[] { AnyTn },
+                CompanionFactoryCall("kotlin.Result", "success", new TypeNode[] { AnyTn },
                     new TypeNode[] { new TypeNode.Tv("method", 0) }, new IBirExpression[] { NullConst(AnyTn) },
-                    new TypeNode.Fqn("kotlin.Result", new TypeNode[] { AnyTn })) },
-            };
+                    ResumeResult()));
             return new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = false, Abstract = false,
                 ObjectOverride = false, Vis = "public", Params = Array.Empty<BirParameter>(), Ret = VoidTn,
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = resume } }, Attrs = Array.Empty<BirAttribute>() };

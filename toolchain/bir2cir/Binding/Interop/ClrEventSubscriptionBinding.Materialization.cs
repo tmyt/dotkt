@@ -107,10 +107,15 @@ static partial class ClrEventSubscriptionBinding
             // A delegated event's own accessors forward to the delegate. A handle invokes the selected event on its receiver.
             var owner = read.Type.OrDefault() ?? throw new InvalidOperationException("bir2cir: an event read is missing its event owner type");
             var isStatic = read.Static.OrDefault();
-            if (refs.TryClrEventIsStatic(owner as TypeNode.Fqn, read.Name.OrDefault(), out var declaredStatic)) isStatic = declaredStatic;
+            var binding = read.NativeEvent.OrDefault();
+            TypeNode selectedOwner = null;
+            if (binding != null)
+                selectedOwner = ClrEventImplBinding.ApplySelectedEventOwner(owner, binding);
+            else if (read.EventDeclarationId.HasValue && owner is TypeNode.Fqn { KotlinAssembly: not null })
+                selectedOwner = owner; // Keep the publisher's constructed declaring owner for the selected accessor.
             var id = next++;
             var receiverLocal = $"__clrEventReceiver{id}";
-            var free = FreeVariables(owner, handler);
+            var free = selectedOwner == null ? FreeVariables(owner, handler) : FreeVariables(owner, handler, selectedOwner);
             for (var index = 0; index < free.Count; index++)
             {
                 var declaration = SourceParameter(free[index], frame);
@@ -136,10 +141,14 @@ static partial class ClrEventSubscriptionBinding
                 }
                 IBirExpression operation = add
                     ? new BirEventAdd { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,
+                        EventDeclarationId = read.EventDeclarationId,
+                        NativeMethodKey = binding?.AddKey ?? default, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                         Static = isStatic, Handler = new BirLocal { Name = "handler", Sty = Copy(handler) }, HandlerExact = true,
                         Recv = isStatic ? default : OptionalField<IBirExpression>.Of(receiver),
                         MemberVisibility = read.MemberVisibility.HasValue ? read.MemberVisibility : default }
                     : new BirEventRemove { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,
+                        EventDeclarationId = read.EventDeclarationId,
+                        NativeMethodKey = binding?.RemoveKey ?? default, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                         Static = isStatic, Handler = new BirLocal { Name = "handler", Sty = Copy(handler) }, HandlerExact = true,
                         Recv = isStatic ? default : OptionalField<IBirExpression>.Of(receiver),
                         MemberVisibility = read.MemberVisibility.HasValue ? read.MemberVisibility : default };

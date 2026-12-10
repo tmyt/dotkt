@@ -27,7 +27,7 @@ static partial class SuspendColdLowering
             args.Add(Local(CompletionParameter)); parameters.Add(ContAny());
             var entry = ColdMethod(new IBirStatement[] {
                 new BirVariable { Name = StateMachineLocal, Type = sm,
-                    Init = new BirNew { Type = sm, ArgTypes = parameters.Select(BirGraphValue.CopyType).ToArray(), Args = args.ToArray() } },
+                    Init = AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()) },
                 Ret(new BirCallInstance { OwnerType = sm, Virtual = true, Recv = Local(StateMachineLocal),
                     Method = "invokeSuspend", Sig = new TypeNode[] { AnyTn },
                     Args = new IBirExpression[] { NullConst(AnyTn) }, Ret = AnyTn }),
@@ -73,8 +73,8 @@ static partial class SuspendColdLowering
             var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
                 .Select(marker => marker.DeclarationId.Value);
             var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
-            task.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
-            cold.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id + "|cold" };
+            RoundtripMetadata.PublishPhysicalMethodDefinition(task, id);
+            RoundtripMetadata.PublishPhysicalMethodDefinition(cold, id + "|cold");
         }
 
         BirFunctionDeclaration ColdEntryStub(string reason) => ColdMethod(UnsupportedThrowBody(

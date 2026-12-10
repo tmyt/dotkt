@@ -91,7 +91,7 @@ static partial class UnsafeAccessorLowering
         {
             // Retain the exact inherited FieldDef even when access is already
             // legal, so later readers cannot reselect through a derived owner.
-            if (selected != null) SetSourceSelectedField(node, owner, selected);
+            if (selected != null) ClrMemberResolution.StampSelectedField(node, owner, selected);
             return node;
         }
         var actualType = owner.Args is { Length: > 0 } ? SubstituteOwnerSlots(fieldType, owner.Args) : fieldType;
@@ -117,19 +117,6 @@ static partial class UnsafeAccessorLowering
         var store = new BirByRefStore { Ptr = OptionalField<IBirExpression>.Of(pointer), Elem = CopySourceType(actualType), Value = OptionalField<IBirExpression>.Of(edge.Value) };
         if (volatileAccess) store.Volatile = true;
         return node is BirSetField ? new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(store) } : store;
-    }
-
-    static void SetSourceSelectedField(BirGraphValue node, TypeNode owner, BirMemberReference reference)
-    {
-        switch (node)
-        {
-            case BirFieldGet n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(reference.ReturnType.Value); break;
-            case BirSetField n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(reference.ReturnType.Value); break;
-            case BirFieldSetExpression n: n.OwnerType = CopySourceType(owner); n.MemberRef = reference; n.ResolvedMemberReturn = CopySourceType(reference.ReturnType.Value); break;
-            case BirStaticFieldGet n: n.OwnerType = CopySourceType(owner); n.FieldRef = reference; break;
-            case BirStaticFieldSet n: n.OwnerType = CopySourceType(owner); n.FieldRef = reference; break;
-            case BirLateinitGet n: n.OwnerType = CopySourceType(owner); n.FieldRef = reference; break;
-        }
     }
 
     static BirGraphValue DropSourceMemberFacts(BirGraphValue node, bool preserveConstructorSignature = false)

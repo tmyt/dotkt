@@ -284,7 +284,9 @@ dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 	--klib-class-properties "$PROBE_KLIB" Probe.ExternalExplicitEventCarrier Changed
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
-	--klib-class-properties "$PROBE_KLIB" Probe.PublicAndExplicitEventCarrier Changed,Changed
+	--klib-class-properties "$PROBE_KLIB" Probe.PublicAndExplicitEventCarrier Changed
+dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
+	--klib-class-properties "$PROBE_KLIB" Probe.InheritedPublicAndExplicitEventCarrier Changed
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 	--klib-class-function-nullability "$PROBE_KLIB" Probe.ExplicitShapeCarrier Normalize true true
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
@@ -340,8 +342,10 @@ for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 done
 source "$ROOT/tests/special/dll2klib-e2e/scoped-constructors/run.sh"
 verify_scoped_constructors "$OUT/scoped-constructors" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+source "$ROOT/tests/special/dll2klib-e2e/scoped-indexer-overrides.sh"
+verify_scoped_indexer_overrides
 source "$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier/run.sh"
-verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$OUT/tools/dll2klib.dll" "$metadata_inspector"
 
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
 	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \
@@ -502,6 +506,16 @@ default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
 	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
+# Rename only the CLR Event rows. The overlapping label selects the wrong add slot
+# under name lookup; the CLR-only label must not project a third Kotlin property.
+explicit_slot_cir="$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"
+jq -e '
+    def source: .name == "explicitslotprobe.EventPropertySlotSource";
+    if ([.types[] | select(source) | .clrEvents[].name] | sort) == ["First", "Second"] then
+        (.types[] | select(source) | .clrEvents[].name) |= (if . == "First" then "Second" else "ClrOnlySecond" end)
+    else error("event property fixture must have two concrete Event rows") end' \
+	"$explicit_slot_cir" > "$OUT/swapped-event-rows.cir.json"
+mv -- "$OUT/swapped-event-rows.cir.json" "$explicit_slot_cir"
 dotnet "$ILEMIT_DLL" "$OUT/explicit-slot-il" ExplicitSlotProbe \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$PROPERTY_SLOTS" "$STRUCTURAL_REF")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$STRUCTURAL_REF")" \
@@ -514,6 +528,8 @@ for view in explicit-slot-il explicit-slot-ref; do
 	dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/$view.rsp"
 	dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" --modified-annotation-constructor \
 		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
+	dotnet "$metadata_inspector" --klib-event-properties "$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib" \
+		explicitslotprobe.EventPropertySlotSource First,Second
 done
 write_runtimeconfig "$OUT/explicit-slot-il" ExplicitSlotProbe
 jq -e 'any(.types[]; . as $owner | (.name | endswith(".DerivedProperty")) and any(.properties[]?;

@@ -12,8 +12,9 @@ static partial class NullableTvErasureCallRealign
         { Types = types; InnerOrder = innerOrder; }
     }
 
+    internal sealed record ConstructorSnapshot(string Identity, TypeNode[] Parameters);
     internal sealed record SyntheticTypeRecipe(string Name, MethodSnapshot[] Methods,
-        TypeNode[][] Constructors, KeyValuePair<string, TypeNode>[] Slots);
+        ConstructorSnapshot[] Constructors, KeyValuePair<string, TypeNode>[] Slots);
 
     // Capture the exact pre-adaptation declaration clock, without touching the
     // continuing index or retaining any mutable declaration. Admission happens
@@ -36,8 +37,8 @@ static partial class NullableTvErasureCallRealign
         CollectSlots(type.Fields.OrEmpty(), type.Properties.OrEmpty(), slots);
         return new(type.Name.Value,
             type.Methods.OrEmpty().Select(method => ReadMethodSnapshot(method)).Where(method => method != null).ToArray(),
-            type.Ctors.OrEmpty().Select(ctor => ReadParams(ctor.Params.OrEmpty(), preferCarrier: false))
-                .Where(parameters => parameters != null).ToArray(), slots.ToArray());
+            type.Ctors.OrEmpty().Select(ctor => new ConstructorSnapshot(ctor.DeclarationId.OrDefault(),
+                ReadParams(ctor.Params.OrEmpty(), preferCarrier: false))).ToArray(), slots.ToArray());
     }
 
 
@@ -53,7 +54,9 @@ static partial class NullableTvErasureCallRealign
             return method with { Signature = copy };
         }).ToArray();
         return new(recipe.Name, methods,
-            recipe.Constructors.Select(parameters => parameters.Select(BirGraphValue.CopyType).ToArray()).ToArray(),
+            recipe.Constructors.Select(ctor => ctor with {
+                Parameters = ctor.Parameters?.Select(BirGraphValue.CopyType).ToArray(),
+            }).ToArray(),
             recipe.Slots.Select(slot => new KeyValuePair<string, TypeNode>(slot.Key, BirGraphValue.CopyType(slot.Value))).ToArray());
     }
 
@@ -70,10 +73,7 @@ static partial class NullableTvErasureCallRealign
         foreach (var method in recipe.Methods) AddMethodSnapshot(index, owner, method, signatures, properties);
         index.ByOwner[owner] = signatures;
         index.PropertiesByOwner[owner] = properties;
-        var constructors = new Dictionary<int, TypeNode[]>();
-        foreach (var parameters in recipe.Constructors)
-            AddConstructorSnapshot(constructors, parameters);
-        index.Ctors[owner] = constructors;
+        index.Ctors[owner] = recipe.Constructors;
         var slots = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         foreach (var (name, type) in recipe.Slots) AddSlotSnapshot(slots, name, type);
         index.Slots[owner] = slots;

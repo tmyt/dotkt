@@ -1,6 +1,7 @@
 using System.Reflection.Metadata;
 using System.Reflection;
 using DotKt.Klib.Metadata;
+using DotKt.Toolchain;
 using KType = DotKt.Klib.Metadata.Type;
 
 internal sealed partial class AssemblyScanner
@@ -119,7 +120,7 @@ internal sealed partial class AssemblyScanner
                 var view = OperatorExtension(owner, first.Handle, declaration, "compareTo", package, names,
                     signatures, context);
                 view.ReturnType = signatures.NamedType("kotlin.Int");
-                SetOperatorFact(view, names, "pairedMember", greater);
+                SetOperatorFact(view, names, "pairedMethodKey", RawSignatureTypeProvider.MethodKey(_md, second.Handle));
                 SetOperatorFact(view, names, "operatorRole", less == "op_LessThan" ? "strictOrder" : "nonStrictOrder");
                 if (mask != 0)
                     view.FunctionAnnotation.Single(a => a.Id == names.Class("kotlin.clr.ClrExternal")).Argument.Add(

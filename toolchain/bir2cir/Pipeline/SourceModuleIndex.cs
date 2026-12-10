@@ -9,6 +9,7 @@ sealed class SourceModuleIndex
     internal readonly record struct Declaration(string Owner, string Name, int ParameterCount, bool Static);
 
     internal IReadOnlySet<string> DeclarationIds { get; }
+    internal IReadOnlySet<string> Classifiers { get; }
     internal IReadOnlyDictionary<string, string> CollisionAliases { get; }
     internal IReadOnlySet<string> ValueTypes { get; }
     readonly Dictionary<string, Declaration?> declarations;
@@ -20,7 +21,9 @@ sealed class SourceModuleIndex
         bool captureDeclarations = false)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        var aliases = new Dictionary<string, string>(referencedAliases, StringComparer.Ordinal);
+        var classifiers = new HashSet<string>(StringComparer.Ordinal);
+        var localAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        var localOwners = new HashSet<string>(StringComparer.Ordinal);
         var values = new HashSet<string>(StringComparer.Ordinal);
         if (captureDeclarations) declarations = new(StringComparer.Ordinal);
         void Methods(string owner, IEnumerable<BirFunctionDeclaration> methods)
@@ -38,6 +41,7 @@ sealed class SourceModuleIndex
         }
         foreach (var root in roots)
         {
+            if (root.FileClass.HasValue) localOwners.Add(root.FileClass.Value);
             Methods(root.FileClass.OrDefault(), root.Methods.OrEmpty());
             foreach (var declaration in root.Types.OrEmpty())
             {
@@ -49,6 +53,8 @@ sealed class SourceModuleIndex
                 };
                 Methods(name.OrDefault(), methods.OrEmpty());
                 if (!name.HasValue) continue;
+                localOwners.Add(name.Value);
+                if (!declaration.Generated.OrDefault()) classifiers.Add(name.Value);
                 if (kind.OrDefault() is "enum" or "struct") values.Add(name.Value);
                 foreach (var attribute in attributes.OrEmpty())
                 {
@@ -56,11 +62,21 @@ sealed class SourceModuleIndex
                     var alias = attribute.Args.OrDefault() is { Length: 1 } arguments
                         && arguments[0] is BirConstant { Value.HasValue: true } constant
                         && constant.Value.Value is BirLiteral.TextLiteral text ? text.Value : null;
-                    DeclarationIdentityBinding.AddCollisionAlias(aliases, name.Value, alias);
+                    DeclarationIdentityBinding.AddCollisionAlias(localAliases, name.Value, alias);
                 }
             }
         }
+        // Only an alias on the selected local declaration can replace it.
+        var aliases = new Dictionary<string, string>(referencedAliases, StringComparer.Ordinal);
+        foreach (var owner in localOwners)
+        {
+            var bare = ReferenceMetadataIndex.BareOwnerFqn(owner);
+            aliases.Remove(bare);
+            aliases.Remove(ReferenceMetadataReader.DottedFqn(bare));
+        }
+        foreach (var (owner, target) in localAliases) aliases[owner] = target;
         DeclarationIds = ids;
+        Classifiers = classifiers;
         CollisionAliases = aliases;
         ValueTypes = values;
     }
@@ -83,7 +99,9 @@ sealed class SourceModuleIndex
                 new BirClassDefinition { Name = "RichEnum", Kind = "class", EnumRich = true },
                 new BirClassDefinition { Name = "LocalAlias", Kind = "class", Attrs = new[] { Alias("System.Int32") } },
             } }, new BirFileDeclaration { FileClass = "Other", Methods = new[] { Method("other-method") } } };
-        var references = new Dictionary<string, string>(StringComparer.Ordinal) { ["External"] = "System.String", ["Alias"] = "System.Object" };
+        var references = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["External"] = "System.String", ["Alias"] = "System.String", ["Value"] = "System.String", ["File"] = "System.String",
+        };
         var index = new SourceModuleIndex(roots, references, captureDeclarations: true);
         var expectedAliases = new Dictionary<string, string>(StringComparer.Ordinal) {
             ["External"] = "System.String", ["Alias"] = "System.Object", ["LocalAlias"] = "System.Int32",

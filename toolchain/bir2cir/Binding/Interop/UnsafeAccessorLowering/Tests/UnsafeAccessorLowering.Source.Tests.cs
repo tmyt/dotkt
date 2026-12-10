@@ -114,13 +114,16 @@ static partial class UnsafeAccessorLowering
         foreach (var reversed in new[] { false, true })
         {
             var selectedMethod = Secret("allocatedRead", "selected-read");
+            selectedMethod.DeclarationId = default;
             var decoyMethod = Secret("read", "decoy-read");
             var selectedField = new BirFieldDeclaration { Name = "allocatedSlot", Type = integer, Vis = "private" };
             var decoyField = new BirFieldDeclaration { Name = "slot", Type = text, Vis = "private" };
             var read = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = owner, Name = "slot", Recv = receiver },
                 selectedField);
+            var selectedCallback = Bind("decoy-read");
+            selectedCallback.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedMethod);
             var caller = new BirFunctionDeclaration { Name = "use", Params = new[] { SourceParameter("target", owner) },
-                Body = new IBirStatement[] { SourceTestStatement(Bind("selected-read")), SourceTestStatement(Bind("decoy-read")),
+                Body = new IBirStatement[] { SourceTestStatement(selectedCallback), SourceTestStatement(Bind("decoy-read")),
                     SourceTestStatement(read) } };
             var target = new BirClassDefinition {
                 Name = owner.Name,
@@ -134,9 +137,13 @@ static partial class UnsafeAccessorLowering
             var first = SourceTestExpression(caller, 0) as BirNewBoundDelegate;
             var second = SourceTestExpression(caller, 1) as BirNewBoundDelegate;
             var load = SourceTestExpression(caller, 2) as BirByRefLoad;
-            var declarationIds = transitions.Methods.Select(method => method.UnsafeTargetDeclarationId.OrDefault()).ToArray();
+            var selectedKey = first?.DeclarationId.OrDefault();
+            var selectedEntry = transitions.Methods.SingleOrDefault(method => method.DeclarationId.OrDefault() == selectedKey);
             var correctCallbacks = first != null && second != null && first.DeclarationId.Value != second.DeclarationId.Value
-                && declarationIds.Contains("selected-read") && declarationIds.Contains("decoy-read");
+                && selectedEntry != null && !selectedEntry.UnsafeTargetDeclarationId.IsPresent
+                && selectedEntry.Attrs.Value.Single().NamedArgs.Value.Single().Value.Value
+                    is BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: "allocatedRead" } }
+                && transitions.Methods.Any(method => method.UnsafeTargetDeclarationId.OrDefault() == "decoy-read");
             var correctField = load?.Elem.OrDefault() == integer;
             RequireSourceAccess(correctCallbacks && correctField,
                 $"selected forwarder used a spelling instead of declaration identity (callbacks={correctCallbacks}, field={correctField})");
@@ -186,7 +193,7 @@ static partial class UnsafeAccessorLowering
         var derivedOwner = new TypeNode.Fqn("ConstructorDerived", new TypeNode[] { tv });
         var baseOwner = new TypeNode.Fqn("ConstructorBase", new TypeNode[] { tv });
         BirCallInstance Read() => new() { OwnerType = baseOwner, Recv = OptionalField<IBirExpression>.Of(SourceLocal("alias")),
-            Method = "read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
+            Method = "read", DeclarationId = "constructor-base-read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
         var baseRead = Read(); var thisRead = Read();
         BirConstructor Constructor(BirCallInstance call, bool delegatesBase)
         {
@@ -200,7 +207,8 @@ static partial class UnsafeAccessorLowering
         var first = Constructor(baseRead, true); var second = Constructor(thisRead, false);
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "ConstructorBase", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-                Methods = new[] { new BirFunctionDeclaration { Name = "read", Vis = "protected", Params = Array.Empty<BirParameter>(), Ret = tv } } },
+                Methods = new[] { new BirFunctionDeclaration { Name = "read", DeclarationId = "constructor-base-read",
+                    Vis = "protected", Params = Array.Empty<BirParameter>(), Ret = tv } } },
             new BirClassDefinition { Name = "ConstructorDerived", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Base = baseOwner, Ctors = new[] { first, second } },
         } };
@@ -220,14 +228,20 @@ static partial class UnsafeAccessorLowering
         var writeRecv = new BirLocal { Name = "other", Sty = owner };
         var write = new BirSetField { OwnerType = owner, Name = "slot", Recv = OptionalField<IBirExpression>.Of(writeRecv), Value = OptionalField<IBirExpression>.Of(assigned) };
         var ctorArgument = new BirLocal { Name = "ctorArg" };
-        var construction = new BirNew { Type = owner, ConstructorDeclarationId = "storage-ctor", MemberSignature = new TypeNode[] { integer }, Args = new IBirExpression[] { ctorArgument } };
+        var otherParameter = new TypeNode.Fqn("kotlin.String");
+        var construction = new BirNew { Type = owner, LocalCtorIndex = 1, ConstructorDeclarationId = "storage-ctor",
+            MemberSignature = new TypeNode[] { otherParameter }, Args = new IBirExpression[] { ctorArgument } };
         var caller = new BirFunctionDeclaration { Name = "run", Body = new IBirStatement[] { SourceTestStatement(read), write, SourceTestStatement(construction) } };
         var field = new BirFieldDeclaration { Name = "slot", Type = integer, Vis = "private", Volatile = true };
         var storage = new BirClassDefinition { Name = "Storage", Fields = new[] { field }, Ctors = new[] {
+            new BirConstructor { DeclarationId = "other-ctor", Vis = "private", Params = new[] { SourceParameter("value", otherParameter) } },
             new BirConstructor { DeclarationId = "storage-ctor", Vis = "private", Params = new[] { SourceParameter("value", integer) } } }, Methods = Array.Empty<BirFunctionDeclaration>() };
         var root = new BirFileDeclaration { FileClass = "StorageCaller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { storage } };
         var transitions = new SourceAccessTestTransitions();
-        ApplyAll(new[] { root }, null, transitions);
+        var sameConstructors = (BirClassDefinition)storage.DeepClone();
+        sameConstructors.Fields = default;
+        var duplicate = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sameConstructors } };
+        ApplyAll(new[] { root, duplicate }, null, transitions);
         var load = (BirByRefLoad)SourceTestExpression(caller, 0);
         var store = (BirByRefStore)SourceTestExpression(caller, 1);
         var made = (BirCallStatic)SourceTestExpression(caller, 2);
@@ -237,6 +251,7 @@ static partial class UnsafeAccessorLowering
         RequireSourceAccess(transitions.Methods.Count == 2 && transitions.Types.Count == 0
             && transitions.Methods[0].NullableErasureOwnershipKnown.Value
             && transitions.Methods[1].UnsafeSignatureTargetDeclarationId.Value == "storage-ctor"
+            && transitions.Methods[1].Params.Value.Single().Type.Value == integer
             && !transitions.Methods[1].UnsafeTargetDeclarationId.IsPresent, "flat accessor identity or append count changed");
         var newClr = new BirNewClr { Type = owner, MemberSignature = OptionalField<TypeNode[]>.Null };
         var retained = new BirNew { Type = owner, MemberSignature = Array.Empty<TypeNode>(), MemberVisibility = "private" };

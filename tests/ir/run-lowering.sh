@@ -62,11 +62,9 @@
 #   fieldRef, constructed generic-field closure, and the exact physical result stamp inside each caller-facing cast;
 #   ilemit emits those nodes one-to-one and owns no collection ABI inference.
 #
-#   Declaration/override identity (#444) — an ordinary member's @ClrIntrinsic allocation is selected by its complete
-#   source declaration signature, method-generic arity, and constructed owner frame, never source name plus parameter
-#   count. `exact-intrinsic-override-signature` uses a compiler-authored metadata reference with resolvable wrong
-#   physical decoys to pin declarations, selected calls, and the referenced-interface fallback; a later CLR lookup
-#   cannot make the test pass merely by rejecting the wrong name.
+#   Declaration/override identity — an ordinary member's @ClrIntrinsic allocation consumes the selected declaration
+#   ID and constructed owner frame. `exact-intrinsic-override-signature` pins declaration and call binding with
+#   same-arity overloads and resolvable wrong physical targets.
 #
 # ACCEPT case — `<name>.bir.json` plus a `<name>.assert` file of lines:
 #     +<substring>   the emitted CIR MUST contain it

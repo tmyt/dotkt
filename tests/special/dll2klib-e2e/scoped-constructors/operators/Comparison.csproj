@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="OperandProducer" HintPath="$(OperandProducer)" Private="false" />
+    <Reference Include="DotKt.Stdlib" HintPath="$(DotKtStdlib)" Private="false" />
+  </ItemGroup>
+</Project>

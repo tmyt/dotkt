@@ -56,29 +56,17 @@ static partial class ClrMemberResolution
             var owner = direct.CalleeOwner.OrDefault() as TypeNode.Fqn;
             var methodArgs = direct.TypeArgs.OrEmpty();
             var ownerArgs = owner?.Args ?? Array.Empty<TypeNode>();
-            BirFunctionDeclaration declaration;
-            TypeNode[] parameters;
-            if (direct.LocalMethodDefinition is { } selectedLocal)
+            if (direct.LocalMethodDefinition is not { } selectedLocal)
             {
-                var entry = selectedMethods[selectedLocal].SingleOrDefault();
-                if (entry.Method == null || owner == null || !IsLocalOwner(owner) || owner.Name != entry.Owner)
-                    throw new InvalidOperationException("bir2cir: static delegate application disagrees with its selected MethodDef");
-                declaration = entry.Method;
-                parameters = declaration.Params.Value.Select(parameter => parameter.Type.Value).ToArray();
+                if (owner != null && IsLocalOwner(owner) && owners.ContainsKey(owner.Name))
+                    throw new InvalidOperationException($"bir2cir: static delegate '{owner.Name}.{direct.Method.OrDefault()}' has no selected MethodDef");
+                return;
             }
-            else
-            {
-                if (owner == null || !IsLocalOwner(owner) || !owners.TryGetValue(owner.Name, out var methods)
-                    || direct.Method.OrDefault() is not { } name || direct.Sig.OrDefault() is not { } wanted
-                    || wanted.Any(type => type == null) || methodArgs.Any(type => type == null)) return;
-                var matches = SelectLocalDelegateTargets(SourceLocalDelegateCandidates(methods), name,
-                    direct.DeclarationId.OrDefault(), wanted, ownerArgs, methodArgs, functionSignature: false);
-                if (matches.Length != 1)
-                    throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{name}' resolves to {matches.Length} exact local methods");
-                declaration = methods[matches[0].Index];
-                parameters = matches[0].Parameters;
-                direct.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declaration);
-            }
+            var selectedDeclaration = selectedMethods[selectedLocal].SingleOrDefault();
+            if (selectedDeclaration.Method == null || owner == null || !IsLocalOwner(owner) || owner.Name != selectedDeclaration.Owner)
+                throw new InvalidOperationException("bir2cir: static delegate application disagrees with its selected MethodDef");
+            var declaration = selectedDeclaration.Method;
+            var parameters = declaration.Params.Value.Select(parameter => parameter.Type.Value).ToArray();
             if (declaration.Params.Value.Any(parameter => parameter.FunctionSignatureType.HasValue))
                 direct.CalleeParams = declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
             direct.Sig = parameters.Select(BirGraphValue.CopyType).ToArray();

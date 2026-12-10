@@ -179,7 +179,7 @@ static partial class FBoundStarProjectionErasure
             // An inner still captures its actual enclosing instance. Where
             // that declaration has two implementations, store the common
             // Kotlin carrier rather than asserting one exact CLR TypeDef.
-            var sharedOuter = type is TypeNode.Fqn o && state.SharedOuters.Contains(o.Name);
+            var sharedOuter = type is TypeNode.Fqn o && IsLocalSharedOuter(o, state);
             if (field == "typeArgs") return RewriteSourceMethodArgument(node, type, index, state, bound, shape);
             if (field is "argTypes" or "memberSignature" && SourceArguments(node) is { } arguments)
                 return state.Projection.Rewrite(type, bound,
@@ -209,14 +209,23 @@ static partial class FBoundStarProjectionErasure
                     row.Index == scope.ParameterIndex && row.Bound.Equals(type)) == true) return type;
             if (field == "constraints" && scope.ParameterOwner != null
                 && state.Demand.NativeProofs.IsPhysicalConstraint(scope.ParameterOwner, scope.ParameterIndex, type)) bound = true;
+            // A selected event on an existential receiver dispatches on its
+            // carrier. Its declaring MethodDef remains on the original head.
+            // Close the dispatch source before stars become ordinary object arguments.
+            if (field == "type"
+                && node is (BirEventAdd { NativeDeclaringOwner.HasValue: true } or BirEventRemove { NativeDeclaringOwner.HasValue: true })
+                && type is TypeNode.Fqn { Args: { } eventArguments } eventOwner && eventArguments.Any(IsExistentialArgument)
+                && state.References.TryReferenceExistentialCarrier(eventOwner, out var carrier))
+                return carrier;
             var projectedType = state.Projection.Rewrite(type, bound, preserveConstructedHead:
                 ConstructionHeadSlot(facts, field)
                 || (ArrayComponentTypeSlot(facts, field) || NativeLocationTypeSlot(facts, field)) && PreservesNativeWitnessHead(type, state.Projection)
                 || ExactLexicalTypeSlot(facts, field) && !(facts.ExactOuter && sharedOuter && field != "ownerType")
                 || facts.TypeDefinition && field is "base" or "interfaces"
                 || node is BirFunctionDeclaration && field == "pendingOverrideOwner"
+                || node is BirEventAdd or BirEventRemove && field == "nativeDeclaringOwner"
                 || facts.DeclarationDescriptor && field == "owner", preserveArrayShape: shape,
-                sourceOverrideOwner: node is BirOverride);
+                sourceOverrideOwner: node is BirOverride or BirInheritedOverrideTarget);
             return node is BirTypeParameter row && field == "constraints" && !scope.RepresentationCompanion
                 ? state.Projection.PreserveReferenceBound(row, type, projectedType) : projectedType;
         }, (field, role, child) => {
@@ -228,7 +237,8 @@ static partial class FBoundStarProjectionErasure
             var facts = SourceTypeSlotFacts(node, state.Projection, scope.Descriptor, state.LocalClrAliases);
             var next = childScope with { Bound = scope.Bound || BoundTypeSlot(facts, field),
                 ArrayShape = scope.ArrayShape || NativeArrayTypeSlot(facts, field),
-                Descriptor = field is "clrBaseImpls" or "clrInterfaceImpls" or "overrides" or "inheritedImplementation",
+                Descriptor = role == BirGenericFrameRole.OverrideDeclaration
+                    || field is "clrBaseImpls" or "clrInterfaceImpls" or "inheritedImplementation",
                 ParameterOwner = null, ParameterIndex = -1, RepresentationCompanion = false };
             if (field == "typeParams" && child.Value is BirTypeParameter)
             {
@@ -435,8 +445,17 @@ static partial class FBoundStarProjectionErasure
 
     static bool IsSourceInnerOuterSlot(BirGraphValue node, int index, SourceRewriteState state)
         => index == 0 && node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner
-            && (state.Definition(owner.Name)?.Mods.OrDefault()?.Inner.OrDefault() == true
-                || state.References.TryInnerSemanticOwner(owner.Name, out _));
+            && (LocalInnerDeclaration(owner, state) != null || IsReferencedInnerDeclaration(owner, state));
+
+    static IBirTypeDeclaration LocalInnerDeclaration(TypeNode.Fqn owner, SourceRewriteState state)
+        => owner.DeclarationAssembly == null && state.Definition(owner.Name) is { } declaration
+            && declaration.Mods.OrDefault()?.Inner.OrDefault() == true ? declaration : null;
+
+    static bool IsReferencedInnerDeclaration(TypeNode.Fqn owner, SourceRewriteState state)
+        => owner.KotlinAssembly != null && state.References.TryInnerCapturedOwner(owner, out _, out _);
+
+    static bool IsLocalSharedOuter(TypeNode.Fqn owner, SourceRewriteState state)
+        => owner.DeclarationAssembly == null && state.SharedOuters.Contains(owner.Name);
 
     static (TypeNode Type, IBirExpression Operand, bool Exact) SourceRuntimeOperation(BirGraphValue node) => node switch {
         BirCast value => (value.Type.OrDefault(), value.E.OrDefault(), value._exactBridgeCast.OrDefault()),

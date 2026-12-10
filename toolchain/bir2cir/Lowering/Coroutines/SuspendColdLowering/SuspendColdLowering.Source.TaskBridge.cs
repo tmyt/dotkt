@@ -196,14 +196,11 @@ static partial class SuspendColdLowering
             };
         }
 
-        BirCallInstance RootResumeFailure() => new() {
-            OwnerType = ContAny(), Virtual = true,
-            Recv = new BirCast { Type = ContAny(), E = Local(RootContinuationLocal) },
-            Method = "resumeWith", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Result", new[] { AnyTn }) }, Ret = VoidTn,
-            Args = new IBirExpression[] { CompanionFactoryCall("kotlin.Result", "failure", new TypeNode[] { AnyTn },
+        BirCallInstance RootResumeFailure() => ResumeContinuation(
+            new BirCast { Type = ContAny(), E = Local(RootContinuationLocal) },
+            CompanionFactoryCall("kotlin.Result", "failure", new TypeNode[] { AnyTn },
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Throwable") }, new IBirExpression[] { Local(BridgeExceptionLocal) },
-                new TypeNode.Fqn("kotlin.Result", new[] { AnyTn })) },
-        };
+                ResumeResult()));
 
         BirNativeInstance TcsCall(TypeNode owner, string method, TypeNode argumentType, IBirExpression argument) => new() {
             Type = owner, Method = method, Recv = Local(TaskCompletionSourceLocal),

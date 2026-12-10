@@ -4,6 +4,7 @@
   "methods": [
     {
       "name": "lambda", "static": true, "override": false, "virtual": false, "vis": "private",
+      "declarationId": "lowering:local-constrained-delegate:lambda",
       "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.String" }, "value": "ok" } }]
@@ -35,6 +36,7 @@
             { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 },
             {
               "k": "newDelegate", "method": "lambda",
+              "declarationId": "lowering:local-constrained-delegate:lambda",
               "calleeOwner": { "t": "fqn", "name": "LocalConstrainedDelegateClosedSigProbeKt" },
               "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
               "funcType": {

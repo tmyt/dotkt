@@ -57,6 +57,15 @@ assert errors(ordinary), "ordinary owner strings must still fail"
 ordinary["ownerType"] = native_array
 assert errors(ordinary), "physical foreign types must not become ordinary BIR types"
 
+override = {"owner": {"t": "fqn", "name": "Foreign.Order"}, "member": "compareTo",
+            "kind": "method", "arity": 1, "nativeMethodKey": "selected-slot",
+            "projectedDeclaringOwner": json.dumps(dict(owner, args=[native_array]))}
+assert not errors({"overrides": [override]}), errors({"overrides": [override]})
+assert errors({"overrides": [override]}, "cir"), "the projected frame must be consumed before CIR"
+assert errors(override), "the projected frame only belongs to a BIR override edge"
+assert errors({"overrides": [dict(override, nativeMethodKey="")]}), "the projected frame accompanies an exact key"
+assert errors({"overrides": [dict(override, projectedDeclaringOwner="not JSON")]}), "the projected frame must contain a type"
+
 scoped = dict(owner, assembly="Foreign")
 class_ref = {"k": "classRef", "type": scoped}
 assert not errors(class_ref), errors(class_ref)
@@ -78,6 +87,18 @@ for scope in ("", " ", None, 1, owner):
 relative = dict(class_ref, type=dict(owner, producerRelative=True))
 assert errors(relative, "bir"), "relative scope must remain inside executable carrier bytes"
 assert errors(relative, "cir"), "physical links must state an absolute owner"
+
+quoted_call = {"owner": owner, "name": "Selected", "arguments": [],
+               "methodKey": "selected-method", "externalMember": call["externalMember"]}
+def upcast_quote(call):
+    return {"k": "expressionQuote", "parameterName": "x",
+            "tree": {"type": owner, "upcast": {"type": owner, "call": call}}}
+
+assert not errors(upcast_quote(quoted_call)), errors(upcast_quote(quoted_call))
+for malformed in (dict(quoted_call, declarationId="also-selected"),
+                  {key: value for key, value in quoted_call.items() if key != "methodKey"}):
+    assert any("exactly one selected method declaration" in str(error)
+               for error in errors(upcast_quote(malformed))), malformed
 
 namesake = {"t": "fqn", "name": "demo.Probe"}
 scoped_namesake = dict(namesake, assembly="Foreign")

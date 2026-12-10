@@ -21,6 +21,17 @@ static partial class TypedExecutableFrames
             || substituted.DeclarationId.Value != "selected"
             || ReferenceEquals(((TypeNode.Fqn)actual[1]).Args, application.Args))
             throw new InvalidOperationException("Executable substitution changed simultaneous application or foreign declaration frames");
+        var producer = new TypeNode.Fqn("probe.GenericOwner`1", [method]) { Assembly = "FrameProducer" };
+        var imported = call with {
+            MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
+                "FrameProducer", producer, "replace", 2, method, MemberRefNode.Static, [new TypeNode.ByRef(method)])),
+        };
+        var compact = new TypeNode.Tv("method", 0);
+        RewriteDeclarationFrameInPlace(imported, type => RewriteType(type, variable => variable == method ? compact : null));
+        var reference = imported.MemberRef.Value;
+        if (((TypeNode.Fqn)reference.DeclaringType.Value).Args![0] != compact || imported.TypeArgs.Value[0] != compact
+            || reference.ReturnType.Value != method || reference.ParameterTypes.Value[0] != new TypeNode.ByRef(method))
+            throw new InvalidOperationException("Caller frame compaction rewrote the selected open MethodDef signature");
         var modifier = new TypeNode.Fqn("System.Runtime.CompilerServices.CallConvCdecl") { Assembly = "System.Runtime" };
         var returnSlot = new TypeNode.Mod(false, modifier, method);
         var pointer = new TypeNode.FnPtr(9, 0, 1, returnSlot, [new TypeNode.Ptr(owner)]);

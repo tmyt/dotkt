@@ -113,6 +113,10 @@ through overrides and delegation, and recognizes a local `by clrEvent()` initial
 The return type alone is not a declaration role: `class Box<H>(var event: ClrEvent<H>)` must retain its ordinary
 field, getter and setter rather than synthesize another native event.
 
+When one Kotlin declaration emits both a property getter and a CLR Event row, the getter carrier
+links to the published add accessor identity. dll2klib reads the Event row attached to that MethodDef
+through MethodSemantics. Renaming either the physical property or the event does not change this link.
+
 An interface event projection remains overridable without imposing a frontend abstract-property obligation.
 A CLR base can satisfy an interface event with a private explicit implementation while exposing a same-named
 public event with another handler type; an abstract Kotlin property would incorrectly require a replacement.
@@ -127,9 +131,11 @@ contract described in §5. Retaining a consumed event does not change its declar
 
 ## 4. Decision 2 — the three lowerings (BIR/CIR node shapes)
 
-Event-member reads use BIR `clrEventGet{type,name,static,recv,sty}`. The result stamp carries the complete
-`ClrEvent<H>` type, distinct from the event owner's type. Accessor calls use CIR
-`clrEventAdd`/`clrEventRemove{type,event,static,recv,handler}`.
+Event-member reads use BIR `clrEventGet` with the constructed declaring type and exactly one binding:
+the Kotlin event declaration ID or the projected CLR accessor selection. The source name is descriptive,
+not a lookup key. The result stamp carries the complete `ClrEvent<H>` type, distinct from the event owner's
+type. Local subscriptions become calls to the selected MethodDefs; native event operations that remain in
+CIR carry a resolved `memberRef`.
 
 Restricted reads also carry the Kotlin `memberVisibility:"private"|"protected"|"internal"` fact into their
 callbacks, including inline/default carriers. Accessor shells retain the property's source visibility
@@ -157,6 +163,12 @@ materialized bodies. ilemit receives ordinary runtime handle construction and fu
 `clrEventGet`. Handler SAM conversion happens at the normal `subscribe(H)` call boundary; the installed object
 is also the token's stored handler, so remove never reconstructs a delegate.
 
+Executable payloads such as published inline bodies and default arguments retain the producer's event ID and
+constructed owner. A consumer resolves each operation to the producer's published accessor MethodDef, even
+when a same-name declaration exists in the consumer. For a star-projected receiver, the physical dispatch
+slot is the carrier's implementation of that selected accessor; it is not a call on a constructed type with
+`object` substituted for the unknown type argument.
+
 ### 4.2 IMPLEMENT — `override val E by clrEvent()` (field-like event)
 
 The member obligation (§3) plus the `clrEvent()` marker (§5) triggers synthesis of a field-like event.
@@ -166,15 +178,14 @@ relation; ilemit emits pure CLR codegen):
 - **kotc** (`BirEmitter*`): on the implementing type, emit
   1. a backing field member `clrEventBacking{name:"<E>", static:<Boolean>, handlerType:<Kotlin fn type>}` (kotc does not
      name `MulticastDelegate` — it carries the *handler Kotlin function type*; bir2cir resolves the
-     concrete delegate). The backing also carries the source `modality` and, for class overrides,
-     `classOverrideOwner` with the frontend-selected constructed declaring supertype;
+     concrete delegate). The backing also carries the source `modality`. A local class override
+     references its backing recipe by the event declaration ID and constructed declaring supertype;
   2. three accessor method declarations `add_<E>`/`remove_<E>`/`raise_<E>`, each with an empty body
-     tagged `{"k":"clrEventAccessor","kind":"add"|"remove"|"raise","event":"<E>"}` and an `overrides`
-     closure (the existing `overridesJson` shape, `BirEmitterDeclarations.kt:423`) naming the interface
-     event slot as `{owner:<iface FQN>, member:"<E>", kind:"event-add"|"event-remove", arity:1}`.
-     Override wiring is frontend-resolved (per the no-re-resolution invariant); bir2cir derives the
-     concrete `add_E`/`remove_E` slot names off ref.dll from these refs, exactly as it does for
-     property accessors.
+     tagged with the accessor kind and its owning `eventDeclarationId`, and an `overrides`
+     closure. Each projected CLR override carries the constructed declaration owner and the selected
+     add/remove method keys from the reference KLIB. The frontend marks the selected class edge
+     directly, without copying an owner type into a second selection. bir2cir reads the matching
+     MethodSemantics and emits the concrete slots; the display name in the edge does not choose an EventDef.
 - **bir2cir** (`ClrEventImplBinding`): this is
   the Kotlin↔CLR relation. Resolve the interface event off ref.dll → its concrete `EventHandlerType`
   (the delegate `D`) and the interface accessor slot names. Rewrite the backing field to `<E>$delegate : D`,
@@ -196,7 +207,8 @@ an accessible virtual non-final class slot. Final new add/remove accessors remai
 subclass can satisfy an interface with that inherited event. Local class overrides use the base declaration's
 delegate ABI and function-signature discriminator, substituted through the constructed owner, rather than
 allocating a delegate again from a covariant or inferred handler type. Foreign add/remove/raise slots are
-selected by EventInfo and carried as exact MethodImpl operands, not inferred from accessor naming conventions.
+selected from the bound event's MethodSemantics and carried as exact MethodImpl operands, not inferred
+from accessor naming conventions.
 
 Companion-block declarations carry the frontend's receiverless static fact on the backing recipe and
 accessor shells. Their accessors are static and non-virtual, with static delegate or policy storage.
@@ -434,9 +446,9 @@ already passes via the consume path and stays a control.
 
 ## 8. Invariants this respects
 
-- **kotc reads no CLR metadata.** kotc carries the handler as a *Kotlin function type* and names
-  override slots by *Kotlin identity* (`{owner FQN, member name, event-add/remove kind}`); bir2cir
-  resolves the concrete `EventHandlerType` delegate + `add_E`/`remove_E` names off ref.dll. The
+- **kotc reads no CLR metadata.** kotc carries the Kotlin handler type and the selected declaration.
+  For projected CLR slots, the selected accessor keys come from the reference KLIB; bir2cir reads the
+  referenced declaration to determine the concrete delegate and MethodImpls. The
   `.NET event` vocabulary (`clrEventGet`/`clrEventRaise`/`clrEvent()`) is reference-KLIB-projected CLR-only
   vocab kotc lowers as dialect — the sanctioned exception (like `byref`/`ClrRef<T>`), not a metadata read.
 - **bir2cir owns the Kotlin↔CLR relation.** All delegate-type resolution, accessor-slot naming, CAS

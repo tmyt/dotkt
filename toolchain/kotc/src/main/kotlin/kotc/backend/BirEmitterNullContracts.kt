@@ -7,7 +7,6 @@ import kotc.bir.BirConditionalBranch
 import kotc.bir.BirIf
 import kotc.bir.BirLiteral
 import kotc.bir.BirLocal
-import kotc.bir.BirNew
 import kotc.bir.BirObjectEquals
 import kotc.bir.BirThrow
 import kotc.bir.BirExpression
@@ -106,13 +105,8 @@ internal fun nonNullResult(value: BirLocal, failure: BirExpression, nullableElem
 	) else BirConditional(BirUnaryOperation("!", BirObjectEquals(value, nullConstant())), value, failure)
 
 /** `if (<ref> == null) throw NullPointerException(<msg>)` as a single `if`-branch BIR statement (no stack merge). */
-internal fun parameterNullCheck(parameterName: String, message: String): BirIf {
-	val sourceString = TypeNode.Fqn("kotlin.String")
-	val exception = BirNew(
-		type = TypeNode.Fqn("kotlin.NullPointerException"),
-		argTypes = listOf(TypeNode.Nullable(sourceString)),
-		args = listOf(BirConstant(sourceString, BirLiteral.TextLiteral(message))),
-	)
+internal fun BirEmitter.parameterNullCheck(parameterName: String, message: String): BirIf {
+	val exception = newExc("kotlin.NullPointerException", message)
 	return BirIf(listOf(BirConditionalBranch(
 		cond = BirObjectEquals(BirLocal(parameterName),
 			BirConstant(TypeNode.Nullable(TypeNode.Fqn("kotlin.Nothing")), BirLiteral.NullLiteral)),

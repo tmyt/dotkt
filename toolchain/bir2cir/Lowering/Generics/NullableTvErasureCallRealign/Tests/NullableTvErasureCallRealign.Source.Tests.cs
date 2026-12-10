@@ -28,8 +28,8 @@ static partial class NullableTvErasureCallRealign
             Method("overload", "one", Fqn("First")), Method("overload", "two", Fqn("Second")),
             Method("untyped", "untyped", Fqn("First"), new BirParameter()), transport,
         }, Ctors = new[] {
-            new BirConstructor { Params = new[] { new BirParameter { Type = Fqn("First") } } },
-            new BirConstructor { Params = new[] { new BirParameter { Type = Fqn("Second") } } },
+            new BirConstructor { DeclarationId = "first-ctor", Params = new[] { new BirParameter { Type = Fqn("First") } } },
+            new BirConstructor { DeclarationId = "second-ctor", Params = new[] { new BirParameter { Type = Fqn("Second") } } },
             new BirConstructor { Params = new[] { new BirParameter(), new BirParameter { Type = Fqn("First") } } },
         }, Fields = new[] { new BirFieldDeclaration { Name = "slot", Type = Fqn("First") } },
             Properties = new[] { new BirPropertyDeclaration { Name = "slot", Type = Fqn("Second") } } };
@@ -50,7 +50,10 @@ static partial class NullableTvErasureCallRealign
             && index.ByDeclarationOwner["Owner"]["one"] != null && index.ByDeclarationOwner["Owner"]["two"] != null,
             "all-method overload poisoning or exact identity changed");
         Assert(!index.ByOwner["Owner"].ContainsKey("ignored|0") && !index.ByOwner["Owner"].ContainsKey("untyped|1")
-            && index.Ctors["Owner"][1] == null && !index.Ctors["Owner"].ContainsKey(2),
+            && index.Ctors["Owner"] is [
+                { Identity: "first-ctor", Parameters: [TypeNode.Fqn { Name: "First" }] },
+                { Identity: "second-ctor", Parameters: [TypeNode.Fqn { Name: "Second" }] },
+                { Parameters: null }],
             "first-owner or whole-vector constructor/parameter policy changed");
         Assert(index.FileClasses.SetEquals(new[] { "Facade", "Other" }) && index.Slots["Owner"]["slot"] == null
             && index.Slots["Facade"]["storage"].Equals(returnType), "facade storage or field/property poisoning changed");
@@ -134,7 +137,7 @@ static partial class NullableTvErasureCallRealign
         var saved = first.ByOwner["Outer.Inner"]["read|1"];
         Check(ReferenceEquals(saved, first.ByDeclarationOwner["Outer.Inner"]["synthetic-read"])
             && ((TypeNode.Fqn)saved.Ret).Args[0] == new TypeNode.Tv("type", 1)
-            && ((TypeNode.Fqn)first.Ctors["Outer.Inner"][1][0]).Args[0] == new TypeNode.Tv("type", 1)
+            && ((TypeNode.Fqn)first.Ctors["Outer.Inner"][0].Parameters[0]).Args[0] == new TypeNode.Tv("type", 1)
             && ((TypeNode.Fqn)first.Slots["Outer.Inner"]["storage"]).Args[0] == new TypeNode.Tv("type", 1),
             "delayed signatures, constructors and slots own their pre-adaptation type vectors");
         var ownFirst = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { Fqn("Own"), Fqn("Enclosing") });

@@ -1,4 +1,6 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
 using DotKt.Toolchain;
 using System.Reflection;
 using static ReferenceMetadataReader;
@@ -47,6 +49,117 @@ sealed partial class ReferenceMetadataIndex
     internal MethodInfo SelectedStdlibPublishedMethod(string declaringType, string id) =>
         TryPublishedMethodDefinition(ResolveRefTypeIn(declaringType, CompileStdlibName), id, out var selected)
             ? SelectedReferenceMethod(selected) : null;
+
+    internal string SelectedPrimaryConstructorId(TypeNode.Fqn owner) =>
+        MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
+            .Where(constructor => !constructor.IsStatic)
+            .Select(ReadPrimaryConstructorId).Single(id => id != null);
+
+    HashSet<string> _compilerRuntimeSourceTypes;
+    Dictionary<string, (string Target, string Kind)> _compilerSourceAliases;
+    readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
+    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters);
+    ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
+    ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
+    readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
+    internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, MethodInfo Reference = null);
+    readonly Dictionary<(string Owner, string Member, int Parameters, bool Getter), RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
+
+    internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
+    {
+        if (!CompilesStdlib) return;
+        var types = roots.SelectMany(root => root.Types.OrEmpty()).Where(owner => owner.Name.HasValue).ToArray();
+        _compilerRuntimeSourceTypes = types.Select(owner => owner.Name.Value).ToHashSet(StringComparer.Ordinal);
+        _compilerSourceAliases = new(StringComparer.Ordinal);
+        foreach (var owner in types)
+        {
+            var attribute = owner.Attrs.OrEmpty().FirstOrDefault(value => value.Attr.OrDefault() is TypeNode.Fqn {
+                Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic",
+            });
+            var argument = attribute?.Args.OrEmpty().FirstOrDefault() switch {
+                BirConstant value => value.Value.OrDefault(),
+                BirAttributeLiteral value => value.Value.OrDefault(),
+                _ => null,
+            };
+            if (argument is BirLiteral.TextLiteral target)
+                _compilerSourceAliases.Add(owner.Name.Value, (target.Value, owner.Kind.OrDefault() ?? "class"));
+        }
+        _compilerRuntimeSourceConstructors = types
+            .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
+                .Select(ctor => (Owner: owner.Name.Value, Constructor: new RuntimeSourceConstructor(
+                    ctor.DeclarationId.Value, ctor.Primary.HasValue ? ctor.Primary.Value : null,
+                    ctor.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray()))))
+            .ToLookup(row => row.Owner, row => row.Constructor, StringComparer.Ordinal);
+        _compilerRuntimeSourceInstanceMethods = types
+            .SelectMany(owner => owner.Methods.OrEmpty().Where(method =>
+                    method.DeclarationId.HasValue && !method.Static.OrDefault()
+                    && !method.PropertyAccessor.HasValue && method.TypeParams.OrEmpty().Length == 0)
+                .Select(method => (Owner: owner.Name.Value, Method: new RuntimeSourceInstanceMethod(
+                    method.DeclarationId.Value, method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault(),
+                    method.Params.OrEmpty().Length))))
+            .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
+    }
+
+    // Compiler recipes name a stdlib constructor role, not a candidate in an
+    // application's overload set. Select once on that authority and carry the
+    // resulting row through all later delegation and representation passes.
+    internal (TypeNode.Fqn Owner, string Identity) CompilerRuntimeConstructor(string name, bool primary = true)
+    {
+        var key = (name, primary);
+        if (_compilerRuntimeConstructors.TryGetValue(key, out var selected)) return selected;
+        var owner = CompilerRuntimeDeclaration(name);
+        var identity = owner.DeclarationAssembly == null
+            ? _compilerRuntimeSourceConstructors?[name].Single(constructor => constructor.Primary == primary).Identity
+            : CompileStdlibName == null ? null : MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
+                .Where(row => !row.IsStatic).Select(row => ReadKotlinConstructorId(row, primary)).Single(id => id != null);
+        return _compilerRuntimeConstructors[key] = (owner, identity);
+    }
+
+    // For a recipe with explicit Kotlin parameter types, select the source row
+    // before representation for a local stdlib build. Imported runtime aliases
+    // are realized by their scoped classifier's CLR projection.
+    internal (TypeNode.Fqn Owner, string Identity) CompilerRuntimeConstructor(string name, TypeNode[] parameters)
+    {
+        var owner = CompilerRuntimeDeclaration(name);
+        var identity = owner.DeclarationAssembly == null && _compilerRuntimeSourceConstructors != null
+            ? _compilerRuntimeSourceConstructors[name].Single(constructor => constructor.Parameters.Length == parameters.Length
+                && constructor.Parameters.Zip(parameters, TypeNodeDataEquality.Equal).All(match => match)).Identity
+            : null;
+        return (owner, identity);
+    }
+
+    // Choose a fixed generated operation on the owning compiler stdlib.
+    // The recipe's name is not a substitute for a MethodDef at any use site.
+    internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, int parameters, bool getter = false)
+    {
+        var key = (name, member, parameters, getter);
+        if (_compilerRuntimeInstanceSlots.TryGetValue(key, out var selected)) return selected;
+        var owner = CompilerRuntimeDeclaration(name);
+        if (owner.DeclarationAssembly == null)
+        {
+            // Local range getters already link to their owned method occurrences.
+            if (getter || _compilerRuntimeSourceInstanceMethods?[name].Where(method =>
+                method.Parameters == parameters && method.Name == member).ToArray() is not [var source])
+                throw NoRuntimeSlot();
+            return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity);
+        }
+        var definition = ResolveSelectedType(owner);
+        var properties = MetadataDeclaredMembers.Properties(definition).ToArray();
+        var accessors = getter ? null : properties.SelectMany(property => property.GetAccessors(nonPublic: true))
+            .Select(method => method.MetadataToken).ToHashSet();
+        var declared = getter
+            ? properties.Select(property => (Method: property.GetGetMethod(nonPublic: true), Property: property.Name))
+            : MetadataDeclaredMembers.Methods(definition).Where(method => !accessors.Contains(method.MetadataToken))
+                .Select(method => (Method: method, Property: (string)null));
+        if (declared.Where(row => row.Method != null && !row.Method.IsStatic && !row.Method.IsGenericMethod
+                && row.Method.GetParameters().Length == parameters)
+            .Select(row => (row.Method, Slot: ReadRuntimeInstanceRole(row.Method, row.Property)))
+            .Where(row => row.Slot?.Name == member).ToArray() is not [var imported])
+            throw NoRuntimeSlot();
+        return _compilerRuntimeInstanceSlots[key] = new(owner, imported.Slot.Value.Identity, imported.Method);
+
+        InvalidOperationException NoRuntimeSlot() => new($"bir2cir: compiler runtime slot '{name}.{member}' has no unique selected MethodDef");
+    }
 
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.

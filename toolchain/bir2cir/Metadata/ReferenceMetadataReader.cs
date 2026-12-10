@@ -357,7 +357,15 @@ static class ReferenceMetadataReader
                         var semantic = StripGenericArity(DottedFqn(referenceContract.Owner));
                         if (!metadata.ManagedReferenceContracts.TryGetValue(semantic, out var contracts))
                             metadata.ManagedReferenceContracts.Add(semantic, contracts = new());
-                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration, referenceContract.Invoke));
+                        var methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
+                            BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                            .Select(method => (Id: ReadMethodDefinitionId(method), Method: method)).ToArray();
+                        int Selected(string id, bool isStatic) => methods
+                            .Where(row => row.Id == id && row.Method.IsStatic == isStatic)
+                            .Select(row => row.Method.MetadataToken).Single();
+                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration,
+                            new ManagedReferenceMethods(DeclaringReference.Of(type), Selected(referenceContract.SlotId, false),
+                                Selected(referenceContract.InvokerId, true))));
                     }
                     AddExactPhysicalTypeName(metadata.ExactPhysicalTypeByDottedName,
                         OwnerIdentity(ownerFqn, type.IsGenericType ? type.GetGenericArguments().Length : 0),
@@ -506,22 +514,6 @@ static class ReferenceMetadataReader
                         metadata.Aliases[DottedFqn(representationSource)] = classAlias;
                         metadata.AliasKinds[representationSource] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(representationSource)] = TypeKind(type);
-                    }
-                    // A compiler-generated implementation classifier carried by an inline body may capture the
-                    // enclosing receiver/free values through its sole constructor. Record that exact declaration
-                    // shape so StringCharSequenceBridge can adapt a static String value to a CharSequence capture
-                    // slot even after #225 nests the classifier. CompilerGenerated + exactly one constructor is the
-                    // structural boundary; choosing the first of multiple overloads would be an ownership guess.
-                    if (dotKtAuthored && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
-                    {
-                        var ctors = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                        if (ctors.Length == 1)
-                        {
-                            var ctorParams = ctors[0].GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray();
-                            metadata.CtorParamTypes[ownerFqn] = ctorParams;
-                            metadata.CtorParamTypes[DottedFqn(ownerFqn)] = ctorParams;
-                            metadata.CtorParamTypes[ExactPhysicalMetadataName(type)] = ctorParams;
-                        }
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
@@ -698,7 +690,7 @@ static class ReferenceMetadataReader
                             ValueSlot = valueMember?.ConstructorArguments[1].Value as string,
                             MetadataValueSignature = metadataBuild && valueMember != null ? signatures.ExactMethod(method) : null,
                             SignatureAllocated = declarationIdentity?.SignatureAllocated == true,
-                            LateinitState = member?.LateinitState is { } state ? new(state.Owner, state.Method, state.Static) : null,
+                            LateinitState = member?.LateinitState,
                             SignatureParameters = method.GetParameters().Select(signatureSlot).ToArray(),
                             SignatureReturn = signatureSlot(method.ReturnParameter),
                             PhysicalVisibility = method.IsPublic ? "public"
@@ -739,20 +731,8 @@ static class ReferenceMetadataReader
                             metadata.KotlinConstructorOwnerFrames[DottedFqn(ownerFqn)] = constructorFrame;
                             metadata.KotlinConstructorOwnerFrames[exactPhysicalOwner] = constructorFrame;
                         }
-                        // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
-                        // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
-                        // holds the pre-erasure `T?`.
-                        metadata.CtorBindings.Add(new CtorBinding(
-                            ownerFqn,
-                            exactPhysicalOwner,
-                            ctor.GetParameters().Length,
-                            ctor.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray(),
-                            dotKtAuthored
-                                ? ctor.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
-                                : null) {
-                            DeclarationId = constructorIdentity,
-                            DeclaringReference = constructorIdentity == null ? null : DeclaringReference.Of(type),
-                        });
+                        if (constructorIdentity != null)
+                            metadata.ConstructorOwners.Add((constructorIdentity, DeclaringReference.Of(type)));
                     }
                 }
                 catch (MalformedTrustedStaticCarrierException) { throw; }
@@ -1077,10 +1057,35 @@ static class ReferenceMetadataReader
             if (attributes.ReadBasicEnum(handle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(handle), new BasicEnumMetadata(basicEnum.Underlying,
                     basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
-        return new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
+        TypeNode BindProducer(TypeNode type) => type == null ? null : SourceDeclarationSignature.RewriteType(type, classifier =>
+            classifier.ProducerRelative == true
+                ? classifier with { ProducerRelative = null, KotlinAssembly = attributes.ClassifierAssembly
+                    ?? throw new InvalidDataException("A producer-relative Kotlin classifier requires an owning assembly") }
+                : classifier);
+        var slots = attributes.ReadSlotTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Exact = BindProducer(pair.Value.Exact),
+            SuspendFunction = BindProducer(pair.Value.SuspendFunction),
+            Erased = BindProducer(pair.Value.Erased),
+        });
+        var identities = attributes.ReadIdentityTable().ToDictionary(pair => pair.Key, pair =>
+            pair.Value.Signature is { } signature ? pair.Value with {
+                Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
+            } : pair.Value);
+        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
+            Representation = BindProducer(pair.Value.Representation),
+        });
+        var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
+            SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
+                ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,
+            InvocationPlan = pair.Value.InvocationPlan is MemberInvocationPlan.Method method
+                ? method.RewriteBoundTypes(BindProducer) : pair.Value.InvocationPlan,
+        });
+        return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            enums, attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+            enums, identities, attributes.ReadExecutableCarrierTable());
     }
 
     // Most modules were seeded by reference admission. A later exact
@@ -1534,6 +1539,21 @@ static class ReferenceMetadataReader
         int[] ReflectedWitnessIndices = null);
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static (string Identity, string Name)? ReadRuntimeInstanceRole(MethodInfo declaration, string getterProperty)
+    {
+        if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
+        var accessor = MemberFacts(declaration)?.Accessor;
+        if (getterProperty != null) return (identity.Id, accessor?.Name ?? getterProperty);
+        return accessor == null ? (identity.Id, identity.DistinctName ?? declaration.Name) : null;
+    }
+
+    internal static string ReadPrimaryConstructorId(ConstructorInfo declaration) =>
+        ReadKotlinConstructorId(declaration, primary: true);
+
+    internal static string ReadKotlinConstructorId(ConstructorInfo declaration, bool primary) =>
+        DeclarationIdentityRecord(declaration) is { PhysicalOnly: false } identity && identity.ConstructorPrimary == primary
+            ? identity.Id : null;
 
     internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
@@ -2331,5 +2351,3 @@ static class ReferenceMetadataReader
         _ => t,
     };
 }
-
-sealed record LateinitStateTarget(string Owner, string Method, bool Static);

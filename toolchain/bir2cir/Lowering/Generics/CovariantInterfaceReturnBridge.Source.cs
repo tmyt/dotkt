@@ -182,13 +182,16 @@ static partial class CovariantInterfaceReturnBridge
                 if (ownerArity != physicalArguments.Length) continue;
                 var accessor = edge.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
                 if (accessor == "set") continue;
+                var selectedId = edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault()
+                    ?? refs.PublishedInheritedProjection(semanticOwner, edge);
+                if (semanticOwner.DeclarationAssembly != null && selectedId == null) continue;
                 // This is the actual post-erasure selector, not the earlier
                 // semantic-constraint declaration-materialization overload.
                 if (!refs.TrySelectedOverrideDeclarationByShape(semanticOwner, sourceMember, accessor, arity,
                         parameters, ownerArguments, KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                             implementation.TypeParams.OrDefault(), ownArguments, refs.PhysicalConstraintType),
                         suspend, out var declaration, semanticConstraints: false,
-                        selectedDeclarationId: edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault(),
+                        selectedDeclarationId: selectedId,
                         physicalValueSignature: true)) continue;
                 // A projected Kotlin interface can expose a nonvirtual
                 // facade over its actual virtual entry. A MethodImpl cannot
@@ -224,7 +227,6 @@ static partial class CovariantInterfaceReturnBridge
                 if (alias)
                 {
                     var context = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue);
-                    var selectedId = edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault();
                     if (accessor != null && selectedId != null)
                     {
                         if (!refs.TrySelectedNullableDeclaration(semanticOwner, selectedId, accessor, false,

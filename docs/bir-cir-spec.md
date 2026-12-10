@@ -268,13 +268,18 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   hidden only in the outgoing snapshot, including defaults nested inside it.
   `bir2cir` encodes carriers at their owning capture/metadata boundary and `ilemit` emits the supplied
   attribute applications. The `bir2cir` cross-module splice and `dll2klib` decoders use the same codec.
-- In opaque inline and default executable payloads only, a type with `producerRelative: true`
+- In opaque inline and default executable payloads, a type with `producerRelative: true`
   names an exact TypeDef in the assembly carrying the attribute. The producer binds that metadata name
   from its own type placements; the reference reader replaces the relative scope with the attribute's
   defining assembly before the body is spliced. Types declared by the copied body itself remain local to
   that body, and lexical type variables are not assembly references. Embedded default expressions use the
   same binding. Inline payloads can carry executable `parameterStorage` and `dispatchType` separately
   from `params`, which retain the source signature used for declaration selection.
+- In published Kotlin signatures and hierarchy metadata, `producerRelative: true` instead
+  scopes a semantic classifier to the assembly carrying the attribute. Its Kotlin arguments and
+  classifier path stay semantic; the metadata reader supplies the producer's authority when exposing
+  the type to lowering or projecting it into a KLIB. A consumer's local namesake cannot claim it.
+  The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
@@ -302,7 +307,7 @@ A `Type` is ALWAYS a JSON object with a `t` discriminator. **There is no bare-st
 | `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. | `func:ret:args`, `sfunc:ret:args` |
 | `nullable` | `of:T` | `T?` (NRT-annotated nullable, `NullableAttribute`=2) | `nullable:X` |
 | `oblivious` | `of:T` | `T!` — an NRT-*oblivious* flexible type `(T..T?)` (`NullableAttribute`=0); the CLR term, not the Kotlin-consumer "platform" name | the META `!` platform suffix |
-| `array` | `elem:T`, `rank?:1..32` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]` | `array:X` |
+| `array` | `elem:T`, `rank?:1..32`, `sizes?:[int…]`, `lowerBounds?:[int…]` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]`. Exact CLR signatures may carry both ArrayShape vectors; these are not value-flow facts. | `array:X` |
 | `byRef` | `of:T` | a CLR by-ref `ref T` | `byRef:X` |
 | `ptr` | `of:T` | **CIR-only**: a CLR unmanaged pointer `T*`; BIR uses the semantic `kotlin.clr.ClrPointer<T>` vocabulary | no old physical form |
 | `fnPtr` | `cc:byte`, `genericArity:int`, `requiredParams:int`, `ret:T`, `params:[T…]` | **CIR-only**: exact ECMA function-pointer header and callable signature; nested modifiers remain attached to their signature positions | — |
@@ -321,6 +326,8 @@ Notes:
   kotc MUST omit all three physical nodes, and the validator refuses them in BIR. Dropping them is not neutral:
   `T*` degrades to the FQN string `"System.Int32*"`, an identity naming no type; `T[,]` and `T[*]` collapse
   onto `T[]`;
+  explicit array sizes and lower bounds distinguish physical declaration signatures even when the array values
+  have the same rank and element type, including an empty lower-bound vector versus explicit zeros;
   and `void V(in DateTime)` becomes indistinguishable from `void V(DateTime)`, since `modreq(InAttribute)` on
   a by-ref parameter is the only thing separating them. Each is a way for two distinct members to look like
   one, which is exactly what a resolved reference must never allow.
@@ -1480,6 +1487,14 @@ spelling. `kotc` restores the scope at deserialization, independently of source
 name lookup and visibility. Physical CLR ownership on a projected declaration
 is carried by `kotlin.clr.ClrExternal` and forwarded into BIR without
 reinterpretation.
+
+For projected CLR fields, this carries an opaque `fieldKey` for the selected
+FieldDef. It identifies the scoped declaring type, field name, static/instance
+kind, and open CLR field signature, independently of the metadata row number.
+Field operands carry that key in BIR as `nativeFieldKey`. bir2cir binds it to
+the exact FieldDef and applies the constructed declaring type along the
+receiver's base chain. CIR carries the resulting field reference, not the key.
+Read, write, and managed-address operations use the same binding.
 
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 

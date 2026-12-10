@@ -25,8 +25,11 @@ def body(name):
 
 
 def null_throws(nodes):
-    return [node for node in nodes if node.get("k") == "new"
-            and node.get("type") == {"t": "fqn", "name": "kotlin.NullPointerException"}]
+    throws = [node for node in nodes if node.get("k") == "new"
+              and node.get("type", {}).get("name") == "kotlin.NullPointerException"]
+    assert all(node["type"] == {"t": "fqn", "name": "kotlin.NullPointerException",
+                                "kotlinAssembly": "DotKt.Stdlib"} for node in throws), throws
+    return throws
 
 
 for name in ("checkedString", "checkedAny", "checkedClass", "checkedInterface",

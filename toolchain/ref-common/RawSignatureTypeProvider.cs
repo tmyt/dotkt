@@ -22,6 +22,23 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     public static string ConstructorKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         DeclarationKey(reader, handle, owner: null);
 
+    public static string FieldKey(MetadataReader reader, FieldDefinitionHandle handle)
+    {
+        var field = reader.GetFieldDefinition(handle);
+        var declaring = NominalLeaf(reader, field.GetDeclaringType());
+        var leaves = new List<string> { declaring.Scope, declaring.Name };
+        var provider = new RawSignatureTypeProvider<TContext>((md, type) =>
+        {
+            var (scope, name) = NominalLeaf(md, type);
+            leaves.Add(scope); leaves.Add(name);
+            return "_";
+        });
+        var signature = field.DecodeSignature(provider, default(TContext)!);
+        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(reader.GetString(field.Name)));
+        var kind = (field.Attributes & FieldAttributes.Static) != 0 ? "static" : "instance";
+        return $"{name}:{kind}:{signature}|{JsonSerializer.Serialize(leaves)}";
+    }
+
     public static string MethodKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         MethodKey(reader, handle, NominalLeaf(reader, reader.GetMethodDefinition(handle).GetDeclaringType()));
 
@@ -41,6 +58,17 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
 
     internal static string MethodKeyName(string key) =>
         Encoding.UTF8.GetString(Convert.FromBase64String(key[..key.IndexOf(':')]));
+
+    internal static bool MethodKeyIsInstance(string key)
+    {
+        var signature = key.AsSpan(key.IndexOf(':') + 1);
+        signature = signature[(signature.IndexOf(':') + 1)..]; // generic arity
+        var lengthDelimiter = signature.IndexOf(':');
+        var returnLength = int.Parse(signature[..lengthDelimiter], System.Globalization.CultureInfo.InvariantCulture);
+        signature = signature[(lengthDelimiter + 1 + returnLength + 1)..];
+        return new SignatureHeader(byte.Parse(signature[..signature.IndexOf(':')],
+            System.Globalization.CultureInfo.InvariantCulture)).IsInstance;
+    }
 
     static string DeclarationKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name)? owner)
     {

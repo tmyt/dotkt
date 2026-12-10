@@ -98,8 +98,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
             "complete captured+own self frame or exact selected default-provider owner was lost");
 
         var adapter = emitted[0];
+        var disposable = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(IDisposable));
         Need(adapter.Interfaces.Value.SequenceEqual(new TypeNode[] { Constructed(IEnumeratorT, ownerT),
-                new TypeNode.Fqn(IEnumerator), new TypeNode.Fqn(IDisposable), new TypeNode.Fqn(ErasedEnumerator) })
+                new TypeNode.Fqn(IEnumerator), disposable, new TypeNode.Fqn(ErasedEnumerator) })
             && adapter.Fields.Value.Select(field => field.Name.Value).SequenceEqual(new[] { "_it", "_cur" })
             && adapter.Fields.Value[0].Type.Value == carrier && adapter.Fields.Value[0].InitOnly.Value
             && adapter.Ctors.Value.Single().BaseArgs.IsNull && adapter.Ctors.Value.Single().ThisArgs.IsNull
@@ -107,6 +108,10 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 "MoveNext", "get_Current", NonGenericCurrentName, "dotktCurrentValue", "Reset", "Dispose" })
             && !adapter.Methods.Value.Last().BodyTerminates.IsPresent,
             "adapter's native layout, construction ABI or descriptor order changed");
+        var cleanup = (BirIf)adapter.Methods.Value.Last().Body.Value.Single();
+        Need(((BirExpressionStatement)cleanup.Branches.Value.Single().Body.Value.Single()).Expr.Value is
+                BirCallInstance { MemberRef.Value: { Name.Value: "Dispose", Assembly.Value: var scope } }
+            && scope == disposable.Assembly, "adapter disposal must call the exact CLR interface declaration");
         var erasedCurrent = adapter.Methods.Value[3];
         Need(erasedCurrent.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn(ErasedEnumerator)
             && erasedCurrent.ClrInterfaceImpls.Value.Single().Member.Value == "dotktCurrentValue"
@@ -122,7 +127,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && next.OwnerType.Value == carrier && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent
             && next.LocalMethodDefinition != null && ReferenceEquals(next.LocalMethodDefinition, localCarrier.Methods.Value[1].LocalMethodDefinition),
             "iterator protocol bypassed its selected physical slot/result or bound MemberRef before the genuine binder");
-        var independent = AdapterSource("IndependentAdapter", protocol.Value, externalFunctionRuntime: true);
+        var independent = AdapterSource(refs, "IndependentAdapter", protocol.Value, externalFunctionRuntime: true);
         Need(!ReferenceEquals(independent, adapter) && !ReferenceEquals(independent.Fields.Value[0], adapter.Fields.Value[0])
             && !roots.SelectMany(root => root.Types.OrEmpty()).Any(type => ReferenceEquals(type, independent)),
             "AdapterSource reused an attached declaration/template instead of returning fresh unattached output");

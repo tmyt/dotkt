@@ -1,28 +1,54 @@
 # Source from the prepared dll2klib e2e harness.
 verify_scoped_return_carrier() (
-    local out="$1" classpath="$2" dll2klib="$3"
-    local fixture="$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier"
+    local out="$1" classpath="$2" dll2klib="$3" inspector="$4"
+    local fixture="${BASH_SOURCE[0]%/*}"
     local frameworks producer refs
     frameworks="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
     producer="$out/ScopedReturnProducer.dll"
     mkdir -p "$out"
-    DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" -no-stdlib \
+    DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
     dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
+    # Express existing local parents with their exact CLR TypeDef names and
+    # place their dependents first. The selected ctor and interface must survive.
+    local producer_cir="$out/producer-cir/Producer.cir.json"
+    jq -e '
+        (.types[] | select(.name == "scoped.returncarrier.Parent")) as $parent
+        | if ([.types[] | select(.name == "scoped.returncarrier.Derived"
+              and .base.name == $parent.name)] | length) != 1 then error("missing local base") else . end
+        | if ([.types[] | select(.name == "scoped.returncarrier.Container.Entry") | .interfaces[]
+              | select(.name == "scoped.returncarrier.Container.Entry$star")] | length) != 1
+          then error("missing local interface") else . end
+        | (.types[] | select(.name == "scoped.returncarrier.Derived") | .base) |=
+            (.name = ($parent.name + "`" + ($parent.typeParams | length | tostring))
+             | .assembly = "ScopedReturnProducer")
+        | (.types[] | select(.name == "scoped.returncarrier.Container.Entry") | .interfaces[]
+            | select(.name == "scoped.returncarrier.Container.Entry$star")) |=
+            (.name = "scoped.returncarrier.Container+Entry$star" | .assembly = "ScopedReturnProducer")
+        | .types |= sort_by(if .name == "scoped.returncarrier.Derived"
+            or .name == "scoped.returncarrier.Container.Entry" then 0 else 1 end)' \
+        "$producer_cir" > "$out/with-scoped-parent.json"
+    mv "$out/with-scoped-parent.json" "$producer_cir"
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnProducer --compile-refs "$frameworks" --runtime-refs "$STDLIB_RT_DLL" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/producer-cir/"*.cir.json
 
     printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$producer" > "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
-    # First select the imported declarations in Kotlin, then add separately
-    # authored BIR that emits the same carrier name in the consumer assembly.
+    dotnet "$inspector" --klib-class-supertypes "$out/klib/ScopedReturnProducer.klib" \
+        scoped.returncarrier.NullableList kotlin.collections.List
+    # Kotlin sees both classifier declarations before it selects either label.
     DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$classpath$KLIB_CP_SEP$out/klib/ScopedReturnProducer.klib" -d "$out/consumer-bir"
-    DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Producer.kt" -no-stdlib \
-        -classpath "$classpath" -d "$out/local-bir"
+    jq -e 'def retainsOwners($method; $imported):
+        [.. | objects | select(.k? == "callInstance" and .method? == $method)]
+        | length == ($imported + 1) and (map(.declarationId) | unique | length) == 2
+        and (map(.ownerType.kotlinAssembly) | sort) ==
+            ([null] + [range(0; $imported) | "ScopedReturnProducer"]);
+        retainsOwners("label"; 1) and retainsOwners("read"; 2)' \
+        "$out/consumer-bir/Consumer.bir.json" >/dev/null \
+        || die "Kotlin selected the local namesake for the producer classifier"
     refs="$(refset_join "$frameworks" "$producer")"
-    dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" \
-        "$out/consumer-bir/"*.bir.json "$out/local-bir/"*.bir.json
+    dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
     jq -es '
         ([.[] | .types[]? | select(.name == "scoped.returncarrier.Token$star")] | length == 1)
         and ([.[] | .. | objects | select(.memberRef.name? == "get_projected"
@@ -30,7 +56,14 @@ verify_scoped_return_carrier() (
             | length == 1 and .[0].memberRef.assembly == "ScopedReturnProducer"
             and .[0].ret == .[0].memberRef.returnType
             and .[0].ret.name == "scoped.returncarrier.Token$star"
-            and .[0].ret.assembly == "ScopedReturnProducer")' "$out/consumer-cir/"*.cir.json >/dev/null \
+            and .[0].ret.assembly == "ScopedReturnProducer")
+        and ([.[] | .. | objects | select(.memberRef.name? == "read") | .memberRef]
+            | length == 2 and all(.[]; .assembly == "ScopedReturnProducer"
+            and .declaringType.name == "scoped.returncarrier.Container+Entry$star"))
+        and ([.[] | .. | objects | select(.memberRef.name? == "companionLabel") | .memberRef]
+            | length == 1 and .[0].assembly == "ScopedReturnProducer"
+            and .[0].declaringType.name == "scoped.returncarrier.Container+$Companion")' \
+        "$out/consumer-cir/"*.cir.json >/dev/null \
         || die "an imported getter lost its selected return carrier"
 
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnConsumer --compile-refs "$refs" \

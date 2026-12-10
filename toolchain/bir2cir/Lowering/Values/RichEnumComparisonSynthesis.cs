@@ -12,12 +12,17 @@ using DotKt.Cir;
 static class RichEnumComparisonSynthesis
 {
     internal const string Face = "DotKt.Runtime.CompilerServices.KotlinEnumComparison";
-    internal static BirFileDeclaration Apply(BirFileDeclaration root)
+    const string RuntimeBase = "DotKt.Runtime.CompilerServices.KotlinEnumComparable";
+    internal static BirFileDeclaration Apply(BirFileDeclaration root,
+        Func<ReferenceMetadataIndex.RuntimeInstanceSlot> selectComparison, ReferenceMetadataIndex references)
     {
         if (!root.Types.HasValue) return root;
         return root with { Types = root.Types.Value.Select(type =>
         {
             if (type is not BirClassDefinition { RichEnum.HasValue: true } declaration) return type;
+            var slot = selectComparison();
+            var face = slot.Owner;
+            var selectedBase = references?.CompilerRuntimeConstructor(RuntimeBase) ?? (new TypeNode.Fqn(RuntimeBase), null);
             var owner = declaration.Name.Value;
             var ordinal = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Ordinal.Value);
             var names = declaration.Methods.OrEmpty().Select(method => method.Name.OrDefault()).ToHashSet();
@@ -37,17 +42,20 @@ static class RichEnumComparisonSynthesis
                     Rhs = Ordinal(new BirCast { Type = new TypeNode.Fqn(owner), E = new BirLocal { Name = "other" } }),
                 } } },
                 ClrInterfaceImpls = new[] { new BirMethodImpl {
-                    Owner = new TypeNode.Fqn(Face), Member = "compareEnumTo", Arity = 0,
+                    Owner = face, Member = "compareEnumTo", Arity = 0,
                     Params = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Ret = new TypeNode.Fqn("kotlin.Int"),
+                    SelectedReferenceMethod = slot.Reference,
+                    LocalOverrideTarget = slot.Reference == null ? slot.Identity : null,
                 } },
             };
             return declaration with {
-                Base = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinEnumComparable"),
+                Base = selectedBase.Owner,
                 Ctors = declaration.Ctors.HasValue ? OptionalField<BirConstructor[]>.Of(declaration.Ctors.Value.Select(constructor =>
                     constructor.ThisArgs.HasValue ? constructor : constructor with {
-                        BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(), DelegationDeclarationId = default,
+                        BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(),
+                        DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
                     }).ToArray()) : declaration.Ctors,
-                Interfaces = declaration.Interfaces.OrEmpty().Append(new TypeNode.Fqn(Face)).ToArray(),
+                Interfaces = declaration.Interfaces.OrEmpty().Append(face).ToArray(),
                 Methods = declaration.Methods.OrEmpty().Append(bridge).ToArray(),
             };
         }).ToArray() };
