@@ -46,6 +46,32 @@ fun localCompanionSuspendReference(): suspend (Int) -> Int = Counter::suspendedT
 // projected declaring type instead of being captured by the ownerless top-level name/signature index.
 suspend fun suspendedTwice(x: Int): Int = x * 100
 
+// Namesake literals across one hierarchy. Every read, here and in a consumer module, selects the declaration the
+// frontend resolved rather than a flattened namesake on the receiver's base or derived type.
+open class ConstHierarchyBase {
+    companion {
+        const val SHADOWED: Int = 71
+    }
+    companion object {
+        const val OBJECT_SHADOWED: Int = 73
+    }
+    open fun nearest(): Int = SHADOWED
+}
+
+open class ConstHierarchyDerived : ConstHierarchyBase() {
+    companion {
+        const val SHADOWED: Int = 72
+    }
+    companion object {
+        const val OBJECT_SHADOWED: Int = 74
+    }
+    override fun nearest(): Int = SHADOWED
+}
+
+class ConstHierarchyLeaf : ConstHierarchyDerived() {
+    fun inherited(): Int = OBJECT_SHADOWED
+}
+
 class NativeStaticValue<T>(val value: T)
 
 class Box<T>(val v: T) {

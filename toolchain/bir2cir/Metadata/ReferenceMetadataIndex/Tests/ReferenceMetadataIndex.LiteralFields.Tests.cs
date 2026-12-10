@@ -1,4 +1,6 @@
+using System.Reflection;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -7,27 +9,33 @@ sealed partial class ReferenceMetadataIndex
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Typed reference literal: " + message); }
         var refs = Build(new[] { typeof(object).Assembly.Location });
-        var owner = new TypeNode.Fqn("System.Int32");
+        // Every read starts from the FieldDef its producer selected, exactly as ConstFieldLowering does.
+        FieldInfo Selected(Type owner, string name)
+        {
+            var native = owner.GetField(name, BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            var reference = BirMemberReference.FromPhysical(ClrMemberReferences.MetadataDeclaration(refs, native,
+                new TypeNode.Fqn(owner.FullName)));
+            return refs.ResolveSelectedField(reference, isStatic: true)
+                ?? throw new InvalidOperationException("Typed reference literal: selected FieldDef did not resolve");
+        }
         // MetadataLoadContext types retain the existing TypeNodeOf FQN here;
-        // this selector does not perform the later CLR shorthand lowering.
-        Require(refs.TryResolveLiteralFieldValue(owner, "MaxValue", out var type, out var literal)
+        // this reader does not perform the later CLR shorthand lowering.
+        Require(refs.ReadLiteralFieldValue(Selected(typeof(int), nameof(int.MaxValue)), out var type, out var literal)
             && type == new TypeNode.Fqn("System.Int32") && literal == new BirLiteral.IntegerLiteral(int.MaxValue),
-            "real Constant-table selector lost the physical scalar type/value");
-        var cachedCount = refs._literalFieldCache.Count;
-        Require(refs.TryResolveLiteralFieldValue(owner, "MaxValue", out var repeatedType, out var repeated)
-            && refs._literalFieldCache.Count == cachedCount && ReferenceEquals(literal, repeated)
-            && repeatedType == type,
-            "the repeated typed read did not preserve its exact selection/cache");
-        Require(!refs.TryResolveLiteralFieldValue(owner, "missing-constant", out _, out _), "missing field was synthesized");
-        cachedCount = refs._literalFieldCache.Count;
-        Require(!refs.TryResolveLiteralFieldValue(owner, "missing-constant", out _, out _)
-            && refs._literalFieldCache.Count == cachedCount, "a literal miss did not share the same cache");
-        Require(refs.TryResolveLiteralFieldValue(new TypeNode.Fqn("System.UInt32"), "MaxValue", out _, out var unsigned32)
+            "real Constant-table reader lost the physical scalar type/value");
+        Require(!refs.ReadLiteralFieldValue(Selected(typeof(string), nameof(string.Empty)), out var storageType, out var storage)
+            && storageType == null && storage == null, "initonly storage was read as a literal");
+        Require(refs.ReadLiteralFieldValue(Selected(typeof(uint), nameof(uint.MaxValue)), out _, out var unsigned32)
             && unsigned32 == new BirLiteral.IntegerLiteral(-1)
-            && refs.TryResolveLiteralFieldValue(new TypeNode.Fqn("System.UInt64"), "MaxValue", out _, out var unsigned64)
+            && refs.ReadLiteralFieldValue(Selected(typeof(ulong), nameof(ulong.MaxValue)), out _, out var unsigned64)
             && unsigned64 == new BirLiteral.IntegerLiteral(-1)
-            && refs.TryResolveLiteralFieldValue(new TypeNode.Fqn("System.Char"), "MaxValue", out _, out var character)
+            && refs.ReadLiteralFieldValue(Selected(typeof(char), nameof(char.MaxValue)), out _, out var character)
             && character == new BirLiteral.IntegerLiteral(char.MaxValue), "unsigned widths or char normalization changed");
+        // A selection whose recorded signature names no FieldDef on its declaring type is not re-found by name.
+        var mismatched = BirMemberReference.FromPhysical(ClrMemberReferences.MetadataDeclaration(refs,
+            typeof(int).GetField(nameof(int.MaxValue)), new TypeNode.Fqn("System.Int32")));
+        mismatched.ReturnType = new TypeNode.Fqn("System.Int64");
+        Require(refs.ResolveSelectedField(mismatched, isStatic: true) == null, "a mismatched field signature selected a namesake");
         var nan32 = unchecked((int)0xffc00001);
         var nan64 = unchecked((long)0xfff8000000000001);
         Require(LiteralValue(-0.0f) == new Float32Literal(unchecked((int)0x80000000))
