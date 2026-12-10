@@ -56,7 +56,7 @@ class IndirectCollectionTests {
         check(NativeFaces.IndexOf(list as System.Collections.Generic.IList<String?>, null) == 1)
         check(NativeFaces.IsReadOnly(NativeReadOnlyControl() as System.Collections.Generic.ICollection<Int>))
         val nativeOnly = NativeOnlyCollection() as System.Collections.Generic.ICollection<Int>
-        check(NativeFaces.IsReadOnly(nativeOnly))
+        check(NativeFaces.IsReadOnly(nativeOnly) && nativeOnly.Count == 1)
         check(nativeOnly.Contains(17))
     }
 }

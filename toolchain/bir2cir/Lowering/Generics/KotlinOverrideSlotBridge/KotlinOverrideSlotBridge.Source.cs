@@ -189,11 +189,15 @@ static partial class KotlinOverrideSlotBridge
             TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(references, isValue: isValue), typeArg: false);
             SelectSlots(owner, definitions, views, owner.Methods.ToArray(), ownArguments, isValue, references,
                 Phase.DeclarationMoves, refBuild, null, mapping, representations, (_, _) => false, slot => {
-                    OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters, slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(),
-                        definitions.TryGetValue(slot.SemanticSpec.Name, out var declarationOwner)
+                    var nativeSlot = slot.NativeInterfaceMethod ?? slot.NativeBaseMethod;
+                    var declaringParameters = nativeSlot != null
+                        ? nativeSlot.DeclaringType.GetGenericArguments().Select(references.SelectedNativeTypeParameter).ToArray()
+                        : definitions.TryGetValue(slot.SemanticSpec.Name, out var declarationOwner)
                             ? views.Owner(declarationOwner).DeclaredParameters
-                            : references.OwnerTypeParamDeclarations(slot.SemanticSpec.Name),
-                        owner.DeclaredParameters, representations, slot.Referenced);
+                            : references.OwnerTypeParamDeclarations(slot.SemanticSpec.Name);
+                    OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters,
+                        slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(), declaringParameters,
+                        owner.DeclaredParameters, representations, slot.Referenced, nativeSlot != null);
                     var reimplements = slot.IsInterface && definition.Kind == "class"
                         && (ReachesFromDeclaredInterface(definition, slot.SemanticSpec, definitions, references)
                             || slot.Referenced && ReachesFromDeclaredPhysicalInterface(definition, slot.DescriptorSpec, definitions, references, isValue, null));

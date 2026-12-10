@@ -13,6 +13,10 @@ public interface ISelectedDefault
     int get_Collision() => 53;
     public sealed int get_ClosedCollision() => 54;
 }
+public interface IProjectedDefault<T>
+{
+    int Value => 55;
+}
 public class Slot<T>
 {
     public virtual T ReadValue(T value) => value;
@@ -32,6 +36,11 @@ public abstract class NodeSource { public abstract Node Current { get; } }
 public interface IBound { }
 public interface IConstrained { string Read<T>() where T : IBound; }
 public sealed class BoundValue : IBound { }
+public interface IOwnerConstrained<T> where T : Slot<string>
+{
+    int ReadOwner<U>() where U : T, IBound;
+}
+public sealed class BoundNode : Node, IBound { }
 public delegate Node Transform(Node value);
 public delegate int Callback(int value);
 public enum Mode { Default = 42 }
@@ -46,6 +55,9 @@ public static class Factory
     public static bool VerifyDefault(ISelectedDefault value) =>
         value.ReadDefault() == 51 && value.Value == 52 && value.get_Collision() == 53
         && value.get_ClosedCollision() == 54;
+    public static bool VerifyProjectedDefault(object value) =>
+        value is IProjectedDefault<object> projected && projected.Value == 55;
+    public static int ReadOwner(IOwnerConstrained<Node> value) => value.ReadOwner<BoundNode>();
     public static bool Verify(NodeSource source, Transform transform, IConstrained constrained)
     {
         var node = source.Current;
