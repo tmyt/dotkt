@@ -2711,9 +2711,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ?? _ownerTypeParamDeclarations.GetValueOrDefault(StripGenericArity(DottedFqn(ownerFqn)));
     }
 
-    public BirTypeParameter[] OwnerTypeParamDeclarations(string ownerFqn) =>
-        CloneReferencedTypeParameters(OwnerTypeParameterRows(ownerFqn));
-
     // Source declaration facts retain CLR parameter positions. Map source indices
     // through NullableRepresentationFrame.SourcePosition before indexing this list.
     internal IReadOnlyList<BirTypeParameter> OwnerTypeParametersInPhysicalFrame(string ownerFqn)

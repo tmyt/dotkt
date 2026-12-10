@@ -22,6 +22,10 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '.types[] | select(.name == "scope.consumer.ScopedOverrideReader")
+                | [.methods[].typeParams[]?.constraints[]? | select(.name | startswith("scope.overrideowner."))]
+                | length > 0 and all(.[]; .name == "scope.overrideowner.SelectedBound" and .assembly == "ScopeLibrary")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '[.. | objects | .fieldRef? | select(.assembly? == "ScopeLibrary")
                 | select(.declaringType.name | startswith("ScopeCase.Authored")) | .name] | sort
                 | index("Companion") != null and index("$INSTANCE") != null' \
