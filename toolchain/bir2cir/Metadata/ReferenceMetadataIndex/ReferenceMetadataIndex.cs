@@ -971,21 +971,29 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _metadataBuild = metadataBuild;
         _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
-        TypeNode.Fqn LinkedType(string scope, string name, bool projectSource)
+        TypeNode.Fqn LinkedType(string scope, string name)
         {
             if (ResolveRefTypeIn(name, scope) is not { } declaration)
                 return new TypeNode.Fqn(name) { Assembly = LinkAssemblyName(new AssemblyName(scope).Name) };
-            var physical = projectSource ? ClrDeclarationMatching.AliasResolve(this, declaration) : declaration;
-            return new TypeNode.Fqn(ExactPhysicalMetadataName(physical)) {
-                Assembly = LinkAssemblyName(physical.Assembly.GetName().Name),
+            return new TypeNode.Fqn(ExactPhysicalMetadataName(declaration)) {
+                Assembly = LinkAssemblyName(declaration.Assembly.GetName().Name),
             };
         }
-        _linkSignatures = new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: false));
+        TypeNode.Fqn ProjectLinkedApplication(TypeNode.Fqn type)
+        {
+            if (type.Assembly is not { } scope) return type;
+            if (ResolveRefTypeIn(type.Name, scope) is { } declaration
+                && ClrDeclarationMatching.ProjectReferenceTwinAlias(this, declaration, type.Args) is { } projected)
+                return projected;
+            return LinkedType(scope, type.Name) with { Args = type.Args };
+        }
+        _linkSignatures = new NativeSignatureReader(nominal: LinkedType);
         // The runtime stdlib producer has a Kotlin reference image but not
         // its own shipped image. Project its exact TypeDefs inside the decoded
         // signature; the modifier positions and order still come from the blob.
         _linkMethodSignatures = runtimeStdlibBuild && compileRefs.PhysicalStdlibPath == null
-            ? new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: true))
+            ? new NativeSignatureReader(nominal: (scope, name) => new(name) { Assembly = scope },
+                project: type => SourceDeclarationSignature.RewriteType(type, ProjectLinkedApplication))
             : _linkSignatures;
         _executablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>
             new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaultsByDeclarationId,
@@ -1799,12 +1807,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         arguments ??= source.Args;
         if (source.KotlinAssembly != null)
             return DeclaredClrAlias(source) is { } selected
-                ? ResolveForeignAliasProjection(source.Name, selected, arguments) : null;
+                ? ResolveForeignAliasProjection(source, selected, arguments) : null;
         if (_metadataBuild && TryGetLocalTypeAlias(source, out _, out _)) return null;
         if (DeclaredClrAlias(source) is { } binding)
-            return ResolveForeignAliasProjection(source.Name, binding, arguments);
+            return ResolveForeignAliasProjection(source, binding, arguments);
         if (TryResolveClrOwner(source, out var target, out _))
-            return ResolveForeignAliasProjection(source.Name, new(target), arguments);
+            return ResolveForeignAliasProjection(source, new(target), arguments);
         return ResolveNetType(ReflectedOwnerFqn(source.Name), arguments?.Count ?? 0);
     }
 
@@ -1860,13 +1868,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
     };
 
-    Type ResolveForeignAliasProjection(string source, ClrAliasBinding binding, IReadOnlyList<TypeNode> arguments)
+    Type ResolveForeignAliasProjection(TypeNode.Fqn source, ClrAliasBinding binding, IReadOnlyList<TypeNode> arguments)
     {
+        if (arguments != null && OwnerRepresentationFrame(source) is { } frame && arguments.Count == frame.PhysicalArity)
+            arguments = frame.OrdinaryArguments(arguments);
         // A collapsed alias head is an operational/declaration face, not a constructed generic owner.
         // Ordinary variant values may still use opaque storage and their declaration-owned classifier;
         // this path must not invent a closed native owner from that storage.
-        if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source, binding.Name)
-            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source, binding.Name, arguments,
+        if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source.Name, binding.Name)
+            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source.Name, binding.Name, arguments,
                 new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false))) return null;
         // A declared binding names a CLR reference, not an unqualified source
         // owner. Do not apply the source-local shadow rule to its target.
@@ -3411,7 +3421,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (TryResolveClrOwner(bareOwner, out var aliasOwner, out _))
         {
             physicalOwner = aliasOwner;
-            ownerType = ResolveDeclaredAliasTarget(aliasOwner, ownerArity, DeclaredClrAlias(new(bareOwner)));
+            var source = new TypeNode.Fqn(bareOwner, ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null);
+            var binding = DeclaredClrAlias(source);
+            // A MethodSemantics read needs the definition even when the
+            // caller has not instantiated the owner. Its ordinary arity is
+            // a property of the selected declaration, not the supplied arguments.
+            var declaration = IsLocalEmittedType(bareOwner) || CompileStdlibName == null
+                ? source : source with { KotlinAssembly = CompileStdlibName };
+            var frame = OwnerRepresentationFrame(declaration);
+            var arity = frame?.SourceArity ?? (ownerArity == 0 ? OwnerArity(bareOwner) : ownerArity);
+            ownerType = ResolveDeclaredAliasTarget(aliasOwner, arity, binding);
         }
         else
         {

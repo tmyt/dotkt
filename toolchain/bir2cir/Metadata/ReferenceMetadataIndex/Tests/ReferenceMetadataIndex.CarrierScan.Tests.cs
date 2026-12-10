@@ -751,11 +751,11 @@ sealed partial class ReferenceMetadataIndex
             var genericTwin = Path.Combine(fixture.CreateSubdirectory("generic").FullName, "DotKt.Private.Stdlib.dll");
             File.WriteAllBytes(genericTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
-                typeMetadata: new(), genericSubject: true));
-            using (var generic = Build([typeof(object).Assembly.Location, native, genericTwin, authored]))
+                typeMetadata: new(), genericSubject: true, constructedSelfReturn: true));
+            using (var generic = Build([typeof(object).Assembly.Location, native, genericTwin, authored], runtimeStdlibBuild: true))
             {
-                generic._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef[peer] =
-                    new("CarrierScanSubject", "SelectedKotlin");
+                var metadata = generic._assembliesByName["DotKt.Private.Stdlib"].DotKt;
+                metadata.AliasesByTypeDef[peer] = new("CarrierScanSubject", "SelectedKotlin");
                 var source = generic.ResolveRefTypeIn(peer, "DotKt.Private.Stdlib");
                 var target = generic.ResolveRefTypeIn(peer, "SelectedKotlin");
                 var argument = generic.ResolveRefType("System.String");
@@ -764,6 +764,17 @@ sealed partial class ReferenceMetadataIndex
                     || ClrDeclarationMatching.AliasResolve(generic, source) != target
                     || ClrDeclarationMatching.AliasResolve(generic, source.MakeGenericType(argument)) != target.MakeGenericType(argument))
                     throw new InvalidOperationException("Open and closed alias types must keep the selected provider in both matchers");
+
+                metadata.AliasesByTypeDef[peer] = new("System.IComparable");
+                var closed = source.MakeGenericType(generic.ResolveRefType("System.Object"));
+                if (ClrDeclarationMatching.AliasResolve(generic, closed) != generic.ResolveRefType("System.IComparable")
+                    || ClrDeclarationMatching.RefTypeOf(generic, null, closed) is not TypeNode.Fqn { Name: "System.IComparable", Args: null })
+                    throw new InvalidOperationException("Both alias matchers must select the closed non-generic signature");
+
+                metadata.AliasesByTypeDef[peer] = new("System.Object");
+                if (generic.LinkMethodSignature(source.GetMethod("Read"), required: true).Return
+                    is not TypeNode.Fqn { Name: "System.Object", Args: null })
+                    throw new InvalidOperationException("A PE signature must project the constructed alias, not substitute its generic head alone");
             }
 
             var runtimeTwin = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");
@@ -1090,7 +1101,7 @@ sealed partial class ReferenceMetadataIndex
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
-        string physicalParameterType = null)
+        string physicalParameterType = null, bool constructedSelfReturn = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1211,6 +1222,8 @@ sealed partial class ReferenceMetadataIndex
                 : modifiedArrayReturn ? Signature(virtualMethod ? (byte)0x20 : (byte)0, 0, 0x1d, 0x20,
                     checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
                 : physicalParameterType != null ? ParameterizedRead()
+                : constructedSelfReturn ? Signature(0, 0, 0x15, 0x12,
+                    checked((byte)(MetadataTokens.GetRowNumber(subject) << 2)), 1, 0x13, 0)
                 : virtualMethod ? Signature(0x20, 0, 0x1c)
                 : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), virtualMethod ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);

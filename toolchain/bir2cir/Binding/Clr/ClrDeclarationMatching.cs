@@ -422,28 +422,35 @@ static class ClrDeclarationMatching
         if (t.IsGenericType && !t.IsGenericTypeDefinition)
         {
             var def = t.GetGenericTypeDefinition();
-            var rdef = AliasDef(references, def, out var frame);
-            if (rdef != null && !rdef.IsGenericTypeDefinition) return rdef;
             var original = t.GetGenericArguments();
-            var ordinary = frame == null ? original
-                : Enumerable.Range(0, frame.SourceArity).Select(index => original[frame.SourcePosition(index)]).ToArray();
-            var args = ordinary.Select(type => AliasResolve(references, type)).ToArray();
-            if (rdef != null) return rdef.MakeGenericType(args);
+            if (SemanticReferenceTwin(def) && references.SelectedKotlinType(def) is { AliasBinding: not null } selected)
+            {
+                var head = AliasHead(def, selected, original.Select(type => RefTypeOf(references, null, type)).ToArray());
+                var physical = RequiredAliasDefinition(references, head, selected.AliasBinding);
+                if (!physical.IsGenericTypeDefinition) return physical;
+                var ordinary = selected.Frame is { } frame
+                    ? Enumerable.Range(0, frame.SourceArity).Select(index => original[frame.SourcePosition(index)])
+                    : original;
+                return physical.MakeGenericType(ordinary.Select(type => AliasResolve(references, type)).ToArray());
+            }
+            var args = original.Select(type => AliasResolve(references, type)).ToArray();
             if (args.Zip(original, ReferenceEquals).All(x => x)) return t;
             try { return def.MakeGenericType(args); } catch { return t; }
         }
-        return AliasDef(references, t, out _) ?? t;
+        return SemanticReferenceTwin(t) && references.SelectedKotlinType(t) is { AliasBinding: not null } alias
+            ? RequiredAliasDefinition(references, AliasHead(t, alias, null), alias.AliasBinding) : t;
     }
 
-    // The BCL-MLC type an @ClrTypeAlias def maps to, or null when the def is not aliased.
-    static Type AliasDef(ReferenceMetadataIndex references, Type def, out NullableRepresentationFrame frame)
+    // A PE signature supplies the selected reference TypeDef and its full
+    // application together. Never substitute just the leaf inside a TypeSpec.
+    internal static TypeNode.Fqn ProjectReferenceTwinAlias(ReferenceMetadataIndex references, Type definition, TypeNode[] arguments)
     {
-        frame = null;
-        if (!SemanticReferenceTwin(def)) return null;
-        var selected = references.SelectedKotlinType(def);
-        if (selected.AliasBinding == null) return null;
-        frame = selected.Frame;
-        return RequiredAliasDefinition(references, AliasHead(def, selected, null), selected.AliasBinding);
+        if (!SemanticReferenceTwin(definition)
+            || references.SelectedKotlinType(definition) is not { AliasBinding: not null } selected)
+            return null;
+        var head = AliasHead(definition, selected, arguments);
+        var physical = RequiredAliasDefinition(references, head, selected.AliasBinding);
+        return new(PhysicalTypeName(physical), arguments == null ? null : head.Args) { Assembly = LinkScope(references, physical) };
     }
 
     static TypeNode.Fqn AliasHead(Type definition, BirTypeLowering.SelectedKotlinRepresentation selected,
