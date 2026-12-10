@@ -104,6 +104,16 @@ sealed partial class ReferenceMetadataIndex
             .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
     }
 
+    // A late producer may already be past semantic type projection. Select
+    // the same compiler declaration, but publish its exact physical TypeDef.
+    internal TypeNode.Fqn CompilerRuntimePhysicalDeclaration(string name)
+    {
+        var owner = CompilerRuntimeDeclaration(name);
+        if (owner.DeclarationAssembly == null) return owner;
+        var definition = ClrDefinitionType(ResolveSelectedType(owner));
+        return definition with { Assembly = LinkAssemblyName(definition.Assembly) };
+    }
+
     // Compiler recipes name a stdlib constructor role, not a candidate in an
     // application's overload set. Select once on that authority and carry the
     // resulting row through all later delegation and representation passes.

@@ -1,0 +1,12 @@
+package scope.consumer
+
+private class RuntimeFunction : (Int) -> Int {
+    override fun invoke(value: Int): Int = value * 2
+}
+
+fun checkRuntimeFunctionProviders() {
+    val source: (Int) -> Int = RuntimeFunction()
+    check(source(21) == 42)
+    val callback: () -> Any = { "selected" }
+    check(System.Func1<Any>(callback)() == "selected")
+}

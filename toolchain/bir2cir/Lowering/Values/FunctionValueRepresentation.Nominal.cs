@@ -62,7 +62,8 @@ static partial class FunctionValueRepresentation
             if (functions.Length == 0) continue;
             var methods = owner.Methods.OrEmpty().ToList();
             var branches = new List<IBirStatement>();
-            var delegateType = new TypeNode.Nullable(new TypeNode.Fqn("DotKt.Runtime.CompilerServices.FunctionDelegate"));
+            var delegateType = new TypeNode.Nullable(references.CompilerRuntimeDeclaration(
+                "DotKt.Runtime.CompilerServices.FunctionDelegate"));
             foreach (var (edge, target, member, declared, ret, id) in functions)
             {
                 var physical = (TypeNode.Fn)RepresentType(edge, references.IsByRefLikeFqn);
