@@ -3417,10 +3417,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner == null || sourcePropertyName == null || accessorKind is not ("get" or "set")) return false;
         var bareOwner = BareOwnerFqn(sourceOwner);
         var ownerArity = ownerTypeArguments?.Length ?? 0;
+        var aliased = TryResolveClrOwner(bareOwner, out var aliasOwner, out _);
         Type ownerType;
-        if (TryResolveClrOwner(bareOwner, out var aliasOwner, out _))
+        if (aliased)
         {
-            physicalOwner = aliasOwner;
             var source = new TypeNode.Fqn(bareOwner, ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null);
             var binding = DeclaredClrAlias(source);
             // A MethodSemantics read needs the definition even when the
@@ -3430,7 +3430,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? source : source with { KotlinAssembly = CompileStdlibName };
             var frame = OwnerRepresentationFrame(declaration);
             var arity = frame?.SourceArity ?? (ownerArity == 0 ? OwnerArity(bareOwner) : ownerArity);
-            ownerType = ResolveDeclaredAliasTarget(aliasOwner, arity, binding);
+            var arguments = source.Args;
+            if (arguments != null && frame != null && arguments.Length == frame.PhysicalArity)
+                arguments = frame.OrdinaryArguments(arguments);
+            if (arguments == null && arity > 0)
+                arguments = Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+            var head = BirTypeLowering.PhysicalHead(bareOwner, aliasOwner, arguments);
+            physicalOwner = head.Name;
+            ownerType = ResolveDeclaredAliasTarget(head.Name, head.Args?.Length ?? 0, binding);
         }
         else
         {
@@ -3468,7 +3475,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // A caller carrying the frontend-resolved property signature must never fall back to a name-only sibling.
         // The reference index records the exact MethodSemantics association for ordinary CLR properties as well as
         // compiler-authored carriers, so failure here means no physical binding was stated.
-        var indexedOwner = TryResolveClrOwner(bareOwner, out _, out _) ? bareOwner : sourceOwner;
+        var indexedOwner = aliased ? bareOwner : sourceOwner;
         if (!TryReferencedPropertyPhysicalBinding(indexedOwner, sourcePropertyName, accessorKind, paramCount,
                 methodArity, accessorSignature, ownerTypeArguments,
                 new HashSet<string>(StringComparer.Ordinal), out physicalPropertyName, out exactMethod))
@@ -3477,9 +3484,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         // Metadata indexing may succeed even when reflection cannot load the referenced owner. The exact physical
         // association is already complete in that case; downstream member resolution re-anchors inherited owners.
+        // An aliased owner is different: the semantic Property row belongs to
+        // the Kotlin TypeDef, not to its CLR storage representation.
         if (ownerType == null)
         {
-            if (exactMethod == null) return false;
+            if (aliased || exactMethod == null) return false;
             physicalMethodName = exactMethod;
             return true;
         }
