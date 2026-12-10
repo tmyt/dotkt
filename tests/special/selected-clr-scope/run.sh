@@ -61,11 +61,13 @@ for codec in json msgpack; do
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda"]' \
                 "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
             jq -e '
-                [.types[] | select(.name | endswith("$sm")) |
-                    (.methods[] | select(.name == "create") | .ret, .params[].type),
-                    .ctors[].params[].type]
-                | map(select(.name == "kotlin.coroutines.Continuation$star"))
-                | length > 0 and all(.[]; .assembly == "DotKt.Stdlib")
+                def continuation: .name == "kotlin.coroutines.Continuation$star" and .assembly == "DotKt.Stdlib";
+                [.types[] | select(.name | endswith("$sm"))]
+                | length == 4 and all(.[];
+                    ([.methods[] | select(.name == "create")]
+                        | length == 1 and (.[0].ret | continuation)
+                            and (.[0].params[-1].type | continuation))
+                    and (.ctors | length == 1 and (.[0].params[-1].type | continuation)))
             ' "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
             jq -e '.methods[] | select(.name == "readCapturedWitness")
                 | [.. | objects | select(.k? == "classRef" and .type.name? == "ScopeCase.Witness`1") | .type.assembly]
