@@ -39,7 +39,7 @@ static partial class TypedAttributeBinding
             Fields = new[] { new BirFieldDeclaration { Name = "field", Type = new TypeNode.Fqn("System.Int32"),
                 Attrs = new[] { Bound() } } },
             Types = new IBirTypeDeclaration[] { new BirClassDefinition {
-                Name = "probe.Type", Attrs = new[] { Bound(), falseOrigin, nullOrigin, nullReference, unresolved },
+                Name = "probe.Type", Attrs = new[] { Bound(), falseOrigin, nullOrigin, nullReference },
             } },
         };
         var selected = attributes.Select(attribute => attribute.MemberRef.Value).ToArray();
@@ -53,9 +53,8 @@ static partial class TypedAttributeBinding
         if (attributes[0].Attr.Value != new TypeNode.Fqn("System.ObsoleteAttribute") { Assembly = selected[0].Assembly.Value })
             throw new InvalidOperationException("Typed attribute binding leaked a semantic origin rather than the selected CLR declaration");
         if (!falseOrigin.AttrClr.HasValue || falseOrigin.AttrClr.Value || falseOrigin.AttrExternal.IsPresent
-            || !nullOrigin.AttrClr.IsNull || nullOrigin.AttrExternal.IsPresent || !nullReference.MemberRef.IsNull
-            || unresolved.AttrClr.IsPresent || !unresolved.AttrExternal.OrDefault() || unresolved.MemberRef.IsPresent)
-            throw new InvalidOperationException("Typed attribute binding changed false/null origin, explicit-null identity, or unresolved marker policy");
+            || !nullOrigin.AttrClr.IsNull || nullOrigin.AttrExternal.IsPresent || !nullReference.MemberRef.IsNull)
+            throw new InvalidOperationException("Typed attribute binding changed false/null origin or explicit-null identity");
 
         var savedAttribute = Bound();
         Visit(new BirInlinePayload { Params = new[] { new BirParameter {
@@ -77,6 +76,8 @@ static partial class TypedAttributeBinding
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
         };
         RequireRejection(imported, "exactly one constructor identity");
+        // A synthesized attribute without a declaration is never left without its constructor.
+        RequireRejection(unresolved, "has no declaration in its references");
         RequireRejection(imported with { Attr = new TypeNode.Fqn("probe.Marker"), AttrClr = true, ConstructorNativeKey = "32:0:" },
             "no declaring assembly");
 
@@ -87,6 +88,7 @@ static partial class TypedAttributeBinding
         crossingAttribute.MemberRef.Value.ParameterTypes = new TypeNode[] { new TypeNode.Array(nullable) };
         RequireRejection(crossingAttribute, "parameter 0");
         CheckDeclaredNamedArgument();
+        CheckSynthesizedConstructorSelection();
         Console.WriteLine("[typed applied attributes] self-test OK (all carriers, exact identity/presence, opaque payloads, shared crossing policy)");
     }
 
@@ -143,5 +145,42 @@ static partial class TypedAttributeBinding
     {
         public new int Own { get; set; }
         public new Type Token { get; set; }
+    }
+
+    // A compiler-authored attribute binds by its argument vector. An exact match selects; a vector that only
+    // converts to several constructors is ambiguous and fails rather than leaving the attribute unbound.
+    static void CheckSynthesizedConstructorSelection()
+    {
+        var declaring = typeof(SynthesizedChoiceAttribute);
+        var core = typeof(object).Assembly.Location;
+        using var refs = ReferenceMetadataIndex.Build([
+            core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll"), declaring.Assembly.Location]);
+        BirAttribute Synthesized(string type, BirLiteral value)
+        {
+            var argument = new TypeNode.Fqn(type);
+            var attribute = new BirAttribute {
+                Attr = new TypeNode.Fqn(declaring.FullName), AttrExternal = true, AttrAssembly = declaring.Assembly.GetName().Name,
+                ArgTypes = new TypeNode[] { argument },
+                Args = new IBirAttributeValue[] { new BirAttributeLiteral { Type = argument, Value = value } },
+            };
+            Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { attribute } }, refs, "synthesized-attribute");
+            return attribute;
+        }
+        var exact = Synthesized("System.Int32", new BirLiteral.IntegerLiteral(1));
+        if (exact.MemberRef.OrDefault()?.ParameterTypes.OrEmpty() is not [TypeNode.Fqn { Name: "System.Int32" }])
+            throw new InvalidOperationException("Synthesized attribute lost its exact constructor");
+        try
+        {
+            Synthesized("System.String", new BirLiteral.TextLiteral("both"));
+            throw new InvalidOperationException("Ambiguous synthesized attribute constructor was bound or dropped");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("does not select exactly one constructor", StringComparison.Ordinal)) { }
+    }
+
+    sealed class SynthesizedChoiceAttribute : Attribute
+    {
+        public SynthesizedChoiceAttribute(int value) { }
+        public SynthesizedChoiceAttribute(object value) { }
+        public SynthesizedChoiceAttribute(IComparable value) { }
     }
 }

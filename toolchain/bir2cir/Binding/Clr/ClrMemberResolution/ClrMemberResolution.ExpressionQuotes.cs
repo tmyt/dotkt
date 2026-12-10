@@ -67,9 +67,13 @@ static partial class ClrMemberResolution
             this.refs = refs;
             this.localTypes = localTypes;
             this.localNames = localNames;
-            declarations = roots.SelectMany(root => root.Types.OrEmpty())
-                .GroupBy(type => type.Name.OrDefault(), StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            // A local TypeDef name is unique in its module; a duplicate is an ambiguity, never a first-wins choice.
+            var byName = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
+            foreach (var type in roots.SelectMany(root => root.Types.OrEmpty()))
+                if (!byName.TryAdd(type.Name.OrDefault()
+                        ?? throw new InvalidOperationException("bir2cir: expression quote found a local type without a name"), type))
+                    throw new InvalidOperationException($"bir2cir: expression quote found two local declarations of '{type.Name.Value}'");
+            declarations = byName;
             fieldDefinitions = roots.SelectMany(root =>
                     root.Fields.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))
                 .Where(field => field.LocalFieldDefinition != null)

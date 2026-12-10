@@ -16,12 +16,18 @@ static partial class ClrMemberResolution
         switch (node)
         {
             case BirNew construction:
+                // A construction of a type this module does not emit names a referenced TypeDef. One that does not
+                // resolve is missing linkage, never "not native".
                 if (construction.Type.OrDefault() is TypeNode.Fqn referenced
-                    && (referenced.DeclarationAssembly != null || !bindingLocalTypes.Contains(referenced.Name))
-                    && ResolveOwnerType(referenced, refs: bindingReferences) != null)
+                    && (referenced.DeclarationAssembly != null || !bindingLocalTypes.Contains(referenced.Name)))
+                {
+                    if (ResolveOwnerType(referenced, refs: bindingReferences) == null)
+                        throw new InvalidOperationException(
+                            $"bir2cir: construction of '{referenced.Name}' names no local or referenced type");
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, referenced, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(),
                         construction.ConstructorDeclarationId.OrDefault(), construction.ConstructorNativeKey.OrDefault(), metadataBuild);
+                }
                 break;
             case BirNewClr construction:
                 if (construction.Type.OrDefault() is TypeNode.Fqn owner)
@@ -286,8 +292,10 @@ static partial class ClrMemberResolution
         var name = call.Method.Value;
         if (!call.Args.HasValue) throw new InvalidOperationException(
             $"bir2cir: constrained call '{owner.Name}.{name}' requires an 'args' array");
-        var open = ResolveOwnerType(owner, refs: bindingReferences);
-        if (open == null) return;
+        // A slot of this module's own interface is bound with its local declaration.
+        if (owner.DeclarationAssembly == null && bindingLocalTypes.Contains(owner.Name)) return;
+        var open = ResolveOwnerType(owner, refs: bindingReferences) ?? throw new InvalidOperationException(
+            $"bir2cir: constrained call '{owner.Name}.{name}' names no local or referenced interface");
         var arity = call.TypeArgs.OrEmpty().Length;
         List<MethodInfo> Candidates() => open.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(method => method.Name == name && method.GetParameters().Length == call.Args.Value.Length

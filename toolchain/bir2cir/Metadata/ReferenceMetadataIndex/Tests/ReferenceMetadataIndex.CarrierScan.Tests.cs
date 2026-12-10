@@ -89,6 +89,7 @@ sealed partial class ReferenceMetadataIndex
         ScopedVarianceFacts();
         ScopedSelectedMethodSignature();
         ScopedInheritedNativeMethodDef();
+        UnreadableTrustedReference();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
@@ -422,8 +423,14 @@ sealed partial class ReferenceMetadataIndex
         index._companionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
         index._companionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
         var source = new TypeNode.Fqn(semantic);
-        if (index.TryCompanionPhysicalOwner(source, out _)
-            || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
+        // Two producers for an unscoped owner is an ambiguity, never an absent relation.
+        try
+        {
+            index.TryCompanionPhysicalOwner(source, out _);
+            throw new InvalidOperationException("An ambiguous unscoped companion relation read as absent");
+        }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("Unscoped owner", StringComparison.Ordinal)) { }
+        if (!index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
             || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Second" }, out var second)
             || first != new TypeNode.Fqn("CarrierProbe.Widget+$Companion") { KotlinAssembly = "First" }
             || second != new TypeNode.Fqn("Different.Widget$Companion") { KotlinAssembly = "Second" }
@@ -534,6 +541,42 @@ sealed partial class ReferenceMetadataIndex
             if (!SelectsCallback(exact) || !SelectsCallback(value) || SelectsCallback(other)
                 || SelectsCallback(value with { Params = [new TypeNode.Fqn("System.String")] }))
                 throw new InvalidOperationException("Selected MethodDef validation confused a value slot with its modified declaration signature");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    // A DotKt-authored reference whose type cannot be read has lost trusted linkage: the scan fails rather than
+    // dropping the type's rows. A foreign reference only reports the skipped type.
+    static void UnreadableTrustedReference()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-unreadable-reference-");
+        try
+        {
+            var dependency = new PersistedAssemblyBuilder(new AssemblyName("UnreadableDependency"), typeof(object).Assembly);
+            var missing = dependency.DefineDynamicModule("UnreadableDependency")
+                .DefineType("Unreadable.Base", TypeAttributes.Public).CreateType();
+            string Emit(string name, bool marked)
+            {
+                var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+                if (marked) assembly.SetCustomAttribute(new CustomAttributeBuilder(
+                    typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
+                    [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
+                assembly.DefineDynamicModule(name).DefineType("Unreadable.Derived", TypeAttributes.Public, missing).CreateType();
+                var path = Path.Combine(directory.FullName, name + ".dll");
+                assembly.Save(path);
+                return path;
+            }
+            var foreign = Emit("UnreadableForeign", false);
+            using (var index = Build([typeof(object).Assembly.Location, foreign]))
+                if (index.Assemblies.Single(assembly => assembly.Path == foreign).DotKt.Diagnostics.Count == 0)
+                    throw new InvalidOperationException("A foreign reference's unreadable type was skipped without a diagnostic");
+            var trusted = Emit("UnreadableTrusted", true);
+            try
+            {
+                Build([typeof(object).Assembly.Location, trusted]).Dispose();
+                throw new InvalidOperationException("A DotKt reference's unreadable type vanished from its trusted metadata");
+            }
+            catch (InvalidDataException error) when (error.Message.Contains("cannot be read", StringComparison.Ordinal)) { }
         }
         finally { directory.Delete(recursive: true); }
     }

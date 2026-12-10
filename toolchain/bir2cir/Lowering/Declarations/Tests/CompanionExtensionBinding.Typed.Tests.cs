@@ -11,7 +11,7 @@ static partial class CompanionExtensionBinding
         var integer = new TypeNode.Fqn("kotlin.Int");
         var defaultUse = new BirCallStatic {
             Owner = new TypeNode.Fqn("ExtensionProbe.File"), Method = "echo", CompanionReceiver = receiver,
-            Args = Array.Empty<IBirExpression>(),
+            DeclarationId = "echo-id", Args = Array.Empty<IBirExpression>(),
         };
         var parameter = new BirParameter { Name = "p", Type = own,
             Attrs = new[] { DefaultBirCarrier.Create(0, defaultUse) } };
@@ -23,17 +23,19 @@ static partial class CompanionExtensionBinding
         };
         var initializer = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(7) };
         var field = new BirFieldDeclaration {
-            Name = "state", Type = integer, Init = initializer, CompanionReceiver = receiver,
+            Name = "state", Type = integer, Init = initializer, CompanionReceiver = receiver, SourceFieldId = "state-field",
             CompanionSourceName = "state", CompanionMemberKind = "field", CompanionPropertyMutable = true,
             CompanionSetterVisibility = "private", CompanionStorageReadOnly = false,
             CompanionGetterDeclarationId = "state-get", CompanionSetterDeclarationId = "state-set", Vis = "public",
         };
         var read = new BirExpressionStatement { Expr = new BirStaticFieldGet {
             OwnerType = new TypeNode.Fqn("ExtensionProbe.File"), Name = "state", CompanionReceiver = receiver, Sty = integer,
+            SourceFieldId = "state-field",
         } };
         var written = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(9) };
         var write = new BirExpressionStatement { Expr = new BirStaticFieldSet {
             OwnerType = new TypeNode.Fqn("ExtensionProbe.File"), Name = "state", CompanionReceiver = receiver, Value = written,
+            SourceFieldId = "state-field",
         } };
         var use = new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { read, write } };
         var root = new BirFileDeclaration {
@@ -46,7 +48,7 @@ static partial class CompanionExtensionBinding
         try
         {
             var index = Apply(new[] { root }, refs);
-            var binding = index.Bindings[Key("ExtensionProbe.File", TypeNode.ToJson(receiver), "function", "echo")];
+            var binding = index.Declarations["echo-id"];
             var container = (BirClassDefinition)root.Types.Value.Single(type => type.Name.OrDefault() == binding.PhysicalOwner);
             var core = container.Methods.Value.Single(method => method.DeclarationId.OrDefault() == "echo-id");
             var wrapper = container.Methods.Value.Single(method => method.ExtensionCoreDeclarationId.OrDefault() == "echo-id");
@@ -76,12 +78,36 @@ static partial class CompanionExtensionBinding
             // module frontier; declaration placement is not run a second time.
             var materialized = new JsonObject {
                 ["k"] = "callStatic", ["owner"] = TypeJson.Fqn("ExtensionProbe.File"), ["method"] = "echo",
-                ["companionReceiver"] = TypeNode.ToJson(receiver),
+                ["companionReceiver"] = TypeNode.ToJson(receiver), [DeclarationIdentityBinding.Key] = "echo-id",
             };
             BindMaterializedUses(materialized, index, refs);
             if (materialized["method"].GetValue<string>() != binding.PhysicalName
                 || TypeJson.Read(materialized["owner"]) != new TypeNode.Fqn(binding.PhysicalOwner))
                 throw new InvalidOperationException("Late companion extension use lost the original scalar placement decision");
+            // Missing or unknown linkage fails; the source spelling never selects a placement.
+            JsonObject Use(string kind, string member, string identityKey, string identity)
+            {
+                var use = new JsonObject {
+                    ["k"] = kind, ["owner"] = TypeJson.Fqn("ExtensionProbe.File"), ["ownerType"] = TypeJson.Fqn("ExtensionProbe.File"),
+                    [kind == "callStatic" ? "method" : "name"] = member, ["companionReceiver"] = TypeNode.ToJson(receiver),
+                };
+                if (identity != null) use[identityKey] = identity;
+                return use;
+            }
+            foreach (var (unlinked, problem) in new[] {
+                (Use("callStatic", "echo", DeclarationIdentityBinding.Key, null), "carries no declaration identity"),
+                (Use("callStatic", "echo", DeclarationIdentityBinding.Key, "other-id"), "selects unknown declaration identity 'other-id'"),
+                (Use("staticField", "state", "sourceFieldId", null), "carries no source field identity"),
+                (Use("staticField", "state", "sourceFieldId", "other-field"), "selects storage 'other-field'"),
+            })
+            {
+                try
+                {
+                    BindMaterializedUses(unlinked, index, refs);
+                    throw new InvalidOperationException("Companion extension use without exact linkage was bound by its spelling");
+                }
+                catch (InvalidOperationException error) when (error.Message.Contains(problem, StringComparison.Ordinal)) { }
+            }
         }
         finally { refs.Dispose(); }
         Console.WriteLine("[typed companion extensions] self-test OK (owning moves, storage, generic groups/wrappers, defaults and late scalar binding)");

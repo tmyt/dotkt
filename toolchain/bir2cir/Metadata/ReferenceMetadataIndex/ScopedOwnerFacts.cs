@@ -3,7 +3,8 @@ using System.Collections.Generic;
 
 // A normalized Kotlin or CLR spelling is a lookup key, not an owner identity.
 // Preserve the assembly that supplied each metadata fact. Compiler vocabulary
-// without a scope can use a unique fact, but may not choose one of two owners.
+// without a scope can use a unique fact. Two producers for one unscoped key is
+// an ambiguity, not an absent fact: it fails instead of choosing or abstaining.
 sealed class ScopedOwnerFacts<T>
 {
     readonly Dictionary<string, Dictionary<string, T>> facts = new(StringComparer.Ordinal);
@@ -22,7 +23,9 @@ sealed class ScopedOwnerFacts<T>
         value = default;
         if (key == null || !facts.TryGetValue(key, out var owners)) return false;
         if (assembly != null) return owners.TryGetValue(assembly, out value);
-        if (owners.Count != 1) return false;
+        if (owners.Count != 1)
+            throw new InvalidOperationException(
+                $"Unscoped owner '{key}' has facts in {owners.Count} references ({string.Join(", ", owners.Keys)}); its declaring assembly is required");
         foreach (var entry in owners)
         {
             (owner, value) = entry;
