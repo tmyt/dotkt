@@ -109,3 +109,4 @@ for codec in json msgpack; do
     done
 done
 bash "$ROOT/tests/special/selected-clr-scope/visibility/run.sh" "$OUT"
+bash "$ROOT/tests/special/selected-clr-scope/constraints/run.sh" "$OUT"

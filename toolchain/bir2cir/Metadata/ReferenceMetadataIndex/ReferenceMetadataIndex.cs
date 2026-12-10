@@ -95,8 +95,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A referenced concrete type satisfies the CLR new() constraint exactly when it is a non-abstract reference type
     // with a public parameterless instance constructor, or any value type. This is a physical metadata fact used by
     // ExternalGenericConstraintValidation; Kotlin has no nominal upper bound that can encode it.
-    readonly HashSet<OwnerTypeIdentity> _publicParameterlessConstructibleOwners = new();
-    readonly HashSet<string> _publicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
     // Per owner-FQN, the CLR generic-parameter CONSTRAINT class of each flattened type-param position:
     // "struct" (NotNullableValueTypeConstraint), "class" (ReferenceTypeConstraint), or "unconstrained". Drives the
     // struct-ness ORACLE for a type variable (#37/#48 nullability fold): a struct-constrained `T?` is `Nullable<T>`,
@@ -1086,10 +1084,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 else if (asm.DotKt.InnerSemanticOwner.ContainsKey(StripGenericArity(DottedFqn(kv.Key))))
                     _unscopedInnerFrameCatalogs.Add(kv.Key, asm.DotKt);
             }
-            foreach (var owner in asm.DotKt.PublicParameterlessConstructibleOwners)
-                _publicParameterlessConstructibleOwners.Add(owner);
-            foreach (var owner in asm.DotKt.PublicParameterlessConstructiblePhysicalOwners)
-                _publicParameterlessConstructiblePhysicalOwners.Add(owner);
             foreach (var kv in asm.DotKt.TypeParamConstraints) _ownerTypeParamConstraints[kv.Key] = kv.Value;
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
             foreach (var m in asm.DotKt.MemberBindings)
@@ -1183,7 +1177,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             _ownerKind.Remove(ambiguous);
             _byRefLikeOwners.Remove(ambiguous);
-            _publicParameterlessConstructibleOwners.Remove(ambiguous);
             _referenceTypeShapes.Remove(ambiguous);
         }
     }
@@ -2845,17 +2838,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // A reference-only declaration absent from its required runtime twin has no physical rows. It must not
         // become a runtime proof merely because PhysicalOwnerOf also returns null for ordinary non-twin assemblies.
         return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? reference : PhysicalOwnerOf(reference);
-    }
-
-    public bool HasPublicParameterlessConstructor(TypeNode.Fqn owner)
-    {
-        if (owner == null) return false;
-        var identity = OwnerIdentity(owner.Name, owner.Args?.Length ?? 0);
-        if (HasExactOwnerPunctuation(owner.Name))
-            return _publicParameterlessConstructiblePhysicalOwners.Contains(owner.Name);
-        if (_exactPhysicalTypeByDottedName.TryGetValue(identity, out var exact))
-            return exact != null && _publicParameterlessConstructiblePhysicalOwners.Contains(exact);
-        return _publicParameterlessConstructibleOwners.Contains(identity);
     }
 
     public bool TryExactPhysicalTypeName(string ownerFqn, int arity, out string exact)
@@ -6031,8 +6013,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, BirTypeParameter[]> TypeParamDeclarationsByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> NullableFrames = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
-    public readonly HashSet<ReferenceMetadataReader.OwnerTypeIdentity> PublicParameterlessConstructibleOwners = new();
-    public readonly HashSet<string> PublicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string[]> TypeParamConstraints = new(StringComparer.Ordinal); // ownerFqn -> per-param "struct"/"class"/"unconstrained"
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape
