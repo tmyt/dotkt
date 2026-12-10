@@ -85,7 +85,9 @@ static partial class RoundtripMetadata
     internal static void PublishPhysicalMethodDefinition(BirFunctionDeclaration method, string id)
         => method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
 
-    internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => method.Overrides.OrEmpty()
+    internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => SelectedOverrideIds(method.Overrides.OrEmpty());
+
+    internal static string[] SelectedOverrideIds(IEnumerable<BirOverride> edges) => edges
         .Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value).ToArray();
 
     internal static void AddSourceMethodIdentity(BirFunctionDeclaration method, string sourceName,

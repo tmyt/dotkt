@@ -1,0 +1,3 @@
+package DotKt.Runtime.CompilerServices
+
+interface KotlinFunctionSource

@@ -9,6 +9,8 @@ static partial class ClrMemberResolution
     internal static bool HasInvariantGenericUse(BirGraphValue call, int index, ReferenceMetadataIndex refs)
     {
         var selected = call switch {
+            BirGenericStatic { MemberRef.HasValue: true } s => ReadLinkedGenericDeclaration(refs, s.MemberRef.Value),
+            BirGenericInstance { MemberRef.HasValue: true } s => ReadLinkedGenericDeclaration(refs, s.MemberRef.Value),
             BirGenericStatic s when s.Type.OrDefault() is TypeNode.Fqn owner && s.ResolvedMemberParams.HasValue =>
                 SelectedGenericProofDeclaration(null, owner, s.Method.Value, s.TypeArgs.Value.Length, false,
                     s.ResolvedMemberParams.Value, refs, nativeMethodKey: s.NativeMethodKey.OrDefault()),
@@ -62,12 +64,21 @@ static partial class ClrMemberResolution
             .GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
 
     internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(IReadOnlySet<string> bindingLocalTypes, BirGenericStatic call, ReferenceMetadataIndex refs)
-        => SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),
+        => call.MemberRef.HasValue ? call._resolvedMethodTypeParams.OrDefault() ?? LinkedGenericParameters(refs, call.MemberRef.Value)
+        : SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),
             call.TypeArgs.OrEmpty().Length, false, call.ResolvedMemberParams.OrDefault(), refs, call.NativeMethodKey.OrDefault());
 
     internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(IReadOnlySet<string> bindingLocalTypes, BirGenericInstance call, ReferenceMetadataIndex refs)
-        => SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),
+        => call.MemberRef.HasValue ? call._resolvedMethodTypeParams.OrDefault() ?? LinkedGenericParameters(refs, call.MemberRef.Value)
+        : SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),
             call.TypeArgs.OrEmpty().Length, true, call.ResolvedMemberParams.OrDefault(), refs, call.NativeMethodKey.OrDefault());
+
+    static System.Reflection.MethodInfo ReadLinkedGenericDeclaration(ReferenceMetadataIndex refs, BirMemberReference selected)
+        => refs.ResolveSelectedMethod(selected)
+            ?? throw new InvalidOperationException($"Native generic proof cannot link selected method '{selected.Name.OrDefault()}' in '{selected.Assembly.OrDefault()}'");
+
+    static BirTypeParameter[] LinkedGenericParameters(ReferenceMetadataIndex refs, BirMemberReference selected)
+        => ReadLinkedGenericDeclaration(refs, selected).GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
 
     // Presence is an authored selection fact: [] selects a zero-parameter
     // MethodDef; absent/null never falls back to a unique name or generic arity.

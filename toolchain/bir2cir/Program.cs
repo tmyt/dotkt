@@ -434,7 +434,7 @@ sealed class Pipeline
         var valuePolicy = new ValueRepresentationSourcePolicy(captured, refs, referenceBuild);
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
-        FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs.IsByRefLikeFqn);
+        FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
         captured = FunctionValueRepresentation.PreserveSourceFacts(captured);
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
@@ -871,7 +871,7 @@ sealed class Pipeline
 
         if (!referenceBuild)
             foreach (var source in captured)
-                MemberCallSubstitution.BindSpreadOperands(source, new CollectionHelperBinding.CollectionSourceContext(), isValueFqn);
+                MemberCallSubstitution.BindSpreadOperands(source, new CollectionHelperBinding.CollectionSourceContext(), isValueFqn, refs);
         var localExistentialOwners = carrierRealization.Owners.Values.Where(owner => owner.Needed)
             .ToDictionary(owner => owner.Name, owner => owner.ErasedName, StringComparer.Ordinal);
         refs.SetLocalCarrierBindings(localExistentialOwners);
@@ -1089,7 +1089,7 @@ sealed class Pipeline
             DeclarationIdentityBinding.BindReferenced(source, refs,
                 physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
-                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
                 OutputNameFor(inputsWithSources[sourcePosition].Path));
 
@@ -1171,7 +1171,7 @@ sealed class Pipeline
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
-                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
                 OutputNameFor(inputsWithSources[index].Path));
 
@@ -1220,7 +1220,7 @@ sealed class Pipeline
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
-                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
                 OutputNameFor(inputsWithSources[index].Path));
         if (!referenceBuild)

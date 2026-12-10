@@ -24,11 +24,13 @@ static partial class SuspendColdLowering
         static TypeNode ContUnit() => BirGraphValue.CopyType(ContUnitTn);
         TypeNode ContStar() => BirGraphValue.CopyType(_module.ContinuationStar);
         TypeNode.Fqn ResumeResult() => _refs.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [AnyTn] };
-        BirCallInstance ResumeContinuation(IBirExpression receiver, IBirExpression result) => new() {
-            OwnerType = _refs.CompilerRuntimeDeclaration(ContinuationFqn) with { Args = [AnyTn] },
-            Virtual = true, Recv = OptionalField<IBirExpression>.Of(receiver),
-            Method = "resumeWith", Sig = new TypeNode[] { ResumeResult() }, Ret = VoidTn, Args = new[] { result },
-        };
+        BirCallInstance ResumeContinuation(IBirExpression receiver, IBirExpression result)
+        {
+            var target = _refs.CompilerRuntimeInstanceSlot(ContinuationFqn, "resumeWith", 1, ownerArity: 1);
+            return new BirCallInstance { OwnerType = target.Owner with { Args = [AnyTn] }, DeclarationId = target.Identity,
+                Virtual = true, Recv = OptionalField<IBirExpression>.Of(receiver),
+                Method = "resumeWith", Sig = new TypeNode[] { ResumeResult() }, Ret = VoidTn, Args = new[] { result } };
+        }
         static BirCallStatic Suspended() => LocalRuntimeStaticCalls.KotlinCall(IntrinsicsKtFqn, "get_COROUTINE_SUSPENDED",
             new TypeNode.Fn(false, AnyTn, []), new TypeNode.Fqn("System.Object"), [])
                 with { PropertyName = "COROUTINE_SUSPENDED", PropertyAccessor = "get" };
@@ -51,13 +53,15 @@ static partial class SuspendColdLowering
             return LocalFieldDefinitions.Select(field, _fields[name]);
         }
 
-        BirCallInstance CoroutineContextValue(bool smPath) => new() {
-            OwnerType = _refs.CompilerRuntimeDeclaration(smPath ? ContinuationImplFqn : ContinuationFqn),
-            Method = "context", Prop = "get", Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(smPath ? new BirThis() : Local(CompletionParameter)),
-            ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-            Ret = new TypeNode.Fqn(CoroutineContextFqn),
-        };
+        BirCallInstance CoroutineContextValue(bool smPath)
+        {
+            var target = _refs.CompilerRuntimeInstanceSlot(smPath ? ContinuationImplFqn : ContinuationFqn,
+                "context", 0, getter: true, ownerArity: smPath ? 0 : 1);
+            return new BirCallInstance { OwnerType = target.Owner, DeclarationId = target.Identity, Method = "context",
+                PropertyName = "context", PropertyAccessor = "get", Virtual = true,
+                Recv = OptionalField<IBirExpression>.Of(smPath ? new BirThis() : Local(CompletionParameter)),
+                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn(CoroutineContextFqn) };
+        }
 
         // This is the no-SM owning path: it changes the selected read, not the
         // identity of all its surrounding source statements/callables.

@@ -178,17 +178,15 @@ static partial class CapturedGenericInvocation
         TypeNode result, bool unit, ReferenceMetadataIndex refs, CaptureRow[] captures = null)
     {
         var name = unit ? "starProjectionInvokeIntersectionUnit" : "starProjectionInvokeIntersection";
-        var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-        var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
-        var lookup = new TypeNode[] { any, runtimeType, RuntimeMethodAlias,
+        var runtimeType = RuntimeTypeAlias(refs);
+        var any = RuntimeNullableAny(refs);
+        var lookup = new TypeNode[] { any, runtimeType, RuntimeMethodAlias(refs),
             new TypeNode.Array(runtimeType), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(runtimeType), new TypeNode.Array(any), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")) };
-        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), name, 0, true, lookup, out var helper, out var declaring))
-            throw new InvalidOperationException($"Projected invocation has no runtime binding for '{name}'");
-        var target = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, helper, "method", declaring, null));
+        var target = BindRuntimeHelper(refs, name, lookup);
         var invoke = new BirNativeStatic {
-            Type = new TypeNode.Fqn(RuntimeOwner), Method = name, MemberRef = target,
+            Type = ClrMemberResolution.ExactDeclaringOwner(target), Method = target.Name, MemberRef = target,
             Ret = target.ReturnType, ResolvedMemberReturn = target.ReturnType,
             Args = new IBirExpression[] { site.Receiver ?? Null(), ClassRef(owner), definition,
                 NewArray(Type, arguments.Select(t => (IBirExpression)ClassRef(t))),

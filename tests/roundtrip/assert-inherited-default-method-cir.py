@@ -85,7 +85,8 @@ for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultC
         calls = [node for node in objects(bridge["body"]) if node.get("k") == "callInstance"]
         assert len(calls) == 1 and calls[0]["ownerType"] == exact_owner, name
         assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is virtual, name
-        assert calls[0]["sig"] == [carrier if virtual else imported_carrier], name
+        # Dispatch changes the opcode, not the declaration or its parameter types.
+        assert calls[0]["sig"] == calls[0]["calleeParams"] == [imported_carrier], name
         assert calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}, name
         assert calls[0]["memberRef"] == body_ref, name
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
