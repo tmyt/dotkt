@@ -65,6 +65,8 @@ sealed partial class Emitter
             // bir2cir has already resolved the Kotlin delegation onto its physical CLR constructor and carried the
             // declaration as baseCtorRef. Reuse the same exact-link path as newClr; this layer does not form or rank
             // a constructor candidate set from the argument expressions.
+            if (c.LocalCtorIndex.IsPresent)
+                throw new InvalidOperationException("an external base cannot use a local constructor ordinal");
             var ctor = RequiredRef<ConstructorInfo>(c.BaseCtorRef.OrDefault(), "constructor delegation");
             if (c.BaseArgs.HasValue) EmitArgs(c.BaseArgs.Value, ParametersOf(ctor));
             EmitConstructor(_il, OpCodes.Call, ctor);
@@ -73,7 +75,13 @@ sealed partial class Emitter
         {
             // bir2cir carries the frontend-selected local declaration signature. Link that exact declaration; choosing
             // a same-arity base constructor here would make ilemit an overload-resolution authority.
-            ConstructorInfo bctor = LinkLocalCtor(localBase, c.LocalCtorIndex);
+            if (c.BaseCtorRef.IsPresent)
+                throw new InvalidOperationException("a local base cannot use an external constructor reference");
+            var index = c.LocalCtorIndex.Value;
+            ConstructorInfo bctor = LinkLocalCtor(localBase, index);
+            var args = c.BaseArgs.OrEmpty();
+            if (args.Length != localBase.CtorDefs[index].Params.Length)
+                throw new InvalidOperationException("base arguments do not match the selected local constructor");
             // A generic base instantiated over THIS type's own type params (`class D<T> : Base<T>()`) has its
             // parent set to the CONSTRUCTED base `Base<!T>` (ti.TB.BaseType); the base-ctor operand must be scoped
             // to that constructed type, not the open definition `Base<>` — a bare `call Base``1::.ctor` is "not
@@ -82,7 +90,7 @@ sealed partial class Emitter
             var baseType = ti.TB.BaseType;
             if (baseType != null && baseType.IsGenericType && !baseType.IsGenericTypeDefinition)
                 bctor = AnchorConstructor(baseType, bctor);
-            foreach (var a in c.BaseArgs.OrEmpty()) EmitExpr(a);
+            foreach (var a in args) EmitExpr(a);
             EmitConstructor(_il, OpCodes.Call, bctor);
         }
         else

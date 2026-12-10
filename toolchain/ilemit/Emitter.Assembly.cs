@@ -215,8 +215,8 @@ sealed partial class Emitter
             if (ti.BaseFqn is { } selectedBase)
             {
                 ti.LocalBase = EmittedMemberOwner(selectedBase);
-                if (ti.LocalBase?.TB.IsGenericTypeDefinition == true && selectedBase.Args is not { Length: > 0 })
-                    throw new InvalidOperationException($"generic base '{selectedBase.Name}' emitted without type arguments on '{ti.TB.Name}'");
+                if (ti.LocalBase is { } local && (selectedBase.Args?.Length ?? 0) != EffectiveTps(local).Count)
+                    throw new InvalidOperationException($"base '{selectedBase.Name}' on '{ti.TB.Name}' disagrees with its selected TypeDef arity");
                 var parent = ti.LocalBase is not { } localBase ? MapType(selectedBase)
                     : selectedBase.Args is { Length: > 0 } args
                         ? ConstructedType(localBase.AsType, args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
