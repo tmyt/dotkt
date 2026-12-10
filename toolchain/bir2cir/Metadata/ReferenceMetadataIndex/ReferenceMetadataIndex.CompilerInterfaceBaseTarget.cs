@@ -12,6 +12,9 @@ sealed partial class ReferenceMetadataIndex
         // An imported base cannot implement a contract defined by this output.
         if (slot.Reference is not { } declaration) return null;
         var start = ClrMemberResolution.ResolveOwnerType(owner, this);
+        // App MethodImpls link to the shipped stdlib. Translate the selected
+        // reference row by declaration identity before comparing PE rows.
+        declaration = PhysicalTwinOf(declaration) ?? declaration;
         var contract = new MetadataMethodSlot(OpenMetadataOwner(declaration.DeclaringType), declaration);
         for (var current = start; current != null; current = current.BaseType)
         {

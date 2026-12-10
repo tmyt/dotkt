@@ -21,7 +21,8 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
     var expectedFuncScopes = new HashSet<string>(["System.Runtime", "ScopePublic"]);
     var runtimeContracts = new HashSet<string>(["KotlinFunctionSource", "KotlinCallbackEntry",
-        "KotlinListClassifier", "KotlinListGetSource", "KotlinListReadSlots"]);
+        "KotlinListClassifier", "KotlinListGetSource", "KotlinListReadSlots",
+        "KotlinMutableCollectionAddSlot", "KotlinMutableListSetSlot", "KotlinMutableListRemoveAtSlot"]);
     var expectedRuntimeContracts = new HashSet<string>(runtimeContracts);
     var wideDelegateSeen = false;
     foreach (var handle in metadata.TypeReferences)
@@ -91,6 +92,7 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         throw new InvalidOperationException($"Missing runtime contract TypeRefs: {string.Join(", ", expectedRuntimeContracts)}");
 
     var expectedCollectionSlots = new HashSet<(string Owner, string Member)>([
+        ("KotlinFunctionSource", "dotktCreateFunctionView"),
         ("KotlinListGetSource", "dotktListGetValue"), ("KotlinListGetSource", "dotktListUsesSourceGet"),
         ("KotlinListReadSlots", "dotktSourceSize")]);
     foreach (var definition in metadata.TypeDefinitions.Select(metadata.GetTypeDefinition))

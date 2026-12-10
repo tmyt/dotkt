@@ -98,9 +98,8 @@ static partial class FunctionValueRepresentation
             var contract = slot.Owner;
             methods.Add(new BirFunctionDeclaration { Name = "dotkt$createFunctionView", Generated = true, Static = false, Virtual = true,
                 Vis = "private", ClrInterfaceSlotBridge = true,
-                ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = contract, Member = CreateView, Arity = 0,
-                    Params = new[] { Int }, Ret = delegateType, SelectedReferenceMethod = slot.Reference,
-                    LocalOverrideTarget = slot.Reference == null ? slot.Identity : null } },
+                ClrInterfaceImpls = new[] { slot.Bind(new BirMethodImpl { Member = CreateView, Arity = 0,
+                    Params = new[] { Int }, Ret = delegateType }) },
                 Params = new[] { new BirParameter { Name = "arity", Type = Int } }, Ret = delegateType,
                 Body = branches.ToArray(), BodyTerminates = true });
             owner.Interfaces = owner.Interfaces.OrEmpty().Append(contract).ToArray();

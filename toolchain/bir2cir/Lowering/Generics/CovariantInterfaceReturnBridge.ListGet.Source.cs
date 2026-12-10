@@ -89,7 +89,7 @@ static partial class CovariantInterfaceReturnBridge
             var sourceSelf = new TypeNode.Fqn(owner.Name, owner.OwnArguments.Length == 0 ? null : owner.OwnArguments);
             var baseType = owner.Declaration.Base.OrDefault() as TypeNode.Fqn;
             var parent = Parent(baseType, out var referencedBase);
-            var inherited = parent == null && referencedBase != null && refs != null
+            var inherited = parent == null && referencedBase != null
                 ? refs.CompilerInterfaceBaseTarget(referencedBase, matchesSlot) : null;
             IBirExpression baseCall = parent != null ? new BirCallInstance {
                 OwnerType = parent.Owner, Method = parent.Matches.Name, DeclarationId = parent.Matches.DeclarationId,
