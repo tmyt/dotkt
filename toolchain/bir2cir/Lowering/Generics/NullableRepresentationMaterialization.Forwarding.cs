@@ -76,7 +76,7 @@ static partial class NullableRepresentationMaterialization
                     var key = (f.Name, f.KotlinAssembly, f.Assembly);
                     if (!referenceTypes.TryGetValue(key, out rows))
                         referenceTypes[key] = rows = references?.OwnerRepresentationFrame(f) != null
-                            ? references.SelectedOwnerTypeParametersInPhysicalFrame(f, scopedConstraints: true) : null;
+                            ? references.SelectedOwnerTypeParametersInPhysicalFrame(f) : null;
                 }
                 if (rows?.Length != f.Args.Length) return;
                 var args = order.DeclarationArguments(f);
@@ -93,7 +93,7 @@ static partial class NullableRepresentationMaterialization
                     else if (node.DeclarationIdentityFact.OrDefault() is string id)
                     {
                         if (!methods.TryGetValue(id, out var formals))
-                            methods[id] = formals = references?.PhysicalMethodTypeParametersInPhysicalFrame(id, scopedConstraints: true);
+                            methods[id] = formals = references?.PhysicalMethodTypeParametersInPhysicalFrame(id);
                         if (formals?.Length == args.Length)
                             Connect(args, formals, order.DeclarationArguments(SelectedOwner(node) as TypeNode.Fqn) ?? [], args);
                     }

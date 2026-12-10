@@ -6,6 +6,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Preserve the selected CLR inherited method, including a default interface body whose signature collides with a Kotlin property accessor (#2390).
+- Preserve the selected CLR override and its constructed declaring type through projected methods, properties, and indexers (#2390).
+- Keep the selected local base constructor when a base type is named by its scoped CLR metadata identity (#2390).
+- Preserve the defining assembly of generic constraints read from selected CLR declarations, including inherited Kotlin methods (#2390).
+- Preserve both selected CLR comparison operators when Kotlin projects a `compareTo` view (#2390).
+- Keep generated closures, coroutines, and rich enums bound to their standard-library declarations even when an application defines a namesake (#2390).
+- Preserve the exact CLR signature of a selected field, including modifier order and array shape (#2390).
 - Preserve ordered CLR custom modifiers in emitted method signatures and references, including generic calls and override slots (#2352).
 - Preserve the CLR generic constraints and interface dispatch of star-projected Kotlin implementations when native type arguments must share a representation (#2340).
 - Preserve CLR `in` signatures and their managed-reference locations on projected override bridges (#2342).

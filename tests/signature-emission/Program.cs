@@ -52,6 +52,7 @@ if (args[0] == "consumer")
         ["parameterTypes"] = new JsonArray(types.Single(type => type!["name"]!.GetValue<string>() == "SelectedAttribute")!["ctors"]![1]!["params"]![0]!["type"]!.DeepClone()),
     };
     calls[0]!["attrs"] = new JsonArray(attribute.DeepClone());
+    OrderedFieldSignatures.Add(calls, args[3]);
     File.WriteAllText(args[2], new JsonObject { ["fileClass"] = "OrderedConsumer", ["methods"] = calls,
         ["types"] = new JsonArray(externalOverride, new JsonObject { ["name"] = "System.Object", ["kind"] = "class", ["methods"] = new JsonArray() }),
         ["fields"] = new JsonArray(), ["wellKnownRefs"] = input["wellKnownRefs"]!.DeepClone(),
@@ -63,6 +64,7 @@ if (args[0] == "verify-consumer")
     Assembly.LoadFrom(Path.GetFullPath(args[2]));
     var assembly = Assembly.LoadFrom(Path.GetFullPath(args[1]));
     var consumer = assembly.GetType("OrderedConsumer")!;
+    OrderedFieldSignatures.Verify(consumer);
     for (var i = 0; i < 2; i++)
         if ((int)consumer.GetMethod("CallOrdered" + i)!.Invoke(null, null)! != i + 1)
             throw new Exception("A reference assembly signature lost its selected modifier order");

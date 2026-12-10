@@ -138,11 +138,13 @@ static partial class EnumValueLowering
     static BirCast RuntimeCall(TypeNode.Tv variable, string method, IBirExpression argument)
     {
         var token = new BirClassReference { Type = BirGraphValue.CopyType(variable) };
+        var any = new TypeNode.Fqn("kotlin.Any");
+        var obj = new TypeNode.Fqn("System.Object");
+        var semantic = new TypeNode.Fn(false, any, argument == null ? [any] : [any, new TypeNode.Fqn("kotlin.String")]);
         return new BirCast { Type = argument == null ? new TypeNode.Array(BirGraphValue.CopyType(variable)) : BirGraphValue.CopyType(variable),
-            E = new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.EnumRuntimeKt"), Method = method,
-                Sig = argument == null ? new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }
-                    : new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Fqn("kotlin.String") },
-                Args = argument == null ? new IBirExpression[] { token } : new IBirExpression[] { token, Copy(argument) }, Ret = new TypeNode.Fqn("kotlin.Any") } };
+            E = LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", method,
+                semantic, obj, argument == null ? [obj] : [obj, new TypeNode.Fqn("System.String")],
+                argument == null ? [token] : [token, Copy(argument)]) };
     }
 
     static BirValueBlock ExplicitParse(TypeNode.Fqn owner, IBirExpression argument, BasicEnumMetadata metadata)

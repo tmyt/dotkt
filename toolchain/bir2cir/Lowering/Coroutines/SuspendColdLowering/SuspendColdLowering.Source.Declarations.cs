@@ -27,7 +27,7 @@ static partial class SuspendColdLowering
             args.Add(Local(CompletionParameter)); parameters.Add(ContAny());
             var entry = ColdMethod(new IBirStatement[] {
                 new BirVariable { Name = StateMachineLocal, Type = sm,
-                    Init = new BirNew { Type = sm, ArgTypes = parameters.Select(BirGraphValue.CopyType).ToArray(), Args = args.ToArray() } },
+                    Init = AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()) },
                 Ret(new BirCallInstance { OwnerType = sm, Virtual = true, Recv = Local(StateMachineLocal),
                     Method = "invokeSuspend", Sig = new TypeNode[] { AnyTn },
                     Args = new IBirExpression[] { NullConst(AnyTn) }, Ret = AnyTn }),

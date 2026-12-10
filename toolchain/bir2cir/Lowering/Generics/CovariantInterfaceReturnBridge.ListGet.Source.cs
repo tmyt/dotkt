@@ -140,9 +140,7 @@ static partial class CovariantInterfaceReturnBridge
                         // A callback return adapter would change the target being compared.
                         SourceClrBoundary = true,
                     };
-                    var same = new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Delegate"), Method = "Equals",
-                        Recv = Capture(false), Virtual = true, Sig = new TypeNode[] { ListGetObject }, Ret = ListGetBool,
-                        Args = new IBirExpression[] { Capture(true) } };
+                    var same = ClrMemberResolution.DelegateTargetEquals(physicalLocalTypes, refs, Capture(false), Capture(true));
                     body.Add(new BirIf { Branches = new[] { new BirBranch {
                         // This body is born after source equality/type projection;
                         // compare the exact native type tokens with physical ceq.

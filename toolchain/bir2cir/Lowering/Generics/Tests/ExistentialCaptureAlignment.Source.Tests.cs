@@ -73,15 +73,15 @@ static partial class ExistentialCaptureAlignment
         var selectedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { raw } };
         var index = new NullableTvErasureCallRealign.DeclIndex();
         index.Slots["Raw"] = new(StringComparer.Ordinal) { ["value"] = variable };
-        index.Ctors["Raw"] = new() { [1] = new TypeNode[] { variable } };
-        ApplyAll(new[] { bindingsFile, selectedFile }, owners, refs, recordStorage: (owner, name, position, count, storage) =>
-            NullableTvErasureCallRealign.RebindGeneratedCapture(index, owner, name, position, count, storage));
+        index.Ctors["Raw"] = [new(null, [variable])];
+        ApplyAll(new[] { bindingsFile, selectedFile }, owners, refs, recordStorage: (owner, name, position, slot, storage) =>
+            NullableTvErasureCallRealign.RebindGeneratedCapture(index, owner, name, position, slot, storage));
         Require(ignored.Fields.Value[0].Type.Value == variable && raw.Fields.Value[0].Type.Value == new TypeNode.Fqn("object")
             && raw.Fields.Value[0].KotlinType.Value == variable && ReferenceEquals(raw.Ctors.Value[0].Params.Value[0].KotlinType.Value, preserved)
             && ReferenceEquals(raw.KotlinSupertypesPre.Value.NullableFrame, frame)
             && rawUse.Captures.Value[0] is BirCast cast && ReferenceEquals(cast.E.Value, branch)
             && index.Slots["Raw"]["value"] == new TypeNode.Fqn("object")
-            && index.Ctors["Raw"][1][0] == new TypeNode.Fqn("object"),
+            && index.Ctors["Raw"][0].Parameters[0] == new TypeNode.Fqn("object"),
             "last-writer selection, stale wrapper types, first-writer source facts or shared capture index were lost");
 
         var explicitValue = new BirCast { Type = carrier, E = new BirConstant { Type = logical } };

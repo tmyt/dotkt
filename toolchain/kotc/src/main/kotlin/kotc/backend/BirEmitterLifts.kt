@@ -577,7 +577,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 		else ownerSpec(ifaceClass, funIface) ?: birType(funIface)
 	// A SAM body implements the selected Kotlin declaration just like an authored override. Preserve that
 	// relation independently of its substituted signature; bir2cir owns any physical slot adaptation.
-	val samOverride = BirOverride(ifaceSpec, samName, "method", emittedParamCount(sam), declarationId = declarationIdForPhysicalAllocation(sam))
+	val samOverride = methodOverrideEdge(sam, ifaceSpec)
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
 		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend }, overrides = listOf(samOverride), body = body)
 	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
@@ -1086,10 +1086,12 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 			val targetOwner = target.parent as IrClass
 			val receiverType = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
-			val selectedOwner = if (projectedMethodKey != null) externalMemberDeclarationOwner(target, receiverType)
-			else (kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
+			val recordedOwner = kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
 				sourcePathOf(node), node.endOffset, fn.name.asString(),
-			) ?: correspondingSupertypeInstantiation(receiverType, targetOwner, allowCapturedArguments = true))
+			)
+			val selectedOwner = if (projectedMethodKey != null)
+				externalMemberDeclarationOwner(target, recordedOwner ?: receiverType)
+			else (recordedOwner ?: correspondingSupertypeInstantiation(receiverType, targetOwner, allowCapturedArguments = true))
 				?.let { birType(it) } ?: error("No selected reference owner for ${target.name} on $receiverType")
 			val parameters = listOf(BirParameter("__self", selfT)) +
 				regs.zip(liftedFuncType.params.drop(1)).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
@@ -1449,9 +1451,14 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
  * off this argument in ordinary bodies — never get()/set()/invoke() — so this cheap stub (not the full
  * `propertyRef` lift below) is always correct for it. Replaces the retired `dotkt$KPropertyImpl` synthetic.
  */
-internal fun BirEmitter.kPropertyStub(name: String): BirNew =
-	BirNew(type = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(OBJ)), argTypes = listOf(TypeNode.Fqn("kotlin.String")),
-		args = listOf(BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))))
+internal fun BirEmitter.kPropertyStub(name: String): BirNew {
+	val owner = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(OBJ))
+	val text = TypeNode.Fqn("kotlin.String")
+	val signature = listOf(text)
+	return BirNew(type = owner, argTypes = signature,
+		args = listOf(BirConstant(type = text, value = BirLiteral.TextLiteral(name))),
+		constructorDeclarationId = localStdlibConstructorId(owner.name, signature))
+}
 
 /**
  * A genuine callable reference to a property (`::x`, `obj::p`, `Type::p`) -> a lifted class implementing the
@@ -1611,6 +1618,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		BirFieldDeclaration("__recv", birType(it.type), sourceFieldId = allocateSourceStorageId())
 	}
 	val propertyStorageId = sourceFieldId(prop.backingField)
+	val recordedOwner = if (unbound && declClass != null) kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
+		sourcePathOf(node), node.endOffset, name,
+	) else null
+	val nativeFieldKey = nativeDeclarationKey(prop, "fieldKey")
 	fun recvExprIn(): BirExpression = when {
 		receiverStorage != null -> BirFieldGet(captureOwner, BirThis(), receiverStorage.name,
 			sourceFieldId = receiverStorage.sourceFieldId)
@@ -1630,9 +1641,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		bound && semanticCompanionType != null -> semanticCompanionType
 		bound && companionCaptureClass != null -> ownerSpec(companionCaptureClass, boundRecv!!.type)
 		bound && declClass != null -> ownerSpec(declClass, boundRecv!!.type)
-		unbound && declClass != null -> kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
-			sourcePathOf(node), node.endOffset, name,
-		)?.let(::birType) ?: recvTypeNode ?: OBJ
+		unbound && declClass != null -> recordedOwner?.let(::birType) ?: recvTypeNode ?: OBJ
 		else -> OBJ
 	}
 	// A top-level EXTENSION property: its getter/setter is a static `<name>` accessor (a `prop:get`/`prop:set` marker
@@ -1679,55 +1688,78 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		// access. The fake override's dispatch owner alone does not identify the declaration's storage or slot.
 		val declarationIdentity = declarationIdForPhysicalAllocation(fn)
 			?: if (fn.isFakeOverride) fn.resolveFakeOverride()?.let(::declarationIdForPhysicalAllocation) else null
+		val original = fn.takeIf { it.isFakeOverride }?.resolveFakeOverride()
+		val projection = selectedExternalMember(fn, original)
+		val directKey = nativeDeclarationKey(fn, "methodKey")
+		val declaration = projection?.first ?: original?.takeIf {
+			directKey == null || directKey == nativeDeclarationKey(it, "methodKey")
+		} ?: fn
+		val key = nativeDeclarationKey(declaration, "methodKey")
+		val selectedOwner = if (key != null) {
+			// A lookup-only frontend relation is not a declared supertype.
+			// Its selected application is retained separately from the callable's receiver type.
+			val receiverType = recordedOwner ?: boundRecv?.type
+				?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+				?: error("Selected external property reference has no receiver type")
+			externalMemberDeclarationOwner(declaration, receiverType)
+		} else memberOwner
 		val externalCompanion = true.takeIf { companionCaptureClass?.let { clrExternalOwner(it) != null } == true }
-		return BirCallInstance(ownerType = memberOwner, virtual = virtual, recv = recvExprIn(), method = name, prop = kind,
+		return BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = recvExprIn(), method = name, prop = kind,
 			sig = overloadSignature(fn), args = args, companionCall = externalCompanion,
-			declarationId = declarationIdentity, overrides = inMemberDeclarationFrame(fn) { overrideDeclarations(fn) })
+			declarationId = declarationIdentity, nativeMethodKey = key, externalMember = projection?.second,
+			overrides = if (key != null) null else inMemberDeclarationFrame(fn) { overrideDeclarations(fn) })
 	}
 	// A field-backed member property (`@ClrField`) reads/writes its backing field directly — the SAME
 	// `field`/`setFieldExpr` shapes the ordinary member-access path emits — over the lift's receiver
 	// (bound = the captured `__recv` field, unbound = the `receiver` param).
 	fun fieldAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression = when {
 		isSetter -> BirFieldSetExpression(ownerType = memberOwner, recv = recvExprIn(), name = name,
-			value = checkNotNull(valueArg), sourceFieldId = propertyStorageId)
+			value = checkNotNull(valueArg), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		// A field read carries the constructed-generic ret hint (a `tv`-typed field on `B<T>`) — parity with the
 		// ordinary member field-read path (BirEmitterCalls).
 		else -> BirFieldGet(ownerType = memberOwner, recv = recvExprIn(), name = name,
 			ret = if ((memberOwner as? TypeNode.Fqn)?.args != null) birType(getterFn.returnType) else null,
-			sourceFieldId = propertyStorageId)
+			sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 	}
 	fun staticPropertyAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
 		val owner = memberOwner
 		if (fieldBacked) return if (isSetter)
-			BirStaticFieldSet(ownerType = owner, name = name, value = checkNotNull(valueArg), sourceFieldId = propertyStorageId)
-		else BirStaticFieldGet(ownerType = owner, name = name, ret = vType, sourceFieldId = propertyStorageId)
+			BirStaticFieldSet(ownerType = owner, name = name, value = checkNotNull(valueArg), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+		else BirStaticFieldGet(ownerType = owner, name = name, ret = vType, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		val kind = if (isSetter) "set" else "get"
 		val fn = if (isSetter) setterFn!! else getterFn
 		val args = listOfNotNull(valueArg)
 		val argTypes = if (isSetter) listOf(vType) else emptyList()
 		val ret = if (isSetter) TypeNode.Fqn("kotlin.Unit") else vType
 		return BirCallStatic(ownerType = owner, method = name, prop = kind, argTypes = argTypes,
-			ret = ret, args = args, declarationId = declarationIdForPhysicalAllocation(fn))
+			ret = ret, args = args, declarationId = declarationIdForPhysicalAllocation(fn),
+			nativeMethodKey = nativeDeclarationKey(fn, "methodKey"))
 	}
 	fun companionExtensionAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
-		val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 		val targetAccessor = if (isSetter) setterFn!! else getterFn
-		// Deserialized properties can expose a synthetic backingField regardless of producer storage. Across a module
-		// boundary only dll2klib's explicit ClrField marker is authoritative; source IR retains the real field fact.
-		val storage = if (clrExternalOwner(prop) != null) isClrField(prop)
+		val externalOwner = clrExternalOwnerType(targetAccessor) ?: clrExternalOwnerType(prop)
+		val owner = externalOwner ?: TypeNode.Fqn(fileClassOf(prop))
+		// A projected accessor can retain the source @ClrField annotation. The selected CLR field key,
+		// not that annotation or a deserialized backing field, identifies a projected storage access.
+		val accessorId = if (externalOwner == null) null else carriedDeclarationId(targetAccessor)
+		val methodKey = nativeDeclarationKey(targetAccessor, "methodKey")
+		val selectedAccessor = accessorId != null || methodKey != null
+		val storage = if (externalOwner != null) !selectedAccessor && nativeFieldKey != null
 			else if (isSetter) writesAsStaticField(prop) else readsAsStaticField(prop)
 		if (storage) {
+			val placement = companionReceiver.takeIf { externalOwner == null }
 			return if (isSetter)
-				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver, sourceFieldId = propertyStorageId)
+				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = placement, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 			else if (isLateinitProperty(prop))
-				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver,
+				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = placement,
 					sourceFieldId = propertyStorageId)
-			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver, sourceFieldId = propertyStorageId)
+			else BirStaticFieldGet(owner, name, companionReceiver = placement, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
 		return BirCallStatic(owner = BirField.Value(owner), method = name, prop = if (isSetter) "set" else "get",
-			sig = overloadSignature(fn), args = args, companionReceiver = companionReceiver, declarationId = declarationIdForPhysicalAllocation(fn))
+			sig = overloadSignature(fn), args = args, companionReceiver = companionReceiver.takeUnless { selectedAccessor },
+			declarationId = accessorId ?: declarationIdForPhysicalAllocation(fn), nativeMethodKey = methodKey)
 	}
 
 	val readBody = BirReturn(when {
@@ -1743,7 +1775,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			// projected declaration; prefer it, exactly as the extension-property path above does.
 			val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 			if (readsAsStaticField(prop))
-				BirStaticFieldGet(owner, name, sourceFieldId = propertyStorageId)
+				BirStaticFieldGet(owner, name, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 			else BirCallStatic(owner = BirField.Value(owner), method = name, prop = "get",
 				sig = overloadSignature(getterFn), args = emptyList(), declarationId = declarationIdForPhysicalAllocation(getterFn))
 		}
@@ -1767,7 +1799,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			declClass == null -> {
 				val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 				if (writesAsStaticField(prop))
-					BirExpressionStatement(BirStaticFieldSet(owner, name, BirLocal("value"), sourceFieldId = propertyStorageId))
+					BirExpressionStatement(BirStaticFieldSet(owner, name, BirLocal("value"), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey))
 				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(owner), method = name, prop = "set",
 					sig = overloadSignature(setterFn!!), args = listOf(BirLocal("value")), declarationId = declarationIdForPhysicalAllocation(setterFn!!)))
 			}
@@ -1791,6 +1823,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val ctorBody = fields.map {
 		BirSetField(captureOwner, BirThis(), it.name, BirLocal(it.name), sourceFieldId = it.sourceFieldId)
 	}
+	val constructorId = allocateLiftedDeclarationId()
 
 	val methods = listOfNotNull(getMethod, invokeMethod, setMethod)
 	// The lifted constructor delegates to ClrPropertyStub(String). Keep that Kotlin declaration identity beside
@@ -1799,7 +1832,9 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val definition = BirClassDefinition(name = cname, generated = true, companionCaptureOwner = companionCaptureOwner,
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass,
 		base = stubBase, interfaces = listOf(ifaceSpec), fields = fields,
-		ctors = listOf(BirConstructor(ctorParams, listOf(stubBaseArg), ctorBody, delegationSig = stubDelegationSig)), methods = methods)
+		ctors = listOf(BirConstructor(ctorParams, listOf(stubBaseArg), ctorBody, declarationId = constructorId,
+			delegationSig = stubDelegationSig,
+			delegationDeclarationId = localStdlibConstructorId(stubBase.name, stubDelegationSig))), methods = methods)
 	liftedTypes.add(definition)
 
 	val classType = if (freeTps.isEmpty()) TypeNode.Fqn(cname) else TypeNode.Fqn(cname, constructionTypeArgs)
@@ -1808,6 +1843,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// carries the KProperty interface identity instead of asking the representation layer to rediscover semantics from
 	// the generated class name, interfaces, or method body.
 	val creation = BirNew(type = classType, argTypes = ctorSig, args = constructionArgs,
+		constructorDeclarationId = constructorId,
 		companionCaptureOwner = companionCaptureOwner, propertyFunction = BirPropertyFunction(constructionPropertyInterface))
 	if (staticReceiverEvaluation != null)
 		kotc.bir.BirValueBlock(stmts = listOf(kotc.bir.BirExpressionStatement(expr = staticReceiverEvaluation)), result = creation)

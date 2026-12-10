@@ -40,7 +40,7 @@ static partial class MemberCallSubstitution
                     Args = signature.Select(_ => (IBirExpression)new BirConstant {
                         Type = integer, Value = new BirLiteral.IntegerLiteral(7) }).ToArray(),
                     Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
-                        Member = member, Kind = "method", Arity = signature.Length } },
+                        Member = member, Kind = "method", Arity = signature.Length, DeclarationId = "native-" + member } },
                 };
                 foreach (var identity in new[] { "local-" + member, "referenced-" + member })
                 {
@@ -58,7 +58,68 @@ static partial class MemberCallSubstitution
                 foreach (var identity in new[] { null, "native-" + member })
                     Require(TransformCall(Authored(identity), refs, context) is BirNativeInstance { Method.HasValue: true } nativeSlot
                         && nativeSlot.Method.Value == physical,
-                        "an unselected or explicitly mapped native slot must remain available");
+                        "the exact inherited slot must remain available with or without a direct call ID");
+
+                var unbound = Authored(null);
+                unbound.Overrides.Value[0].DeclarationId = "unbound-" + member;
+                Require(TransformCall(unbound, refs, context) == null && unbound.OwnerType.Value is TypeNode.Fqn { Name: "Own" },
+                    "an inherited declaration without a CLR binding must not borrow a same-shaped member's intrinsic");
+
+                var intermediate = Authored(null);
+                intermediate.Overrides.Value[0].DeclarationId = default;
+                Require(TransformCall(intermediate, refs, context) == null,
+                    "an intermediate edge without a declaration must not select a member by its spelling");
+
+                var scoped = Authored(null);
+                var edge = scoped.Overrides.Value[0];
+                edge.Owner = ((TypeNode.Fqn)edge.Owner.Value) with { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };
+                Require(TransformCall(scoped, refs, context) is BirNativeInstance scopedSlot && scopedSlot.Method.Value == physical,
+                    "the selected scoped declaration must keep the interface's CLR binding");
+                var mismatched = Authored(null);
+                mismatched.Overrides.Value[0].Owner = edge.Owner;
+                mismatched.Overrides.Value[0].DeclarationId = "foreign-" + member;
+                Require(TransformCall(mismatched, refs, context) == null,
+                    "a scoped edge must not close a declaration from a different TypeDef");
+
+                var scopedReceiver = scoped with { OwnerType = edge.Owner };
+                Require(SelectedInheritedAliasIntrinsic(scopedReceiver, refs)?.Binding.Intrinsic == physical,
+                    "a scoped alias receiver must accept the binding from the selected TypeDef");
+                var mismatchedReceiver = mismatched with { OwnerType = edge.Owner };
+                Require(SelectedInheritedAliasIntrinsic(mismatchedReceiver, refs) == null,
+                    "a scoped alias receiver must not borrow a binding from a different TypeDef");
+
+                if (member != "clear") continue;
+                var duplicate = (BirOverride)edge.DeepClone();
+                var sibling = (BirOverride)edge.DeepClone();
+                sibling.Owner = ((TypeNode.Fqn)sibling.Owner.Value) with { Args = [text] };
+                var ordinaryCall = Authored(null);
+                var scopedCall = Authored(null) with { OwnerType = edge.Owner };
+                ordinaryCall.Overrides = scopedCall.Overrides = new[] { edge, duplicate };
+                Require(TransformCall(ordinaryCall, refs, context) is BirNativeInstance
+                    && SelectedInheritedAliasIntrinsic(scopedCall, refs) != null,
+                    "duplicate records of one selected application must not be treated as competing declarations");
+                void RejectSibling(Action select)
+                {
+                    try { select(); }
+                    catch (InvalidOperationException exception) when (exception.Message.Contains("distinct exact slot bindings")) { return; }
+                    Require(false, "the same open alias declaration on a sibling construction must not win by edge order");
+                }
+                foreach (var edges in new[] { new[] { edge, sibling }, new[] { sibling, edge } })
+                {
+                    ordinaryCall = Authored(null);
+                    scopedCall = Authored(null) with { OwnerType = edge.Owner };
+                    ordinaryCall.Overrides = scopedCall.Overrides = edges;
+                    RejectSibling(() => TransformCall(ordinaryCall, refs, context));
+                    RejectSibling(() => SelectedInheritedAliasIntrinsic(scopedCall, refs));
+                }
+                var explicitEdge = (BirOverride)edge.DeepClone();
+                explicitEdge.SelectedPublicDeclaration = true;
+                ordinaryCall = Authored(null);
+                scopedCall = Authored(null) with { OwnerType = edge.Owner };
+                ordinaryCall.Overrides = scopedCall.Overrides = new[] { sibling, explicitEdge };
+                Require(TransformCall(ordinaryCall, refs, context) is BirNativeInstance
+                    && SelectedInheritedAliasIntrinsic(scopedCall, refs) != null,
+                    "the frontend's explicit selection must precede another constructed edge");
             }
 
             _localDeclarationIds = new HashSet<string> { "array-object" };
@@ -160,21 +221,29 @@ static partial class MemberCallSubstitution
 
             var variable = new TypeNode.Tv("method", 0);
             context.Variables["destination"] = variable;
-            context.Constraints["method:0"] = new() { new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }) };
+            context.Constraints["method:0"] = new() {
+                new TypeNode.Fqn("Probe.Comparable", new TypeNode[] { text }),
+                new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+                new TypeNode.Fqn("Probe.RawComparable"),
+            };
             var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
                 Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
-            Require(Constrainify(nativeClear, source, refs, context, "Probe.Collection") is BirConstrainedCall constrained
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall constrained
                 && constrained.RecvType.Value == variable
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
-                "local generic receivers must use the declaration's interface constraint frame");
+                "local generic receivers must use the selected interface's constraint frame, not the first generic interface bound");
             source = new SourceCall(new BirCallInstance { Recv = new BirCallInstance { Ret = variable, Method = "Read" } });
-            Require(ReferenceEquals(Constrainify(nativeClear, source, refs, context, "Probe.Collection"), nativeClear),
-                "non-compareTo constrained dispatch must not broaden to expression return shapes");
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall,
+                "an expression receiver with the same proven constraint must use the same dispatch policy");
             var compare = nativeClear with { Method = "CompareTo", Type = new TypeNode.Fqn("System.IComparable`1", new TypeNode[] { variable }) };
-            Require(Constrainify(compare, source, refs, context, "Probe.Comparable") is BirConstrainedCall comparison
-                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == variable,
-                "compareTo must retain its independently permitted expression receiver shape");
+            Require(Constrainify(compare, source, refs, context, new TypeNode.Fqn("Probe.Comparable")) is BirConstrainedCall comparison
+                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == text,
+                "comparison dispatch must use the selected bound's actual argument, not the receiver variable");
+            var rawCompare = compare with { Type = new TypeNode.Fqn("System.IComparable") };
+            Require(Constrainify(rawCompare, source, refs, context, new TypeNode.Fqn("Probe.RawComparable")) is BirConstrainedCall rawComparison
+                && rawComparison.Iface.Value is TypeNode.Fqn { Name: "System.IComparable", Args: null },
+                "a nongeneric comparable bound must not gain a CLR type argument");
 
             var facts = new BirCallStatic { Ret = integer, DynRet = real, Sty = boolean };
             Require(InferArgType(facts) == integer && RetToken(facts) == real
@@ -211,6 +280,8 @@ static partial class MemberCallSubstitution
 
 sealed partial class ReferenceMetadataIndex
 {
+    interface SourceCallsBoundCollection<T> { }
+
     sealed class SourceCallsAuthoredReference
     {
         public void Clear() { }
@@ -228,14 +299,20 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
+            ("Probe.RawComparable", "System.IComparable", "interface"),
         }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
         index._ownerArity["Probe.Collection"] = 1;
         index._membersByOwner["Probe.Collection"] = new() {
             new("Probe.Collection", "clear", 0, "Clear", true, false, ParamTypeNodes: Array.Empty<TypeNode>()),
             new("Probe.Collection", "contains", 1, "Contains", true, false, ParamTypeNodes: new TypeNode[] { integer }),
         };
+        var nominalCollection = typeof(SourceCallsBoundCollection<>);
         foreach (var binding in index._membersByOwner["Probe.Collection"])
-            index._declarationById["native-" + binding.Name] = binding;
+        {
+            index._declarationById["native-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(nominalCollection) };
+            index._declarationById["unbound-" + binding.Name] = binding with { Intrinsic = null };
+            index._declarationById["foreign-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(typeof(object)) };
+        }
         foreach (var (member, physical, parameters) in new[] {
             ("clear", "Clear", Array.Empty<TypeNode>()), ("contains", "Contains", new TypeNode[] { integer }),
         })
@@ -249,8 +326,17 @@ sealed partial class ReferenceMetadataIndex
                 DeclaringReference = DeclaringReference.Of(authored),
             };
         }
-        index._companionPhysicalOwnerBySemanticType.Add("Test", "Probe.Companion", "Probe.Carrier");
-        index._semanticOwnerByCompanionCarrier.Add("Test", "Probe.Carrier", "Probe.Math");
+        var producer = authored.Assembly.GetName().Name;
+        var metadata = index._assembliesByName[producer].DotKt;
+        var collectionType = nominalCollection.FullName;
+        metadata.PhysicalTypeBySemanticName["Probe.Collection"] = collectionType;
+        metadata.PhysicalTypeKinds[collectionType] = "interface";
+        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
+        metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
+        metadata.PhysicalTypeKinds["Probe.Math"] = "class";
+        metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";
+        index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
+        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
         index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,

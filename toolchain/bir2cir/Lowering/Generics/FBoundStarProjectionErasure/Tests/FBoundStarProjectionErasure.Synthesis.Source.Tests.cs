@@ -112,6 +112,19 @@ static partial class FBoundStarProjectionErasure
                 && FindDeclaringSourceOwner(selected, "authoredApply", null, 2, 0,
                     row.FrozenSignature, null, null, context.Demand, context.Declarations)?.Slot == row,
                 "carrier selection and metadata must consume the retained Kotlin name after physical declaration renaming");
+            var imported = new TypeNode.Fqn("Imported", new TypeNode[] { variable }) { Assembly = "Native" };
+            method.Overrides = new[] { new BirOverride { Owner = imported, NativeMethodKey = "selected-native" } };
+            Require(FindDeclaringSourceOwner(selected, "ignored-view", null, 2, 0,
+                        null, null, null, context.Demand, context.Declarations, "selected-native")?.Slot == row
+                    && FindDeclaringSourceOwner(selected, "authoredApply", null, 2, 0,
+                        row.FrozenSignature, null, null, context.Demand, context.Declarations, "namesake-native") == null,
+                "native carrier slot must be chosen by its exact override edge, not the source name");
+            method.Overrides = new[] { method.Overrides.Value[0],
+                new BirOverride { Owner = imported with { Args = new[] { text } }, NativeMethodKey = "selected-native" } };
+            Require(FindDeclaringSourceOwner(selected, "authoredApply", null, 2, 0,
+                        row.FrozenSignature, null, null, context.Demand, context.Declarations, "selected-native") == null,
+                "an open MethodDef key does not distinguish two constructed override applications");
+            method.Overrides = default;
             var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
             Require(bridge.Generated.Value && bridge.PhysicalSlotBridge.Value && bridge.Vis.Value == "private"
                 && bridge.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn("Box$star")

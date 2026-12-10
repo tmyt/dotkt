@@ -1,12 +1,17 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class ClrMemberResolution
 {
     internal static void NativeCallsSourceSelfTest()
     {
+        QuotedGetterRetainsSelectedDeclaration();
         static void Need(bool condition, string reason)
         { if (!condition) throw new InvalidOperationException("Typed native calls: " + reason); }
         static BirExpressionStatement Evaluate(IBirExpression expression)
@@ -212,5 +217,32 @@ static partial class ClrMemberResolution
                 ConstructorDeclarationId = "missing-current-selected-constructor" }), "selects 0 runtime declarations");
         }
         Console.WriteLine("[source native calls] constructors, exact open declarations, dispatch roots, protected/array/delegate roles and owning operands: OK");
+    }
+
+    static void QuotedGetterRetainsSelectedDeclaration()
+    {
+        var core = typeof(Version).Assembly.Location;
+        using var refs = ReferenceMetadataIndex.Build([core, typeof(System.Linq.Expressions.Expression).Assembly.Location,
+            Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
+        using var pe = new PEReader(File.OpenRead(core));
+        var getter = typeof(Version).GetProperty(nameof(Version.Major))!.GetMethod!;
+        var key = RawSignatureTypeProvider<object>.MethodKey(pe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.Handle(getter.MetadataToken));
+        TypeNode input = new TypeNode.Fqn("System.Version");
+        TypeNode result = new TypeNode.Fqn("System.Int32");
+        var quote = new BirExpressionQuote {
+            Input = input, Result = result, ParameterName = "version", Captures = Array.Empty<BirQuoteCapture>(),
+            Type = new TypeNode.Fqn("System.Linq.Expressions.Expression", [new TypeNode.Fqn("System.Func", [input, result])]),
+            Tree = new BirQuotedOperation { Type = result, Call = new BirQuotedCall {
+                Owner = input, Name = nameof(Version.Minor), MethodKey = key, Property = true,
+                Arguments = Array.Empty<BirQuotedOperation>(), MethodTypeArgs = Array.Empty<TypeNode>(),
+                Receiver = new BirQuotedOperation { Type = input, Parameter = true },
+            } },
+        };
+        var lowered = new ExpressionQuoteBinder(refs, new HashSet<string>(), [], new HashSet<string>()).Lower(quote);
+        var members = new List<string>();
+        lowered.Visit(node => { if (node is BirConstructedMethodInfo method) members.Add(method.MemberRef.Value.Name); });
+        if (members is not ["get_Major"])
+            throw new InvalidOperationException("Quoted getter was rebound using its presentation name");
     }
 }

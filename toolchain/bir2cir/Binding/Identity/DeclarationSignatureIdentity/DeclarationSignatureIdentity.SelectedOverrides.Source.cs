@@ -149,7 +149,7 @@ static partial class DeclarationSignatureIdentity
                             Params = openParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                             Ret = SupertypeGraph.SubstOwnerTvs(openReturn, arguments),
                         }, selectedInterface, id, () => selected.Method != null ? selected.Method.TypeParams.OrEmpty()
-                            : refs.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true));
+                            : refs.PhysicalMethodTypeParametersInPhysicalFrame(id));
                     }
                 }
                 if (method.DeclarationId.OrDefault() is string sourceId && (plan.Parameters.ContainsKey(sourceId) || Renamed(method))

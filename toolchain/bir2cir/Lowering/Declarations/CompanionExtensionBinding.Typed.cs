@@ -108,7 +108,7 @@ static partial class CompanionExtensionBinding
         var markerSimple = "<M>$" + StableId("marker\u001f" + graphKey);
         var groupName = containerName + "." + groupSimple;
         var markerName = groupName + "." + markerSimple;
-        var parameters = scoped ? refs.SelectedOwnerTypeParametersInPhysicalFrame(receiverType, scopedConstraints: true)
+        var parameters = scoped ? refs.SelectedOwnerTypeParametersInPhysicalFrame(receiverType)
             : ReceiverTypeParameters(classifier, localTypes, refs);
         var frame = (scoped ? refs.OwnerRepresentationFrame(receiverType) : localTypes.TryGetValue(classifier, out var definition)
                 ? NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame

@@ -170,7 +170,7 @@ sealed partial class Emitter
         foreach (var named in namedArgs)
         {
             writer.Write(named.Field ? (byte)0x53 : (byte)0x54); // FIELD / PROPERTY
-            WriteFieldOrPropType(writer, named.Type);
+            WriteFieldOrPropType(writer, named.Type, module);
             WriteSerString(writer, named.Name);
             WriteAttributeValue(writer, named.Type, named.Value, module);
         }
@@ -180,18 +180,18 @@ sealed partial class Emitter
 
     // ECMA-335 II.23.3 FieldOrPropType. CIR states the named argument's declared type explicitly; ilemit encodes that
     // fact without reflecting over the attribute property or inferring a Kotlin annotation shape.
-    static void WriteFieldOrPropType(BinaryWriter writer, Type type)
+    static void WriteFieldOrPropType(BinaryWriter writer, Type type, ModuleBuilder module)
     {
         if (IsAttributeEnumType(type))
         {
             writer.Write((byte)0x55);
-            WriteSerString(writer, type.FullName);
+            WriteSerString(writer, AttributeTypeName(type, module));
             return;
         }
         if (type.IsArray)
         {
             writer.Write((byte)0x1d);
-            WriteFieldOrPropType(writer, type.GetElementType());
+            WriteFieldOrPropType(writer, type.GetElementType(), module);
             return;
         }
         writer.Write(AttributeScalarCode(type));

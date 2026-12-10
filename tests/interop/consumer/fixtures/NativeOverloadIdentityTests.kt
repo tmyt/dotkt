@@ -4,6 +4,8 @@ import NativeOverloadIdentity.IReverseSlot
 import NativeOverloadIdentity.Selection
 import NativeOverloadIdentity.CompletedSlot
 import NativeOverloadIdentity.DualCompletedSlot
+import NativeOverloadIdentity.CompletedProperty
+import NativeOverloadIdentity.DualCompletedIndexer
 import NativeOverloadIdentity.GenericCompletedSlot
 import NativeOverloadIdentity.ClassSlot
 import NativeOverloadIdentity.IIndexedSlot
@@ -162,5 +164,19 @@ class NativeOverloadIdentityTests {
         check(direct[181] == "int-indexer")
         check(NativeIndexedImplementation()[191] == "int-indexer")
         check(NativeReverseIndexedImplementation()[193] == "reverse-int-indexer")
+    }
+
+    @TestAttribute fun hiddenAccessorsKeepTheSelectedInterfaceConstruction() {
+        val property = CompletedProperty<Int, String>()
+        property.ItemValue = "direct"
+        val reference = property::ItemValue
+        check(reference.get() == "direct")
+        reference.set("referenced")
+        check(property.ItemValue == "referenced")
+        val dual = DualCompletedIndexer()
+        dual["key"] = "string"
+        dual[1L] = 42L
+        check(dual["key"] == "string")
+        check(dual[1L] == 42L)
     }
 }

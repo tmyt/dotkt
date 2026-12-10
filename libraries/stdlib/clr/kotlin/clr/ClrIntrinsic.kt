@@ -25,7 +25,7 @@ public annotation class ClrExternal(
     val memberOwner: String = "",
     val memberName: String = "",
     // A comparison view represents two selected native declarations with the same operands.
-    val pairedMember: String = "",
+    val pairedMethodKey: String = "",
     // Source-level role for Kotlin operator selection; not a physical method name.
     val operatorRole: String = "",
     // Bit i marks a value operand passed to the paired predicates' readonly reference slot.
@@ -44,13 +44,20 @@ public annotation class ClrExternal(
     // Origin of an imported Kotlin classifier, before physical type lowering.
     val kotlinAssembly: String = "",
     val iteratorProtocol: String = "",
+    // Exact open FieldDef of a projected CLR field, independent of its Kotlin property view.
+    val fieldKey: String = "",
 )
 
-// A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib owns
-// this fact; kotc carries event-member reads, while bir2cir selects the exact native accessors.
+// A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib
+// supplies the MethodSemantics pair and, for an inherited view, the selected declaring application.
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.BINARY)
-public annotation class ClrEventDeclaration
+public annotation class ClrEventDeclaration(
+    val addKey: String,
+    val removeKey: String,
+    val declaringOwner: String = "",
+    val raiseKey: String = "",
+)
 
 // Marks a metadata-only suspend declaration synthesized by dll2klib beside a
 // conforming CLR GetAwaiter pattern. kotc forwards this declaration fact to

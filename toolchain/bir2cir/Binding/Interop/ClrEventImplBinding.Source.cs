@@ -9,17 +9,15 @@ static partial class ClrEventImplBinding
         ReferenceMetadataIndex refs, LocalEvents locals)
     {
         locals.IndexSource(file);
-        foreach (var owner in file.Types.OrEmpty()) BindType(owner, refs, locals, file.DeclarationAssembly.OrDefault());
+        foreach (var owner in file.Types.OrEmpty()) BindType(owner, refs, locals);
         return file;
     }
 
-    static BirFunctionDeclaration FindAccessor(IEnumerable<BirFunctionDeclaration> methods, string name, string kind) =>
-        methods.FirstOrDefault(method => method.Body.HasValue
-            && method.Body.Value.FirstOrDefault() is BirClrEventAccessor marker
-            && IsEventAccessor(method.Name.OrDefault(), name, method.Body.Value.Length,
-                marker.Tag, marker.Kind.OrDefault(), kind));
+    static BirFunctionDeclaration FindAccessor(IEnumerable<BirFunctionDeclaration> methods, string declarationId, string kind) =>
+        methods.SingleOrDefault(method => method.Body.OrDefault() is [BirClrEventAccessor marker]
+            && marker.EventDeclarationId.OrDefault() == declarationId && marker.Kind.OrDefault() == kind);
 
-    static void BindType(IBirTypeDeclaration type, ReferenceMetadataIndex refs, LocalEvents locals, string declarationAssembly)
+    static void BindType(IBirTypeDeclaration type, ReferenceMetadataIndex refs, LocalEvents locals)
     {
         var backings = type.ClrEvents.OrEmpty();
         var forwarders = type is BirClassDefinition cls ? cls.ClrEventForwarders.OrEmpty()
@@ -32,10 +30,11 @@ static partial class ClrEventImplBinding
         {
             var name = backing.Name.OrDefault();
             if (name == null) continue;
+            var declarationId = backing.EventDeclarationId.Value;
             var isStatic = backing.Static.OrDefault();
-            var add = FindAccessor(methods, "add_" + name, "add");
-            var remove = FindAccessor(methods, "remove_" + name, "remove");
-            var raise = FindAccessor(methods, "raise_" + name, "raise");
+            var add = FindAccessor(methods, declarationId, "add");
+            var remove = FindAccessor(methods, declarationId, "remove");
+            var raise = FindAccessor(methods, declarationId, "raise");
             if (add == null || remove == null || raise == null)
                 throw new InvalidOperationException($"bir2cir: clrEvent '{name}' is missing a synthesized add/remove/raise accessor — kotc synthesis defect");
             var classOwner = backing.ClassOverrideOwner.OrDefault() as TypeNode.Fqn;
@@ -48,14 +47,11 @@ static partial class ClrEventImplBinding
                     method.PropertyAssociation.OrDefault() == backing.PropertyAssociation.Value
                     && method.PropertyAccessor.OrDefault() == "get"))
                     getter.ClrFinal = !openEvent && getter.Virtual.OrDefault();
-            var baseType = classOwner == null ? null : ClrMemberResolution.ResolveOwnerType(classOwner, refs);
-            EventInfo baseEvent = null;
-            TypeNode[] baseArguments = Array.Empty<TypeNode>();
-            if (baseType != null && !TryResolveDeclaredEvent(baseType,
-                classOwner.Args ?? Array.Empty<TypeNode>(), name, out baseEvent, out baseArguments))
-                throw new InvalidOperationException($"bir2cir: overridden class event '{classOwner.Name}.{name}' was not found");
+            var nativeOverrides = SelectEventOverrides(add, refs);
+            var baseSlot = SelectClassEventOverride(nativeOverrides);
+            var baseArguments = baseSlot?.Declaring.Args ?? [];
             var (delegateType, invokeParameters, signature, nativeSignature) =
-                ResolveImplementationDelegate(name, add, backing, refs, locals);
+                ResolveImplementationDelegate(name, add, backing, baseSlot, nativeOverrides.FirstOrDefault(), refs, locals);
             if (backing.PolicyField.HasValue)
                 RewritePolicy(type, fields, name, backing.PolicyField.Value, add, remove, raise,
                     delegateType, invokeParameters, refs);
@@ -70,35 +66,38 @@ static partial class ClrEventImplBinding
                 RewriteRaise(raise, storage, delegateType, invokeParameters);
             }
 
-            void Slot(BirFunctionDeclaration method, MethodInfo externalSlot, bool reusesSlot, bool needsInterfaceSlot)
+            void Slot(BirFunctionDeclaration method, string role, MethodInfo externalSlot, bool reusesSlot, bool needsInterfaceSlot)
             {
                 var isVirtual = !isStatic && (reusesSlot || openEvent || needsInterfaceSlot);
                 method.Override = !isStatic && reusesSlot;
                 method.Virtual = isVirtual;
                 method.ClrFinal = isVirtual && !openEvent;
-                if (externalSlot == null) return;
-                var reference = ClrMemberReferences.MemberRefOf(refs, null, externalSlot, MemberRefNode.Kinds.Method,
-                    externalSlot.DeclaringType, baseArguments);
-                // Keep the selected MethodDef, but leave the owner application
-                // open to the same carrier projection as the actual base edge.
-                var declaring = ClrMemberResolution.ExactDeclaringOwner(reference) with { Args = baseArguments.Length == 0 ? null : baseArguments };
-                TypeNode Close(TypeNode slot) => SupertypeGraph.SubstOwnerTvs(slot, declaring.Args ?? []);
-                var parameters = reference.ParameterTypes.Select(Close).ToArray();
+                if (externalSlot == null)
+                {
+                    // A local base accessor can be renamed independently of
+                    // this implementation. ReuseSlot alone cannot name that
+                    // declaration once their physical spellings differ.
+                    if (backing.ClassOverrideEventDeclarationId.OrDefault() is { } baseEvent)
+                        method.ClrBaseImpls = new[] { new BirMethodImpl {
+                            Owner = Copy(classOwner), Member = method.Name, Arity = 0,
+                            Params = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Copy).ToArray(),
+                            Ret = Copy(method.Ret.Value), LocalOverrideTarget = EventAccessorIdentity(baseEvent, role),
+                        } };
+                    return;
+                }
+                var descriptor = EventSlotDescriptor(refs, externalSlot, baseArguments);
+                var parameters = descriptor.Params.Value;
                 for (var i = 0; i < parameters.Length; i++)
                 {
                     method.Params.Value[i].Type = Copy(parameters[i]);
                     method.Params.Value[i].FunctionSignatureType = default;
                 }
-                method.ClrBaseImpls = new[] { new BirMethodImpl {
-                    Owner = declaring, Member = reference.Name, Arity = reference.GenericArity,
-                    Params = parameters.Select(Copy).ToArray(), Ret = Close(reference.ReturnType),
-                    SelectedReferenceMethod = externalSlot,
-                } };
+                method.ClrBaseImpls = new[] { descriptor };
             }
-            MethodInfo Overridable(MethodInfo method) => baseEvent?.DeclaringType?.IsInterface == false
+            MethodInfo Overridable(MethodInfo method) => baseSlot?.Event.DeclaringType?.IsInterface == false
                 && method is { IsVirtual: true, IsFinal: false }
                 && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly) ? method : null;
-            var localBase = classOwner != null && baseType == null;
+            var localBase = classOwner is { DeclarationAssembly: null } && baseSlot == null;
             if (localBase)
                 foreach (var method in new[] { add, remove })
                 {
@@ -107,17 +106,19 @@ static partial class ClrEventImplBinding
                     if (nativeSignature != null) parameter.Type = Copy(nativeSignature);
                     else if (signature != null) parameter.FunctionSignatureType = Copy(signature);
                 }
-            var baseAdd = Overridable(baseEvent?.GetAddMethod(true));
-            var baseRemove = Overridable(baseEvent?.GetRemoveMethod(true));
-            var baseRaise = Overridable(baseEvent?.GetRaiseMethod(true));
-            Slot(add, baseAdd, localBase || baseAdd != null, true);
-            Slot(remove, baseRemove, localBase || baseRemove != null, true);
-            Slot(raise, baseRaise, localBase || baseRaise != null, false);
+            var baseAdd = Overridable(baseSlot?.Add);
+            var baseRemove = Overridable(baseSlot?.Remove);
+            var baseRaise = Overridable(baseSlot?.Event.GetRaiseMethod(true));
+            Slot(add, "add", baseAdd, localBase || baseAdd != null, true);
+            Slot(remove, "remove", baseRemove, localBase || baseRemove != null, true);
+            Slot(raise, "raise", baseRaise, localBase || baseRaise != null, false);
+            BindEventInterfaceSlots(add, remove, nativeOverrides, refs);
+            PublishEventAccessor(add, declarationId, "add");
+            PublishEventAccessor(remove, declarationId, "remove");
             // Physical-only identity is the same scalar event-accessor identity used by late subscriptions.
-            var identity = EventAccessorIdentity(declarationAssembly, type.Name.OrDefault(), raise.Name.OrDefault());
-            raise.DeclarationId = identity;
+            var identity = PublishEventAccessor(raise, declarationId, "raise");
             declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name,
-                DelegateType = Copy(delegateType), EventRaiseDeclarationId = identity,
+                DelegateType = Copy(delegateType), EventRaiseDeclarationId = identity, EventDeclarationId = declarationId,
                 SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove),
                     RuntimeMethodDefinitions.IdentityOf(raise)) });
         }
@@ -125,14 +126,25 @@ static partial class ClrEventImplBinding
         {
             var name = forwarder.Name.OrDefault();
             if (name == null) continue;
-            var add = FindAccessor(methods, "add_" + name, "add");
-            var remove = FindAccessor(methods, "remove_" + name, "remove");
+            var declarationId = forwarder.EventDeclarationId.Value;
+            var add = FindAccessor(methods, declarationId, "add");
+            var remove = FindAccessor(methods, declarationId, "remove");
             if (add == null || remove == null)
                 throw new InvalidOperationException($"bir2cir: delegated clrEvent '{name}' is missing a synthesized add/remove forwarder — kotc synthesis defect");
-            var (delegateType, _) = ResolveDelegate(name, add.Overrides.OrEmpty(), null, refs, forwarder.OwnerType.OrDefault());
-            RewriteForwarder(add, "add", forwarder, delegateType);
-            RewriteForwarder(remove, "remove", forwarder, delegateType);
+            var binding = forwarder.NativeEvent.OrDefault();
+            var owner = forwarder.OwnerType.OrDefault();
+            var declaring = binding == null ? null : ApplySelectedEventOwner(owner, binding);
+            var nativeOverrides = SelectEventOverrides(add, refs);
+            var delegateType = binding == null
+                ? ResolveDelegate(name, nativeOverrides.FirstOrDefault(), add.Params.Value[0].Type.OrDefault(), refs).Delegate
+                : SelectedEventHandlerType(refs, declaring, binding.AddKey.Value);
+            RewriteForwarder(add, "add", forwarder, delegateType, declaring, binding?.AddKey ?? default);
+            RewriteForwarder(remove, "remove", forwarder, delegateType, declaring, binding?.RemoveKey ?? default);
+            BindEventInterfaceSlots(add, remove, nativeOverrides, refs);
+            PublishEventAccessor(add, declarationId, "add");
+            PublishEventAccessor(remove, declarationId, "remove");
             declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name, DelegateType = Copy(delegateType),
+                EventDeclarationId = forwarder.EventDeclarationId,
                 SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove), null) });
         }
         type.Fields = fields.ToArray();
@@ -142,45 +154,68 @@ static partial class ClrEventImplBinding
 
     static TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
 
-    // This is scalar identity serialization, not a graph/metadata roundtrip.
-    static string EventAccessorIdentity(string declarationAssembly, string owner, string name)
+    internal static string EventAccessorIdentity(string declarationId, string role) =>
+        DeclarationIdentityBinding.PhysicalOnlyId(declarationId, "event-" + role);
+
+    static string RaiseIdentity(string declarationId) => EventAccessorIdentity(declarationId, "raise");
+
+    static BirMethodImpl EventSlotDescriptor(ReferenceMetadataIndex refs, MethodInfo slot, TypeNode[] arguments)
     {
-        using var stream = new System.IO.MemoryStream();
-        using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
-        {
-            writer.WriteStartArray(); writer.WriteStringValue(declarationAssembly);
-            writer.WriteStringValue(owner); writer.WriteStringValue(name); writer.WriteEndArray();
-        }
-        return DeclarationIdentityBinding.PhysicalOnlyId(
-            "clr-event-accessor:" + System.Text.Encoding.UTF8.GetString(stream.ToArray()), "accessor");
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, slot, MemberRefNode.Kinds.Method,
+            slot.DeclaringType, arguments);
+        // Keep the exact MethodDef and let the owner application undergo the
+        // same representation projection as the selected inheritance edge.
+        var declaring = ClrMemberResolution.ExactDeclaringOwner(reference) with { Args = arguments.Length == 0 ? null : arguments };
+        TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
+        return new BirMethodImpl { Owner = declaring, Member = reference.Name, Arity = reference.GenericArity,
+            Params = reference.ParameterTypes.Select(Close).ToArray(), Ret = Close(reference.ReturnType),
+            SelectedReferenceMethod = slot };
+    }
+
+    static void BindEventInterfaceSlots(BirFunctionDeclaration add, BirFunctionDeclaration remove,
+        SelectedEvent[] selected, ReferenceMetadataIndex refs)
+    {
+        // A class's hidden completion can carry an interface accessor as its
+        // selected target. Overriding that class surface does not re-list the
+        // interface; only an actual interface override edge may claim its slot.
+        var interfaces = selected.Where(slot => !slot.IsClassOverride && slot.Add.DeclaringType.IsInterface)
+            .DistinctBy(slot => (slot.Declaring, slot.Add, slot.Remove)).ToArray();
+        if (interfaces.Length == 0) return;
+        add.ClrInterfaceImpls = interfaces.Select(slot => EventSlotDescriptor(refs, slot.Add, slot.Declaring.Args ?? [])).ToArray();
+        remove.ClrInterfaceImpls = interfaces.Select(slot => EventSlotDescriptor(refs, slot.Remove, slot.Declaring.Args ?? [])).ToArray();
+    }
+
+    static string PublishEventAccessor(BirFunctionDeclaration method, string declarationId, string role)
+    {
+        var id = EventAccessorIdentity(declarationId, role);
+        RoundtripMetadata.PublishPhysicalDeclaration(method, id);
+        return id;
     }
 
     static (TypeNode Delegate, TypeNode[] Parameters, TypeNode Signature, TypeNode NativeSignature)
         ResolveImplementationDelegate(string name, BirFunctionDeclaration add, BirClrEventBacking backing,
-            ReferenceMetadataIndex refs, LocalEvents locals)
+            SelectedEvent baseEvent, SelectedEvent nativeDefault, ReferenceMetadataIndex refs, LocalEvents locals)
     {
-        if (backing.ClassOverrideOwner.OrDefault() is TypeNode.Fqn owner
-            && locals.TryGetSource(owner, name, out var declaration))
+        if (backing.ClassOverrideEventDeclarationId.OrDefault() is { } baseId)
         {
-            var (type, parameters, signature, nativeSignature) =
-                ResolveImplementationDelegate(name, declaration.Add, declaration.Backing, refs, locals);
+            if (backing.ClassOverrideOwner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } owner
+                || !locals.TryGetSource(owner, baseId, out var declaration))
+                throw new InvalidOperationException($"bir2cir: local class override '{name}' has no selected event recipe '{baseId}'");
+            var inherited = SelectEventOverrides(declaration.Add, refs);
+            var (type, parameters, signature, nativeSignature) = ResolveImplementationDelegate(
+                declaration.Backing.Name.Value, declaration.Add, declaration.Backing,
+                SelectClassEventOverride(inherited), inherited.FirstOrDefault(), refs, locals);
             var arguments = owner.Args ?? Array.Empty<TypeNode>();
             return (SubstituteOwnerTypeVariables(type, arguments),
                 parameters.Select(parameter => SubstituteOwnerTypeVariables(parameter, arguments)).ToArray(),
                 signature == null ? null : SubstituteOwnerTypeVariables(signature, arguments),
                 nativeSignature == null ? null : SupertypeGraph.SubstOwnerTvs(nativeSignature, arguments));
         }
-        var (delegateType, invokeParameters) = ResolveDelegate(name, add.Overrides.OrEmpty(),
+        var (delegateType, invokeParameters) = ResolveDelegate(name, baseEvent ?? nativeDefault,
             backing.HandlerType.OrDefault(), refs, policyArguments: backing.PolicyField.HasValue);
-        if (backing.ClassOverrideOwner.OrDefault() is TypeNode.Fqn externalOwner)
-        {
-            var type = ClrMemberResolution.ResolveOwnerType(externalOwner, refs);
-            if (type == null || !TryResolveDeclaredEvent(type, externalOwner.Args ?? Array.Empty<TypeNode>(), name,
-                out var nativeEvent, out var arguments) || nativeEvent.GetAddMethod(true) is not MethodInfo accessor)
-                throw new InvalidOperationException($"bir2cir: overridden class event '{externalOwner.Name}.{name}' was not found");
+        if (baseEvent != null)
             return (delegateType, invokeParameters, null, SupertypeGraph.SubstOwnerTvs(
-                refs.DeclarationSignatureSlot(accessor.GetParameters().Single()), arguments));
-        }
+                refs.DeclarationSignatureSlot(baseEvent.Add.GetParameters().Single()), baseEvent.Declaring.Args ?? []));
         var parameter = add.Params.OrEmpty().FirstOrDefault();
         var sourceType = parameter?.FunctionSignatureType.OrDefault() ?? parameter?.Type.OrDefault();
         var discriminator = FunctionValueRepresentation.ContainsOrdinaryFunction(sourceType)
@@ -209,7 +244,15 @@ static partial class ClrEventImplBinding
             Kind = kind, DelegateType = Copy(delegateType), Static = isStatic,
         }, field);
 
-    static void RewriteForwarder(BirFunctionDeclaration method, string kind, BirClrEventForwarder forwarder, TypeNode delegateType)
+    static TypeNode SelectedEventHandlerType(ReferenceMetadataIndex refs, TypeNode.Fqn declaring, string key)
+    {
+        var (_, accessor) = ClrMemberResolution.SelectedEventAccessor(refs, declaring, false, key);
+        return SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(
+            refs.DeclarationSignatureSlot(accessor.GetParameters().Single())), declaring.Args ?? []);
+    }
+
+    static void RewriteForwarder(BirFunctionDeclaration method, string kind, BirClrEventForwarder forwarder, TypeNode delegateType,
+        TypeNode.Fqn selectedOwner, OptionalField<string> key)
     {
         if (method.Params.OrEmpty().FirstOrDefault() is { } parameter) parameter.Type = Copy(delegateType);
         var owner = forwarder.OwnerType.OrDefault()
@@ -219,9 +262,13 @@ static partial class ClrEventImplBinding
         var handler = new BirLocal { Name = "value", Sty = Copy(delegateType) };
         IBirExpression operation = kind == "add"
             ? new BirEventAdd { Type = Copy(owner), Event = forwarder.Name, Static = false,
+                EventDeclarationId = forwarder.TargetEventDeclarationId,
+                NativeMethodKey = key, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                 Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)receiver).DeepClone()),
                 Handler = handler, HandlerExact = true }
             : new BirEventRemove { Type = Copy(owner), Event = forwarder.Name, Static = false,
+                EventDeclarationId = forwarder.TargetEventDeclarationId,
+                NativeMethodKey = key, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
                 Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)receiver).DeepClone()),
                 Handler = handler, HandlerExact = true };
         method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(operation) } };

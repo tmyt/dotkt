@@ -19,7 +19,7 @@ static partial class ClrEventImplBinding
             }
         }
 
-        readonly Dictionary<(string Owner, string Event), EventRecipe> declarations = new();
+        readonly Dictionary<(string Owner, string Id), EventRecipe> declarations = new();
         bool released;
 
         public void CaptureSource(BirFileDeclaration file)
@@ -30,11 +30,11 @@ static partial class ClrEventImplBinding
                 if (!owner.Name.HasValue) continue;
                 foreach (var backing in owner.ClrEvents.OrEmpty())
                 {
-                    if (backing.K.OrDefault() != "clrEventBacking" || !backing.Name.HasValue) continue;
-                    var name = backing.Name.Value;
-                    var key = (owner.Name.Value, name);
+                    if (backing.K.OrDefault() != "clrEventBacking") continue;
+                    var id = backing.EventDeclarationId.Value;
+                    var key = (owner.Name.Value, id);
                     if (declarations.ContainsKey(key)) continue;
-                    var add = FindAccessor(owner.Methods.OrEmpty(), "add_" + name, "add");
+                    var add = FindAccessor(owner.Methods.OrEmpty(), id, "add");
                     if (add != null) declarations.Add(key, new EventRecipe(backing, add));
                 }
             }
@@ -44,11 +44,11 @@ static partial class ClrEventImplBinding
         // Existing source recipes must never be reconstructed from the mutated owner.
         internal void IndexSource(BirFileDeclaration file) => CaptureSource(file);
 
-        internal bool TryGetSource(TypeNode.Fqn owner, string name,
+        internal bool TryGetSource(TypeNode.Fqn owner, string id,
             out (BirClrEventBacking Backing, BirFunctionDeclaration Add) declaration)
         {
             RequireSource();
-            if (declarations.TryGetValue((owner.Name, name), out var recipe))
+            if (declarations.TryGetValue((owner.Name, id), out var recipe))
             { declaration = (recipe.Backing, recipe.Add); return true; }
             declaration = default; return false;
         }

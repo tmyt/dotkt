@@ -83,7 +83,7 @@ declare -A EXPECTED_DISCOVERED=(
 	["tests/roundtrip/consumer"]=838
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
-	["tests/interop/consumer"]=548
+	["tests/interop/consumer"]=550
 )
 
 # Validate the baseline map before doing any expensive work. A new/renamed suite without a reviewed count is a
@@ -228,6 +228,17 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  CHECKED REFERENCE CAST BIR FAIL — see build/nunit-$name.checked-reference-casts-bir.log"
 			tail -25 "$ROOT/build/nunit-$name.checked-reference-casts-bir.log"; rc=1
 		fi
+		if ! jq -e '
+			(.types | INDEX(.name)) as $types
+			| [.. | objects | select(.k == "new" and .propertyFunction != null)] as $uses
+			| ($uses | map(.args | length) | unique) == [0, 1]
+			and all($uses[]; . as $use
+				| ($use.constructorDeclarationId | type) == "string"
+				and ($types[$use.type.name].ctors | map(.declarationId)) == [$use.constructorDeclarationId])
+			and ($uses | map(.constructorDeclarationId) | unique | length) == ($uses | length)
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/ReferencesPropertiesAndContractsTests.bir.json" >/dev/null; then
+			echo "  LIFTED PROPERTY CONSTRUCTOR FAIL — construction did not retain its lifted declaration ID"; rc=1
+		fi
 		if python3 "$ROOT/tests/basic/assert-qualified-rich-enum-owners.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/QualifiedRichEnumTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/QualifiedRichEnumTests.cir.json" \
@@ -370,6 +381,18 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 	fi
 	if [[ "$proj" == "tests/roundtrip/charsequence-polymorphic-consumer" ]]; then
+		if ! jq -e '
+			[.. | objects | select(.k == "new"
+				and .memberRef.assembly == "RoundtripProducer"
+				and (.memberRef.declaringType.name | contains("CharSequenceSupertypesKt")
+					and contains("$PropRef")))] as $constructors
+			| ($constructors | length) == 2
+			and ($constructors | map(.memberRef.declaringType.name) | unique | length) == 1
+			and ($constructors | map(.memberRef.declaringType.args) | unique | length) == 2
+			and ([.. | objects | select(.memberRef.name? == "liftedPropertyReference")] | length) == 0
+		' "$dir/obj/$CONFIGURATION/net10.0/cir/CharSequenceConstructorTests.cir.json" >/dev/null; then
+			echo "  INLINE PROPERTY CONSTRUCTOR FAIL — missing selected producer constructor"; rc=1
+		fi
 		if python3 "$ROOT/tests/roundtrip/assert-charsequence-boundary-inline.py" --polymorphic \
 			"$ROOT/tests/roundtrip/upstream-stdlib-producer/obj/$CONFIGURATION/net10.0/cir/CharSequenceBoundaries.cir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/CharSequencePolymorphicInlineTests.bir.json" \
@@ -397,6 +420,20 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
+		if jq -e --slurpfile producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/Ctxparams.bir.json" '
+			($producer[0].fields | map(select(.companionSourceName == "relocatedContextField")
+				| .companionGetterDeclarationId)) as $ids
+			| ($ids | length == 1 and (.[0] | type == "string"))
+			and ([.. | objects | select(.method? == "relocatedContextField" or .name? == "relocatedContextField")]
+				| any(.k == "callStatic" and .prop == "get" and .declarationId == $ids[0] and .companionReceiver == null)
+				and all(.k != "staticField"))
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/KotlinMetadataRoundtripTests.bir.json" \
+			>"$ROOT/build/nunit-$name.relocated-companion-getter.log" 2>&1; then
+			echo "  relocated companion property preserves its producer-selected getter ID"
+		else
+			echo "  RELOCATED COMPANION GETTER IDENTITY FAIL"
+			tail -25 "$ROOT/build/nunit-$name.relocated-companion-getter.log"; rc=1
+		fi
 		# Both call forms must keep the imported list declaration's second type slot.
 		jq -e '[.. | objects | select(.ownerType.classifier.name? == "IndexedRows"
 			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
@@ -675,6 +712,12 @@ for proj in "${PROJECTS[@]}"; do
 		producer_cir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/DispatchAndCompanion.cir.json"
 		ownership_bir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/NestedOwnership.bir.json"
 		ownership_cir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/NestedOwnership.cir.json"
+		if ! jq -e '[.. | objects | select(.k == "callStatic" and .memberRef.name? == "$ref$invoke"
+			and (.memberRef.returnType.name? | strings | contains("ReferenceEntry$star")))]
+			| length > 0 and all(.[]; .ret == .memberRef.returnType and .ret.assembly == "RoundtripProducer")' \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/NamedInnerConstructorSelectionTests.cir.json" >/dev/null; then
+			echo "  REFERENCED INNER CONSTRUCTOR RETURN LOST ITS SELECTED TYPEDEF"; rc=1
+		fi
 		consumer_cir="$dir/obj/$CONFIGURATION/net10.0/cir/CrossModuleMetadataTests.cir.json"
 		referenced_method_generic_cir="$dir/obj/$CONFIGURATION/net10.0/cir/ReferencedProtectedMethodGenericTests.cir.json"
 		referenced_generic_owner_cir="$dir/obj/$CONFIGURATION/net10.0/cir/ReferencedProtectedGenericOwnerTests.cir.json"
@@ -985,6 +1028,9 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  NATIVE OVERLOAD IDENTITY FAIL — see build/nunit-$name.native-overload-identity.log"
 			tail -25 "$ROOT/build/nunit-$name.native-overload-identity.log"; rc=1
 		fi
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --klib-completed-native-accessors "$interop_klib"; then
+			echo "  COMPLETED NATIVE ACCESSOR KLIB FAIL"; rc=1
+		fi
 		if dotnet "$METADATA_INSPECTOR_DLL" --klib-explicit-field-slots "$interop_klib" \
 			>"$ROOT/build/nunit-$name.explicit-field-slots.log" 2>&1; then
 			echo "  visible fields retain their types and visibility beside hidden interface slots"
@@ -1115,7 +1161,8 @@ for proj in "${PROJECTS[@]}"; do
 	# count with EXPECTED_DISCOVERED. A count change is not inherently wrong, but it must be reviewed and recorded
 	# rather than silently expanding or shrinking the suite.
 	trxdir="$dir/TestResults"; rm -rf "$trxdir"
-	if dotnet test "$dir" -c "$CONFIGURATION" --no-build --logger "trx;LogFileName=results.trx" -v q --nologo \
+	if dotnet test "$dir" -c "$CONFIGURATION" --no-build --logger "trx;LogFileName=results.trx" \
+		--logger "console;verbosity=minimal" -v q --nologo \
 		>"$ROOT/build/nunit-$name.test.log" 2>&1; then test_ok=1; else test_ok=0; fi
 	trx="$(find "$trxdir" -name '*.trx' 2>/dev/null | head -1)"
 	if [[ ! -f "$trx" ]]; then
@@ -1129,6 +1176,7 @@ for proj in "${PROJECTS[@]}"; do
 		echo "  DISCOVERY COUNT CHANGED — expected=$expected_total observed=$total; review the additions/removals and update EXPECTED_DISCOVERED"; rc=1
 	else
 		echo "  discovered=$total  TEST FAIL — dotnet test returned non-zero; see build/nunit-$name.test.log"; rc=1
+		tail -60 "$ROOT/build/nunit-$name.test.log"
 	fi
 done
 

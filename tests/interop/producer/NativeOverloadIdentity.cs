@@ -60,3 +60,25 @@ internal interface IHiddenCompletedSlot<T> : ICompletedSlot<T>
 public sealed class CompletedSlot : IHiddenCompletedSlot<string> { }
 public sealed class GenericCompletedSlot<A, B> : IHiddenCompletedSlot<B> { }
 public sealed class DualCompletedSlot : IHiddenCompletedSlot<string>, IHiddenCompletedSlot<long> { }
+
+public interface ICompletedProperty<T> { T ItemValue { get; set; } }
+public interface ICompletedIndexer<T> { T this[T key] { get; set; } }
+internal static class AccessorStorage<T> { internal static T Value = default!; }
+internal interface IHiddenCompletedProperty<T> : ICompletedProperty<T>
+{
+    T ICompletedProperty<T>.ItemValue
+    {
+        get => AccessorStorage<T>.Value;
+        set => AccessorStorage<T>.Value = value;
+    }
+}
+internal interface IHiddenCompletedIndexer<T> : ICompletedIndexer<T>
+{
+    T ICompletedIndexer<T>.this[T key]
+    {
+        get => AccessorStorage<T>.Value;
+        set => AccessorStorage<T>.Value = value;
+    }
+}
+public sealed class CompletedProperty<A, B> : IHiddenCompletedProperty<B> { }
+public sealed class DualCompletedIndexer : IHiddenCompletedIndexer<string>, IHiddenCompletedIndexer<long> { }

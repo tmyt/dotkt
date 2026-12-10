@@ -264,7 +264,7 @@ if (args is ["--decode-member-carriers"])
             if (accessor.Kind is { } role) delta["kind"] = role;
             if (accessor.Association is { } association) delta["association"] = association;
             if (accessor.SourceAssociation is { } sourceAssociation) delta["sourceAssociation"] = sourceAssociation;
-            if (accessor.Event is { } nativeEvent) delta["event"] = nativeEvent;
+            if (accessor.EventAdderId is { } eventAdderId) delta["eventAdderId"] = eventAdderId;
             if (accessor.Inherited) delta["inherited"] = true;
             record["accessor"] = delta;
         }
@@ -567,10 +567,24 @@ if (args.Length == 2 && args[0] == "--klib-inner-source-parameters")
     return;
 }
 
+if (args.Length == 2 && args[0] == "--klib-completed-native-accessors")
+{
+    VerifyCompletedNativeAccessors(args[1]);
+    Console.WriteLine("KLIB concrete accessors retain their Kotlin modality and selected CLR slots: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-class-properties")
 {
     VerifyKlibClassProperties(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
     Console.WriteLine("KLIB class property surface: OK");
+    return;
+}
+
+if (args is ["--klib-event-properties", var eventDll, var eventKlib, var eventOwner, var eventProperties])
+{
+    VerifyKlibEventProperties(eventDll, eventKlib, eventOwner, eventProperties.Split(','));
+    Console.WriteLine("KLIB event property surface and accessor selections: OK");
     return;
 }
 
@@ -701,6 +715,8 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --volatile-consumer <consumer.dll> <type> <method>...\n" +
         "  CompanionMetadataInspector --klib-inner-source-parameters <file.klib>\n" +
         "  CompanionMetadataInspector --klib-class-properties <file.klib> <class> <property[,property...]>\n" +
+        "  CompanionMetadataInspector --klib-event-properties <file.dll> <file.klib> <class> <property[,property...]>\n" +
+        "  CompanionMetadataInspector --klib-completed-native-accessors <file.klib>\n" +
         "  CompanionMetadataInspector --continuation-source-supertypes <producer.dll> <producer.klib>\n" +
         "  CompanionMetadataInspector --suspend-inline-declarations <producer.dll> <producer.klib>\n" +
         "  CompanionMetadataInspector --klib-class-functions <file.klib> <class> <function[,function...]>\n" +
@@ -1211,6 +1227,31 @@ static void VerifyExplicitFieldSlots(string path)
     Require(seen.SetEquals(expected.Keys), "missing explicit-field-slot fixture declarations");
 }
 
+static void VerifyCompletedNativeAccessors(string path)
+{
+    using var archive = ZipFile.OpenRead(path);
+    foreach (var entry in archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
+    {
+        using var stream = entry.Open();
+        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var owner = fragment.Class.SingleOrDefault(type =>
+            QualifiedName(fragment, type.FqName) == "NativeOverloadIdentity.CompletedProperty");
+        if (owner is null) continue;
+        var property = owner.Property.Single(item => String(fragment, item.Name) == "ItemValue");
+        var expectedFlags = (property.Flags & 0x3e) | (1 << 6) | 1;
+        Require((property.Flags & 0x30) != 0x20 && property.GetterFlags == expectedFlags && property.SetterFlags == expectedFlags,
+            "selected explicit accessor records must preserve the concrete Kotlin visibility and modality");
+        Require(HasSelectedMethod(property.PropertyGetterAnnotation) && HasSelectedMethod(property.PropertySetterAnnotation),
+            "the concrete Kotlin view must retain its selected getter and setter MethodDefs");
+        return;
+
+        bool HasSelectedMethod(IEnumerable<Annotation> annotations) => annotations.Any(annotation =>
+            QualifiedName(fragment, annotation.Id) == "kotlin.clr.ClrExternal" &&
+            annotation.Argument.Any(argument => String(fragment, argument.NameId) == "methodKey"));
+    }
+    throw new InvalidDataException("missing CompletedProperty KLIB declaration");
+}
+
 static void VerifyKlibClassProperties(string path, string className, IReadOnlyList<string> expectedNames)
 {
     using var archive = ZipFile.OpenRead(path);
@@ -1239,6 +1280,34 @@ static void VerifyKlibClassProperties(string path, string className, IReadOnlyLi
         return;
     }
     throw new InvalidDataException($"KLIB class '{className}' not found");
+}
+
+static void VerifyKlibEventProperties(string assembly, string klib, string className, IReadOnlyList<string> expectedNames)
+{
+    VerifyKlibClassProperties(klib, className, expectedNames);
+    using var pe = new PEReader(File.OpenRead(assembly));
+    var md = pe.GetMetadataReader();
+    var type = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(candidate =>
+        md.GetString(candidate.Namespace) + "." + md.GetString(candidate.Name) == className);
+    var methods = type.GetMethods().ToLookup(handle => md.GetString(md.GetMethodDefinition(handle).Name));
+    using var archive = ZipFile.OpenRead(klib);
+    var (fragment, declaration) = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .SelectMany(f => f.Class.Select(c => (Fragment: f, Declaration: c)))
+        .Single(row => QualifiedName(row.Fragment, row.Declaration.FqName) == className);
+    foreach (var property in declaration.Property)
+    {
+        var name = String(fragment, property.Name);
+        var annotation = property.PropertyAnnotation.Single(item => QualifiedName(fragment, item.Id) == "kotlin.clr.ClrEventDeclaration");
+        foreach (var role in new[] { "add", "remove", "raise" })
+        {
+            var expectedMethod = methods[role + "_" + name].Single();
+            var expected = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(md, expectedMethod);
+            var argument = annotation.Argument.Single(value => String(fragment, value.NameId) == role + "Key");
+            Require(argument.Value.HasStringValue && String(fragment, argument.Value.StringValue) == expected,
+                $"{className}.{name} did not retain its selected {role} accessor");
+        }
+    }
 }
 
 static void VerifyKlibClassFunctions(string path, string className, IReadOnlyList<string> expectedNames)
@@ -1661,9 +1730,11 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     var properties = containers.SelectMany(container => container.Properties).ToArray();
     MemberMetadata? Getter(string name) => attributes.Member(properties.Single(row =>
         md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == name).KotlinGetterImplementation);
-    Require(Getter("later") is { Flags: var lateFlags, LateinitState.Static: true, Storage: null } &&
+    bool StaticStateQuery(MemberLateinitState state) => (md.GetMethodDefinition(
+        UnsafeCarrierInspector.SelectStateQuery(md, attributes, state)).Attributes & MethodAttributes.Static) != 0;
+    Require(Getter("later") is { Flags: var lateFlags, LateinitState: { } later, Storage: null } && StaticStateQuery(later) &&
         lateFlags.HasFlag(MemberFlags.Lateinit), "extension lateinit should not carry an unused storage edge");
-    Require(Getter("annotatedLateinitStorage") is { Flags: var annotationFlags, LateinitState.Static: true, Storage: not null } &&
+    Require(Getter("annotatedLateinitStorage") is { Flags: var annotationFlags, LateinitState: { } annotated, Storage: not null } && StaticStateQuery(annotated) &&
         annotationFlags.HasFlag(MemberFlags.Lateinit), "annotated extension lateinit lost its selected field edge");
     Require(Getter("code") is { Storage: not null, LateinitState: null },
         "extension constant lost its storage edge");
@@ -2218,16 +2289,14 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
     var state = producerAttributes.Member(lateinitGetter)?.LateinitState
         ?? throw new InvalidOperationException("lateinit getter has no state edge");
     var stateOwner = state.Owner;
-    var stateMethod = state.Method;
-    var stateStatic = state.Static;
-    Require(stateOwner == StripArities(DefinitionName(producerMd, lateinitOwner)) && !stateStatic,
-        "generic lateinit getter lost its exact instance initialization-state edge");
+    var stateDefinition = producerMd.GetMethodDefinition(UnsafeCarrierInspector.SelectStateQuery(producerMd, producerAttributes, state));
+    var stateMethod = producerMd.GetString(stateDefinition.Name);
     var stateAccessors = accessors.Where(pair =>
     {
         var attribute = pair.Definition.GetCustomAttributes().Select(md.GetCustomAttribute).Single(attribute =>
             AttributeName(md, attribute) == "System.Runtime.CompilerServices.UnsafeAccessorAttribute");
         var blob = md.GetBlobReader(attribute.Value);
-        if (blob.ReadUInt16() != 1 || blob.ReadInt32() != (stateStatic ? 2 : 1) || blob.ReadUInt16() != 1 ||
+        if (blob.ReadUInt16() != 1 || blob.ReadInt32() != 1 || blob.ReadUInt16() != 1 ||
             blob.ReadByte() != 0x54 || blob.ReadByte() != 0x0e || blob.ReadSerializedString() != "Name" ||
             blob.ReadSerializedString() != stateMethod || blob.RemainingBytes != 0) return false;
         var signature = md.GetBlobReader(pair.Definition.Signature);

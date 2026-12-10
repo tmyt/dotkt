@@ -9,8 +9,8 @@ using DotKt.Cir;
 // @ClrIntrinsic it can no longer exclude a bound-stub declaration (the `clrName(it)==null` filters in BirEmitter), so
 // those @ClrIntrinsic-bound members/top-level funs get EMITTED (with throwing TODO bodies). This pass DROPS them: the
 // call sites are substituted to the BCL member by MemberCallSubstitution, so the stub itself must not survive.
-// Top-level stubs use their exact source bindings. Class members use the reference member signature so
-// StringBuilder.append(Char) is dropped while append(CharSequence?) (rule-3, real body) is kept. For an alias class,
+// The stub's declaration owns the binding; neither a namesake signature nor an annotation copied by FIR into a
+// delegating implementation is evidence that this declaration is a stub. For an alias class,
 // a member that merely overrides a
 // @ClrIntrinsic member is ALSO a bound stub (its call substitutes to the BCL), so it is dropped too (else it over-hoists
 // into the rule-3 helper). Runs BEFORE AliasHelperHoist. Never in ref.
@@ -41,8 +41,8 @@ static partial class MemberStrip
                 // (A @ClrTypeAlias interface is dropped whole by AliasHelperHoist anyway.)
                 if (declaration.Kind.OrDefault() == "interface") continue;
                 var strippedPropertyAssociations = new HashSet<string>(StringComparer.Ordinal);
-                var owner = declaration.Name.Value;
-                var isAlias = ReferenceMetadataIndex.BareOwnerFqn(owner) is string bo && refs.Aliases.ContainsKey(bo);
+                var owner = new TypeNode.Fqn(declaration.Name.Value);
+                var isAlias = refs.TryResolveClrOwner(owner, out _, out _);
                 if (declaration.Methods.HasValue)
                     declaration.Methods = StripFrom(declaration.Methods.Value, owner, refs, strippedPropertyAssociations, isAlias, retireActual);
                 if (declaration.Properties.HasValue && strippedPropertyAssociations.Count > 0)
@@ -51,7 +51,7 @@ static partial class MemberStrip
             }
     }
 
-    static BirFunctionDeclaration[] StripFrom(BirFunctionDeclaration[] methods, string owner, ReferenceMetadataIndex refs,
+    static BirFunctionDeclaration[] StripFrom(BirFunctionDeclaration[] methods, TypeNode.Fqn owner, ReferenceMetadataIndex refs,
         HashSet<string> strippedPropertyAssociations, bool alias, Action<BirFunctionDeclaration> retireActual)
     {
         HashSet<BirFunctionDeclaration> removed = null;
@@ -60,11 +60,8 @@ static partial class MemberStrip
             var method = methods[i];
             if (!method.Name.HasValue) continue;
             var name = method.Name.Value;
-            var keys = method.Params.OrEmpty().Select(parameter => parameter.Type.HasValue
-                ? ReferenceMetadataReader.ParamKey(parameter.Type.Value) : null).ToList();
-            // MemberStrip is not the declaration-shape validator. Leave an incomplete current parameter untouched so
-            // the owning lowering can report the missing required type with its declaration context.
-            if (keys.Any(key => key == null)) continue;
+            var intrinsic = refs.TryDeclarationClrBinding(method.DeclarationId.OrDefault(), owner, out var binding)
+                && binding.Intrinsic != null;
             // An alias-class member that overrides a @ClrIntrinsic ancestor is normally a bound stub (its call
             // substitutes to the BCL), so it is dropped. But a GENUINE rule-3 member — concrete + intrinsic-less in
             // the ref.dll (String.compareTo's ordinal body overriding the culture-sensitive Comparable.compareTo@ClrIntrinsic)
@@ -73,10 +70,10 @@ static partial class MemberStrip
             // An abstract Kotlin class obligation is not an external throwing stub. Its inherited native
             // binding annotation names a slot to implement; only an aliased owner supplies that implementation.
             var abstractKotlinDeclaration = !alias && method.Abstract.OrDefault();
-            var drop = !abstractKotlinDeclaration && refs.IsBoundStub(owner, name, keys)
+            var drop = !abstractKotlinDeclaration && intrinsic
                 || (alias && method.Overrides.HasValue
                     && DeclarationRename.ResolveSlot(method, refs) != null
-                    && !refs.IsRule3Member(owner, name));
+                    && !refs.IsRule3Member(owner.Name, name));
             if (drop)
             {
                 if (strippedPropertyAssociations != null

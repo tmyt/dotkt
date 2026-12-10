@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -7,6 +8,7 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -82,6 +84,29 @@ static partial class InheritedMemberOwnerBinding
             || nativeUse.OwnerType.Value != openAncestor with { Args = [text] }
             || !ReferenceEquals(nativeUse.Recv.Value, originalReceiver) || !ReferenceEquals(nativeUse.Sig.Value, signature))
             throw new InvalidOperationException("Inherited CLR method selection did not preserve its edge, receiver, or source signature");
+        var nested = new TypeNode.Fqn("probe.Pair`2", [new TypeNode.Tv("type", 1), variable]) { Assembly = "Pair" };
+        var projected = ancestor with {
+            Owner = nativeReceiver, Kind = "getter",
+            ProjectedDeclaringOwner = SourceDeclarationType.Create(openAncestor with { Args = [nested] }),
+        };
+        var root = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { new BirFunctionDeclaration {
+            Name = "read", Overrides = new[] { projected },
+        } } };
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer)) root.WriteJson(writer);
+        foreach (var decoded in new[] {
+            BirGraphJson.ReadFile(buffer.WrittenSpan.ToArray()), BirFileCodec.Decode(BirFileCodec.Encode(root)),
+        })
+        {
+            CloseNativeOverrideOwners(decoded);
+            var edge = decoded.Methods.Value.Single().Overrides.Value.Single();
+            var expected = openAncestor with { Args = [nested with { Args = [text, variable] }] };
+            if (edge.Owner.Value != expected || edge.NativeMethodKey.Value != "exact" || edge.ProjectedDeclaringOwner.IsPresent)
+                throw new InvalidOperationException("Native property override lost its selected constructed declaring application");
+            CloseNativeOverrideOwners(decoded);
+            if (edge.Owner.Value != expected)
+                throw new InvalidOperationException("An already-closed CLR override owner was substituted again");
+        }
         ScopedInheritedOwnerSelfTest();
         Console.WriteLine("[source owner projection] self-test OK (flat module, unique hierarchy, own-first frames, exact slots, no late binding)");
     }

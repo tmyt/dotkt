@@ -11,6 +11,12 @@
       "value": {
         "k": "newDelegate", "method": "WriteLine",
         "calleeOwner": {"t": "fqn", "name": "System.Console", "assembly": "System.Console"},
+        "memberRef": {
+          "kind": "method", "assembly": "System.Console",
+          "declaringType": {"t": "fqn", "name": "System.Console"},
+          "name": "WriteLine", "genericArity": 0, "callingConvention": "static",
+          "parameterTypes": [], "returnType": {"t": "fqn", "name": "void"}
+        },
         "sig": [],
         "funcType": {"t": "fn", "suspend": false, "ret": {"t": "fqn", "name": "kotlin.Unit"}, "params": []}
       }

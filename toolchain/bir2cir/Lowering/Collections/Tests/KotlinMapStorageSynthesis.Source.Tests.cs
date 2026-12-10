@@ -89,6 +89,19 @@ static partial class KotlinMapStorageSynthesis
         Check(call.Method.Value == "allocated" && !call.DeclarationId.IsPresent
             && ReferenceEquals(call.LocalMethodDefinition, selected.LocalMethodDefinition) && sibling.LocalMethodDefinition == null,
             "post-allocation map storage call selected a namesake instead of the metadata twin's exact declaration");
+        var left = new BirLocal { Name = "left" };
+        var right = new BirLocal { Name = "right" };
+        var compare = ComparePairValue(refs, left, right);
+        var equals = compare.MemberRef.Value;
+        Check(compare.Recv.Value is BirCallStatic defaultComparer
+            && defaultComparer.MemberRef.Value.Name.Value == "get_Default"
+            && defaultComparer.MemberRef.Value.Assembly.Value == equals.Assembly.Value
+            && defaultComparer.MemberRef.Value.DeclaringType.Value == equals.DeclaringType.Value
+            && equals.DeclaringType.Value is TypeNode.Fqn { Args: [var application] } && application == V
+            && equals.ParameterTypes.Value.SequenceEqual(new TypeNode[] { K, K })
+            && compare.Args.Value is [var actualLeft, var actualRight]
+            && ReferenceEquals(actualLeft, left) && ReferenceEquals(actualRight, right),
+            "map comparison lost the selected comparer or confused the comparer slot with the carrier's value frame");
         Console.WriteLine("[typed map storage] self-test OK (current physical faces, no app births, reference slots and attached publication)");
     }
 }

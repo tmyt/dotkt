@@ -5,30 +5,57 @@ using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
+    internal static void StampSelectedField(BirGraphValue node, TypeNode owner, BirMemberReference reference)
+    {
+        var selectedOwner = BirGraphValue.CopyType(owner);
+        switch (node)
+        {
+            case BirFieldGet field:
+                field.OwnerType = selectedOwner; field.MemberRef = reference;
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(SignatureValueTypes.Of(reference.ReturnType.Value));
+                break;
+            case BirSetField field:
+                field.OwnerType = selectedOwner; field.MemberRef = reference;
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(SignatureValueTypes.Of(reference.ReturnType.Value));
+                break;
+            case BirFieldSetExpression field:
+                field.OwnerType = selectedOwner; field.MemberRef = reference;
+                field.ResolvedMemberReturn = BirGraphValue.CopyType(SignatureValueTypes.Of(reference.ReturnType.Value));
+                break;
+            case BirStaticFieldGet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
+            case BirStaticFieldSet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
+            case BirLateinitGet field: field.OwnerType = selectedOwner; field.FieldRef = reference; break;
+        }
+    }
+
     static void ResolveNativeOverrideSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method)
     {
         var owner = method.PendingOverrideOwner.OrDefault() as TypeNode.Fqn;
-        var implementation = method.Name.OrDefault();
-        var name = method.PendingOverrideMember.OrDefault() ?? implementation;
-        var rawReturn = method.PendingOverrideReturn.OrDefault();
-        var result = rawReturn == null ? null : BirTypeLowering.CanonicalPhysicalSlotType(rawReturn);
-        if (owner == null || implementation == null || name == null || !method.Params.HasValue) return;
-        // This is the base declaration name, not the eventual implementation's
-        // allocated MethodDef name. Freeze it before validating the descriptor.
-        method.PendingOverrideMember = name;
-        if (result == null)
-            throw new InvalidOperationException($"bir2cir: override '{owner.Name}.{name}' is missing the exact base return descriptor");
+        if (owner == null) return;
         var open = ResolveOwnerType(owner, refs: bindingReferences) ?? throw new InvalidOperationException(
             $"bir2cir: override base owner '{owner.Name}' does not resolve to a .NET type");
-        var arguments = method.Params.Value.Select((parameter, index) => parameter?.Type.OrDefault()
-            ?? throw new InvalidOperationException($"bir2cir: override '{owner.Name}.{name}' param #{index} has an unreadable type node")).ToList();
         // The requirement bit and exact base slot are one binding result:
         // ilemit consumes this reference rather than reselecting an override.
-        method.ClrOverrideRef = BirMemberReference.FromPhysical(SelectNativeOverrideBase(bindingLocalTypes, bindingReferences, owner, open, name, arguments, result));
+        if (method.PendingOverrideNativeKey.OrDefault() is { } key)
+            method.ClrOverrideRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes,
+                ClrDeclarationMatching.OverrideForNativeKey(bindingReferences, open, key, declaredOnly: true),
+                MemberRefNode.Kinds.Method, open, owner.Args));
+        else
+        {
+            var name = method.PendingOverrideMember.OrDefault() ?? method.Name.OrDefault();
+            if (name == null || !method.Params.HasValue) return;
+            var result = method.PendingOverrideReturn.OrDefault()
+                ?? throw new InvalidOperationException($"bir2cir: override '{owner.Name}.{name}' is missing the exact base return descriptor");
+            var arguments = method.Params.Value.Select((parameter, index) => parameter?.Type.OrDefault()
+                ?? throw new InvalidOperationException($"bir2cir: override '{owner.Name}.{name}' param #{index} has an unreadable type node")).ToList();
+            method.ClrOverrideRef = BirMemberReference.FromPhysical(SelectNativeOverrideBase(bindingLocalTypes,
+                bindingReferences, owner, open, name, arguments, BirTypeLowering.CanonicalPhysicalSlotType(result)));
+        }
         method.RequiresClrOverride = true;
         method.PendingOverrideOwner = default;
         method.PendingOverrideMember = default;
         method.PendingOverrideReturn = default;
+        method.PendingOverrideNativeKey = default;
     }
 
     static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
@@ -56,6 +83,7 @@ static partial class ClrMemberResolution
             BirFieldGet read => (read.MemberRef.OrDefault(), null),
             BirFieldSetExpression write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
             BirSetField write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
+            BirStaticFieldSet write => (write.FieldRef.OrDefault(), write.Value.OrDefault()),
             _ => default,
         };
         if (selected != null)
@@ -130,7 +158,9 @@ static partial class ClrMemberResolution
 
     static void ResolveNativeEventSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventAdd node)
     {
-        var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(), node.Static.OrDefault(), true);
+        var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(),
+            node.Static.OrDefault(), node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "add");
+        node.NativeDeclaringOwner = default; node.NativeMethodKey = default; node.EventDeclarationId = default;
         node.Type = selected.Owner; node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
         node.Handler = NativeEventHandler(node.Handler, selected.WrittenSlot);
@@ -140,7 +170,9 @@ static partial class ClrMemberResolution
 
     static void ResolveNativeEventSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventRemove node)
     {
-        var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(), node.Static.OrDefault(), false);
+        var selected = SelectNativeEventStorage(bindingLocalTypes, bindingReferences, node.Type.OrDefault(), node.Event.OrDefault(),
+            node.Static.OrDefault(), node.NativeDeclaringOwner.OrDefault(), node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "remove");
+        node.NativeDeclaringOwner = default; node.NativeMethodKey = default; node.EventDeclarationId = default;
         node.Type = selected.Owner; node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
         node.Handler = NativeEventHandler(node.Handler, selected.WrittenSlot);

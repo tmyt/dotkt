@@ -3,7 +3,7 @@ using DotKt.Bir;
 
 static partial class NetInteropBinding
 {
-    enum NativeCallKind { Restricted, Event, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
+    enum NativeCallKind { Restricted, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
         bool ClearProperty = false, MethodInfo EnumApi = null);
     sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted, FieldInfo EnumEntry = null);
@@ -58,7 +58,7 @@ static partial class NetInteropBinding
             && DeclaresPublicMethodNamed(comparable, "CompareTo") && IsComparableSelfCall(comparable, owner, comparableSignature))
             native = comparable;
         if (native == null) return null;
-        if (nativeMethodKey != null && property == null)
+        if (nativeMethodKey != null)
         {
             // A projected member view can consume its receiver as the first
             // operand of an already selected static CLR declaration.
@@ -68,7 +68,8 @@ static partial class NetInteropBinding
                     ? NativeCallKind.ReceiverAsArgument
                 : generic ? NativeCallKind.Generic : NativeCallKind.Method;
             return new(exactStatic ? CloseStaticOwner(ownerType, native) : ownerType, native,
-                DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind);
+                DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind,
+                ClearProperty: property != null);
         }
         if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner)) method = "Invoke";
         var comparableCall = !staticCall && method == "compareTo" && IsComparableSelfCall(native, owner, comparableSignature);
@@ -81,8 +82,6 @@ static partial class NetInteropBinding
             { method = accessor; clearProperty = true; }
             return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic, NativeCallKind.Restricted, clearProperty);
         }
-        if (property == "get" && method != null && refs.TryClrEventIsStatic(owner, method, out var eventStatic))
-            return new(eventStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, eventStatic, NativeCallKind.Event);
         if (isStatic) ownerType = CloseStaticOwner(ownerType, native);
         if (generic) return new(ownerType, native, method, isStatic, NativeCallKind.Generic);
         if (!isStatic && IsNetEnum(native) && property == "get" && method is "name" or "ordinal")
@@ -150,12 +149,4 @@ static partial class NetInteropBinding
             throw new InvalidOperationException($"external companion callable reference owner '{owner}' has no trusted instance carrier");
     }
 
-    static TypeNode StaticEventOwner(ReferenceMetadataIndex refs, TypeNode type)
-    {
-        if (type is not TypeNode.Fqn owner) return null;
-        var arity = owner.Args?.Length ?? 0;
-        var physical = owner.Assembly != null ? owner : owner with { Name = refs.ExactReflectedOwner(owner.Name, arity) };
-        var native = refs.ResolveNetType(physical);
-        return native == null ? null : CloseStaticOwner(physical, native);
-    }
 }

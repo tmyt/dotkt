@@ -122,8 +122,7 @@ static partial class ClrMemberResolution
         return type switch
         {
             TypeNode.Fqn f => Nominal(f),
-            TypeNode.Array array => new TypeNode.Array(
-                Compare(array.Elem), array.Rank, array.SzArray),
+            TypeNode.Array array => array with { Elem = Compare(array.Elem) },
             // Compare the document's physical nullable wrapper with metadata's constructed Nullable`1<V>.
             TypeNode.Nullable nullable => linkScopes ? new TypeNode.Nullable(Compare(nullable.Of))
                 : Nominal(new TypeNode.Fqn("System.Nullable", [nullable.Of])),

@@ -61,6 +61,45 @@ static partial class KotlinOverrideSlotBridge
                 "reached native interface overrode the selected source operation identity");
         }
 
+        {
+            // A method/accessor whose signature does not use T cannot distinguish two
+            // TypeSpecs by signature. The selected owner application must do so.
+            var definitions = new Dictionary<string, SupertypeGraph.Def>();
+            var definition = new SupertypeGraph.Def { Name = "NativeImplementation" };
+            var declaration = new BirClassDefinition { Name = definition.Name };
+            var views = new OverrideViews(new Dictionary<string, IBirTypeDeclaration>());
+            var bodyOwner = new OverrideOwner(definition, declaration, views);
+            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+            foreach (var (interfaceType, member, keyName, kind, result) in new (Type, string, string, string, TypeNode)[] {
+                (typeof(IObserver<>), "OnCompleted", "OnCompleted", "method", MemberRefNode.Void),
+                (typeof(IReadOnlyCollection<>), "Count", "get_Count", "getter", new TypeNode.Fqn("System.Int32")),
+            })
+            {
+                var selected = ReferenceMetadataIndex.ClrDefinitionType(interfaceType) with { Args = [text] };
+                definitions[selected.Name] = new SupertypeGraph.Def { Name = selected.Name, Kind = "interface", Arity = 1 };
+                var target = references.ResolveNetType(selected).GetMethod(keyName);
+                var implementation = Method(member, "selected", result);
+                implementation.Overrides = new[] { new BirOverride {
+                    Owner = selected, Member = member, Kind = kind, NativeMethodKey = references.NativeMethodKeyOf(target),
+                } };
+                List<SelectedSlot> Select(TypeNode.Fqn spec)
+                {
+                    var slots = new List<SelectedSlot>();
+                    SelectReferenceSlots(bodyOwner, definitions, spec, true, [views.Method(implementation)], [], _ => false,
+                        references, Phase.PhysicalBridges, mapping, null, slots.Add);
+                    return slots;
+                }
+                var bound = Select(selected).Single();
+                Require(bound.NativeInterfaceMethod == target && bound.DescriptorSpec.Args.Single() == text,
+                    "the selected CLR interface MethodDef lost its owner application");
+                Require(Select(selected with { Args = [obj] }).Count == 0,
+                    "the selected CLR interface MethodDef acquired a sibling TypeSpec");
+                implementation.Overrides.Value[0].NativeMethodKey = default;
+                Require(Select(selected).Count == 0,
+                    "a CLR interface edge without a declaration must not authorize a slot by shape");
+            }
+        }
+
         foreach (var isInterface in new[] { false,true })
         {
             var source=Method("NativeAccept","selected-base",boolean,obj);
