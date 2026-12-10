@@ -67,7 +67,7 @@ internal fun installClrPlatformDefaults(session: FirSession) {
 
 /** CLR class qualifiers expose inherited static declarations without creating derived storage or methods. */
 private class ClrStaticScopeProvider(private val delegate: FirScopeProvider,
-	private val sourceView: (FirClass) -> String? = { null }) : FirScopeProvider() {
+	private val sourceView: (FirClass) -> ClassId? = { null }) : FirScopeProvider() {
 	override fun getUseSiteMemberScope(klass: FirClass, useSiteSession: FirSession, scopeSession: ScopeSession,
 		memberRequiredPhase: FirResolvePhase?): FirTypeScope {
 		// Building a declaration scope always inherits native contracts, never use-site protocol aliases.

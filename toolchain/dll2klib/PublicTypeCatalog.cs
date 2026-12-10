@@ -258,6 +258,51 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
         _entries.TryGetValue(Key(assemblyName, name), out var entry) ? ResolveDefinition(entry) : null;
 
+    // ECMA-335 element types without a TypeRef (I, U, TYPEDBYREF) and pseudo-custom attributes (DllImport and its
+    // enums) name platform declarations that metadata never scopes. Select them by the C# well-known-type rule: the
+    // declaration of the reader's core library (the one assembly, among the reader and its references, whose
+    // System.Object roots the type hierarchy), else the single declaration in the reference set. Reference packs place
+    // DllImportAttribute in a contract beside the core library. Distinct candidates are never a first-match winner.
+    internal ResolvedTypeDefinition ResolveWellKnownType(MetadataReader reader, string name)
+    {
+        var core = _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this);
+        if (ResolveScopedDefinition(core, name) is { } declared) return declared;
+        var definitions = _entries.Values.Where(entry => entry.MetadataName == name)
+            .GroupBy(entry => entry.AssemblyPath, StringComparer.Ordinal).ToArray();
+        if (definitions.Length != 1)
+            throw new InvalidDataException(
+                $"well-known type '{name}' of '{ReaderName(reader)}' has {definitions.Length} candidate declarations");
+        return ResolveDefinition(definitions[0].First()) ?? throw new InvalidDataException(
+            $"well-known type '{name}' has no definition in '{definitions[0].Key}'");
+    }
+
+    private readonly ConcurrentDictionary<MetadataReader, string> _coreLibraries = new(ReferenceEqualityComparer.Instance);
+
+    private string CoreLibraryScope(MetadataReader reader)
+    {
+        var candidates = reader.AssemblyReferences
+            .Select(handle => reader.GetString(reader.GetAssemblyReference(handle).Name))
+            .Prepend(ReaderName(reader))
+            .Where(name => name is not null)
+            .Select(name => (Name: name!, Root: ResolveScopedDefinition(name!, "System.Object")))
+            .Where(candidate => candidate.Root is { } root && IsHierarchyRoot(root))
+            .GroupBy(candidate => candidate.Root!.DefinitionPath, StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length != 1)
+            throw new InvalidDataException(
+                $"'{ReaderName(reader)}' must reference exactly one core library; found {candidates.Length}");
+        return candidates[0].First().Name;
+    }
+
+    internal static bool IsHierarchyRoot(ResolvedTypeDefinition definition)
+    {
+        var row = definition.Reader.GetTypeDefinition(definition.Handle);
+        return row.BaseType.IsNil && (row.Attributes & TypeAttributes.Interface) == 0;
+    }
+
+    private static string? ReaderName(MetadataReader reader) =>
+        reader.IsAssembly ? reader.GetString(reader.GetAssemblyDefinition().Name) : null;
+
     public void Dispose()
     {
         _exactReferences.Clear();
