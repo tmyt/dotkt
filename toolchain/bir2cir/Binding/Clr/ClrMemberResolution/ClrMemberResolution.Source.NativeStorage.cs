@@ -28,6 +28,38 @@ static partial class ClrMemberResolution
         }
     }
 
+    // An override of a kotlin.Any member implements a System.Object virtual. That slot is an external base virtual
+    // like any other, so it leaves bir2cir through the same MethodImpl channel: `requiresClrOverride` plus the exact
+    // `clrOverrideRef`. Its provider is the configured core assembly's System.Object, and the slot is the one
+    // overridable virtual declared there with the physical name this declaration was allocated and its parameter
+    // count; anything other than exactly one fails. The selected MethodDef then travels as a native key, which
+    // ResolveNativeOverrideSource links without another signature search. `objectOverride` is consumed here and
+    // never reaches CIR, so no later layer can derive the slot from the method's spelling.
+    static void ResolveObjectOverrideSource(ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method)
+    {
+        if (!method.ObjectOverride.IsPresent) return;
+        var objectOverride = method.ObjectOverride.OrDefault();
+        method.ObjectOverride = default;
+        if (!objectOverride) return;
+        if (method.Static.OrDefault())
+            throw new InvalidOperationException($"bir2cir: static method '{method.Name.OrDefault()}' cannot override a System.Object slot");
+        if (method.RequiresClrOverride.OrDefault() || method.PendingOverrideOwner.HasValue)
+            throw new InvalidOperationException(
+                $"bir2cir: '{method.Name.OrDefault()}' overrides a System.Object slot and another external base slot");
+        var core = bindingReferences.CoreType("System.Object")
+            ?? throw new InvalidOperationException("bir2cir: the core assembly declares no System.Object");
+        var name = method.Name.OrDefault();
+        var arity = method.Params.OrEmpty().Length;
+        var slots = core.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(slot => slot.Name == name && slot.IsVirtual && !slot.IsFinal && !slot.IsGenericMethodDefinition
+                && slot.GetParameters().Length == arity).ToList();
+        if (slots.Count != 1)
+            throw new InvalidOperationException(
+                $"bir2cir: System.Object override '{name}' with {arity} parameter(s) selects {slots.Count} System.Object virtuals");
+        method.PendingOverrideOwner = ReferenceMetadataIndex.ClrDefinitionType(core);
+        method.PendingOverrideNativeKey = bindingReferences.NativeMethodKeyOf(slots[0]);
+    }
+
     static void ResolveNativeOverrideSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method)
     {
         var owner = method.PendingOverrideOwner.OrDefault() as TypeNode.Fqn;

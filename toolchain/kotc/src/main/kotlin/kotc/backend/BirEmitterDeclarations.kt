@@ -2563,8 +2563,8 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
 	// `override fun toString()/equals()/hashCode()` emits the KOTLIN name + `objectOverride:true` (a pure-Kotlin
-	// fact); bir2cir/ilemit map it onto the System.Object slot so CLR virtual dispatch (Console.WriteLine,
-	// structural `==`) finds the override.
+	// fact); bir2cir binds it to the exact System.Object slot as a MethodImpl so CLR virtual dispatch
+	// (Console.WriteLine, structural `==`) finds the override.
 	val isAnySlot = isAnySlotMethod(fn)
 	val emitName = fn.name.asString()
 	val isOvr = isOverride || isAnySlot

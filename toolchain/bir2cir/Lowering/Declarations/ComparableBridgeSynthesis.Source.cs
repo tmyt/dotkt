@@ -76,7 +76,7 @@ static partial class ComparableBridgeSynthesis
             };
             var bridge = MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
                 Name = "CompareTo", Static = false, Override = false, Virtual = true,
-                Abstract = false, ObjectOverride = false, Vis = "public",
+                Abstract = false, Vis = "public",
                 Params = new[] { new BirParameter { Name="obj", Type=new TypeNode.Fqn("kotlin.Any") } },
                 Ret = new TypeNode.Fqn("kotlin.Int"),
                 Body = new IBirStatement[] { new BirReturn { Value=OptionalField<IBirExpression>.Of(call) } },

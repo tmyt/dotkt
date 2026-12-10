@@ -76,11 +76,11 @@ static partial class SuspendColdLowering
                 }, sink) } } },
             Methods = new[] {
                 new BirFunctionDeclaration { Name = "resumeWith", Static = false, Override = false, Virtual = true,
-                    Abstract = false, ObjectOverride = false, Vis = "public",
+                    Abstract = false, Vis = "public",
                     Params = new[] { new BirParameter { Name = "result", Type = result } },
                     Ret = VoidTn, Body = resumeBody, Attrs = Array.Empty<BirAttribute>() },
                 new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
-                    Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false, Vis = "public",
+                    Static = false, Override = false, Virtual = true, Abstract = false, Vis = "public",
                     Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn(CoroutineContextFqn),
                     Body = new IBirStatement[] { new BirReturn {
                         Value = ClrMemberResolution.RequestStdlibSingleton("kotlin.coroutines.EmptyCoroutineContext") } },

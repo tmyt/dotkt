@@ -134,7 +134,7 @@ static partial class KotlinOverrideSlotBridge
             statement = new BirReturn { Value = OptionalField<IBirExpression>.Of(returned) };
         }
         var method = new BirFunctionDeclaration {
-            Name = name, Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false,
+            Name = name, Static = false, Override = false, Virtual = true, Abstract = false,
             Vis = "private", Params = bridgeParameters, Ret = BirGraphValue.CopyType(result), Body = new[] { statement },
             Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true,
             OverrideAdapterGroup = new OverrideAdapterOrigin(call.DeclarationId.OrDefault()),

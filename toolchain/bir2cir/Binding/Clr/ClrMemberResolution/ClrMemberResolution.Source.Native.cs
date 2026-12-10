@@ -26,7 +26,11 @@ static partial class ClrMemberResolution
                 });
                 try
                 {
-                    if (node is BirFunctionDeclaration declaration) ResolveNativeOverrideSource(localTypes, refs, declaration);
+                    if (node is BirFunctionDeclaration declaration)
+                    {
+                        ResolveObjectOverrideSource(refs, declaration);
+                        ResolveNativeOverrideSource(localTypes, refs, declaration);
+                    }
                     ResolveNativeCallsSource(localTypes, refs, node, metadataBuild);
                     ResolveNativeStorageSource(localTypes, refs, node, stdlibSingleton, metadataBuild);
                     ResolveNativeTemplatesSource(localTypes, refs, node);

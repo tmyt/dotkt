@@ -49,7 +49,7 @@ static partial class SuspendColdLowering
         {
             var method = new BirFunctionDeclaration {
                 Name = _coldName, Static = !_isMember, Override = _memberOverride, Virtual = _memberVirtual,
-                Abstract = false, ObjectOverride = false,
+                Abstract = false,
                 Vis = _physicalSlotBridge ? _physicalSlotVisibility ?? "private" : "public",
                 Params = CloneNamedParameters().Append(new BirParameter { Name = CompletionParameter, Type = ContAny() }).ToArray(),
                 Ret = AnyTn, Body = body, Attrs = Array.Empty<BirAttribute>(), Generated = true,

@@ -102,7 +102,7 @@ static partial class CollectionBclSlotSynthesis
 
     static BirFunctionDeclaration SourceMethod(string name, BirParameter[] parameters, TypeNode result, IBirStatement[] body) => new() {
         Name = name, Static = false, Override = false, Virtual = true, Abstract = false,
-        ObjectOverride = false, Vis = "public", Params = parameters, Ret = result, Body = body,
+        Vis = "public", Params = parameters, Ret = result, Body = body,
     };
 
     // The semantic query slot owns its ordinary/storage boundary and already

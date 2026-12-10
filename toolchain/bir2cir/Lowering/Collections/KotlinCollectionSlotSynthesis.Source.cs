@@ -239,7 +239,7 @@ static partial class KotlinCollectionSlotSynthesis
                     Cond = SourceErasedValueCompatible(QueryGuard(index), "p" + index),
                     Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot)) };
         var bridge = new BirFunctionDeclaration { Name = slot.Bridge, Static = false, Override = false, Virtual = true,
-            Abstract = false, ObjectOverride = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
+            Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
             Ret = BirGraphValue.CopyType(slotReturn), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(forwarded) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
             ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = new TypeNode.Fqn(slot.SlotInterface), Member = slot.SlotMember,

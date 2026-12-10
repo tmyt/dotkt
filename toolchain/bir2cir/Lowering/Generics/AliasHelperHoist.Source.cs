@@ -111,7 +111,7 @@ static partial class AliasHelperHoist
         if (parameters != null) foreach (var parameter in parameters) RewriteLexicalTypes(parameter, Rebind);
         var all = (parameters ?? Array.Empty<BirTypeParameter>()).Concat(method.TypeParams.OrEmpty()).ToArray();
         var result = new BirFunctionDeclaration { Name = method.Name, Static = true, Override = false,
-            Virtual = false, Abstract = false, ObjectOverride = false, Vis = "public",
+            Virtual = false, Abstract = false, Vis = "public",
             Params = new[] { new BirParameter { Name = "__self", Type = Rebind(receiver) } }
                 .Concat(method.Params.OrEmpty()).ToArray(),
             Ret = method.Ret.IsPresent ? method.Ret : OptionalField<TypeNode>.Null,

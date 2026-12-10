@@ -49,7 +49,7 @@ static partial class FBoundStarProjectionErasure
                     }, field);
                 var method = new BirFunctionDeclaration {
                     Name = physicalName, Static = false, Vis = "private", Generated = true,
-                    Override = false, Virtual = false, Abstract = false, ObjectOverride = false,
+                    Override = false, Virtual = false, Abstract = false,
                     PropertyName = name, PropertyAccessor = kind, PropertyAssociation = ownerName + ":field:" + name,
                     PhysicalSlotBridge = true,
                     Params = kind == "get" ? Array.Empty<BirParameter>() : new[] {

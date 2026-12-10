@@ -202,7 +202,7 @@ static partial class CovariantInterfaceReturnBridge
     }
     static BirFunctionDeclaration Method(string name, string parameter, TypeNode input, TypeNode result, IBirStatement[] body)
         => MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
-        Name = name, Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false,
+        Name = name, Static = false, Override = false, Virtual = true, Abstract = false,
         Vis = "protected", Generated = true, PhysicalSlotBridge = true, Attrs = Array.Empty<BirAttribute>(),
         Params = new[] { new BirParameter { Name = parameter, Type = input } }, Ret = result, Body = body,
         ClrInterfaceImpls = Array.Empty<BirMethodImpl>(),

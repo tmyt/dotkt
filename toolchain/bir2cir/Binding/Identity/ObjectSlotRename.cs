@@ -9,8 +9,9 @@ using DotKt.Cir;
 // `equals`) plus pure-Kotlin FACTS: `objectOverride:true` on a method DECLARATION that overrides one of them, and
 // `anySlot:true` on a CALL node (callInstance/callStatic/newBoundClrDelegate/newBoundDelegate) whose callee is such an
 // override. bir2cir maps the Kotlin name -> the CLR Object slot: toString->ToString, hashCode->GetHashCode,
-// equals->Equals. (ilemit's EmitObjMethod + objectOverride slot-reuse both key on the BCL spelling, so the FINAL CIR
-// must carry it in both the decl `name` and the objMethod/call `method`.)
+// equals->Equals. (ilemit's EmitObjMethod keys on the BCL spelling, and ClrMemberResolution binds an `objectOverride`
+// declaration's exact System.Object `clrOverrideRef` by this physical name, so the decl `name` and the objMethod/call
+// `method` must both carry it.)
 //
 // Runs at representation entry: before source helper recognition in Program, and through MaterializedBirPayload for
 // opaque inline/default BIR before that payload is rewritten or inserted. It is UNCONDITIONAL (ref + rt + app). The ref.dll's

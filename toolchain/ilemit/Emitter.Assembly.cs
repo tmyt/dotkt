@@ -638,8 +638,7 @@ sealed partial class Emitter
         var attrs = AccessOf(m.Vis);
         // A method's own `static` flag (companion methods are static members of a user class).
         isStatic = isStatic || m.Static;
-        var objOverride = m.ObjectOverride.OrDefault();
-        // Overriding a .NET base virtual (e.g. `override val Message`) reuses the base slot, like an object-method.
+        // Overriding a .NET base virtual (`override val Message`, or a System.Object slot) reuses the base slot.
         // `requiresClrOverride` is the one-to-one CIR instruction to emit a MethodImpl; `clrOverrideRef` is its
         // already-selected operand. Keeping the trigger separate from the operand makes either missing half a
         // malformed document instead of silently changing virtual dispatch.
@@ -662,8 +661,8 @@ sealed partial class Emitter
         else if (isStatic) attrs |= MethodAttributes.Static;
         if (m.Extern.OrDefault())
             attrs |= MethodAttributes.HideBySig;
-        // `ToString`/`Equals`/`GetHashCode` and .NET base overrides reuse the base slot (Virtual, no NewSlot).
-        else if (objOverride || hasClrOverride) attrs |= MethodAttributes.Virtual | MethodAttributes.HideBySig;
+        // .NET base overrides, System.Object slots included, reuse the base slot (Virtual, no NewSlot).
+        else if (hasClrOverride) attrs |= MethodAttributes.Virtual | MethodAttributes.HideBySig;
         else if (m.Override) attrs |= MethodAttributes.Virtual;
         else if (m.Virtual) attrs |= MethodAttributes.Virtual | MethodAttributes.NewSlot;
         // An `abstract fun` (no body) -> a CLR abstract method: Virtual|Abstract, no IL body (subclasses override).
@@ -719,17 +718,6 @@ sealed partial class Emitter
         _mparams[mb] = ps;   // MethodBuilder.GetParameters() throws pre-bake; record param types for call-site boxing
         DefineParamNames(mb, m);
         if (m.Pinvoke.HasValue) ApplyPInvokeDescriptor(mb, m.Pinvoke.Value);
-        if (objOverride)
-        {
-            var objM = name switch
-            {
-                "ToString" => WellKnown<MethodInfo>("Object.ToString"),
-                "GetHashCode" => WellKnown<MethodInfo>("Object.GetHashCode"),
-                "Equals" => WellKnown<MethodInfo>("Object.Equals"),
-                _ => null,
-            };
-            if (objM != null) WireMethodOverride(ti.TB, mb, objM);
-        }
         if (hasClrOverride)
         {
             // Link the override to the EXACT .NET base virtual so virtual dispatch through the base type reaches

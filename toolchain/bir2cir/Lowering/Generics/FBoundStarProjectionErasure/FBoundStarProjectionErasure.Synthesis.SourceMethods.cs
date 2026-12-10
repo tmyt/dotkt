@@ -12,7 +12,7 @@ static partial class FBoundStarProjectionErasure
             MaterialFrameOrigin = method.OwnerDependentSourceSlots is { Count: > 0 } ? method.DeclarationId.OrDefault() : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
             Name = replacement ?? method.Name.OrDefault(), Static = false, Override = false,
-            Virtual = true, Abstract = true, ObjectOverride = false, Vis = "public",
+            Virtual = true, Abstract = true, Vis = "public",
             Params = EraseParamsSource(method.Params.OrDefault(), method.Name.OrDefault() ?? "<unnamed>", context),
             Ret = BirGraphValue.CopyType(EraseOwnerTv(method.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit"), context.Owners, context.References)),
             Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(),
@@ -95,7 +95,7 @@ static partial class FBoundStarProjectionErasure
             ExistentialCallable = ExistentialCallableRole.Forwarder,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
             Name = bridgeName ?? StarMethodNameSource(context.Definition(owner), method),
-            Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false,
+            Static = false, Override = false, Virtual = true, Abstract = false,
             Vis = "private", Params = parameters, Ret = result,
             Body = new IBirStatement[] { originalRet is TypeNode.Fqn { Name: "kotlin.Unit" }
                 ? new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }
