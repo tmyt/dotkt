@@ -8,11 +8,18 @@ public enum AnnotationChoice
     Unique = 2,
 }
 
+public abstract class NativeAnnotationArgumentsBaseAttribute : Attribute
+{
+    public int Mode { get; set; }
+}
+
 [AttributeUsage(AttributeTargets.Class)]
-public sealed class NativeAnnotationArgumentsAttribute(AnnotationChoice choice) : Attribute
+public sealed class NativeAnnotationArgumentsAttribute(AnnotationChoice choice) : NativeAnnotationArgumentsBaseAttribute
 {
     public AnnotationChoice Choice { get; } = choice;
     public byte[] Bytes { get; set; } = [];
+    public new AnnotationChoice Mode { get; set; }
+    public AnnotationChoice[] Modes { get; set; } = [];
 }
 
 public abstract class NativeClassSlotsBaseAttribute : Attribute

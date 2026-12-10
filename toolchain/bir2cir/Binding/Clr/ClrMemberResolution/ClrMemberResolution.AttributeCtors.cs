@@ -69,12 +69,13 @@ static partial class ClrMemberResolution
         attr.MemberRef = BirMemberReference.FromPhysical(selected);
         attr.ConstructorDeclarationId = default;
         attr.ConstructorNativeKey = default;
-        BindAnnotationTypeOperands(attr, constructor);
+        BindAnnotationTypeOperands(attr, constructor, bindingReferences);
         var emitted = bindingReferences.PhysicalTwinOf(constructor) ?? constructor;
         bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
     }
 
-    private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor)
+    private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor,
+        ReferenceMetadataIndex references)
     {
         // The Kotlin annotation application view may expose KClass instead of Type. The selected MethodDef
         // and selected named CLR member are authoritative for the CustomAttribute slot types.
@@ -84,10 +85,19 @@ static partial class ClrMemberResolution
             if (AnnotationTypeOperand(parameters[i].ParameterType) is { } type)
                 types[i] = type;
         foreach (var named in attribute.NamedArgs.OrEmpty())
-            if (named.Kind.OrDefault() is "field" or "property" && named.Name.OrDefault() is { } name &&
-                AnnotationNamedMemberType(constructor.DeclaringType, name, named.Kind.Value == "field") is { } declared &&
-                AnnotationTypeOperand(declared) is { } type)
-                named.Type = type;
+        {
+            var kind = named.Kind.OrDefault();
+            var name = named.Name.OrDefault();
+            if (kind is not ("field" or "property") || string.IsNullOrEmpty(name)
+                || AnnotationNamedMemberType(constructor.DeclaringType, name, kind == "field") is not { } declared)
+                throw new InvalidOperationException(
+                    $"bir2cir: named attribute argument '{constructor.DeclaringType}.{name}' has no selected {kind} on its declaring type");
+            var classToken = AnnotationTypeOperand(declared);
+            if (!MatchesNamedAttributeSlot(named.Type.OrDefault(), declared, references, classToken != null))
+                throw new InvalidOperationException(
+                    $"bir2cir: named attribute argument '{constructor.DeclaringType}.{name}' does not match its selected slot type");
+            named.Type = classToken ?? ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references);
+        }
 
         static TypeNode AnnotationTypeOperand(Type type)
         {
@@ -100,23 +110,43 @@ static partial class ClrMemberResolution
         }
     }
 
+    static bool MatchesNamedAttributeSlot(TypeNode supplied, Type declared, ReferenceMetadataIndex references, bool classToken)
+    {
+        // CLR named arguments carry kind, name, and type. Even with kind/name
+        // fixed, a different type can bind a hidden member in a base TypeDef.
+        if (supplied is TypeNode.Oblivious oblivious)
+            return MatchesNamedAttributeSlot(oblivious.Of, declared, references, classToken);
+        if (supplied is TypeNode.Nullable nullable && !declared.IsValueType)
+            return MatchesNamedAttributeSlot(nullable.Of, declared, references, classToken);
+        if (declared.IsArray)
+            return declared.IsSZArray && supplied is TypeNode.Array { Rank: 1, SzArray: true } array
+                && MatchesNamedAttributeSlot(array.Elem, declared.GetElementType(), references, classToken);
+        if (classToken)
+            return supplied is TypeNode.Fqn { Name: "System.Type", Args: null or { Length: 0 } } token
+                && (token.DeclarationAssembly == null || references.ResolvesToCoreType(token.Name, token.DeclarationAssembly));
+        if (BirTypeLowering.CanonicalPhysicalSlotType(supplied) is not TypeNode.Fqn { Args: null or { Length: 0 } } actual
+            || BirTypeLowering.CanonicalPhysicalSlotType(ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references))
+                is not TypeNode.Fqn { Args: null or { Length: 0 } } expected)
+            return false;
+        return expected.DeclarationAssembly != null
+            ? actual.DeclarationAssembly != null && references.SameNominalTypeDefinition(expected, actual)
+            : actual.Name == expected.Name
+                && (actual.DeclarationAssembly == null || references.ResolvesToCoreType(actual.Name, actual.DeclarationAssembly));
+    }
+
     internal static Type AnnotationNamedMemberType(Type owner, string name, bool field)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        for (var current = owner; current != null; current = current.BaseType)
-        {
-            var candidates = field
-                ? current.GetFields(flags).Where(member => member.Name == name && !member.IsInitOnly && !member.IsLiteral)
-                    .Select(member => member.FieldType)
-                : current.GetProperties(flags).Where(member => member.Name == name &&
-                    member.SetMethod is { IsPublic: true, IsStatic: false } && member.GetIndexParameters().Length == 0)
-                    .Select(member => member.PropertyType);
-            // The projected application names the most-derived exposed member. An overridden or hidden
-            // declaration in a base type is not a second candidate for that selected slot.
-            var slots = candidates.Take(2).ToArray();
-            if (slots.Length != 0) return slots is [var result] ? result : null;
-        }
-        return null;
+        // The reference KLIB only projects writable members declared by the
+        // attribute TypeDef. The name and kind address a slot of that type,
+        // not a request to discover other named arguments in its hierarchy.
+        var candidates = field
+            ? owner.GetFields(flags).Where(member => member.Name == name && !member.IsInitOnly && !member.IsLiteral)
+                .Select(member => member.FieldType)
+            : owner.GetProperties(flags).Where(member => member.Name == name &&
+                member.SetMethod is { IsPublic: true, IsStatic: false } && member.GetIndexParameters().Length == 0)
+                .Select(member => member.PropertyType);
+        return candidates.Take(2).ToArray() is [var declared] ? declared : null;
     }
 
     // Compiler-authored framework attributes declare their complete fixed signature against the

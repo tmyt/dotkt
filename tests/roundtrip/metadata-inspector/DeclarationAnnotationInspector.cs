@@ -372,6 +372,12 @@ internal static class DeclarationAnnotationInspector
         CheckVector("NativeNamedEmptyArrayAnnotationSite", []);
         CheckVector("NativeNamedSingleByteAnnotationSite", [7]);
         CheckVector("ReversedNativeNamedAnnotationSite", [7]);
+        var (namedEnumFragment, namedEnumClass) = ClassInKlib("NativeNamedEnumAnnotationSite");
+        var enumArgs = namedEnumClass.ClassAnnotation.Single(item => Classifier(namedEnumFragment, item.Id) == nativeArguments).Argument;
+        Check(Name(namedEnumFragment, enumArgs.Single(arg => Name(namedEnumFragment, arg.NameId) == "Mode").Value.EnumValueId) == "Other" &&
+            enumArgs.Single(arg => Name(namedEnumFragment, arg.NameId) == "Modes").Value.ArrayElement
+                .Select(value => Name(namedEnumFragment, value.EnumValueId)).SequenceEqual(new[] { "Unique", "Other" }),
+            "KLIB did not retain the selected derived named enum and scoped enum vector");
         var (orderFragment, orderClass) = ClassInKlib("ReversedNativeNamedAnnotationSite");
         Check(orderClass.ClassAnnotation.Single(item => Classifier(orderFragment, item.Id) == nativeArguments)
             .Argument.Select(arg => Name(orderFragment, arg.NameId)).SequenceEqual(new[] { "Bytes", "choice" }),
@@ -743,10 +749,10 @@ internal static class DeclarationAnnotationInspector
             return sourceRecords.Single(record => record.Classifier is { PackageName: Package } classifier &&
                 classifier.Name == name).Sites.Single(site => site.Site == "declaration");
         }
-        Check(new[] { "NativeNamedEmptyArrayAnnotationSite", "NativeNamedSingleByteAnnotationSite" }
+        Check(new[] { "NativeNamedEmptyArrayAnnotationSite", "NativeNamedSingleByteAnnotationSite", "NativeNamedEnumAnnotationSite" }
             .All(name => VectorSite(name) is { NativeOrder: [-2], Annotations.Length: 0,
                 NativeExternal: [{ Type: nativeArguments, Occurrence: 0 }] }),
-            "native named arrays must not be copied into Kotlin metadata");
+            "recoverable native named operands must not be copied into Kotlin metadata");
         var reversedVector = VectorSite("ReversedNativeNamedAnnotationSite");
         Check(reversedVector is { NativeOrder: [-2], Annotations.Length: 0,
             NativeExternal: [{ Type: nativeArguments, Occurrence: 0 }],
@@ -758,6 +764,20 @@ internal static class DeclarationAnnotationInspector
         Check(Blobs("NativeNamedSingleByteAnnotationSite", "NativeAnnotationArgumentsAttribute").Single()
             .SequenceEqual(Blobs("ReversedNativeNamedAnnotationSite", "NativeAnnotationArgumentsAttribute").Single()),
             "external argument reorder changed the native blob");
+        var namedEnumRow = md.GetCustomAttributes(Find("NativeNamedEnumAnnotationSite"))
+            .Single(row => AttributeName(row) == "NativeAnnotationArgumentsAttribute");
+        var enumBlob = md.GetBlobReader(md.GetCustomAttribute(namedEnumRow).Value);
+        bool ScopedChoice(ref BlobReader blob) =>
+            System.Reflection.Metadata.TypeName.TryParse(blob.ReadSerializedString()!, out var name) &&
+            name.FullName == "RoundtripPropertyInterop.AnnotationChoice" &&
+            name.AssemblyName?.Name == "RoundtripPropertySlot";
+        Check(enumBlob.ReadUInt16() == 1 && enumBlob.ReadInt32() == 2 && enumBlob.ReadUInt16() == 2 &&
+            enumBlob.ReadByte() == 0x54 && enumBlob.ReadByte() == 0x55 && ScopedChoice(ref enumBlob) &&
+            enumBlob.ReadSerializedString() == "Mode" && enumBlob.ReadInt32() == 1 &&
+            enumBlob.ReadByte() == 0x54 && enumBlob.ReadByte() == 0x1d && enumBlob.ReadByte() == 0x55 &&
+            ScopedChoice(ref enumBlob) && enumBlob.ReadSerializedString() == "Modes" &&
+            enumBlob.ReadInt32() == 2 && enumBlob.ReadInt32() == 2 && enumBlob.ReadInt32() == 1 && enumBlob.RemainingBytes == 0,
+            "named enum scalar and vector must encode their selected defining assembly");
         var localReversed = sourceRecords.Single(record => record.Classifier is { PackageName: Package,
             Name: "ReversedLocalAnnotationSite" }).Sites.Single();
         Check(localReversed is { NativeOrder: [0, 1], Annotations.Length: 0, NativeExternal: null,
@@ -778,7 +798,8 @@ internal static class DeclarationAnnotationInspector
         var eventBlob = md.GetBlobReader(md.GetCustomAttribute(eventRow).Value);
         Check(eventBlob.ReadUInt16() == 1 && eventBlob.ReadInt32() == 17 && eventBlob.ReadUInt16() == 1 &&
             eventBlob.ReadByte() == 0x54 && eventBlob.ReadByte() == 0x55 &&
-            eventBlob.ReadSerializedString() == "System.Diagnostics.Tracing.EventLevel" &&
+            System.Reflection.Metadata.TypeName.TryParse(eventBlob.ReadSerializedString()!, out var eventLevel) &&
+            eventLevel.FullName == "System.Diagnostics.Tracing.EventLevel" && eventLevel.AssemblyName != null &&
             eventBlob.ReadSerializedString() == "Level" && eventBlob.ReadInt32() == 3 && eventBlob.RemainingBytes == 0,
             "named enum value is missing from the CLR attribute blob");
         var eventSite = sourceRecords.SelectMany(record => record.Sites)
