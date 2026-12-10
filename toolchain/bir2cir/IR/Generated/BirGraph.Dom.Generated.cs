@@ -1455,6 +1455,7 @@ internal static class BirGraphDom
                 case "companionReceiver": break;
                 case "sty": break;
                 case "sourceFieldId": break;
+                case "objectValue": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberType": break;
@@ -1477,6 +1478,7 @@ internal static class BirGraphDom
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
+            ObjectValue = Field<bool>(fields, "objectValue", value => value!.GetValue<bool>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),

@@ -23,6 +23,15 @@ class SecondChoice : Choice()
 
 fun readPayload(value: Payload = Payload(41)): Int = value.value
 
+object SelectedSingleton {
+    const val INSTANCE = 73
+}
+
+@Suppress("NOTHING_TO_INLINE")
+inline fun producerSingleton(): SelectedSingleton = SelectedSingleton
+
+fun defaultSingleton(value: SelectedSingleton = SelectedSingleton): SelectedSingleton = value
+
 fun increment(value: Int): Int = value + 1
 fun increment(value: String): Int = value.length
 

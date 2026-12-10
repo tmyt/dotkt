@@ -29,7 +29,7 @@ static partial class BackingFieldRename
                 .Select(field => field.Name.OrDefault()).Where(name => name != null), StringComparer.Ordinal);
             foreach (var field in fields)
             {
-                if (field.Name.OrDefault() is not string name) continue;
+                if (field.ObjectSingleton.OrDefault() || field.Name.OrDefault() is not string name) continue;
                 var isStatic = field.Static.OrDefault();
                 if (!propertyNames.Contains(name) || isStatic && instanceNames.Contains(name)) continue;
                 var physical = Mangle(name);
@@ -42,6 +42,22 @@ static partial class BackingFieldRename
                     ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
                 }).ToArray();
                 if (field.LocalFieldDefinition is { } identity) renames.Add(identity, physical);
+            }
+
+            // Only fields whose final labels still collide displace the
+            // synthetic singleton. The authored field and its identity stay put.
+            if (fields.SingleOrDefault(field => field.ObjectSingleton.OrDefault()) is { } singleton)
+            {
+                var occupied = fields.Where(field => !ReferenceEquals(field, singleton))
+                    .Select(field => field.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+                if (occupied.Contains(singleton.Name.Value))
+                {
+                    const string stem = "dotkt$object";
+                    var label = stem;
+                    for (var ordinal = 1; occupied.Contains(label); ordinal++) label = $"{stem}${ordinal}";
+                    singleton.Name = label;
+                    renames.Add(LocalFieldDefinitions.IdentityOf(singleton), label);
+                }
             }
         }
 
