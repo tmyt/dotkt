@@ -195,7 +195,7 @@ static partial class FunctionValueRepresentation
                 new BirEnumDefinition { Name = "EnumOwner", Kind = "enum", Methods = new[] { method }, Interfaces = new[] { edge } },
             },
         };
-        root = ComparableRepresentationLowering.Apply(new[] { root }, referenceBuild: false)[0];
+        root = ComparableRepresentationLowering.ApplySelfTest(new[] { root }, referenceBuild: false)[0];
         var before = root.ToDom();
         var rewritten = PreserveSourceFacts(new[] { root })[0];
         var result = rewritten.Methods.Value[0];

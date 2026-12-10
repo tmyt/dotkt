@@ -27,7 +27,7 @@ static partial class DeclarationSignatureIdentity
                 return method;
             }).ToArray();
             var files = Capture(new[] { new BirFileDeclaration { FileClass = "BoundSignature", Methods = methods } });
-            var current = ComparableRepresentationLowering.Apply(files, referenceBuild)[0];
+            var current = ComparableRepresentationLowering.ApplySelfTest(files, referenceBuild)[0];
             var allocation = Plan(new[] { current });
             Require(allocation.Parameters.Count == 2, "captured bounds no longer distinguish erased constraints");
             ApplyPrivate(current, allocation);
