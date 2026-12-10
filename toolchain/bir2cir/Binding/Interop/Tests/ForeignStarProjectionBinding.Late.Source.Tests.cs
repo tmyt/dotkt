@@ -99,26 +99,28 @@ static partial class ForeignStarProjectionBinding
             && ReferenceEquals(fallback, count) && fallback.Args.Value[0] is BirLocal,
             "late count did not move its actual receiver once or retain the original helper as its fallback");
 
-        // The real reflected static helper selector is also shared by projected
-        // aliases; test it with the shipped Enumerable.Count<T> declaration.
+        // Projected alias invocation consumes the already selected helper, not its source call signature.
+        MemberRefNode StaticHelper(string owner, string name) => RuntimeMethodDefinitions.SelectExternal(
+            refs.ResolveRefType(owner).GetMethods(BindingFlags.Public | BindingFlags.Static).Single(
+                method => method.Name == name && method.IsGenericMethodDefinition && method.GetParameters().Length == 1), refs).MemberRef.Value;
         var helperReceiver = new BirLocal { Name = "sequence" };
         var declarationSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",
             new TypeNode[] { new TypeNode.Tv("method", 0) }) };
+        var selected = StaticHelper("System.Linq.Enumerable", "Count");
         var helper = new BirCallStatic { Owner = new TypeNode.Fqn("System.Linq.Enumerable"), Method = "Count",
+            MemberRef = BirMemberReference.FromPhysical(selected),
             ProjectedHelperReceiver = 0, TypeArgs = new TypeNode[] { String }, Sig = declarationSignature,
             Ret = Int, Args = new IBirExpression[] { helperReceiver } };
-        Need(refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("System.Linq.Enumerable"), "Count", 1, true,
-            declarationSignature, out var selected, out _), "shipped static Count declaration was not selectable");
         var rewritten = RewriteSourceStaticHelper(helper, refs);
         Need(rewritten is BirCast { E.Value: BirCallStatic invocation } && invocation.Method.Value == "starProjectionInvokeStaticHelper"
-            && invocation.Args.Value[0] is BirMethodDefinition definition && definition.MemberRef.Value.Equals(
-                RuntimeMethodDefinitions.SelectExternal(selected, refs).MemberRef.Value)
+            && invocation.Args.Value[0] is BirMethodDefinition definition && definition.MemberRef.Value.Equals(selected)
             && invocation.Args.Value[2] is BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } }
             && invocation.Args.Value[3] is BirNewArray values && ReferenceEquals(values.Elems.Value.Single(), helperReceiver),
             "projected static helper lost its selected definition/receiver index or original argument ownership");
 
+        var selectedReverse = StaticHelper("System.Array", "Reverse");
         var reverse = new BirCallStatic {
-            Owner = new TypeNode.Fqn("System.Array"), Method = "Reverse",
+            Owner = new TypeNode.Fqn("System.Array"), Method = "Reverse", MemberRef = BirMemberReference.FromPhysical(selectedReverse),
             ProjectedHelperReceiver = 0, TypeArgs = new TypeNode[] { String },
             Sig = new TypeNode[] { new TypeNode.Array(new TypeNode.Tv("method", 0)) },
             Ret = new TypeNode.Fqn("kotlin.Unit"), Args = new IBirExpression[] { helperReceiver },
@@ -227,24 +229,34 @@ static partial class ForeignStarProjectionBinding
                 dual.CreateType();
             });
             using var refs = ReferenceMetadataIndex.Build([core.Location, first, second, helperPath]);
-            BirCallStatic Call(TypeNode argument) => new() {
+            BirCallStatic Call(TypeNode argument, MemberRefNode selectedDefinition) => new() {
                 Owner = new TypeNode.Fqn(helpers) { Assembly = helpers }, Method = "Visit",
+                MemberRef = BirMemberReference.FromPhysical(selectedDefinition),
                 TypeArgs = new TypeNode[] { String }, ProjectedHelperReceiver = 0, Ret = Int,
                 Sig = new TypeNode[] { new TypeNode.Tv("method", 0), argument },
                 Args = new IBirExpression[] { new BirLocal { Name = "receiver" }, new BirLocal { Name = "payload" } },
             };
+            var declarations = refs.ResolveRefType(helpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Where(method => method.Name == "Visit").ToDictionary(method => method.GetParameters()[1].ParameterType.Assembly.GetName().Name);
             foreach (var declaringScope in new[] { right, left })
             {
-                var call = Call(new TypeNode.Fqn(payload) { Assembly = declaringScope });
+                var selectedDefinition = RuntimeMethodDefinitions.SelectExternal(declarations[declaringScope], refs).MemberRef.Value;
+                // A valid same-name signature from the other assembly must not replace the selected MethodDef.
+                var otherScope = declaringScope == left ? right : left;
+                var call = Call(new TypeNode.Fqn(payload) { Assembly = otherScope }, selectedDefinition);
                 need(RewriteSourceStaticHelper(call, refs) is BirCast { E.Value: BirCallStatic projected }
                     && projected.Args.Value[0] is BirMethodDefinition definition
+                    && definition.MemberRef.Value.Equals(selectedDefinition)
                     && definition.MemberRef.Value.ParameterTypes[1] is TypeNode.Fqn { Assembly: { } assembly }
-                    && assembly == declaringScope, "projected helper signature selected a same-name parameter from the wrong assembly");
+                    && assembly == declaringScope, "projected helper discarded its selected scoped declaration");
             }
+            var missingSelection = Call(new TypeNode.Fqn(payload) { Assembly = left },
+                RuntimeMethodDefinitions.SelectExternal(declarations[left], refs).MemberRef.Value);
+            missingSelection.MemberRef = default;
             var rejected = false;
-            try { RewriteSourceStaticHelper(Call(new TypeNode.Fqn(payload)), refs); }
-            catch (InvalidOperationException) { rejected = true; }
-            need(rejected, "an unscoped same-name parameter selected a projected helper");
+            try { RewriteSourceStaticHelper(missingSelection, refs); }
+            catch (InvalidOperationException error) when (error.Message.Contains("no selected MethodDef")) { rejected = true; }
+            need(rejected, "a projected helper was accepted without its selected MethodDef");
             var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
             const string receiverLocal = "scopedProjectedReceiver";
             _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
