@@ -186,6 +186,15 @@ static partial class ClrEventImplBinding
             call = method.IsStatic
                 ? ClrMemberResolution.ExactStaticCall(null, refs, method, declaring, arguments, operands)
                 : ClrMemberResolution.ExactInstanceCall(null, refs, method, declaring, receiver.OrDefault(), arguments, operands);
+            // A Kotlin-compiled raise accessor keeps the identity its MethodDef publishes. A receiver
+            // later erased to an existential carrier re-targets the call to the slot of exactly that
+            // declaration; the accessor name never selects one.
+            if (ReferenceMetadataReader.ReadMethodDefinitionId(method) is { } selectedRaise)
+                switch (call)
+                {
+                    case BirCallInstance exact: exact.DeclarationId = selectedRaise; break;
+                    case BirCallStatic invocation: invocation.DeclarationId = selectedRaise; break;
+                }
         }
         // Kotlin super access is an instance declaration access. Restore the
         // original derived this instead of the exact binder's base cast.

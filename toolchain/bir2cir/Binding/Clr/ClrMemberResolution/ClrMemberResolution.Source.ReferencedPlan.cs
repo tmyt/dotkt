@@ -18,7 +18,12 @@ static partial class ClrMemberResolution
         ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes, IReadOnlySet<string> externalCanonicalTypes,
         IReadOnlySet<string> localDeclarationIds)
     {
-        if (call.AlreadyBound || call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
+        // An exact producer may keep the selected referenced identity beside its MemberRef so that a receiver
+        // later erased to an existential carrier is re-targeted by that identity. Once that binding has run,
+        // the MemberRef already realizes the identity, so it is consumed here rather than re-selected.
+        if (call.AlreadyBound)
+            return new(ClearIdentity: call.Identity != null && !localDeclarationIds.Contains(call.Identity));
+        if (call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
             return new();
         // Local current declarations outrank a shipped twin. A referenced ID
         // temporarily carried by an inline/local wrapper must not cross onto
