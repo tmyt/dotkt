@@ -381,6 +381,9 @@ class CompanionStaticTests {
     fun anObjectSingletonKeepsItsNameBesideASameNamedProperty() {
         assertEquals(7, CompanionInstanceNameClash.INSTANCE)
         assertTrue(CompanionInstanceNameClash === CompanionInstanceNameClash)
+        val type = (CompanionInstanceNameClash as System.Object).GetType()
+        val flags = System.Reflection.BindingFlags.Public or System.Reflection.BindingFlags.Static
+        assertTrue(type.GetField("INSTANCE", flags)?.GetValue(null) === CompanionInstanceNameClash)
     }
 
     @TestAttribute

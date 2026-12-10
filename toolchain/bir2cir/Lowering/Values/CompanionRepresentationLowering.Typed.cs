@@ -141,7 +141,7 @@ static partial class CompanionRepresentationLowering
     static BirStaticFieldGet SingletonLoad(Association association) => LocalFieldDefinitions.Select(
         SingletonLoad(new TypeNode.Fqn(association.PhysicalName)), association.Singleton);
     static BirStaticFieldGet SingletonLoad(TypeNode.Fqn owner) => new() {
-        OwnerType = owner, Name = "$INSTANCE", Sty = owner,
+        OwnerType = owner, Name = "$INSTANCE", Sty = owner, ObjectValue = true,
     };
 
     static void RewriteUses(BirGraphValue root, IReadOnlyList<Association> associations)
@@ -151,6 +151,15 @@ static partial class CompanionRepresentationLowering
             if (node is IBirExecutablePayload) return node;
             foreach (var association in associations)
             {
+                // An inline body can carry the selected singleton's classifier
+                // but cannot serialize the local FieldDef occurrence.
+                if (node is BirStaticFieldGet { LocalFieldDefinition: null } read && read.ObjectValue.OrDefault()
+                    && read.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } carrier
+                    && carrier.Name == association.PhysicalName)
+                {
+                    read.Name = association.Singleton.Name;
+                    return LocalFieldDefinitions.Select(read, association.Singleton);
+                }
                 if (node is BirCompanionValue companionValue && companionValue.CompanionType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } named
                     && named.Name == association.SemanticName) return SingletonLoad(association);
                 var (owner, receiver) = node switch {

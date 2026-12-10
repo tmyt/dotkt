@@ -50,7 +50,7 @@ static partial class ConstFieldLowering
         {
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Rewrite(slot.Value)));
-            if (node is not BirStaticFieldGet field) return node;
+            if (node is not BirStaticFieldGet field || field.ObjectValue.OrDefault()) return node;
             Literal literal;
             if (field.LocalFieldDefinition is { } selected)
             {

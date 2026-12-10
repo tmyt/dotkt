@@ -260,18 +260,13 @@ static class ReferenceMetadataReader
             foreach (var kotlinOwner in kotlinAbiOwners.Concat(implementationTypes))
                 metadata.DotKtOwners.Add(StripGenericArity(DottedFqn(kotlinOwner.FullName ?? kotlinOwner.Name)));
 
-            var singletonCompanionCarriers = new Dictionary<string, string>(StringComparer.Ordinal);
             var companionSourcePaths = new Dictionary<Type, string>();
             var companionRepresentations = dotKtAuthored
-                ? ProjectCompanionAssociations(types, singletonCompanionCarriers,
+                ? ProjectCompanionAssociations(types, metadata.SingletonCompanionCarrierBySemanticOwner,
                     metadata.CompanionCarrierByPhysicalOwner,
-                    metadata.CompanionSourceNameByPhysicalOwner,
                     metadata.CompanionPhysicalOwnerBySemanticType,
                     metadata.CompanionSemanticOwnerByCarrier, companionSourcePaths)
                 : new Dictionary<Type, bool>();
-            foreach (var companion in singletonCompanionCarriers)
-                metadata.SingletonCompanionCarrierBySemanticOwner.Add(companion.Key, companion.Value);
-
             var semanticOwnerByStaticCarrier = new Dictionary<string, string>(StringComparer.Ordinal);
             if (dotKtAuthored)
                 foreach (var carrierType in types)
@@ -907,10 +902,18 @@ static class ReferenceMetadataReader
         }
     }
 
+    internal static FieldInfo SelectedCompanionSingleton(Type carrier)
+    {
+        if (!ModuleFacts.GetValue(carrier.Module, ReadModuleFacts).Companions.TryGetValue(carrier.MetadataToken, out var association))
+            throw new InvalidOperationException($"Selected companion '{carrier}' has no validated singleton FieldDef");
+        var token = MetadataTokens.GetToken(association.Singleton);
+        return carrier.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Single(field => field.MetadataToken == token);
+    }
+
     static Dictionary<Type, bool> ProjectCompanionAssociations(
         Type[] types, Dictionary<string, string> singletonCompanionCarriers,
         Dictionary<string, string> companionCarriersByPhysicalOwner,
-        Dictionary<string, string> companionSourceNamesByPhysicalOwner,
         Dictionary<string, string> companionPhysicalOwnerBySemanticType,
         Dictionary<string, string> companionSemanticOwnerByCarrier,
         Dictionary<Type, string> companionSourcePaths)
@@ -941,7 +944,6 @@ static class ReferenceMetadataReader
                 companionPhysicalOwnerBySemanticType.Add(semanticOwner + ".<companion:" + facts.Name + ">", physicalCarrier);
                 singletonCompanionCarriers.Add(semanticOwner, physicalCarrier);
                 companionCarriersByPhysicalOwner.Add(physicalOwner, physicalCarrier);
-                companionSourceNamesByPhysicalOwner.Add(physicalOwner, facts.Name);
             }
         }
         return result;

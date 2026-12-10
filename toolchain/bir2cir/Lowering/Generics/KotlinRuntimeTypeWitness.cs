@@ -20,20 +20,27 @@ static partial class KotlinRuntimeTypeWitness
     });
     internal static JsonNode TypeJsonNode() => TypeJson.Write(Type);
 
-    internal static IBirExpression FlagsValue(IBirExpression witness) => FieldValue(witness, 0, new TypeNode.Fqn("System.Int32"));
-    internal static IBirExpression ClassifierValue(IBirExpression witness) => FieldValue(witness, 1, new TypeNode.Fqn("System.Type"));
-    internal static IBirExpression PredicateValue(IBirExpression witness) => FieldValue(witness, 2, PredicateType);
-    internal static IBirExpression ReflectedValue(IBirExpression witness) => FieldValue(witness, 3, new TypeNode.Fqn("System.Object"));
-    static IBirExpression FieldValue(IBirExpression witness, int index, TypeNode result)
+    internal static IBirExpression FlagsValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
+        FieldValue(witness, 0, new TypeNode.Fqn("System.Int32"), refs);
+    internal static IBirExpression ClassifierValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
+        FieldValue(witness, 1, new TypeNode.Fqn("System.Type"), refs);
+    internal static IBirExpression PredicateValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
+        FieldValue(witness, 2, PredicateType, refs);
+    internal static IBirExpression ReflectedValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
+        FieldValue(witness, 3, new TypeNode.Fqn("System.Object"), refs);
+    static IBirExpression FieldValue(IBirExpression witness, int index, TypeNode result, ReferenceMetadataIndex refs)
     {
         // These constructors are compiler-authored witnesses. Reading scalar facts must
         // not allocate the unused KType, even when the same method reflects elsewhere.
         if (witness is BirNew tuple)
             return (IBirExpression)((BirGraphValue)tuple.Args.Value[index]).DeepClone();
-        return new BirFieldGet {
-            OwnerType = Type, Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)witness).DeepClone()),
-            Name = "Item" + (index + 1), Type = result, Sty = BirGraphValue.CopyType(result),
+        var selected = BirMemberReference.FromPhysical(refs.CompilerValueTupleField((TypeNode.Fqn)Type, index));
+        var read = new BirFieldGet {
+            Name = selected.Name, Type = result, Sty = BirGraphValue.CopyType(result),
+            Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)witness).DeepClone()),
         };
+        ClrMemberResolution.StampSelectedField(read, ClrMemberResolution.ExactDeclaringOwner(selected), selected);
+        return read;
     }
 
     internal static BirNew CreateValue(IBirExpression flags, IBirExpression classifier, IBirExpression predicate, IBirExpression reflected = null) => new() {
@@ -47,14 +54,14 @@ static partial class KotlinRuntimeTypeWitness
         values?.PredicateValue(type) ?? new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() },
         reflected ?? (ReflectedKotlinType.CollectionLiteral(type) is { } token ? new BirClassReference { Type = token } : null));
 
-    internal static IBirExpression NullableValue(IBirExpression witness, SourceHelperBinder reflected = null)
+    internal static IBirExpression NullableValue(IBirExpression witness, ReferenceMetadataIndex refs, SourceHelperBinder reflected = null)
     {
         // An in-place construction is owned here. Move its arguments rather than
         // evaluating the entire reflection descriptor once for every tuple field.
         var items = (witness as BirNew)?.Args.OrDefault();
-        var shape = items?[3] ?? ReflectedValue(witness);
-        return CreateValue(KotlinTypeWitness.BinaryValue("|", items?[0] ?? FlagsValue(witness), KotlinTypeWitness.ConstantValue(1)),
-            items?[1] ?? ClassifierValue(witness), items?[2] ?? PredicateValue(witness),
+        var shape = items?[3] ?? ReflectedValue(witness, refs);
+        return CreateValue(KotlinTypeWitness.BinaryValue("|", items?[0] ?? FlagsValue(witness, refs), KotlinTypeWitness.ConstantValue(1)),
+            items?[1] ?? ClassifierValue(witness, refs), items?[2] ?? PredicateValue(witness, refs),
             reflected == null ? shape : ReflectedKotlinType.MarkNullable(shape, true, reflected));
     }
 

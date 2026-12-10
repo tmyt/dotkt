@@ -208,6 +208,8 @@ static partial class RoundtripMetadata
         Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
+            if (type.Fields.OrEmpty().SingleOrDefault(field => field.ObjectSingleton.OrDefault()) is { } singleton)
+                type.RoundtripTypeFacts = TypeRecord(type) with { SingletonFieldId = SingletonStorageId(singleton) };
             if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
             Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type));
             Fields(type.Fields.OrEmpty());
@@ -244,7 +246,7 @@ static partial class RoundtripMetadata
         {
             foreach (var field in fields)
             {
-                var identity = field.LocalFieldDefinition?.PublishedExecutableId
+                var identity = field.ObjectSingleton.OrDefault() ? SingletonStorageId(field) : field.LocalFieldDefinition?.PublishedExecutableId
                     ?? (publishPhysicalFieldIdentities ? field.DeclarationId.OrDefault() : null);
                 if (identity != null)
                     field.Attrs = Add(field.Attrs, IdentityAttribute(new(identity, PhysicalOnly: true)));
@@ -260,6 +262,9 @@ static partial class RoundtripMetadata
             }
         }
     }
+
+    static string SingletonStorageId(BirFieldDeclaration field) =>
+        field.DeclarationId.OrDefault() ?? throw new InvalidOperationException("Selected singleton storage has no declaration identity");
 
     static BirAttribute IdentityAttribute(DeclarationIdentityMetadata record) =>
         record == null ? null : PlacementCarrier(AKDeclarationIdentity, DeclarationIdentityCodec.Encode(record));
