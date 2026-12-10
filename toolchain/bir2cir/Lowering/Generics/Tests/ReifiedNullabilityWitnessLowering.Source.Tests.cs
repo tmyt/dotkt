@@ -8,12 +8,13 @@ static partial class ReifiedNullabilityWitnessLowering
 {
     internal static void SourceSelfTest()
     {
-        SourceMethodWitnessSelfTest();
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        SourceMethodWitnessSelfTest(refs);
         SourceCallWitnessMaterializationSelfTest();
-        SourceGeneratedDelegateSelfTest();
-        SourceCaptureWitnessSelfTest();
-        SourceSuspendWitnessSelfTest();
-        SourceRepresentationWitnessSelfTest();
+        SourceGeneratedDelegateSelfTest(refs);
+        SourceCaptureWitnessSelfTest(refs);
+        SourceSuspendWitnessSelfTest(refs);
+        SourceRepresentationWitnessSelfTest(refs);
     }
 
     static BirConstant SourceNull() => new() {
@@ -29,13 +30,14 @@ static partial class ReifiedNullabilityWitnessLowering
     static BirFileDeclaration SourceFile(params BirFunctionDeclaration[] methods) => new() {
         FileClass = "WitnessProbe", Types = Array.Empty<IBirTypeDeclaration>(), Methods = methods,
     };
-    static void SourceRun(BirFileDeclaration file) => Apply([file], NullableWitnessDemand.Collect([file], null), null, null, null);
+    static void SourceRun(BirFileDeclaration file, ReferenceMetadataIndex refs) =>
+        Apply([file], NullableWitnessDemand.Collect([file], null), refs, null, null);
     static void SourceCheck(bool condition, string context)
     {
         if (!condition) throw new InvalidOperationException("typed nullable-witness self-test: " + context);
     }
 
-    static void SourceMethodWitnessSelfTest()
+    static void SourceMethodWitnessSelfTest(ReferenceMetadataIndex refs)
     {
         var variable = new TypeNode.Tv("method", 0);
         var test = SourceTest(variable);
@@ -50,7 +52,7 @@ static partial class ReifiedNullabilityWitnessLowering
         };
         var caller = SourceMethod("caller", "witness:caller", Array.Empty<BirTypeParameter>(), SourceReturn(call));
         var file = SourceFile(method, caller);
-        SourceRun(file);
+        SourceRun(file, refs);
         SourceCheck(ReferenceEquals(file.Methods.Value[0], method) && ReferenceEquals(method.Params.Value[0], declared)
             && ReferenceEquals(((BirReturn)method.Body.Value[0]).Value.Value, test), "continuing declaration/parameter/body identity");
         SourceCheck(method.Params.Value.Length == 2 && method.Params.Value[1].Name.Value == Prefix + "0$"
@@ -61,6 +63,15 @@ static partial class ReifiedNullabilityWitnessLowering
         var predicate = (BirFieldGet)test.KotlinClassifierPredicate.Value;
         SourceCheck(!ReferenceEquals(flags.Recv.Value, classifier.Recv.Value) && !ReferenceEquals(classifier.Recv.Value, predicate.Recv.Value)
             && flags.Type.HasValue && flags.Sty.HasValue && test.NullWitness.HasValue, "independent witness operands and exact field facts");
+        var reflectedSlot = (BirFieldGet)KotlinRuntimeTypeWitness.ReflectedValue(new BirLocal { Name = "knownWitness" }, refs);
+        var witnessAssembly = refs.CoreType("System.ValueTuple`4").Assembly.GetName().Name;
+        SourceCheck(new[] { flags, classifier, predicate, reflectedSlot }.Select((read, index) =>
+            read.MemberRef.OrDefault() is { } actual
+            && actual.Kind.OrDefault() == MemberRefNode.Kinds.Field
+            && actual.Assembly.OrDefault() == witnessAssembly && actual.Name.OrDefault() == "Item" + (index + 1)
+            && actual.DeclaringType.OrDefault() is TypeNode.Fqn { Name: "System.ValueTuple`4", Args.Length: 4 }
+            && actual.ReturnType.OrDefault() == new TypeNode.Tv("type", index)).All(value => value),
+            "the producer owns each of the four framework FieldDefs before any consumer reads the witness");
         SourceCheck(call.NullablePendingWitnesses.Value is [BirNew nullableKnown]
             && nullableKnown.Args.Value is [
                 BirBinaryOperation { Op.Value: "|",
@@ -80,7 +91,7 @@ static partial class ReifiedNullabilityWitnessLowering
             && ((BirGraphValue)call.Args.Value[1]).StructurallyEquals((BirGraphValue)pending),
             "owning witness consumption, independent argument copy and signature finalization");
         var rejected = false;
-        try { SourceRun(pendingFile); } catch (InvalidOperationException error) when (error.Message.Contains("assigned nullable witnesses twice", StringComparison.Ordinal)) { rejected = true; }
+        try { SourceRun(pendingFile, refs); } catch (InvalidOperationException error) when (error.Message.Contains("assigned nullable witnesses twice", StringComparison.Ordinal)) { rejected = true; }
         SourceCheck(rejected, "pending witness non-reentrance");
     }
 
@@ -123,7 +134,7 @@ static partial class ReifiedNullabilityWitnessLowering
             "materialized calls cannot append their witnesses again");
     }
 
-    static void SourceGeneratedDelegateSelfTest()
+    static void SourceGeneratedDelegateSelfTest(ReferenceMetadataIndex refs)
     {
         var test = SourceTest(new TypeNode.Tv("method", 0));
         var target = SourceMethod("generated", "witness:generated", new[] { SourceParameter("U") }, SourceReturn(test));
@@ -171,12 +182,12 @@ static partial class ReifiedNullabilityWitnessLowering
         var surviving = files.Select(file => (BirFileDeclaration)file.DeepClone()).ToArray();
         surviving[^1].Methods.Value[^1].Body = new[] { SourceReturn(Direct("renamed-direct", target.DeclarationId.Value)) };
         var rejected = false;
-        try { Apply(surviving, NullableWitnessDemand.Collect(surviving, null), null, null, null); }
+        try { Apply(surviving, NullableWitnessDemand.Collect(surviving, null), refs, null, null); }
         catch (InvalidOperationException error) when (error.Message.Contains("'witness:generated' survives outside its delegate construction", StringComparison.Ordinal)) { rejected = true; }
         SourceCheck(rejected, "a renamed direct call cannot survive retirement of its selected declaration");
 
         var retiredTargets = 0;
-        Apply(files, demand, null, null, retired => {
+        Apply(files, demand, refs, null, retired => {
             SourceCheck(ReferenceEquals(retired, target)
                 && ((BirReturn)caller.Body.Value[0]).Value.Value is BirNewClosure
                 && ((BirReturn)secondCaller.Body.Value[0]).Value.Value is BirNewClosure,
@@ -236,7 +247,7 @@ static partial class ReifiedNullabilityWitnessLowering
             Helper("reflectedType", Kotlin("String"), new TypeNode.Nullable(Kotlin("reflect.KClassifier")),
                 Kotlin("Boolean"), new TypeNode.Array(Kotlin("reflect.KTypeProjection"))));
         helperFile.FileClass = "DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt";
-        Apply(concreteFiles, NullableWitnessDemand.Collect(concreteFiles, null), null, null, null,
+        Apply(concreteFiles, NullableWitnessDemand.Collect(concreteFiles, null), refs, null, null,
             new SourceHelperBinder([helperFile], null));
         var reflectiveClosure = (BirNewClosure)((BirReturn)concreteUse.Body.Value[0]).Value.Value;
         SourceCheck(reflectiveClosure.Captures.Value is [BirNew { Args.Value: [_, _, _, BirConstant { Value.Value: BirLiteral.NullLiteral }] },
@@ -244,7 +255,7 @@ static partial class ReifiedNullabilityWitnessLowering
             "only the reflected selected slot captures a concrete type shape");
     }
 
-    static void SourceCaptureWitnessSelfTest()
+    static void SourceCaptureWitnessSelfTest(ReferenceMetadataIndex refs)
     {
         var variable = new TypeNode.Tv("method", 0);
         var closureTest = SourceTest(variable);
@@ -268,7 +279,7 @@ static partial class ReifiedNullabilityWitnessLowering
         var caller = SourceMethod("caller", "witness:captures", new[] { SourceParameter("T") },
             new BirExpressionStatement { Expr = closure }, SourceReturn(sam));
         var file = SourceFile(caller);
-        SourceRun(file);
+        SourceRun(file, refs);
         SourceCheck(ReferenceEquals(closure.SynthClass.Value, closureSource) && ReferenceEquals(sam.SynthClass.Value, samSource)
             && ReferenceEquals(samSource.Methods.Value[0], invoke) && ReferenceEquals(samSource.Ctors.Value[0], delegated), "actual synthetic owner/member identity");
         SourceCheck(closureSource.Fields.Value.Length == 1 && closure.Captures.Value.Length == 1 && closureTest.KotlinTypeWitness.HasValue
@@ -294,14 +305,14 @@ static partial class ReifiedNullabilityWitnessLowering
         var demand = NullableWitnessDemand.Collect(files, null);
         SourceCheck(demand.Indices(factory.DeclarationId.Value).SequenceEqual([0])
             && demand.Indices(externalFactory.DeclarationId.Value).Length == 0, "sibling allocation inherits only the module's generated type demand");
-        Apply(files, demand, null, null, null);
+        Apply(files, demand, refs, null, null);
         SourceCheck(ReferenceEquals(generatedFile.Types.Value[0], generated) && generated.Fields.Value.Length == 1
             && generated.Ctors.Value[0].Params.Value.Length == 1 && allocation.NullablePendingWitnesses.Value.Length == 1
             && !externalAllocation.NullablePendingWitnesses.IsPresent
             && generatedTest.KotlinRuntimeTypeWitness.HasValue, "generated type field/constructor/allocation connected mutation");
     }
 
-    static void SourceSuspendWitnessSelfTest()
+    static void SourceSuspendWitnessSelfTest(ReferenceMetadataIndex refs)
     {
         var test = SourceTest(new TypeNode.Tv("type", 0));
         var existing = new BirCaptureDescriptor { Name = Prefix + "0", Type = new TypeNode.Fqn("kotlin.String") };
@@ -312,7 +323,7 @@ static partial class ReifiedNullabilityWitnessLowering
         };
         var caller = SourceMethod("caller", "witness:suspend", new[] { SourceParameter("A"), SourceParameter("B") }, SourceReturn(lambda));
         var file = SourceFile(caller);
-        SourceRun(file);
+        SourceRun(file, refs);
         SourceCheck(ReferenceEquals(((BirReturn)caller.Body.Value[0]).Value.Value, lambda)
             && ReferenceEquals(lambda.Captures.Value[0], existing) && lambda.Captures.Value.Length == 2
             && lambda.CapValues.Value.Length == 2 && lambda.CapValues.Value[0] == null
@@ -328,13 +339,13 @@ static partial class ReifiedNullabilityWitnessLowering
             Captures = Array.Empty<BirCaptureDescriptor>(), CapValues = Array.Empty<IBirExpression>(), Body = new[] { SourceReturn(sourceTest) },
         };
         var sourceCaller = SourceMethod("sourceCaller", "witness:source-suspend", new[] { SourceParameter("T") }, SourceReturn(sourceLambda));
-        SourceRun(SourceFile(sourceCaller));
+        SourceRun(SourceFile(sourceCaller), refs);
         SourceCheck(sourceCaller.NullableWitnessIndices.Value.SequenceEqual(new[] { 0 }) && sourceLambda.Captures.Value.Length == 1
             && ((BirFieldGet)sourceTest.KotlinTypeWitness.Value).Recv.Value is BirLocal { Name.Value: "dotkt$nullableWitness$0" },
             "non-dense suspend uses saved declaration correspondence, not construction index as source identity");
     }
 
-    static void SourceRepresentationWitnessSelfTest()
+    static void SourceRepresentationWitnessSelfTest(ReferenceMetadataIndex refs)
     {
         var ordinary = SourceTest(new TypeNode.Tv("method", 1));
         var nullable = SourceTest(new TypeNode.Tv("method", 0));
@@ -344,7 +355,7 @@ static partial class ReifiedNullabilityWitnessLowering
         // Demand was collected in the source frame before physical companion expansion.
         var source = SourceMethod("source", "witness:represented", new[] { SourceParameter("T") }, SourceReturn(SourceTest(new TypeNode.Tv("method", 0))));
         var demand = NullableWitnessDemand.Collect(new[] { SourceFile(source) }, null);
-        Apply([SourceFile(method)], demand, null, null, null);
+        Apply([SourceFile(method)], demand, refs, null, null);
         SourceCheck(method.NullableWitnessIndices.Value.SequenceEqual(new[] { 0 }) && method.Params.Value.Length == 1
             && ((BirFieldGet)ordinary.KotlinTypeWitness.Value).Recv.Value is BirLocal
             && nullable.KotlinTypeWitness.Value is BirBinaryOperation { Op.Value: "|",

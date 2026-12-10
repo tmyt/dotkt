@@ -155,9 +155,6 @@ static class ReflectedKotlinType
         }
     }
 
-    internal static IBirExpression Read(IBirExpression witness, bool nullable, SourceHelperBinder helpers) =>
-        MarkNullable(KotlinRuntimeTypeWitness.ReflectedValue(witness), nullable, helpers);
-
     internal static IBirExpression MarkNullable(IBirExpression reflected, bool nullable, SourceHelperBinder helpers) =>
         helpers.Bind(new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt"),
             Method = "reflectedWitnessType", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), Boolean },

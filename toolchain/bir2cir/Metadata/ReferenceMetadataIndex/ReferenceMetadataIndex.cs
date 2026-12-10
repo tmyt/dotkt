@@ -75,7 +75,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _existentialSemanticByPhysicalOwner = new();
     readonly ScopedOwnerFacts<bool> _companionStaticByPhysicalOwner = new();
-    readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
+    readonly ScopedOwnerFacts<(string Carrier, int FieldToken)> _singletonCompanionCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
     readonly ScopedOwnerFacts<string> _companionCarrierByPhysicalOwner = new();
     readonly ScopedOwnerFacts<string> _companionSourceNameByPhysicalOwner = new();
@@ -1552,6 +1552,26 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
+    readonly Dictionary<(int Arity, int Index), FieldInfo> _compilerValueTupleFields = new();
+
+    // Lowering known compiler-owned tuple storage picks the exact BCL FieldDef
+    // before publishing any use. It is not a resolver for unbound source field reads.
+    internal MemberRefNode CompilerValueTupleField(TypeNode.Fqn tuple, int index)
+    {
+        var arity = tuple.Args.Length;
+        if (!_compilerValueTupleFields.TryGetValue((arity, index), out var field))
+        {
+            var owner = CoreType($"System.ValueTuple`{arity}")
+                ?? throw new InvalidOperationException("The target framework has no compiler value tuple carrier");
+            var name = "Item" + (index + 1);
+            field = owner.GetField(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+            if (field?.FieldType is not { IsGenericParameter: true } slot || slot.GenericParameterPosition != index)
+                throw new InvalidOperationException($"'{owner.FullName}' has no exact compiler value tuple slot '{name}'");
+            _compilerValueTupleFields.Add((arity, index), field);
+        }
+        return ClrMemberReferences.FieldRefOf(this, null, field, field.DeclaringType, tuple.Args);
+    }
+
     internal Type CanonicalDelegateDefinition(string metadataName, bool wide) =>
         wide ? ResolveRefTypeIn(metadataName, CompileStdlibName) : _universe.CoreType(metadataName);
 
@@ -2951,11 +2971,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool HasDotKtOwner(string ownerFqn) =>
         ownerFqn != null && _dotKtOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
 
-    // A late compiler synthesis can name a Kotlin companion member by its SEMANTIC owner after NetInteropBinding has
-    // already run (SuspendColdLowering's Result factories are the current producer). Recover the exact singleton
-    // carrier only from the validated trusted association; no suffix/name reconstruction is permitted.
-    public bool TrySingletonCompanionCarrier(string semanticOwner, out string carrier) =>
-        _singletonCompanionCarrierBySemanticOwner.TryGetValue(StripGenericArity(semanticOwner), out carrier);
+    // A compiler-owned companion access starts in the selected stdlib. Keep
+    // both PE rows from the validated association; the field label is output only.
+    internal bool TryCompilerStdlibCompanionSingleton(string semanticOwner, out TypeNode.Fqn carrier, out BirMemberReference singleton)
+    {
+        carrier = null;
+        singleton = null;
+        if (CompileStdlibName is not { } scope || !_singletonCompanionCarrierBySemanticOwner.TryGetValue(
+                CarrierKey(semanticOwner), scope, out var producer, out var association))
+            return false;
+        carrier = CarrierAt(producer, association.Carrier);
+        var definition = ResolveSelectedType(carrier);
+        var field = definition.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Single(row => row.MetadataToken == association.FieldToken);
+        singleton = BirMemberReference.FromPhysical(_metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(this, field, ClrDefinitionType(definition))
+            : ClrMemberReferences.FieldRefOf(this, null, field, definition, []));
+        return true;
+    }
 
     public bool TryCompanionExtensionMember(
         string owner, string receiverJson, string kind, string sourceName, out string physicalName)
@@ -6029,7 +6062,7 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string> ExistentialPhysicalByDefinition = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, ManagedReferenceMethods Methods)>> ManagedReferenceContracts = new(StringComparer.Ordinal);
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, (string Carrier, int FieldToken)> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionSourceNameByPhysicalOwner = new(StringComparer.Ordinal);
     // owner + semantic receiver + member role + Kotlin source name -> exact MethodDef/FieldDef name.

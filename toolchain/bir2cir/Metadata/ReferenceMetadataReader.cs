@@ -260,7 +260,7 @@ static class ReferenceMetadataReader
             foreach (var kotlinOwner in kotlinAbiOwners.Concat(implementationTypes))
                 metadata.DotKtOwners.Add(StripGenericArity(DottedFqn(kotlinOwner.FullName ?? kotlinOwner.Name)));
 
-            var singletonCompanionCarriers = new Dictionary<string, string>(StringComparer.Ordinal);
+            var singletonCompanionCarriers = new Dictionary<string, (string Carrier, int FieldToken)>(StringComparer.Ordinal);
             var companionSourcePaths = new Dictionary<Type, string>();
             var companionRepresentations = dotKtAuthored
                 ? ProjectCompanionAssociations(types, singletonCompanionCarriers,
@@ -908,7 +908,7 @@ static class ReferenceMetadataReader
     }
 
     static Dictionary<Type, bool> ProjectCompanionAssociations(
-        Type[] types, Dictionary<string, string> singletonCompanionCarriers,
+        Type[] types, Dictionary<string, (string Carrier, int FieldToken)> singletonCompanionCarriers,
         Dictionary<string, string> companionCarriersByPhysicalOwner,
         Dictionary<string, string> companionSourceNamesByPhysicalOwner,
         Dictionary<string, string> companionPhysicalOwnerBySemanticType,
@@ -939,7 +939,7 @@ static class ReferenceMetadataReader
                 var physicalOwner = StripGenericArity(DottedFqn(ExactPhysicalMetadataName(ownerType)));
                 result.Add(carrierType, false);
                 companionPhysicalOwnerBySemanticType.Add(semanticOwner + ".<companion:" + facts.Name + ">", physicalCarrier);
-                singletonCompanionCarriers.Add(semanticOwner, physicalCarrier);
+                singletonCompanionCarriers.Add(semanticOwner, (physicalCarrier, MetadataTokens.GetToken(association.Singleton)));
                 companionCarriersByPhysicalOwner.Add(physicalOwner, physicalCarrier);
                 companionSourceNamesByPhysicalOwner.Add(physicalOwner, facts.Name);
             }
