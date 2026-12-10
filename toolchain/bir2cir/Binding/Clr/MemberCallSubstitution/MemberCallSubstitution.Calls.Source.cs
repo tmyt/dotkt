@@ -63,7 +63,7 @@ static partial class MemberCallSubstitution
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
         var frame = representation.Frame;
-        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
+        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0, representation.AliasBinding)
                 is not { IsInterface: true }) return null;
         ExactClrMemberBinding selected = null;
         (string Declaration, TypeNode.Fqn Owner) selectedSlot = default;
@@ -84,7 +84,7 @@ static partial class MemberCallSubstitution
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
             BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
-                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null));
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null), representation.AliasBinding);
         return (receiver, selected);
     }
 
@@ -566,7 +566,7 @@ static partial class MemberCallSubstitution
         if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
         var selected = refs.SelectedKotlinType(owner);
         return selected.Alias == null ? null : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame));
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame), selected.AliasBinding);
     }
 
     static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,

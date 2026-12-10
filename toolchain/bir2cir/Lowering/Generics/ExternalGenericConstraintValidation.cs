@@ -199,9 +199,8 @@ static partial class ExternalGenericConstraintValidation
         // proofs. In particular, a local type or constructor with the same
         // name is never evidence about a selected external argument.
         var definition = refs.ResolveSelectedType(source);
-        if (refs.TryResolveClrOwner(source, out var target, out _) &&
-            refs.ResolveDeclaredAliasTarget(target, source.Args?.Length ?? 0) is { } alias)
-            definition = alias;
+        if (source.KotlinAssembly != null)
+            definition = ClrDeclarationMatching.AliasResolve(refs, definition);
         var value = isValueFqn(source) || definition.IsValueType;
         return new(!value, value, definition.IsEnum, value ||
             !definition.IsInterface && !definition.IsAbstract && MetadataDeclaredMembers.HasPublicParameterlessConstructor(definition));

@@ -1109,6 +1109,19 @@ sealed class Pipeline
 
         // Finish every file's semantic signatures before physically rewriting
         // any declaration: the shared selectors retain module-wide records.
+        // An alias's nullable companions belong to its logical declaration,
+        // including after hoisting has replaced it with a companion host.
+        var physicalTypeFrames = new Dictionary<string, NullableRepresentationFrame>(refs.NullableTypeFrames, StringComparer.Ordinal);
+        var logicalHeaders = captured.SelectMany(source => source.Types.OrEmpty()).Select(aliasTransitions.ReadSelectedLogicalHeader)
+            .Concat(aliasTransitions.RetiredLogicalHeaders);
+        foreach (var owner in logicalHeaders)
+        {
+            if (owner.Name.OrDefault() is not { } name) continue;
+            if (owner.KotlinSupertypesPre.OrDefault()?.NullableFrame is { } frame)
+                physicalTypeFrames[name] = frame;
+            else
+                physicalTypeFrames.Remove(name);
+        }
         for (var sourcePosition = 0; sourcePosition < captured.Length; sourcePosition++)
         {
             var source = captured[sourcePosition];
@@ -1131,6 +1144,7 @@ sealed class Pipeline
                 aliases: physicalPreparation.Declarations.CollisionAliases,
                 isValue: isValueFqn,
                 localTypes: physicalPreparation.EmittedLocalTypes,
+                nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
                 file: outputName));
             FunctionSignatureIdentity.Complete(collisionSource);
@@ -1139,6 +1153,7 @@ sealed class Pipeline
                 refBuild: referenceBuild,
                 isValue: isValueFqn,
                 localTypes: physicalPreparation.EmittedLocalTypes,
+                nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
                 file: outputName));
         }
