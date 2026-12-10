@@ -3972,8 +3972,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public static SignatureKey SignatureKeyOf(IReadOnlyList<TypeNode> signature, bool relaxed = false) =>
         new(signature.Select(type => ParamKey(type, relaxed)));
 
-    // Resolve the declaration signature of an already-attributed referenced static call while its frontend Kotlin
-    // descriptor is still available. That descriptor can differ from the metadata declaration at an intentional
+    // Resolve a descriptor against its owning declaration provider. For a compiler-generated static operation,
+    // BindGeneratedStatic supplies an explicit provider before entering this selector. A Kotlin descriptor can
+    // differ from the metadata declaration at an intentional
     // erasure seam (`generateSequence(seed: T?, next: (T)->T?)` reflects as `T, Func<T,object>`). Method generic arity
     // + parameter count restrict the search. The descriptor must match in the declaration frame or the constructed
     // owner frame, and repeated views of one MethodDef do not create additional candidates.

@@ -64,7 +64,9 @@ sealed partial class ReferenceMetadataIndex
                         .GetILGenerator().Emit(OpCodes.Ret);
                 arrayTarget.CreateType();
             });
-            using var index = Build([typeof(object).Assembly.Location, left, right, target]);
+            var namesake = Emit("GeneratedLookupNamesake",
+                module => module.DefineType(targetName, TypeAttributes.Public).CreateType());
+            using var index = Build([typeof(object).Assembly.Location, left, right, target, namesake]);
             var targetOwner = new TypeNode.Fqn(targetName) { Assembly = "GeneratedLookupTarget" };
             string Select(string method, string scope)
             {
@@ -77,6 +79,10 @@ sealed partial class ReferenceMetadataIndex
                 || Select("Choose", null) != null || Select("LeftOnly", rightScope) != null
                 || Select("LeftOnly", null) != null)
                 throw new InvalidOperationException("Generated method lookup conflated scoped CLR parameter definitions");
+            TypeNode[] exactParameter = [new TypeNode.Array(new TypeNode.Fqn(argumentName) { Assembly = rightScope })];
+            var generated = ClrMemberResolution.BindGeneratedStatic(index, targetOwner, "Choose", 0, exactParameter);
+            if (generated.Assembly.Value != targetOwner.Assembly || generated.ParameterTypes.Value.Single() != exactParameter[0])
+                throw new InvalidOperationException("Generated method binding lost its scoped provider or selected signature");
             bool Matches(string method, TypeNode parameter) => index.TryResolveStaticMemberSignature(
                 targetOwner, method, 0, true, [parameter], out _, out _);
             var intType = new TypeNode.Fqn("System.Int32");

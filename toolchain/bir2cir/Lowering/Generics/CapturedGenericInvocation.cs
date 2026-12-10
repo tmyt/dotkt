@@ -17,17 +17,12 @@ static partial class CapturedGenericInvocation
     static TypeNode.Fqn RuntimeMethodAlias(ReferenceMetadataIndex refs) =>
         refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionMethod", []) with { Args = null };
 
-    // This is initial selection of a compiler-owned operation, not overload
-    // resolution on the user's captured target. The reference twin supplies
-    // its signature; the linked MemberRef supplies the physical declaration.
     static BirMemberReference BindRuntimeHelper(ReferenceMetadataIndex refs, string name, TypeNode[] signature)
     {
         var scope = refs.CompileStdlibName ??
             throw new InvalidOperationException("Captured invocation requires its selected compile stdlib");
         var owner = new TypeNode.Fqn(RuntimeOwner) { Assembly = scope };
-        if (!refs.TryResolveStaticMemberSignature(owner, name, 0, true, signature, out var definition, out var declaring))
-            throw new InvalidOperationException($"Captured invocation runtime helper '{name}' has no selected declaration");
-        return BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, definition, "method", declaring, null));
+        return ClrMemberResolution.BindGeneratedStatic(refs, owner, name, 0, signature);
     }
 
     static int _next;

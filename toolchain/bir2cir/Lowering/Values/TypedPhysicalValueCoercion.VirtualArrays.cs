@@ -80,13 +80,13 @@ static partial class TypedPhysicalValueCoercion
             // interface implementation. Other structs may inherit a Kotlin DIM;
             // classify the real slot on a boxed copy, leaving the call on its address.
             var byteType = new TypeNode.Fqn("System.Byte");
-            var handle = new TypeNode.Fqn("System.RuntimeTypeHandle");
+            var handle = ReferenceMetadataIndex.ClrDefinitionType(index.References.CoreType("System.RuntimeTypeHandle")
+                ?? throw new InvalidOperationException("The selected CLR core library has no RuntimeTypeHandle type"));
             TypeNode[] parameters = [new TypeNode.ByRef(byteType), handle];
-            const string runtime = "System.Runtime.CompilerServices.RuntimeHelpers";
-            if (!index.References.TryResolveStaticMemberSignature(new TypeNode.Fqn(runtime), "Box", 0, true, parameters,
-                    out var method, out var declaring))
-                throw new InvalidOperationException("bir2cir: missing RuntimeHelpers.Box(ref byte, RuntimeTypeHandle)");
-            var box = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, index.References, method, "method", declaring, null));
+            var runtime = index.References.CoreType("System.Runtime.CompilerServices.RuntimeHelpers")
+                ?? throw new InvalidOperationException("The selected CLR core library has no RuntimeHelpers type");
+            var box = ClrMemberResolution.BindGeneratedStatic(index.References, ReferenceMetadataIndex.ClrDefinitionType(runtime),
+                "Box", 0, parameters);
             IBirExpression Location() => saved is BirByRefLoad load ? load.Ptr.OrDefault() ?? new BirLocal { Name = load.Local }
                 : Expression(Graph(saved).DeepClone());
             var boxed = new BirNativeStatic { Type = box.DeclaringType, Method = box.Name, Ret = Object, MemberRef = box,

@@ -1,5 +1,6 @@
 using System.Reflection;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 static partial class ClrMemberResolution
 {
@@ -11,6 +12,18 @@ static partial class ClrMemberResolution
         string PropertyName = null, string PropertyKind = null, string PhysicalName = null, bool SetVirtual = false,
         TypeNode[] Signature = null, MemberRefNode Reference = null, MethodInfo Declaration = null,
         TypeNode[] DelegateOwnerArguments = null, bool IdentityBound = false, bool StampReturn = false);
+
+    // Initial binding of a compiler-authored operation. Its producer owns
+    // the provider and signature; the resulting reference owns later linking.
+    internal static BirMemberReference BindGeneratedStatic(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string name, int arity, TypeNode[] signature)
+    {
+        if (owner.DeclarationAssembly == null)
+            throw new InvalidOperationException($"Generated operation '{owner.Name}.{name}' has no selected provider");
+        if (!refs.TryResolveStaticMemberSignature(owner, name, arity, true, signature, out var method, out var declaring))
+            throw new InvalidOperationException($"Generated operation '{owner.Name}.{name}' has no declaration in '{owner.DeclarationAssembly}'");
+        return BirMemberReference.FromPhysical(MemberRefOf(null, refs, method, MemberRefNode.Kinds.Method, declaring, owner.Args));
+    }
 
     // This is the same final selector for the owning stage and the genuine
     // later physical DOM consumers. Readers/writers own transport, not matching.

@@ -11,6 +11,7 @@ static partial class TypedPhysicalValueCoercion
         var enumerable = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { element });
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             System.Reflection.Assembly.Load("System.Runtime").Location });
+        var selectedInput = ReferenceMetadataIndex.ClrDefinitionType(references.CoreType(RawEnumerable.Name));
         // The application's namesake file class does not own the cursor helper.
         var document = new BirFileDeclaration { FileClass = CollectionCopyRuntime };
         references.SetLocalEmittedTypes(new HashSet<string> { CollectionCopyRuntime });
@@ -36,7 +37,10 @@ static partial class TypedPhysicalValueCoercion
             || invariant.Type.Value != new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { element })
             || view.Args.Value.Single() is not BirCast { Type.Value: var raw,
                 E.Value: BirCallStatic { Method.Value: "collectionCopySource", MemberRef.HasValue: true } prepared }
-            || raw != RawEnumerable || prepared.Args.Value is not [BirLocal, BirClassReference { Type.Value: var witness }]
+            || view.MemberRef.Value.Assembly.Value != "System.Linq"
+            || view.MemberRef.Value.ParameterTypes.Value.Single() != selectedInput
+            || raw != selectedInput || input.Type.Value != selectedInput
+            || prepared.Args.Value is not [BirLocal, BirClassReference { Type.Value: var witness }]
             || witness != enumerable
             || !ReferenceEquals(input.E.Value, source))
             throw new InvalidOperationException("Selected copy did not MOVE the source into the exact physical element witness");
