@@ -58,9 +58,9 @@ static partial class FBoundStarProjectionErasure
                 && !field.GeneratedEqualsFieldRead.IsPresent,
                 "the selected getter was lost after the field label or getter body representation changed");
             var addressed = new BirFieldGet { OwnerType = logical, Name = "value", Recv = receiver,
-                MemberType = variable, _nativeFieldAddress = true, DataClassCopyDefault = true };
+                MemberType = variable, _nativeFieldAddress = true, GeneratedEqualsFieldRead = true };
             Require(ReferenceEquals(BindStarFieldThroughCanonicalGetterSource(addressed, state), addressed)
-                && addressed.DataClassCopyDefault.Value, "an addressed storage field entered getter binding");
+                && addressed.GeneratedEqualsFieldRead.Value, "an addressed storage field entered getter binding");
             getter.Virtual = true;
             var overridable = LocalFieldDefinitions.Select(new BirFieldGet {
                 OwnerType = logical, Name = "value", Recv = receiver, MemberType = variable }, storage);

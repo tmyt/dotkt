@@ -1234,7 +1234,7 @@ sealed partial class TypedCirProjection
 
     internal CirFieldRead ProjectCirFieldRead(BirFieldGet value)
     {
-        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.DataClassCopyDefault.IsPresent || value.GeneratedEqualsFieldRead.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.NativeFieldKey.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
+        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.GeneratedEqualsFieldRead.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.NativeFieldKey.IsPresent || value.Outer.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldGet");
         return new CirFieldRead
         {

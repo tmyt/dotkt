@@ -9079,7 +9079,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> SourceFieldId { get; set; }
     public OptionalField<bool> Outer { get; set; }
-    public OptionalField<bool> DataClassCopyDefault { get; set; }
     public OptionalField<bool> GeneratedEqualsFieldRead { get; set; }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<TypeNode> Sty { get; set; }
@@ -9425,7 +9424,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SourceFieldId, value.SourceFieldId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Outer, value.Outer, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(DataClassCopyDefault, value.DataClassCopyDefault, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(GeneratedEqualsFieldRead, value.GeneratedEqualsFieldRead, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sty, value.Sty, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -9459,7 +9457,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "sourceFieldId", SourceFieldId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "outer", Outer, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "dataClassCopyDefault", DataClassCopyDefault, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "generatedEqualsFieldRead", GeneratedEqualsFieldRead, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sty", Sty, (writer, value) => { TypeNode.WriteJson(writer, value); });
@@ -9495,7 +9492,6 @@ internal sealed record BirFieldGet : BirGraphNode, IBirExpression, IBirAttribute
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (SourceFieldId.IsPresent) result["sourceFieldId"] = SourceFieldId.IsNull ? null : JsonValue.Create(SourceFieldId.Value);
         if (Outer.IsPresent) result["outer"] = Outer.IsNull ? null : JsonValue.Create(Outer.Value);
-        if (DataClassCopyDefault.IsPresent) result["dataClassCopyDefault"] = DataClassCopyDefault.IsNull ? null : JsonValue.Create(DataClassCopyDefault.Value);
         if (GeneratedEqualsFieldRead.IsPresent) result["generatedEqualsFieldRead"] = GeneratedEqualsFieldRead.IsNull ? null : JsonValue.Create(GeneratedEqualsFieldRead.Value);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Sty.IsPresent) result["sty"] = Sty.IsNull ? null : TypeNode.Write(Sty.Value);

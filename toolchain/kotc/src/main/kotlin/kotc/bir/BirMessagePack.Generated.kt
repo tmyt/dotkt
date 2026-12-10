@@ -1125,7 +1125,7 @@ internal object BirMessagePack {
 
     private fun writeBirFieldGet(value: BirFieldGet, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.dataClassCopyDefault == null) 0 else 1) + (if (value.generatedEqualsFieldRead == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.generatedEqualsFieldRead == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("field")
         value.companionCall?.let { child ->
@@ -1144,10 +1144,6 @@ internal object BirMessagePack {
         }
         value.outer?.let { child ->
             packer.packString("outer")
-            packer.packBoolean(child)
-        }
-        value.dataClassCopyDefault?.let { child ->
-            packer.packString("dataClassCopyDefault")
             packer.packBoolean(child)
         }
         value.generatedEqualsFieldRead?.let { child ->
