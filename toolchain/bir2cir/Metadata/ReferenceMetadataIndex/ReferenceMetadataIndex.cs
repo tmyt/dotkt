@@ -1329,9 +1329,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal IEnumerable<MemberBinding> ValueMembers => _declarationById.Values.Where(member => member.ValueAdapter != null);
 
-    internal bool UsesObjectValueSlots(string owner) => Unscoped.Type(owner) is { } key
-        && ClrAliasOf(key) == "System.Object"
-        && Catalog(key).ValueRepresentations.Values.Any(binding => binding.SourceTypeDef == key.MetadataName);
+    internal bool UsesObjectValueSlots(string owner) => Unscoped.Fact(owner, null, key =>
+        ClrAliasOf(key) == "System.Object"
+        && Catalog(key).ValueRepresentations.Values.Any(binding => binding.SourceTypeDef == key.MetadataName));
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
         && _methodImplsByBody.TryGetValue(new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, body.MetadataToken),
@@ -2429,9 +2429,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _universe.Dispose();
     }
 
-    // The flattened CLR arity of the referenced TypeDef a spelling names. A nested companion of a generic owner
-    // keeps its captured outer slots here even though it declares no Kotlin type parameters.
-    public int OwnerArity(string ownerFqn) => Unscoped.Fact(ownerFqn, null, TypeArity);
+    // The flattened CLR arity of the referenced TypeDef a spelling names (at the source or CLR `arity` the consumer
+    // states, when it states one). A nested companion of a generic owner keeps its captured outer slots here even
+    // though it declares no Kotlin type parameters. An arity-free spelling of an arity family fails.
+    public int OwnerArity(string ownerFqn, int? arity = null) => Unscoped.Fact(ownerFqn, arity, TypeArity);
 
     public bool TryExistentialPhysicalOwner(string semanticOwner, out string physicalOwner) =>
         _existentialPhysicalBySemanticOwner.TryGetValue(
@@ -2568,20 +2569,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal MemberRefNode RichEnumFieldReference(FieldInfo field) => _metadataBuild
         ? ClrMemberReferences.MetadataDeclaration(this, field, new TypeNode.Fqn(ExactPhysicalMetadataName(field.DeclaringType)))
         : ClrMemberReferences.FieldRefOf(this, null, field, field.DeclaringType, Array.Empty<TypeNode>());
-    IReadOnlyList<BirTypeParameter> OwnerTypeParameterRows(string ownerFqn) =>
-        Unscoped.Type(ownerFqn) is { } key ? TypeParameterRows(key) : null;
+    // The declared type parameter rows of the TypeDefs a spelling names (at `arity`, when the consumer knows it).
+    // TypeDefs without Kotlin parameter declarations have none; several TypeDefs with rows fail.
+    IReadOnlyList<BirTypeParameter> OwnerTypeParameterRows(string ownerFqn, int? arity = null) =>
+        ownerFqn == null ? null : Unscoped.Fact(ownerFqn, arity, TypeParameterRows);
 
-    public BirTypeParameter[] OwnerTypeParamDeclarations(string ownerFqn) =>
-        CloneReferencedTypeParameters(OwnerTypeParameterRows(ownerFqn));
+    public BirTypeParameter[] OwnerTypeParamDeclarations(TypeNode.Fqn owner) =>
+        CloneReferencedTypeParameters(OwnerTypeParameterRows(owner.Name, StatedArity(owner)));
 
     // Source declaration facts retain CLR parameter positions. Map source indices
     // through NullableRepresentationFrame.SourcePosition before indexing this list.
-    internal IReadOnlyList<BirTypeParameter> OwnerTypeParametersInPhysicalFrame(string ownerFqn)
-        => OwnerTypeParameterRows(ownerFqn);
+    internal IReadOnlyList<BirTypeParameter> OwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner)
+        => OwnerTypeParameterRows(owner.Name, StatedArity(owner));
 
     // Proof obligations come from the shipped declaration, not the Kotlin reference surface. In particular,
     // stdlib reference/runtime twins need not carry the same physical GenericParamConstraint rows.
-    Type PhysicalOwnerForParameterFacts(string owner) => owner == null ? null : PhysicalGenericOwner(owner, OwnerArity(owner));
+    Type PhysicalOwnerForParameterFacts(string owner, int? arity) =>
+        owner == null ? null : PhysicalGenericOwner(owner, OwnerArity(owner, arity));
 
     // Variance is a physical GenericParam fact, including for Kotlin-authored owners. ResolveNetType intentionally
     // excludes those owners for semantic call binding; the reference twin's flags are not runtime proof either.
@@ -3468,8 +3472,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || parameters[index] is not (TypeNode.Tv or TypeNode.Nullable { Of: TypeNode.Tv })) return null;
         if (!HasDotKtOwner(ownerName) || !TryReferenceTypeShapeValue(new TypeNode.Fqn(ownerName), out var shape)) return null;
         var ownerFacts = shape.SourceFacts;
+        // The member's own semantic owner TypeDef supplies the parameter rows, not another TypeDef of that spelling.
+        var declaring = DeclaringTypeKey(member);
+        var semanticOwner = declaring with { MetadataName = member.SemanticOwnerTypeDef ?? declaring.MetadataName };
         var owner = new ErasedElementValues.BoundDeclaration(ownerFacts?.NullableFrame,
-            OwnerTypeParametersInPhysicalFrame(ownerName)?.Select(parameter => parameter.Constraints.OrEmpty()).ToArray() ?? [],
+            TypeParameterRows(semanticOwner)?.Select(parameter => parameter.Constraints.OrEmpty()).ToArray() ?? [],
             ownerFacts?.Bounds?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
         var method = new ErasedElementValues.BoundDeclaration(member.NullableFrame,
             member.MethodTypeParams?.Select(parameter => parameter.Constraints.OrEmpty()).ToArray() ?? [],
@@ -5246,8 +5253,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // included). A spelling that names several TypeDefs fails instead of merging their member lists.
     bool TryMembersByBirOwner(string ownerFqn, out List<MemberBinding> members)
     {
-        members = Unscoped.Type(ownerFqn) is not { } key ? null
-            : HasExactOwnerPunctuation(ownerFqn) ? DeclaredMembersOf(key) : SemanticMembersOf(key);
+        var exact = HasExactOwnerPunctuation(ownerFqn);
+        members = Unscoped.Fact(ownerFqn, null, key => exact ? DeclaredMembersOf(key) : SemanticMembersOf(key));
         return members != null;
     }
 

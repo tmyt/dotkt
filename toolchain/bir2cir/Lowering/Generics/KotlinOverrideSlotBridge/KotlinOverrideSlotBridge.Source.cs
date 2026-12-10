@@ -194,7 +194,7 @@ static partial class KotlinOverrideSlotBridge
                         ? nativeSlot.DeclaringType.GetGenericArguments().Select(references.SelectedNativeTypeParameter).ToArray()
                         : definitions.TryGetValue(slot.SemanticSpec.Name, out var declarationOwner)
                             ? views.Owner(declarationOwner).DeclaredParameters
-                            : references.OwnerTypeParamDeclarations(slot.SemanticSpec.Name);
+                            : references.OwnerTypeParamDeclarations(slot.SemanticSpec);
                     OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters,
                         slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(), declaringParameters,
                         owner.DeclaredParameters, representations, slot.Referenced, nativeSlot != null);

@@ -166,11 +166,8 @@ sealed partial class ReferenceMetadataIndex
         return true;
     }
 
-    NullableRepresentationFrame SourceHierarchyFrame(string name)
-    {
-        if (Unscoped.Type(SourceHierarchyName(name)) is not { } key) return null;
-        return SourceHierarchyFrame(key);
-    }
+    NullableRepresentationFrame SourceHierarchyFrame(string name) =>
+        Unscoped.Fact(SourceHierarchyName(name), null, SourceHierarchyFrame);
 
     NullableRepresentationFrame SourceHierarchyFrame(ReferenceTypeKey key)
     {

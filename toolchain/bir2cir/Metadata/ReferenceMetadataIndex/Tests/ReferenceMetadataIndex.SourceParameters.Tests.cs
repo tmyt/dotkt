@@ -21,19 +21,21 @@ sealed partial class ReferenceMetadataIndex
             new("source-parameters.dll", "source-parameters", "1", metadata),
         }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir"));
         var index = Create();
-        var first = index.OwnerTypeParametersInPhysicalFrame("external.Frame");
+        // external.Frame is a two-parameter Kotlin source spelling of the three-slot TypeDef external.Frame`3.
+        var frameOwner = new TypeNode.Fqn("external.Frame", [new TypeNode.Star(), new TypeNode.Star()]);
+        var first = index.OwnerTypeParametersInPhysicalFrame(frameOwner);
         if (first.Count != 3 || first[0].Variance.Value != "out"
             || first[2].Constraints.Value.Single() != new TypeNode.Tv("type", 0)
             || first[2].SpecialConstraints.Value.Single() != "class"
-            || !ReferenceEquals(first, index.OwnerTypeParametersInPhysicalFrame("external.Frame"))
-            || ReferenceEquals(first, Create().OwnerTypeParametersInPhysicalFrame("external.Frame"))
-            || index.OwnerTypeParametersInPhysicalFrame("external.Missing") != null)
+            || !ReferenceEquals(first, index.OwnerTypeParametersInPhysicalFrame(frameOwner))
+            || ReferenceEquals(first, Create().OwnerTypeParametersInPhysicalFrame(frameOwner))
+            || index.OwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("external.Missing")) != null)
             throw new InvalidOperationException("Typed reference parameters lost facts or index-local cache ownership");
-        var selected = index.OwnerTypeParamDeclarations("external.Frame");
+        var selected = index.OwnerTypeParamDeclarations(frameOwner);
         selected[2].Constraints.Value[0] = new TypeNode.Fqn("changed");
         selected[0].Name = "changed";
         if (first[0].Name.Value != "O" || first[2].Constraints.Value[0] != new TypeNode.Tv("type", 0)
-            || index.OwnerTypeParamDeclarations("external.Invariant")[0].Constraints.IsPresent)
+            || index.OwnerTypeParamDeclarations(new TypeNode.Fqn("external.Invariant", [new TypeNode.Star()]))[0].Constraints.IsPresent)
             throw new InvalidOperationException("Selected reference parameter results alias the read-only catalog or invent absent bounds");
         return index;
     }

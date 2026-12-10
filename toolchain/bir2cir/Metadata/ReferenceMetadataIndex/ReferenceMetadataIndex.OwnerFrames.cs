@@ -7,8 +7,9 @@ sealed partial class ReferenceMetadataIndex
     // An imported inner frame read through an unscoped spelling still has its own producer. Its outer need not be
     // unambiguous across references; project it through the catalog that declared the inner TypeDef.
     internal (ReferenceDotKtMetadata Catalog, string Exact)? UnscopedInnerFrameCatalog(string name, NullableRepresentationFrame frame) =>
-        Unscoped.Type(name) is { } key && Catalog(key).InnerCapturedCount.ContainsKey(key.MetadataName)
-            && ReferenceEquals(frame, NullableFrameOf(key)) ? (Catalog(key), key.MetadataName) : null;
+        Unscoped.Fact<(ReferenceDotKtMetadata, string)?>(name, null, key =>
+            Catalog(key).InnerCapturedCount.ContainsKey(key.MetadataName) && ReferenceEquals(frame, NullableFrameOf(key))
+                ? (Catalog(key), key.MetadataName) : null);
 
     ReferenceDotKtMetadata ScopedOwnerMetadata(string assembly)
     {
@@ -24,7 +25,7 @@ sealed partial class ReferenceMetadataIndex
     internal SourceOwnerParameterFacts SourceOwnerParameters(TypeNode.Fqn owner)
     {
         if (owner.DeclarationAssembly == null)
-            return new(OwnerTypeParametersInPhysicalFrame(owner.Name), OwnerRepresentationFrame(owner));
+            return new(OwnerTypeParametersInPhysicalFrame(owner), OwnerRepresentationFrame(owner));
         var kotlin = owner.KotlinAssembly != null;
         // A source TypeDef owns Kotlin's parameter facts. A CLR type token
         // instead owns the actual emitted GenericParam rows, including for

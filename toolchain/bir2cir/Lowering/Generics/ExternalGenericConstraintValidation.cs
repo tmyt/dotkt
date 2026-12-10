@@ -38,7 +38,7 @@ static partial class ExternalGenericConstraintValidation
         readonly IReadOnlyDictionary<string, LocalTypeFacts> _localTypes;
         // ReferenceMetadataIndex stores declarations as immutable serialized metadata. Parse each owner once for the
         // whole module instead of once for every occurrence of a constructed type.
-        readonly Dictionary<string, ConstraintFacts[]> _declarationCache = new(StringComparer.Ordinal);
+        readonly Dictionary<(string Name, int Arity), ConstraintFacts[]> _declarationCache = new();
 
         internal Prepared(ReferenceMetadataIndex refs, ValueTypeOracle isValueFqn,
             IReadOnlySet<string> localEnums, IReadOnlyDictionary<string, LocalTypeFacts> localTypes)
@@ -53,7 +53,7 @@ static partial class ExternalGenericConstraintValidation
 
     static void ValidateType(TypeNode type, ParameterFacts[] typeParameters, ParameterFacts[] methodParameters,
         ReferenceMetadataIndex refs, ValueTypeOracle isValueFqn, IReadOnlySet<string> localEnums,
-        IReadOnlyDictionary<string, LocalTypeFacts> localTypes, IDictionary<string, ConstraintFacts[]> declarationCache)
+        IReadOnlyDictionary<string, LocalTypeFacts> localTypes, IDictionary<(string Name, int Arity), ConstraintFacts[]> declarationCache)
     {
         switch (type)
         {
@@ -61,10 +61,12 @@ static partial class ExternalGenericConstraintValidation
                 foreach (var argument in args)
                     ValidateType(argument, typeParameters, methodParameters, refs, isValueFqn, localEnums, localTypes,
                         declarationCache);
-                if (!declarationCache.TryGetValue(application.Name, out var declarations))
+                // Arity is part of the identity: System.ValueTuple`2 and System.ValueTuple`3 share a spelling.
+                var cacheKey = (application.Name, application.Args.Length);
+                if (!declarationCache.TryGetValue(cacheKey, out var declarations))
                 {
-                    declarations = ReadConstraintDeclarations(refs.OwnerTypeParamDeclarations(application.Name));
-                    declarationCache[application.Name] = declarations;
+                    declarations = ReadConstraintDeclarations(refs.OwnerTypeParamDeclarations(application));
+                    declarationCache[cacheKey] = declarations;
                 }
                 if (declarations is null ||
                     declarations.Length != args.Length)

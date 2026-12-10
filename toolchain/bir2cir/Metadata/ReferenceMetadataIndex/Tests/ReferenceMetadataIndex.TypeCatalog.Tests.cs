@@ -68,7 +68,7 @@ sealed partial class ReferenceMetadataIndex
                 "an arity-stripped kind leaked between arity siblings");
             Require(Fails(() => index.OwnerArity("N.Box")) && Fails(() => index.Unscoped.Type("N.Box")),
                 "an arity-free spelling chose one arity sibling");
-            Require(index.OwnerTypeParametersInPhysicalFrame("N.Box`1")?.Single().Name.Value == "T",
+            Require(index.OwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("N.Box`1"))?.Single().Name.Value == "T",
                 "exact type parameter rows were lost");
         }
 

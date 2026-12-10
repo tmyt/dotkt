@@ -100,7 +100,7 @@ static partial class CompanionExtensionBinding
         var selected = scoped ? ReferenceMetadataIndex.ClrDefinitionType(refs.ResolveSelectedType(receiverType)) : null;
         var physicalClassifier = classifier;
         if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Unscoped.Aliases.ContainsKey(classifier)
-            && refs.TryExactPhysicalTypeName(classifier, refs.OwnerArity(classifier), out var exact))
+            && refs.TryExactPhysicalTypeName(classifier, refs.OwnerArity(classifier, ReferenceMetadataIndex.StatedArity(receiverType)), out var exact))
             physicalClassifier = exact ?? throw new InvalidOperationException($"ambiguous CLR metadata identity for companion-extension receiver '{classifier}'");
         var graphKey = semanticOwner + "\u001f" + ReceiverIdentity(receiverType);
         var containerName = semanticOwner + "$extensions$" + StableId(graphKey).ToLowerInvariant();
@@ -109,7 +109,7 @@ static partial class CompanionExtensionBinding
         var groupName = containerName + "." + groupSimple;
         var markerName = groupName + "." + markerSimple;
         var parameters = scoped ? refs.SelectedOwnerTypeParametersInPhysicalFrame(receiverType)
-            : ReceiverTypeParameters(classifier, localTypes, refs);
+            : ReceiverTypeParameters(receiverType, localTypes, refs);
         var frame = (scoped ? refs.OwnerRepresentationFrame(receiverType) : localTypes.TryGetValue(classifier, out var definition)
                 ? NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame
                 : refs.Unscoped.NullableFrames.GetValueOrDefault(classifier))
