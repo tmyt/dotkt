@@ -1150,7 +1150,9 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
 		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations
 			else bf.annotations + propertyBindingAnnotations(p))
-		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+		// This exact association distinguishes backing storage from a field
+		// next to an unrelated property with the same name.
+		val backingGetter = p.getter?.takeIf { routed }?.let { declarationIdForPhysicalAllocation(it) }
 		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			sourceFieldId = sourceFieldId(bf),
@@ -1159,8 +1161,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
-			annotationBackingGetter = annotationGetter,
-			annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" })
+			annotationBackingGetter = backingGetter,
+			annotationBackingRole = backingGetter?.let { if (p.isDelegated) "delegate" else "field" })
 	}
 	// Standalone frontend-synthesized fields (chiefly class-delegation storage) follow the same instance-initializer
 	// expansion below as property backing fields.

@@ -22,20 +22,37 @@ static partial class FBoundStarProjectionErasure
             || receiver is BirThis || SourceExactOuter((BirGraphValue)receiver) && !state.SharedOuters.Contains(owner.Name)) return node;
         var setter = node is BirFieldSetExpression or BirSetField;
         var role = setter ? "set" : "get";
-        if (owner.DeclarationAssembly == null && state.Owners.TryGetValue(owner.Name, out var local))
+        MethodDefinitionIdentity localProjection = null;
+        ReferenceMetadataIndex.ReferencedFieldProjection referenceProjection = null;
+        if (owner.DeclarationAssembly == null)
         {
-            if (!state.Declarations.Slots(local).Values.Any(row =>
-                row.Declaration.PropertyAssociation.OrDefault() == local.Name + ":field:" + name
-                && KotlinPropertyAccessors.TryIdentity(row.Declaration, out var property, out var accessor)
-                && property == name && accessor == role)) return node;
+            var storage = node.LocalFieldDefinition;
+            localProjection = setter ? storage?.ProjectedSetter : storage?.ProjectedGetter;
+            if (localProjection == null) return node;
         }
-        else if (!state.References.TryStarProjectionField(owner, name, role, out _, out _, out _, out _, out _)) return node;
+        else
+        {
+            var (member, fieldKey) = node switch {
+                BirFieldGet read => (read.MemberRef.OrDefault(), read.NativeFieldKey.OrDefault()),
+                BirFieldSetExpression write => (write.MemberRef.OrDefault(), write.NativeFieldKey.OrDefault()),
+                BirSetField write => (write.MemberRef.OrDefault(), write.NativeFieldKey.OrDefault()),
+                BirLateinitGet read => (read.FieldRef.OrDefault(), null),
+                _ => default,
+            };
+            if (member is { Kind.HasValue: true } && member.Kind.Value != MemberRefNode.Kinds.Field) return node;
+            var field = member != null ? state.References.ResolveSelectedField(member, isStatic: false)
+                : fieldKey != null ? NetInteropBinding.SelectedProjectedField(state.References, owner, fieldKey, false, out _, out _)
+                : LocalFieldDefinitions.PublishedFieldId(node, owner) is { } id
+                    ? state.References.ReadPublishedField(state.References.ResolveSelectedType(owner), id, isStatic: false) : null;
+            referenceProjection = state.References.ProjectedFieldSlot(field, setter);
+            if (referenceProjection == null) return node;
+        }
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(owner), Method = name,
             Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = true,
             Args = setter ? new[] { value } : Array.Empty<IBirExpression>(),
             Ret = BirGraphValue.CopyType(setter ? new TypeNode.Fqn("kotlin.Unit") : result),
-            PropertyName = name, PropertyAccessor = role };
-        var bound = BindInheritedStarMemberSource(call, state);
+            PropertyName = name, PropertyAccessor = role, LocalMethodDefinition = localProjection };
+        var bound = BindInheritedStarMemberSource(call, state, fieldProjection: referenceProjection);
         var selected = bound is BirCast cast ? cast.E.OrDefault() as BirCallInstance : bound as BirCallInstance;
         if (selected?.OwnerType.OrDefault() is not TypeNode.Fqn physical
             || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;

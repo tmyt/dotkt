@@ -6,6 +6,8 @@ internal sealed class FieldDefinitionIdentity
 {
     internal string PublishedExecutableId { get; set; }
     internal MethodDefinitionIdentity CanonicalGetter { get; set; }
+    internal MethodDefinitionIdentity ProjectedGetter { get; set; }
+    internal MethodDefinitionIdentity ProjectedSetter { get; set; }
 }
 
 static class LocalFieldDefinitions

@@ -34,6 +34,9 @@ static partial class FBoundStarProjectionErasure
             var setter = new BirFunctionDeclaration { Name = "value", DeclarationId = "set-value", Ret = new TypeNode.Fqn("kotlin.Unit"),
                 PropertyName = "value", PropertyAccessor = "set", PropertyAssociation = "BodyBox:field:value",
                 Params = new[] { new BirParameter { Name = "newValue", Type = variable } }, Body = Array.Empty<IBirStatement>() };
+            var occurrence = LocalFieldDefinitions.IdentityOf(storage);
+            occurrence.ProjectedSetter = RuntimeMethodDefinitions.IdentityOf(setter);
+            occurrence.ProjectedSetter.ProjectedField = occurrence;
             var method = new BirFunctionDeclaration { Name = "read", DeclarationId = "read-box", Ret = variable,
                 Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() };
             var eventAccessor = new BirFunctionDeclaration { Name = "add", DeclarationId = "add-box", Ret = new TypeNode.Fqn("kotlin.Unit"),
@@ -74,11 +77,16 @@ static partial class FBoundStarProjectionErasure
                 Stmts = new IBirStatement[] { new BirLocalFunction { Id = "nested", Decl = nested } },
                 Result = new BirLocal { Name = "assigned", Sty = any } };
             var write = new BirSetField { OwnerType = logical, Name = "value", Recv = receiver, Value = assigned };
+            Require(ReferenceEquals(BindProjectedFieldStorageSource(write, state), write),
+                "a matching spelling without selected storage bound a projected setter");
+            LocalFieldDefinitions.Select(write, storage);
+            write.Name = "display-only";
             var statement = (BirExpressionStatement)BindProjectedFieldStorageSource(write, state);
             var writeCall = (BirCallInstance)statement.Expr.Value;
             Require(ReferenceEquals(writeCall.Recv.Value, receiver) && ReferenceEquals(writeCall.Args.Value[0], assigned)
                 && ReferenceEquals(((BirLocalFunction)assigned.Stmts.Value[0]).Decl.Value, nested)
-                && writeCall.PropertyAccessor.Value == "set" && writeCall.OwnerType.Value == carrier,
+                && writeCall.PropertyAccessor.Value == "set" && writeCall.OwnerType.Value == carrier
+                && writeCall.LocalMethodDefinition != null && !writeCall.DeclarationId.IsPresent,
                 "direct storage setter cloned executable inputs or lost its statement boundary");
 
             var constraintCall = new BirCallInstance { OwnerType = new TypeNode.Fqn("BodyBox", new TypeNode[] { any }),
