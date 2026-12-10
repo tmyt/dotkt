@@ -140,6 +140,11 @@ class NativeNamedSingleByteAnnotationSite
 @RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute(Bytes = [7u], choice = RoundtripPropertyInterop.AnnotationChoice.Unique)
 class ReversedNativeNamedAnnotationSite
 
+@RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute(RoundtripPropertyInterop.AnnotationChoice.Unique,
+    Mode = RoundtripPropertyInterop.AnnotationChoice.Other,
+    Modes = [RoundtripPropertyInterop.AnnotationChoice.Unique, RoundtripPropertyInterop.AnnotationChoice.Other])
+class NativeNamedEnumAnnotationSite
+
 @Repeatable
 annotation class OrderedOperands(val first: Int, val second: Int, val third: Int)
 
