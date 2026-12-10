@@ -20,7 +20,8 @@ static class RangeForLowering
         return new(new TypeNode.Fqn(declaration.Name.Value), Getter("first"), Getter("last"), Getter("step"));
     }
 
-    public static BirFileDeclaration Apply(BirFileDeclaration root, System.Func<TypeNode.Fqn> selectedProgression,
+    public static BirFileDeclaration Apply(BirFileDeclaration root,
+        System.Func<string, ReferenceMetadataIndex.RuntimeInstanceSlot> selectProgressionGetter,
         System.Func<LocalRangeAccessors> localAccessors = null)
     {
         Walk(root);
@@ -35,21 +36,26 @@ static class RangeForLowering
                     loop.RangeType = default;
                     loop.AccessOwner = selected.Owner;
                     loop.SelectedRangeAccessors = selected;
-                } else node = AppForm(loop, selectedProgression());
+                } else node = AppForm(loop, selectProgressionGetter);
             }
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             return node;
         }
     }
 
-    static BirBlock AppForm(BirForRange loop, TypeNode.Fqn selectedProgression)
+    static BirBlock AppForm(BirForRange loop,
+        System.Func<string, ReferenceMetadataIndex.RuntimeInstanceSlot> selectProgressionGetter)
     {
         var name = "__rng$" + System.Threading.Interlocked.Increment(ref _tmp);
-        IBirExpression Access(string property) => new BirCallInstance {
-            OwnerType = selectedProgression, Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = name }),
-            Method = property, Prop = "get", Args = System.Array.Empty<IBirExpression>(),
-        };
+        IBirExpression Access(string property)
+        {
+            var getter = selectProgressionGetter(property);
+            return new BirCallInstance {
+                OwnerType = getter.Owner, Virtual = true, DeclarationId = getter.Identity,
+                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = name }),
+                Method = property, Prop = "get", Sig = System.Array.Empty<TypeNode>(), Args = System.Array.Empty<IBirExpression>(),
+            };
+        }
         return new BirBlock { Body = new IBirStatement[] {
             new BirVariable {
                 Name = name, Type = loop.RangeType.IsPresent ? loop.RangeType : OptionalField<TypeNode>.Null,

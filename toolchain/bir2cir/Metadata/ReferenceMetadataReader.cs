@@ -1540,6 +1540,14 @@ static class ReferenceMetadataReader
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
+    internal static (string Identity, string Name)? ReadRuntimeInstanceRole(MethodInfo declaration, string getterProperty)
+    {
+        if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
+        var accessor = MemberFacts(declaration)?.Accessor;
+        if (getterProperty != null) return (identity.Id, accessor?.Name ?? getterProperty);
+        return accessor == null ? (identity.Id, identity.DistinctName ?? declaration.Name) : null;
+    }
+
     internal static string ReadPrimaryConstructorId(ConstructorInfo declaration) =>
         ReadKotlinConstructorId(declaration, primary: true);
 

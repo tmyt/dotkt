@@ -55,7 +55,8 @@ static partial class ForInLowering
         file.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = IntProgressionFqn,
             Methods = new[] { decoyGetter, step, last, first } } };
         var selected = RangeForLowering.SelectLocalAccessors(new[] { file });
-        RangeForLowering.Apply(file, SelectedProgression, () => selected);
+        ReferenceMetadataIndex.RuntimeInstanceSlot SelectGetter(string role) => new(SelectedProgression(), "range-" + role);
+        RangeForLowering.Apply(file, SelectGetter, () => selected);
         RuntimeMethodDefinitions.BindLocalSlots(new[] { file });
         var stdlibRange = (BirForRange)method.Body.Value[0];
         if (stdlibRange.RangeType.IsPresent || stdlibRange.AccessOwner.Value is not TypeNode.Fqn { Name: "kotlin.ranges.IntProgression" }
@@ -70,15 +71,15 @@ static partial class ForInLowering
         appRange.Label = "loop";
         var appRangeFile = File(appRange);
         Apply(appRangeFile, false, SelectsStdlibRanges, SelectsStdlibType);
-        RangeForLowering.Apply(appRangeFile, SelectedProgression);
+        RangeForLowering.Apply(appRangeFile, SelectGetter);
         var block = (BirBlock)appRangeFile.Methods.Value[0].Body.Value[0];
         var captured = (BirVariable)block.Body.Value[0];
         var counted = (BirFor)block.Body.Value[1];
         if (!ReferenceEquals(captured.Init.Value, source)
             || captured.Type.Value is not TypeNode.Fqn { Name: "kotlin.ranges.IntRange", KotlinAssembly: "DotKt.Private.Stdlib" }
             || counted.Label.Value != "loop" || counted.Cmp.Value != "<=" || counted.Step.Value != 1
-            || counted.From.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "first", Recv.Value: BirLocal from }
-            || counted.To.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "last", Recv.Value: BirLocal to }
+            || counted.From.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "first", DeclarationId.Value: "range-first", Recv.Value: BirLocal from }
+            || counted.To.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "last", DeclarationId.Value: "range-last", Recv.Value: BirLocal to }
             || ((BirCallInstance)counted.From.Value).OwnerType.Value != SelectedProgression()
             || ((BirCallInstance)counted.To.Value).OwnerType.Value != SelectedProgression()
             || from.Name.Value != captured.Name.Value || to.Name.Value != captured.Name.Value)
