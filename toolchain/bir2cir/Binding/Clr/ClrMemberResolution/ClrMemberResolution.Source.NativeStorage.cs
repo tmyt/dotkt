@@ -68,7 +68,8 @@ static partial class ClrMemberResolution
         if (field.DeclaringType != definition || field.IsLiteral)
             throw new InvalidOperationException($"The singleton storage selected by '{owner.Name}' is not a field on that declaration");
         return metadataBuild
-            ? ClrMemberReferences.MetadataDeclaration(refs, field, new TypeNode.Fqn(definition.FullName, owner.Args))
+            ? ClrMemberReferences.MetadataDeclaration(refs, field,
+                new TypeNode.Fqn(definition.FullName, owner.Args is { Length: > 0 } arguments ? arguments : null))
             : ClrMemberReferences.FieldRefOf(refs, localTypes, field, definition, owner.Args ?? []);
     }
 
