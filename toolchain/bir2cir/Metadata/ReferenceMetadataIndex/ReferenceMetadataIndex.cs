@@ -4986,25 +4986,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    internal bool TryKotlinPropertyAccessorBinding(TypeNode.Fqn owner, string propertyName, string accessorKind, int paramCount,
-        int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out MemberBinding selected)
-    {
-        selected = null;
-        if (!TryMembersByBirOwner(owner, out var list)) return false;
-        var declarations = list.Where(member => member.SourcePropertyName == propertyName
-                && !member.IsPropertyBridge && member.AccessorKind == accessorKind && member.ParamCount == paramCount
-                && member.MethodArity == methodArity)
-            .ToList();
-        if (accessorSignature == null && declarations.Count > 1) return false;
-        var candidates = declarations.Where(member => AccessorSignatureMatches(
-                member, accessorSignature, ownerTypeArguments))
-            .GroupBy(member => (member.Name, member.IsVirtual, member.MetadataToken)).ToList();
-        if (candidates.Count != 1) return false;
-        selected = candidates[0].First();
-        return true;
-    }
-
     // A referenced DotKt interface can carry a private exact MethodImpl bridge from its dedicated Kotlin accessor to
     // a foreign CLR property slot. The frontend-selected fake-override fact identifies the Kotlin declaration; this
     // lookup then returns only MethodImpl rows whose trusted accessor carrier identifies a bridge for that declaration.
