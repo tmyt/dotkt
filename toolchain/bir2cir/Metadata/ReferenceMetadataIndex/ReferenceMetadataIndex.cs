@@ -944,6 +944,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ["kotlin.Nothing"] = "System.Object",
     };
 
+    internal static string FoundationalReferenceAlias(string name) => FoundationalRefAliases.GetValueOrDefault(name);
+
     // The foundational VALUE-type identities (seed for the struct-ness ORACLE): the numeric/bool/char primitives and
     // the unsigned set, in BOTH their kotlin.* spelling and the CLR shorthand a lowered/synthesized node may carry.
     // A nullable value type is the structural `System.Nullable<T>` (a DISTINCT type), so it keeps its `{t:nullable}`
@@ -1628,7 +1630,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryResolveClrOwner(string ownerToken, out string bcl, out string kind)
     {
         var fqn = BareOwnerFqn(ownerToken);
-        if (FoundationalRefAliases.TryGetValue(fqn, out bcl)) { kind = "class"; return true; }
+        if ((bcl = FoundationalReferenceAlias(fqn)) != null) { kind = "class"; return true; }
         if (_ownerAlias.TryGetValue(fqn, out bcl)) { kind = _ownerAliasKind.GetValueOrDefault(fqn, "class"); return true; }
         bcl = null; kind = null; return false;
     }

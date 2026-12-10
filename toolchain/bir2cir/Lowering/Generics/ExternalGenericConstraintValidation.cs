@@ -173,15 +173,20 @@ static partial class ExternalGenericConstraintValidation
             {
                 if (fqn.DeclarationAssembly != null) return SelectedArgumentFacts(fqn, refs, isValueFqn);
                 var name = fqn.Name;
-                var local = localTypes.GetValueOrDefault(name);
-                var kind = local?.Kind;
+                // An unscoped local declaration already owns its physical kind;
+                // the value oracle can otherwise see a referenced namesake.
+                if (localTypes.TryGetValue(name, out var local))
+                {
+                    var value = local.Kind is "struct" or "enum";
+                    return new(!value, value, local.Kind == "enum",
+                        local.Kind != "interface" && !local.Abstract && local.PublicDefaultConstructor);
+                }
+                // Scalar vocabulary is intrinsic, not a lookup for a source declaration.
+                var intrinsic = ReferenceMetadataIndex.FoundationalReferenceAlias(name);
+                if (intrinsic != null) return new(true, false, false, intrinsic == "System.Object");
                 if (isValueFqn(fqn))
-                    return new ParameterFacts(false, true, localEnums.Contains(name) || kind == "enum", true);
-                var isInterface = kind == "interface";
-                var isAbstract = local?.Abstract == true;
-                var hasDefault = name == "System.Object" || local?.PublicDefaultConstructor == true;
-                return new ParameterFacts(true, false, kind == "enum",
-                    !isInterface && !isAbstract && hasDefault);
+                    return new(false, true, localEnums.Contains(name), true);
+                return new(true, false, false, name == "System.Object");
             }
             default:
                 return new ParameterFacts(false, false, false, false);
@@ -229,7 +234,9 @@ static partial class ExternalGenericConstraintValidation
                     value |= CoreBound(bound, "System.ValueType", refs);
                     isEnum |= CoreBound(bound, "System.Enum", refs) || bound is { Name: "kotlin.Enum", Assembly: null };
                     var kind = LocalOrReferencedKind(bound, refs, localTypes);
-                    reference |= kind == "class" && !isValueFqn(bound);
+                    // An unscoped bound is a local class only when present in
+                    // the local table; a reference namesake cannot change it.
+                    reference |= kind == "class" && (bound.DeclarationAssembly == null || !isValueFqn(bound));
                 }
             result[i] = new ParameterFacts(reference, value, isEnum, specials.Contains("new") || value);
         }
