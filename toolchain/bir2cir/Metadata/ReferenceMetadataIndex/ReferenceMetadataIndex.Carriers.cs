@@ -219,20 +219,6 @@ sealed partial class ReferenceMetadataIndex
         _companionStaticByPhysicalOwner.TryGetValue(
             CarrierKey(owner.Name), CarrierFactScope(owner), out _, out isStatic);
 
-    internal bool TryCompanionAccessor(TypeNode.Fqn owner, string member, out TypeNode.Fqn carrier)
-    {
-        carrier = null;
-        if (owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return false;
-        var scope = CarrierFactScope(owner);
-        var key = CarrierKey(owner.Name);
-        if (!_companionSourceNameByPhysicalOwner.TryGetValue(key, scope, out var scopeOfName, out var sourceName)
-            || member != sourceName
-            || !_companionCarrierByPhysicalOwner.TryGetValue(key, scopeOfName, out var producer, out var name))
-            return false;
-        carrier = CarrierAt(producer, name);
-        return true;
-    }
-
     internal bool TryCompanionMetadataCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;

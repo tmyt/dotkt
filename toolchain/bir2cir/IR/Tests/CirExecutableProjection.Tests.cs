@@ -199,6 +199,11 @@ static partial class CirDeclarationProjection
                 if (value.TryGetProperty(fact, out _))
                     throw new InvalidOperationException("Event binding source facts reached physical CIR");
         }
+        var vector = typeof(System.Numerics.Vector3);
+        var component = vector.GetField(nameof(System.Numerics.Vector3.X))!;
+        using var vectorPe = new PEReader(System.IO.File.OpenRead(vector.Assembly.Location));
+        var componentKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.FieldKey(vectorPe.GetMetadataReader(),
+            (FieldDefinitionHandle)MetadataTokens.Handle(component.MetadataToken));
         foreach (var result in new[] { "System.Text.StringBuilder", "System.Single" })
         {
             var generic = result == "System.Text.StringBuilder";
@@ -207,7 +212,8 @@ static partial class CirDeclarationProjection
                 Ret = new TypeNode.Fqn(result), TypeArgs = new TypeNode[] { new TypeNode.Fqn(result) },
                 Args = Array.Empty<IBirExpression>(),
             } : new BirFieldGet {
-                OwnerType = new TypeNode.Fqn("System.Numerics.Vector3"), Name = "X",
+                OwnerType = ReferenceMetadataIndex.ClrDefinitionType(vector), Name = component.Name,
+                NativeFieldKey = componentKey,
                 Ret = new TypeNode.Fqn(result), Recv = new BirLocal { Name = "vector" },
             };
             var declaration = new BirFunctionDeclaration {
@@ -217,7 +223,7 @@ static partial class CirDeclarationProjection
             };
             NetInteropBinding.Apply(new BirFileDeclaration { Methods = new[] { declaration } }, interopReferences);
             var bound = (BirGraphNode)((BirExpressionStatement)declaration.Body.Value.Single()).Expr.Value;
-            if (bound.Tag != (generic ? "clrGenericStatic" : "clrPropGet")
+            if ((generic ? bound is not BirGenericStatic : bound is not BirFieldGet { MemberRef.HasValue: true })
                 || TypedCallEvalLowering.StaticTypeOf(bound) != new TypeNode.Fqn(result))
                 throw new InvalidOperationException("Interop reshaping lost the intermediate result fact before operand planning");
         }

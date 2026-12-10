@@ -1,4 +1,4 @@
 # The reshapes preserve intermediate result typing through the source stamp checkpoint. Final CIR carries
 # the exact physical declaration and instantiation, not redundant source names or a shadow return descriptor.
 ?any(.[] | .. | objects; ir_matches({"k":"clrGenericStatic","type":{"t":"fqn","name":"System.Activator"},"method":"CreateInstance","typeArgs":[{"t":"fqn","name":"System.Text.StringBuilder"}],"memberRef":{"kind":"method","name":"CreateInstance","genericArity":1,"returnType":{"t":"tv","scope":"method","i":0}}}))
-?any(.[] | .. | objects; ir_matches({"k":"clrPropGet","type":{"t":"fqn","name":"System.Numerics.Vector3"},"static":false,"recv":{"k":"local","name":"v"},"memberRef":{"kind":"field","name":"X","returnType":{"t":"fqn","name":"System.Single"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"field","ownerType":{"t":"fqn","name":"System.Numerics.Vector3"},"recv":{"k":"local","name":"v"},"memberRef":{"kind":"field","name":"X","assembly":"System.Numerics.Vectors","returnType":{"t":"fqn","name":"System.Single"}}}))

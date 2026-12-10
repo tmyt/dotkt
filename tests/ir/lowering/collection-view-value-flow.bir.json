@@ -803,56 +803,6 @@
               "parameterTypes": []
             }
           }
-        },
-        {
-          "k": "exprStmt",
-          "expr": {
-            "k": "field",
-            "ownerType": {
-              "t": "fqn",
-              "name": "System.Tuple",
-              "args": [
-                {
-                  "t": "fqn",
-                  "name": "System.Collections.Generic.IList",
-                  "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-                },
-                { "t": "fqn", "name": "kotlin.Int" }
-              ]
-            },
-            "recv": { "k": "local", "name": "mutableProperty" },
-            "name": "Item1",
-            "ret": {
-              "t": "fqn",
-              "name": "kotlin.collections.List",
-              "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-            }
-          }
-        },
-        {
-          "k": "exprStmt",
-          "expr": {
-            "k": "field",
-            "ownerType": {
-              "t": "fqn",
-              "name": "System.Tuple",
-              "args": [
-                {
-                  "t": "fqn",
-                  "name": "System.Collections.Generic.IReadOnlyList",
-                  "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-                },
-                { "t": "fqn", "name": "kotlin.Int" }
-              ]
-            },
-            "recv": { "k": "local", "name": "readonlyProperty" },
-            "name": "Item1",
-            "ret": {
-              "t": "fqn",
-              "name": "System.Collections.Generic.IList",
-              "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-            }
-          }
         }
       ]
     }

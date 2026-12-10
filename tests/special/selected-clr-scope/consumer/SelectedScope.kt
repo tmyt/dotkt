@@ -11,11 +11,16 @@ import ScopeCase.ISelectedDefault
 import ScopeCase.ISource
 import ScopeCase.Node
 import ScopeCase.NodeSource
+import ScopeCase.SelectedSingleton
 import ScopeCase.Slot
 import ScopeCase.Transform
 import ScopeCase.Witness
 import ScopeCase.increment
 import ScopeCase.authored
+import ScopeCase.authoredCompanion
+import ScopeCase.inlineAuthoredCompanion
+import ScopeCase.defaultSingleton
+import ScopeCase.producerSingleton
 import ScopeCase.readDefault
 import ScopeCase.readPayload
 import ScopeCase.scopeSelection
@@ -170,8 +175,12 @@ fun main() {
     check(increment("abc") == 3)
     val fromLibrary = authored()
     check(fromLibrary.value == "library" && Authored("use").read() == "use")
+    check(Authored.Companion === authoredCompanion() && Authored.Companion.tag() == "companion")
+    check(Authored.Companion === inlineAuthoredCompanion())
     check(readDefault() == "default")
     check(readPayload() == 41)
+    check(SelectedSingleton === producerSingleton() && SelectedSingleton.INSTANCE == 73)
+    check(SelectedSingleton === defaultSingleton())
     check(scopeSelection().select("selected") == "selected")
     check(ScopeCase.Payload("local").value == "local")
     val authoredBase: Authored<String> = AuthoredInherited()

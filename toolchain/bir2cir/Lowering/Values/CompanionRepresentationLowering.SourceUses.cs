@@ -58,10 +58,6 @@ static partial class CompanionRepresentationLowering
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
-            if (node is BirStaticFieldGet accessor && accessor.OwnerType.OrDefault() is TypeNode.Fqn accessorOwner
-                && accessor.Name.HasValue
-                && refs.TryCompanionAccessor(accessorOwner, accessor.Name.Value, out var accessorCarrier))
-                return SingletonLoad(accessorCarrier);
 
             var member = CompanionMemberUse(node);
             // Do this before the general token rewrite: the semantic owner also carries the companion-call fact.

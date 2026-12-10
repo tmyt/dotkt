@@ -21,7 +21,7 @@ static partial class MemberCallSubstitution
 
     internal static IBirExpression TransformStaticField(BirStaticFieldGet node, ReferenceMetadataIndex refs)
     {
-        if (node.Name.OrDefault() != "INSTANCE" || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
+        if (!node.ObjectValue.OrDefault() || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
             || string.IsNullOrEmpty(owner.Name) || !refs.TryResolveClrOwner(owner, out _, out _)) return null;
         return new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() };
     }

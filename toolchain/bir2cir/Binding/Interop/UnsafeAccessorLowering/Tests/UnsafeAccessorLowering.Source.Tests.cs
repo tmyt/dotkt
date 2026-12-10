@@ -120,11 +120,12 @@ static partial class UnsafeAccessorLowering
             var decoyField = new BirFieldDeclaration { Name = "slot", Type = text, Vis = "private" };
             var read = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = owner, Name = "slot", Recv = receiver },
                 selectedField);
+            var unselectedRead = new BirFieldGet { OwnerType = owner, Name = "slot", Recv = receiver };
             var selectedCallback = Bind("decoy-read");
             selectedCallback.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedMethod);
             var caller = new BirFunctionDeclaration { Name = "use", Params = new[] { SourceParameter("target", owner) },
                 Body = new IBirStatement[] { SourceTestStatement(selectedCallback), SourceTestStatement(Bind("decoy-read")),
-                    SourceTestStatement(read) } };
+                    SourceTestStatement(read), SourceTestStatement(unselectedRead) } };
             var target = new BirClassDefinition {
                 Name = owner.Name,
                 Methods = reversed ? new[] { decoyMethod, selectedMethod } : new[] { selectedMethod, decoyMethod },
@@ -144,7 +145,10 @@ static partial class UnsafeAccessorLowering
                 && selectedEntry.Attrs.Value.Single().NamedArgs.Value.Single().Value.Value
                     is BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: "allocatedRead" } }
                 && transitions.Methods.Any(method => method.UnsafeTargetDeclarationId.OrDefault() == "decoy-read");
-            var correctField = load?.Elem.OrDefault() == integer;
+            var correctField = load?.Elem.OrDefault() == integer
+                && ReferenceEquals(SourceTestExpression(caller, 3), unselectedRead)
+                && transitions.Methods.Any(method => method.Attrs.OrEmpty().Any(attribute => attribute.NamedArgs.OrEmpty().Any(argument =>
+                    argument.Value.OrDefault() is BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: "allocatedSlot" } })));
             RequireSourceAccess(correctCallbacks && correctField,
                 $"selected forwarder used a spelling instead of declaration identity (callbacks={correctCallbacks}, field={correctField})");
         }
@@ -233,6 +237,8 @@ static partial class UnsafeAccessorLowering
             MemberSignature = new TypeNode[] { otherParameter }, Args = new IBirExpression[] { ctorArgument } };
         var caller = new BirFunctionDeclaration { Name = "run", Body = new IBirStatement[] { SourceTestStatement(read), write, SourceTestStatement(construction) } };
         var field = new BirFieldDeclaration { Name = "slot", Type = integer, Vis = "private", Volatile = true };
+        LocalFieldDefinitions.Select(read, field);
+        LocalFieldDefinitions.Select(write, field);
         var storage = new BirClassDefinition { Name = "Storage", Fields = new[] { field }, Ctors = new[] {
             new BirConstructor { DeclarationId = "other-ctor", Vis = "private", Params = new[] { SourceParameter("value", otherParameter) } },
             new BirConstructor { DeclarationId = "storage-ctor", Vis = "private", Params = new[] { SourceParameter("value", integer) } } }, Methods = Array.Empty<BirFunctionDeclaration>() };

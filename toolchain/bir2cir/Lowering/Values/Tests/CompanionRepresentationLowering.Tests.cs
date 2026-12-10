@@ -155,8 +155,11 @@ static class CompanionRepresentationLoweringTests
         const string physical = "Ref.Owner+$Named";
         var refs = ReferenceMetadataIndex.CompanionUseTestIndex();
         var local = new CompanionRepresentationLowering.LocalIndex(Array.Empty<CompanionRepresentationLowering.Association>());
-        var accessor = new BirExpressionStatement { Expr = new BirStaticFieldGet {
-            OwnerType = new TypeNode.Fqn("Ref.Owner", new TypeNode[] { new TypeNode.Fqn("Ref.Argument") }), Name = "Named" } };
+        var selectedField = new BirStaticFieldGet {
+            OwnerType = new TypeNode.Fqn("Ref.Owner", new TypeNode[] { new TypeNode.Fqn("Ref.Argument") }),
+            Name = "Named", NativeFieldKey = "selected-static-field",
+        };
+        var accessor = new BirExpressionStatement { Expr = selectedField };
         var call = new BirCallInstance { OwnerType = new TypeNode.Fqn(semantic), Method = "selected",
             DeclarationId = "ref-selected", Recv = new BirLocal { Name = "sharedReceiver" } };
         var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(semantic), CalleeOwner = new TypeNode.Fqn("Ref.Sentinel"),
@@ -181,8 +184,9 @@ static class CompanionRepresentationLoweringTests
         var selectedCarrier = new TypeNode.Fqn(physical) { KotlinAssembly = "companion" };
         bool Singleton(IBirExpression expression) => expression is BirStaticFieldGet load
             && load.OwnerType.OrDefault() == selectedCarrier && load.Sty.OrDefault() == selectedCarrier
-            && load.Name.OrDefault() == "$INSTANCE";
-        if (!Singleton(accessor.Expr.Value) || call.OwnerType.Value != selectedCarrier
+            && load.ObjectValue.OrDefault();
+        if (!ReferenceEquals(accessor.Expr.Value, selectedField) || !selectedField.NativeFieldKey.HasValue
+            || call.OwnerType.Value != selectedCarrier
             || !call.CompanionCall.Value || call.DeclarationId.Value != "ref-selected"
             || call.Recv.Value is not BirLocal { Name.Value: "sharedReceiver" }
             || bound.OwnerType.Value != selectedCarrier || bound.CalleeOwner.Value != selectedCarrier
@@ -236,7 +240,6 @@ sealed partial class ReferenceMetadataIndex
         var metadata = new ReferenceDotKtMetadata();
         metadata.CompanionPhysicalOwnerBySemanticType["Ref.Owner.Named"] = "Ref.Owner+$Named";
         metadata.CompanionCarrierByPhysicalOwner["Ref.Owner"] = "Ref.Owner+$Named";
-        metadata.CompanionSourceNameByPhysicalOwner["Ref.Owner"] = "Named";
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> { new("companion.dll", "companion", "1", metadata) },
             Build(Array.Empty<string>())._compileRefs);
     }

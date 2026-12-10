@@ -437,21 +437,15 @@ sealed partial class ReferenceMetadataIndex
         var selected = new TypeNode.Fqn(physical) { KotlinAssembly = "First" };
         index._companionPhysicalOwnerBySemanticType.Add("First", uniqueSemantic, physical);
         index._companionSemanticTypeByPhysicalOwner.Add("First", unique + ".$Named", uniqueSemantic);
-        index._companionSourceNameByPhysicalOwner.Add("First", unique, "Named");
         index._companionCarrierByPhysicalOwner.Add("First", unique, physical);
         index._genericStaticCarrierBySemanticOwner.Add("First", unique, staticCarrier);
         if (!index.TryCompanionPhysicalOwner(new TypeNode.Fqn(uniqueSemantic), out var direct) || direct != selected
             || !index.TryCompanionMetadataCarrier(new TypeNode.Fqn(physical), out var projected) || projected != selected
-            || !index.TryCompanionAccessor(new TypeNode.Fqn(unique), "Named", out var accessor) || accessor != selected
             || !index.TryGenericStaticCarrier(new TypeNode.Fqn(unique), out var statics)
             || statics != new TypeNode.Fqn(staticCarrier) { KotlinAssembly = "First" })
             throw new InvalidOperationException("A representation lookup discarded the selected metadata producer");
 
         index.SetLocalEmittedTypes(new HashSet<string> { unique, physical });
-        if (index.TryCompanionAccessor(new TypeNode.Fqn(unique), "Named", out _)
-            || !index.TryCompanionAccessor(new TypeNode.Fqn(unique) { KotlinAssembly = "First" }, "Named", out var imported)
-            || imported != selected)
-            throw new InvalidOperationException("A local namesake changed the origin of a companion accessor");
         if (index.TryCompanionMetadataCarrier(new TypeNode.Fqn(physical), out _)
             || !index.TryCompanionMetadataCarrier(selected, out var importedCarrier)
             || importedCarrier != selected)

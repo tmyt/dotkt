@@ -43,7 +43,7 @@ static partial class ClrMemberResolution
             var singleton = new BirFieldDeclaration { Name = "selectedSingleton", Type = unit, Static = true, ObjectSingleton = true };
             var unitFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Name = UnitFqn, Fields = new[] {
-                    new BirFieldDeclaration { Name = SingletonInstance, Type = unit, Static = true }, singleton } },
+                    new BirFieldDeclaration { Name = "INSTANCE", Type = unit, Static = true }, singleton } },
             } };
             var localOwners = new HashSet<string> { UnitFqn };
             var stdlibSingleton = BindStdlibSingletons([unitFile], localOwners, refs, ownsStdlib: true);
