@@ -193,7 +193,8 @@ static partial class KotlinOverrideSlotBridge
             .Where(edge => edge.isInterface == defaults).ToArray();
         foreach (var fact in facts)
         {
-            if (fact == null || fact.ImplementationOwner is not TypeNode.Fqn implementationOwner
+            if (fact == null || (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() != true)
+                || fact.ImplementationOwner is not TypeNode.Fqn implementationOwner
                 || fact.ImplementationMember is not string member || !fact.Header.Params.HasValue
                 || fact.Header.Ret.OrDefault() is not TypeNode factReturn) continue;
             var parameters = fact.Header.Params.Value;
@@ -240,7 +241,7 @@ static partial class KotlinOverrideSlotBridge
                     string nativeMethodKey = null;
                     var callOwner = spec.DeclarationAssembly != null
                         ? spec : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name, args.Length), spec.Args);
-                    if (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() == true)
+                    if (suspendValues)
                     {
                         if (!refs.TrySelectedOverrideDeclarationByShape(spec, member, accessor, arity, factParams, args,
                             MethodTypeParameterShapeKey(fact.ImplementationParameters, args, refs.PhysicalConstraintType),

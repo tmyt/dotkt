@@ -12,7 +12,7 @@ static partial class KotlinOverrideSlotBridge
         var ordinal = 0;
         var reachable = SupertypeGraph.Reachable(definition,context.Index.Definitions,context.References)
             .Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
-        var selectedInterfaceApplication = context.SelectedInterfaceProjection(definition);
+        var selectedInterfaceApplication = context.SelectedInheritedInterfaceApplication(definition);
         foreach (var fact in declaration.InheritedDefaultAccessors.OrEmpty())
             RepairProperty(fact);
         foreach (var fact in declaration.InheritedDefaultMethods.OrEmpty())

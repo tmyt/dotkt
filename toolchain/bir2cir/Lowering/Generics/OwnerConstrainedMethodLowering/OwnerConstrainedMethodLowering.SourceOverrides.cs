@@ -11,14 +11,14 @@ static partial class OwnerConstrainedMethodLowering
     internal static void RecordOverride(BirFunctionDeclaration implementation, IReadOnlyList<BirTypeParameter> slotParameters,
         TypeNode[] ownerArgs, IReadOnlyList<BirTypeParameter> ownerParameters,
         IReadOnlyList<BirTypeParameter> implementationOwnerParameters = null,
-        GenericRepresentationPolicy representations = null, bool sourceParameters = false)
+        GenericRepresentationPolicy representations = null, bool sourceParameters = false, bool native = false)
     {
         if (slotParameters == null) return;
         var rows = (implementation._ownerConstraintOverrideBounds.OrDefault()
             ?? new OwnerConstraintOverrideBounds(Array.Empty<OwnerConstraintOverrideBounds.Row>()))
             .Append(BuildOverrideRows(implementation.NullableRepresentationFrame.OrDefault(),
                 ConstraintVectors(implementation.TypeParams.OrDefault()), ConstraintVectors(slotParameters), ownerArgs,
-                ConstraintVectors(ownerParameters), ConstraintVectors(implementationOwnerParameters), representations, sourceParameters));
+                ConstraintVectors(ownerParameters), ConstraintVectors(implementationOwnerParameters), representations, sourceParameters, native));
         if (rows.Rows.Count > 0)
             implementation._ownerConstraintOverrideBounds = OptionalField<OwnerConstraintOverrideBounds>.Of(rows);
     }
@@ -37,7 +37,7 @@ static partial class OwnerConstrainedMethodLowering
         IReadOnlyList<TypeNode[]> implementationConstraints, IReadOnlyList<TypeNode[]> slotConstraints,
         TypeNode[] ownerArgs, IReadOnlyList<TypeNode[]> ownerConstraints,
         IReadOnlyList<TypeNode[]> implementationOwnerConstraints,
-        GenericRepresentationPolicy representations, bool sourceParameters)
+        GenericRepresentationPolicy representations, bool sourceParameters, bool native = false)
     {
         IEnumerable<TypeNode> Independent(TypeNode bound, IReadOnlyList<TypeNode[]> constraints) =>
             IndependentBounds(bound, constraints.Count, index => constraints[index]);
@@ -71,6 +71,10 @@ static partial class OwnerConstrainedMethodLowering
                     ? frame.Variable(tv, NullableRepresentationFrame.Role.Ordinary) : tv)
                 : bound;
             var closedBound = SupertypeGraph.SubstOwnerTvs(template, ownerArgs);
+            // A closed native bound is a real constraint on the implementing
+            // MethodDef. Project only bounds whose owner application can move.
+            if (native && !FBoundStarProjectionErasure.ContainsOwnerTv(closedBound)
+                && !FBoundStarProjectionErasure.ContainsExistentialProjection(closedBound)) continue;
             // Materialization can publish classifier consequences on companion
             // slots of the SAME source parameter; weaken those together.
             var classifiers = Classifiers(Independent(closedBound, implementationOwnerConstraints));

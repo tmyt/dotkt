@@ -77,6 +77,16 @@ static partial class KotlinOverrideSlotBridge
                 return projected.Contains((Key(source), Key(physical)));
             };
         }
+        internal Func<TypeNode, TypeNode, bool> SelectedInheritedInterfaceApplication(Def definition)
+        {
+            var mapping = Mapping(definition);
+            var projected = SelectedInterfaceProjection(definition);
+            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
+            // Inherited facts keep their source frame. Map it into the current
+            // owner's slots before testing the reached interface application.
+            return (source, physical) => Key(mapping.Slot(source)) == Key(physical)
+                || projected?.Invoke(source, physical) == true;
+        }
         internal TypeNode[] Annotation(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
             new BirTypeLowering.PhysicalTypeContext(References,
             refBuild: ReferenceBuild,
@@ -147,9 +157,10 @@ static partial class KotlinOverrideSlotBridge
         var mapping = context.Mapping(definition);
         var refs = context.References; var isValue = context.IsValue; var defs = context.Index.Definitions;
         var selectedInterfaceApplication = context.SelectedInterfaceProjection(definition);
+        var inheritedInterfaceApplication = context.SelectedInheritedInterfaceApplication(definition);
         var inherited = new Dictionary<OverrideMethod, SelectedInheritedSourceMethod>();
         foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,
-                     SourceInheritedFacts(declaration, false), false, false, false, selectedInterfaceApplication))
+                     SourceInheritedFacts(declaration, false), false, false, false, inheritedInterfaceApplication))
             inherited.Add(context.Views.Method(selected.Method), selected);
         if (definition.Kind == "class")
             foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,
@@ -158,7 +169,7 @@ static partial class KotlinOverrideSlotBridge
                                  edge.Owner.OrDefault() is TypeNode.Fqn target
                                  && !SupertypeGraph.ReachesDeclaration(body, target, defs, refs)
                                  && !SupertypeGraph.ReachesDeclaration(target, body, defs, refs))),
-                         false, true, false, selectedInterfaceApplication))
+                         false, true, false, inheritedInterfaceApplication))
                 inherited.Add(context.Views.Method(selected.Method), selected);
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
