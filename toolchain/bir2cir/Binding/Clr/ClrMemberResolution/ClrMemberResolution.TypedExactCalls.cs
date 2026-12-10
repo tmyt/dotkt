@@ -32,17 +32,33 @@ static partial class ClrMemberResolution
     // not a descriptor for a consumer to search across compile references.
     internal static BirMethodImpl CompilerCoreNullaryInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string member, TypeNode result)
+        => CompilerCoreInterfaceSlot(refs, owner, member, Array.Empty<TypeNode>(), result);
+
+    internal static TypeNode.Fqn CompilerCoreInterfaceOwner(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
+        ReferenceMetadataIndex.ClrDefinitionType(CompilerCoreInterfaceDefinition(refs, owner)) with { Args = owner.Args };
+
+    internal static BirMethodImpl CompilerCoreInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string member, TypeNode[] parameters, TypeNode result)
+    {
+        var definition = CompilerCoreInterfaceDefinition(refs, owner);
+        if (MetadataDeclaredMembers.Methods(definition).Where(method => method.Name == member
+            && method.IsPublic && !method.IsStatic && !method.IsGenericMethod
+            && ExternalMethodImplSlotMatches(null, refs, method, definition, owner.Args, parameters, result))
+            .ToArray() is not [var selected])
+            throw new InvalidOperationException($"The framework has no unique interface slot '{definition.FullName}.{member}'");
+        return new BirMethodImpl {
+            Owner = ReferenceMetadataIndex.ClrDefinitionType(definition) with { Args = owner.Args },
+            Member = selected.Name, Arity = 0, Params = parameters, Ret = result,
+            SelectedReferenceMethod = selected,
+        };
+    }
+
+    static Type CompilerCoreInterfaceDefinition(ReferenceMetadataIndex refs, TypeNode.Fqn owner)
     {
         var metadataName = owner.Name.Contains('`') || owner.Args is not { Length: > 0 }
             ? owner.Name : owner.Name + "`" + owner.Args.Length;
-        var selected = CompilerCoreInstanceMethod(refs, metadataName, member, Type.EmptyTypes);
-        if (!selected.DeclaringType.IsInterface || selected.IsGenericMethod)
-            throw new InvalidOperationException($"The framework declaration '{metadataName}.{member}' is not an interface slot");
-        return new BirMethodImpl {
-            Owner = ReferenceMetadataIndex.ClrDefinitionType(selected.DeclaringType) with { Args = owner.Args },
-            Member = selected.Name, Arity = 0, Params = Array.Empty<TypeNode>(), Ret = result,
-            SelectedReferenceMethod = selected,
-        };
+        return refs.CoreType(metadataName) is { IsInterface: true } definition ? definition
+            : throw new InvalidOperationException($"The target framework has no '{metadataName}' interface");
     }
 
     static MethodInfo CompilerCoreInstanceMethod(ReferenceMetadataIndex refs, string owner, string name, Type[] parameters) =>
