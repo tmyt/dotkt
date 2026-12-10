@@ -735,7 +735,9 @@ static class ClrDeclarationMatching
     static TypeNode MetadataSpelling(ReferenceMetadataIndex references, TypeNode head, Type def, string kotlinName, bool scoped)
     {
         if (head is not TypeNode.Fqn f) return head;
-        var selected = f.Assembly == null && f.Name == kotlinName ? def : RefDef(references, f);
+        var selected = f.DeclarationAssembly != null ? references.ResolveSelectedType(f)
+            : f.Name == kotlinName ? def
+            : references.ResolveDeclaredAliasTarget(f.Name, f.Args?.Length ?? 0);
         return selected == null ? f : f with {
             Name = PhysicalTypeName(selected),
             Assembly = scoped ? LinkScope(references, selected) : null,

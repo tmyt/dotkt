@@ -1835,7 +1835,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type ResolveDeclaredAliasTarget(string target, int arity)
     {
         var name = arity == 0 || HasExactOwnerPunctuation(target) ? target : $"{target}`{arity}";
-        var definition = _universe.ResolveExactType(name);
+        // A declaration in the target core image (or its forwarding graph)
+        // fixes the target of a trusted alias. Other CLR assemblies may
+        // legitimately define a different type with that same name.
+        var definition = _universe.CoreType(name) ?? _universe.ResolveExactType(name);
         return definition?.GetGenericArguments().Length == arity ? definition : null;
     }
 
@@ -1857,7 +1860,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false))) return null;
         // A declared binding names a CLR reference, not an unqualified source
         // owner. Do not apply the source-local shadow rule to its target.
-        return ProbeNetType(target, arguments?.Count ?? 0);
+        return ResolveDeclaredAliasTarget(target, arguments?.Count ?? 0);
     }
 
     // Resolve one exact public CLR member used through a Kotlin star-projected FOREIGN generic. There is no CLR
