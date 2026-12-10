@@ -1082,6 +1082,8 @@ static class ReferenceMetadataReader
                 ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,
             InvocationPlan = pair.Value.InvocationPlan is MemberInvocationPlan.Method method
                 ? method.RewriteBoundTypes(BindProducer) : pair.Value.InvocationPlan,
+            CompanionExtension = pair.Value.CompanionExtension is { } extension
+                ? extension with { Receiver = (TypeNode.Fqn)BindProducer(extension.Receiver) } : null,
         });
         return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),

@@ -1534,6 +1534,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
+    // The C# well-known-type rule, matching dll2klib's projection of platform declarations: the core library's
+    // declaration, else the single declaration among the compile references. Distinct candidates select nothing.
+    internal Type WellKnownType(string metadataName) => CoreType(metadataName)
+        ?? _universe.ResolveType(metadataName, 0, out _, throwOnAmbiguity: false, exact: true);
+
     readonly Dictionary<(int Arity, int Index), FieldInfo> _compilerValueTupleFields = new();
 
     // Lowering known compiler-owned tuple storage picks the exact BCL FieldDef

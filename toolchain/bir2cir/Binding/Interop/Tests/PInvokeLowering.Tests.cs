@@ -6,6 +6,8 @@ static partial class PInvokeLowering
 {
     internal static void SelfTest()
     {
+        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location,
+            Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location), "System.Runtime.dll") });
         TypeNode integer = new TypeNode.Fqn("System.Int32"), text = new TypeNode.Fqn("System.String");
         var ctor = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Ctor,
             typeof(System.Runtime.InteropServices.DllImportAttribute).Assembly.GetName().Name,
@@ -42,7 +44,7 @@ static partial class PInvokeLowering
         };
         var owner = new BirClassDefinition { Name = "probe.Nested", NestedIn = "probe.Owner", Methods = new[] { withFlags } };
         Apply(new BirFileDeclaration { Methods = new[] { method }, Types = new IBirTypeDeclaration[] { owner } },
-            refs: null, localEnums: new HashSet<string>(StringComparer.Ordinal) { "probe.Mode" });
+            refs, localEnums: new HashSet<string>(StringComparer.Ordinal) { "probe.Mode" });
         foreach (var lowered in new[] { method, withFlags })
         {
             var descriptor = lowered.Pinvoke.Value;
@@ -69,14 +71,37 @@ static partial class PInvokeLowering
         if (FieldLegality.PosPrefix("probe/Native.kt", 7) != "Native.kt:7: "
             || FieldLegality.PosPrefix("probe/Native.kt", -1) != "Native.kt: " || FieldLegality.PosPrefix(null, 7) != "")
             throw new InvalidOperationException("Typed declaration position formatting changed");
-        StringOutputSelfTest(import);
+        LookalikeSelfTest(import, refs);
+        StringOutputSelfTest(import, refs);
         Console.WriteLine("[typed P/Invoke] self-test OK (flat/nested declarations, native refs/enums, descriptor ownership, presence)");
     }
 
-    static void StringOutputSelfTest(BirAttribute import)
+    // An attribute is DllImport by the platform declaration its selected constructor names, not by its spelling.
+    static void LookalikeSelfTest(BirAttribute import, ReferenceMetadataIndex refs)
     {
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location,
-            Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location), "System.Runtime.dll") });
+        var lookalike = (BirAttribute)import.DeepClone();
+        lookalike.MemberRef.Value.Assembly = "probe.Lookalike";
+        var external = new BirFunctionDeclaration { Name = "lookalike", Static = true, Ret = new TypeNode.Fqn("System.Int32"),
+            Mods = new BirModifiers { External = true }, Attrs = new[] { lookalike } };
+        try
+        {
+            Apply(new BirFileDeclaration { Methods = new[] { external } }, refs, new HashSet<string>(StringComparer.Ordinal));
+        }
+        catch (DiagnosticException error) when (error.Message.Contains("requires exactly one @DllImportAttribute application",
+            StringComparison.Ordinal))
+        {
+            var ordinary = new BirFunctionDeclaration { Name = "ordinary", Static = true, Ret = new TypeNode.Fqn("System.Int32"),
+                Attrs = new[] { (BirAttribute)lookalike.DeepClone() } };
+            Apply(new BirFileDeclaration { Methods = new[] { ordinary } }, refs, new HashSet<string>(StringComparer.Ordinal));
+            if (ordinary.Pinvoke.HasValue || ordinary.Extern.OrDefault() || ordinary.Attrs.Value.Length != 1)
+                throw new InvalidOperationException("A same-named non-platform attribute was consumed as DllImport");
+            return;
+        }
+        throw new InvalidOperationException("A same-named non-platform attribute satisfied an external import");
+    }
+
+    static void StringOutputSelfTest(BirAttribute import, ReferenceMetadataIndex refs)
+    {
         TypeNode text = new TypeNode.Fqn("System.String"), buffer = new TypeNode.Fqn("System.Text.StringBuilder");
         BirAttribute Attribute(Type type, params IBirAttributeValue[] values) => new() {
             Attr = new TypeNode.Fqn(type.FullName), AttrExternal = true, Args = values,
