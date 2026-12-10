@@ -350,23 +350,41 @@ sealed class SpellingOverlay<T> : IReadOnlyDictionary<string, T>
 {
     readonly IReadOnlyDictionary<string, T> references;
     readonly Dictionary<string, T> local = new(StringComparer.Ordinal);
+    readonly HashSet<string> removed = new(StringComparer.Ordinal);
 
+    // A reference spelling view is an immutable snapshot and is read in place; a caller's plain dictionary is copied
+    // so later changes to it cannot leak into this overlay.
     internal SpellingOverlay(IReadOnlyDictionary<string, T> references) =>
-        this.references = references ?? new Dictionary<string, T>(StringComparer.Ordinal);
+        this.references = references switch {
+            null => new Dictionary<string, T>(StringComparer.Ordinal),
+            Dictionary<string, T> mutable => new Dictionary<string, T>(mutable, mutable.Comparer),
+            _ => references,
+        };
 
     public T this[string key]
     {
         get => TryGetValue(key, out var value) ? value : throw new KeyNotFoundException(key);
-        set => local[key] = value;
+        set { removed.Remove(key); local[key] = value; }
     }
 
-    public bool TryGetValue(string key, out T value) =>
-        local.TryGetValue(key, out value) || references.TryGetValue(key, out value);
+    // The module shadows this spelling without a fact of its own.
+    internal void Remove(string key)
+    {
+        local.Remove(key);
+        removed.Add(key);
+    }
+
+    public bool TryGetValue(string key, out T value)
+    {
+        if (local.TryGetValue(key, out value)) return true;
+        if (removed.Contains(key)) { value = default; return false; }
+        return references.TryGetValue(key, out value);
+    }
 
     public bool ContainsKey(string key) => TryGetValue(key, out _);
 
     IEnumerable<KeyValuePair<string, T>> Rows() =>
-        local.Concat(references.Where(row => !local.ContainsKey(row.Key)));
+        local.Concat(references.Where(row => !local.ContainsKey(row.Key) && !removed.Contains(row.Key)));
 
     public IEnumerable<string> Keys => Rows().Select(row => row.Key);
 

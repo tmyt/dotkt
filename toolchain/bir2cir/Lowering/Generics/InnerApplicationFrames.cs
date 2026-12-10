@@ -46,7 +46,7 @@ sealed class InnerApplicationFrames
         }
     }
 
-    public Dictionary<string, NullableRepresentationFrame> Project(
+    public IReadOnlyDictionary<string, NullableRepresentationFrame> Project(
         IReadOnlyDictionary<string, NullableRepresentationFrame> declarations, bool retainPhysicalOrder = false,
         string selectedOwner = null, ReferenceDotKtMetadata selectedReference = null)
     {
@@ -112,18 +112,55 @@ sealed class InnerApplicationFrames
             }
             finally { visiting.Remove(name); }
         }
-        var selected = selectedOwner == null ? declarations.AsEnumerable()
-            : new[] { new KeyValuePair<string, NullableRepresentationFrame>(selectedOwner, declarations[selectedOwner]) };
-        return selected.ToDictionary(pair => pair.Key, pair => {
+        NullableRepresentationFrame Projected(string name, NullableRepresentationFrame frame)
+        {
             // An unambiguous imported inner frame still has its own producer. Its outer need not be
             // unambiguous in the aggregate view; project through the catalog that declared the inner.
-            if (selectedReference == null && !_locals.ContainsKey(pair.Key)
-                && _references?.UnscopedInnerFrameCatalog(pair.Key, pair.Value) is { } producer)
+            if (selectedReference == null && !_locals.ContainsKey(name)
+                && _references?.UnscopedInnerFrameCatalog(name, frame) is { } producer)
                 return Project(producer.Catalog.NullableFrames, retainPhysicalOrder, producer.Exact, producer.Catalog)[producer.Exact];
-            var order = Order(pair.Key, pair.Value);
-            return pair.Value.ForApplication(order.Sources, retainPhysicalOrder
-                ? Enumerable.Range(0, pair.Value.PhysicalArity).ToArray() : order.Physical);
-        }, StringComparer.Ordinal);
+            var order = Order(name, frame);
+            return frame.ForApplication(order.Sources, retainPhysicalOrder
+                ? Enumerable.Range(0, frame.PhysicalArity).ToArray() : order.Physical);
+        }
+        if (selectedOwner != null)
+            return new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal) {
+                [selectedOwner] = Projected(selectedOwner, declarations[selectedOwner]),
+            };
+        // Projected per key on demand: the declaration table may be a reference spelling view whose unrelated
+        // ambiguous spellings must fail only when they are read.
+        return new ProjectedFrames(declarations, Projected);
+    }
+
+    sealed class ProjectedFrames(IReadOnlyDictionary<string, NullableRepresentationFrame> declarations,
+        Func<string, NullableRepresentationFrame, NullableRepresentationFrame> project)
+        : IReadOnlyDictionary<string, NullableRepresentationFrame>
+    {
+        readonly Dictionary<string, NullableRepresentationFrame> projected = new(StringComparer.Ordinal);
+
+        public bool TryGetValue(string key, out NullableRepresentationFrame value)
+        {
+            if (projected.TryGetValue(key, out value)) return true;
+            if (!declarations.TryGetValue(key, out var declaration)) return false;
+            projected[key] = value = project(key, declaration);
+            return true;
+        }
+
+        public NullableRepresentationFrame this[string key] =>
+            TryGetValue(key, out var value) ? value : throw new KeyNotFoundException(key);
+
+        public bool ContainsKey(string key) => declarations.ContainsKey(key);
+
+        public IEnumerable<string> Keys => declarations.Keys;
+
+        public IEnumerable<NullableRepresentationFrame> Values => Keys.Select(key => this[key]);
+
+        public int Count => declarations.Count;
+
+        public IEnumerator<KeyValuePair<string, NullableRepresentationFrame>> GetEnumerator() =>
+            Keys.Select(key => new KeyValuePair<string, NullableRepresentationFrame>(key, this[key])).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     static string Text(JsonNode node) => node?.GetValue<string>();

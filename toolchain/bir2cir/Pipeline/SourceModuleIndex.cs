@@ -67,7 +67,7 @@ sealed class SourceModuleIndex
             }
         }
         // Only an alias on the selected local declaration can replace it.
-        var aliases = new Dictionary<string, string>(referencedAliases, StringComparer.Ordinal);
+        var aliases = new SpellingOverlay<string>(referencedAliases);
         foreach (var owner in localOwners)
         {
             var bare = ReferenceMetadataIndex.BareOwnerFqn(owner);

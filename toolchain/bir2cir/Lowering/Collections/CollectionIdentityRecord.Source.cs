@@ -6,11 +6,14 @@ static partial class CollectionIdentityRecord
 {
     internal static void RecordAliasedInterfaces(IEnumerable<BirFileDeclaration> files, ReferenceMetadataIndex references)
     {
-        var aliases = references.Unscoped.Aliases;
         var context = new BirTypeLowering.PhysicalTypeContext(references, includeFrames: false);
         // Only a many-to-one binding loses the choice of protocol. Leave the existing
-        // import policy for unrelated, uniquely bound classifiers alone.
-        var shared = aliases.Values.GroupBy(target => target, StringComparer.Ordinal)
+        // import policy for unrelated, uniquely bound classifiers alone. Each aliased classifier counts once, however
+        // many references (twins included) declare it.
+        var shared = references.Assemblies
+            .SelectMany(assembly => assembly.DotKt.AliasesByTypeDef.Select(row =>
+                (Classifier: ReferenceDotKtMetadata.CanonicalSpelling(row.Key), Target: row.Value)))
+            .Distinct().GroupBy(row => row.Target, StringComparer.Ordinal)
             .Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var declaration in files.SelectMany(file => file.Types.OrEmpty()))
         {

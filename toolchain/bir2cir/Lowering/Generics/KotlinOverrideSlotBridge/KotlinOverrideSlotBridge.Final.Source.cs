@@ -23,7 +23,7 @@ static partial class KotlinOverrideSlotBridge
         internal Action<BirFileDeclaration> NeedNativeCursor;
         internal Action CursorDemand(IBirTypeDeclaration owner) => NeedNativeCursor == null ? null : () => NeedNativeCursor(files[owner]);
         readonly IReadOnlyDictionary<string, string> carriers;
-        readonly Dictionary<string, NullableRepresentationFrame> applications;
+        readonly IReadOnlyDictionary<string, NullableRepresentationFrame> applications;
         readonly Dictionary<IBirTypeDeclaration, BirFileDeclaration> files = new(ReferenceEqualityComparer.Instance);
         readonly Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized;
         internal readonly Dictionary<BirFunctionDeclaration, string> ExactSources = new(ReferenceEqualityComparer.Instance);

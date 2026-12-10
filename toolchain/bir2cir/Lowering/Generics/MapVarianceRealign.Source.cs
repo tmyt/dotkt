@@ -14,11 +14,10 @@ static partial class MapVarianceRealign
         return root;
     }
 
-    static Dictionary<string, NullableRepresentationFrame> CollectTypeFrames(BirFileDeclaration root,
+    static SpellingOverlay<NullableRepresentationFrame> CollectTypeFrames(BirFileDeclaration root,
         IReadOnlyDictionary<string, NullableRepresentationFrame> referenced)
     {
-        var typeFrames = referenced == null ? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal)
-            : new Dictionary<string, NullableRepresentationFrame>(referenced, StringComparer.Ordinal);
+        var typeFrames = new SpellingOverlay<NullableRepresentationFrame>(referenced);
         // The old owner overlaid only this file, not every local declaration in
         // the module. An explicit local declaration without a frame shadows one
         // from a reference just as completely as a declaration with a frame.

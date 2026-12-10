@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Key every bir2cir reference-metadata type and member index by the defining assembly plus exact metadata name, so two references defining the same type name, or `Foo` and `` Foo`1 ``, no longer merge or shadow each other; a lookup that cannot name the assembly now fails instead of picking a row (`toolchain/bir2cir/Metadata/ReferenceMetadataIndex/ReferenceMetadataIndex.TypeCatalog.cs`, #2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).

@@ -22,7 +22,7 @@ sealed class ValueRepresentationSourcePolicy
         this.referenceBuild = referenceBuild;
         Hierarchy = SupertypeGraph.CollectSource(roots);
         var bindings = new Dictionary<string, ValueRepresentationBinding>(StringComparer.Ordinal);
-        var aliases = new Dictionary<string, string>(refs?.Unscoped.Aliases ?? new Dictionary<string, string>(), StringComparer.Ordinal);
+        var aliases = new SpellingOverlay<string>(refs?.Unscoped.Aliases);
         foreach (var assembly in refs?.Assemblies ?? Array.Empty<ReferenceAssembly>())
             foreach (var (name, binding) in assembly.DotKt.ValueRepresentations)
                 bindings[name] = binding with { MarkerAssembly = refs.LinkAssemblyName(assembly.Name) };
