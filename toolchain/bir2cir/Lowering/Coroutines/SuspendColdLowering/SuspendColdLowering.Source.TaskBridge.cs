@@ -14,8 +14,8 @@ static partial class SuspendColdLowering
             var isUnit = view == null && IsUnitTn(_resultType) && !_resultNullable && !_m.DotktValueReturn.OrDefault();
             var result = view ?? (IsUnitTn(_resultType) ? UnitTn : _taskResultType);
             var resultSlot = BirTypeLowering.AsReadonlyResultSlot(result);
-            var taskType = new TypeNode.Fqn(_taskBcl, new[] { resultSlot });
-            var taskReturn = isUnit ? new TypeNode.Fqn(_taskBcl) : taskType;
+            var taskType = _module.TaskOf(resultSlot);
+            var taskReturn = isUnit ? _module.Task : taskType;
             var method = new BirFunctionDeclaration {
                 Name = _name, Static = _memberAbstract ? false : !_isMember,
                 Override = _memberOverride, Virtual = _memberAbstract || _memberVirtual,
@@ -27,7 +27,7 @@ static partial class SuspendColdLowering
             };
             if (!_memberAbstract || view != null)
             {
-                var tcs = new TypeNode.Fqn(_tcsBcl, new[] { resultSlot });
+                var tcs = _module.TaskCompletionOf(resultSlot);
                 bool text = StringCharSequenceBridge.CanRestoreMaterializedValue(view == null ? _resultType : AnyTn, result);
                 if (text) ProjectedRootResult = result is TypeNode.Nullable nullable ? nullable.Of : result;
                 else UsesGenericTaskRoot = true;
@@ -90,7 +90,7 @@ static partial class SuspendColdLowering
                 }
                 else if (_refs.TryDeclarationSignatureSlot(id, out var slot) && slot.IsInterface &&
                     slot.Return is TypeNode.Fqn { Args: [var element] } task &&
-                    ReferenceMetadataReader.StripGenericArity(task.Name) == TaskBclFqn)
+                    _refs.SameNominalTypeDefinition(task, _module.TaskOf(element)))
                 {
                     declaringOwner = slot.Owner; result = element;
                 }
@@ -164,7 +164,7 @@ static partial class SuspendColdLowering
             if (taskReturn.Args == null) return null;
             var result = taskReturn.Args[0];
             if (_resultNullable && result is not TypeNode.Nullable) result = new TypeNode.Nullable(result);
-            return NullableFlags.ComputeValues(new TypeNode.Fqn(taskReturn.Name, new[] { result }),
+            return NullableFlags.ComputeValues(taskReturn with { Args = [result] },
                 _isValueFqn, NullableFlags.Convention.ClrSignature,
                 type => BirTypeLowering.AnnotationArguments(type,
                     new BirTypeLowering.PhysicalTypeContext(_refs, isValue: _isValueFqn, localTypes: _localTypeFqns)));
@@ -209,20 +209,21 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration DrainMain(BirFunctionDeclaration cold)
         {
-            var tcs = new TypeNode.Fqn(_tcsBcl, new[] { UnitTn });
-            var task = new TypeNode.Fqn(_taskBcl, new[] { UnitTn });
+            var tcs = _module.TaskCompletionOf(UnitTn);
+            var task = _module.TaskOf(UnitTn);
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
-            var plan = _refs.ResolveAwaitable(_taskBcl, 1) ?? throw new InvalidOperationException(
-                $"suspend main drain: '{_taskBcl}<Unit>' has no conforming GetAwaiter in referenced metadata");
-            var awaiter = CloseAwaitTemplate(plan.AwaiterTemplate, task, Array.Empty<TypeNode>());
+            var entry = _refs.BindSelectedTaskGetAwaiter(task);
+            var awaiter = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(entry.ReturnType),
+                ((TypeNode.Fqn)entry.DeclaringType).Args);
             var body = BridgePrelude(tcs, root);
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
             var skip = NextLabel();
             body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, false, skip));
             var taskValue = new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
                 Recv = Local(TaskCompletionSourceLocal), Ret = task };
-            var getAwaiter = BuildGetAwaiter(plan, task, awaiter, taskValue, captureValue: null,
-                resultTok: UnitTn, methodTypeArgs: Array.Empty<TypeNode>());
+            var getAwaiter = new BirNativeInstance { Type = task, Method = entry.Name, Recv = taskValue,
+                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = awaiter,
+                MemberRef = BirMemberReference.FromPhysical(entry) };
             body.Add(new BirExpressionStatement { Expr = new BirNativeInstance { Type = awaiter, Method = "GetResult",
                 Recv = OptionalField<IBirExpression>.Of(getAwaiter), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = UnitTn } });
             body.Add(Label(skip));

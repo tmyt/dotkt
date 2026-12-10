@@ -64,6 +64,18 @@ partial class ReferenceMetadataIndex
     const string ExtensionAttrFqn = "System.Runtime.CompilerServices.ExtensionAttribute";
     readonly Dictionary<string, AwaitPlan> _awaitPlanCache = new(StringComparer.Ordinal);
 
+    // The entry-point drain owns the framework Task application. It is a
+    // synchronous GetResult call, not source await-pattern/extension discovery.
+    internal MemberRefNode BindSelectedTaskGetAwaiter(TypeNode.Fqn task)
+    {
+        var owner = ResolveSelectedType(task);
+        var entry = owner.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .SingleOrDefault(method => method.Name == "GetAwaiter" && !method.IsGenericMethod
+                && method.GetParameters().Length == 0)
+            ?? throw new NotSupportedException($"The selected suspend drain owner '{owner}' has no GetAwaiter");
+        return ClrMemberReferences.MemberRefOf(this, null, entry, MemberRefNode.Kinds.Method, owner, task.Args);
+    }
+
     // Resolve the awaitable PATTERN for the type constructor `awaitableFqn`<..> (arity = its generic arg count, from the
     // await marker's receiver-param type). Returns null when the type is unresolvable or not awaitable (no conforming
     // GetAwaiter) — the caller then makes it loud (an un-awaitable `.await()` should never have type-checked in kotc).

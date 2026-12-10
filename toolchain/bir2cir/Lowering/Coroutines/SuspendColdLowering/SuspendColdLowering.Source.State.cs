@@ -49,7 +49,6 @@ static partial class SuspendColdLowering
         readonly BirNewSuspendLambda _lambda;
         readonly string _name, _fileClass, _ownerClass, _stubReason;
         readonly bool _isMember, _staticMember, _generated, _baseIsLocal;
-        readonly string _tcsBcl, _taskBcl;
         readonly List<string> _ownerTypeParams, _smAllTps, _typeParams;
         readonly BirTypeParameter[] _ownerTypeParamDecls, _methodTypeParamDecls;
         readonly TypeNode _selfType, _smTypeInst, _resultType, _taskResultType, _logicalSuspendResult;
@@ -98,7 +97,6 @@ static partial class SuspendColdLowering
             _module = module; _input = input;
             if (!module.Stage0Complete) throw new InvalidOperationException("Suspend generator precedes Stage0");
             _closures = module.Closures;
-            _tcsBcl = TaskCompletionSourceBclFqn; _taskBcl = TaskBclFqn;
             if (input is SourceFunctionInput.Named named)
             {
                 _m = named.Method;

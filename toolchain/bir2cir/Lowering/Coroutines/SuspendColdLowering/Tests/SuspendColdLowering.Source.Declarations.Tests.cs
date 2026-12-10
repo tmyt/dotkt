@@ -83,6 +83,9 @@ static partial class SuspendColdLowering
         Require(ReferenceEquals(positions["visit-source"], positions["visit-source|cold"])
             && identities["visit-source|cold"] == "original-source|cold", "physical projection maps were rebuilt or lost");
         var cold = methods[0]; var task = methods[1];
+        var taskAssembly = typeof(System.Threading.Tasks.Task).Assembly.GetName().Name;
+        bool IsSelectedTask(TypeNode type) => type is TypeNode.Fqn { Args.Length: 1 } t
+            && t.Name == TaskBclFqn + "`1" && t.Assembly == taskAssembly;
         Require(cold.DeclarationId.Value == "visit-source|cold" && task.DeclarationId.Value == "visit-source"
             && cold.Overrides.Value[0].DeclarationId.Value == "selected-base"
             && cold.Overrides.Value[0].PhysicalDeclarationId.Value == "selected-base|cold"
@@ -97,11 +100,11 @@ static partial class SuspendColdLowering
             "abstract/physical/Kotlin modality was conflated");
         Require(cold.SuspendSourceParams.Value.Length == 1 && task.SuspendSourceRet.Value == any
             && !ReferenceEquals(cold.SuspendSourceParams.Value, task.SuspendSourceParams.Value)
-            && task.NullableGenericRet.Value == sourceReturn && task.Ret.Value is TypeNode.Fqn { Name: TaskBclFqn },
+            && task.NullableGenericRet.Value == sourceReturn && IsSelectedTask(task.Ret.Value),
             "saved source frame or selected Task result changed");
         Require(cold.ClrInterfaceImpls.Value[0].Member.Value == "visit$dotkt_suspend"
             && cold.ClrInterfaceImpls.Value[0].Params.Value.Length == 2
-            && task.ClrInterfaceImpls.Value[0].Ret.Value is TypeNode.Fqn { Name: TaskBclFqn, Args.Length: 1 }
+            && IsSelectedTask(task.ClrInterfaceImpls.Value[0].Ret.Value)
             && !cold.ClrBaseImpls.IsPresent && !task.ClrBaseImpls.IsPresent,
             "physical MethodImpl descriptor projection/presence changed");
         var selectedCold = contract.Methods.Value[0].LocalMethodDefinition;

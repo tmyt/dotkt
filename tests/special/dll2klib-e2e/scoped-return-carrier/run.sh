@@ -47,8 +47,24 @@ verify_scoped_return_carrier() (
         retainsOwners("label"; 1) and retainsOwners("read"; 2)' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null \
         || die "Kotlin selected the local namesake for the producer classifier"
-    refs="$(refset_join "$frameworks" "$producer")"
+    # An unused reference with framework homonyms must not bind a compiler-authored suspend bridge.
+    dotnet build "$fixture/framework-namesakes/FrameworkNamesakes.csproj" -c Release -o "$out/namesakes" -v:q
+    refs="$(refset_join "$out/namesakes/FrameworkNamesakes.dll" "$frameworks" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
+    jq -e '
+        . as $cir | [
+            "System.OperationCanceledException", "System.Runtime.CompilerServices.TaskAwaiter`1",
+            "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCompletionSource`1",
+            "System.Threading.Tasks.Task`1"
+        ] as $names
+        | all($names[]; . as $name
+            | [$cir | paths(objects | select(.t?=="fqn" and .name==$name))] as $uses
+            | ($uses|length)>0 and all($uses[]; . as $p
+                | ($cir | getpath($p)).assembly=="System.Runtime"
+                    or ($p[-1]=="declaringType"
+                        and ($cir | getpath($p[0:-1])).assembly=="System.Runtime")))
+    ' "$out/consumer-cir/Consumer.cir.json" >/dev/null \
+        || die "a compiler-authored suspend ABI type lost its selected framework declaration"
     jq -es '
         ([.[] | .types[]? | select(.name == "scoped.returncarrier.Token$star")] | length == 1)
         and ([.[] | .. | objects | select(.memberRef.name? == "get_projected"
