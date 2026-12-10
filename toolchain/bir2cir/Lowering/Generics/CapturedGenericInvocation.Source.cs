@@ -360,6 +360,7 @@ static partial class CapturedGenericInvocation
             }
             else
             {
+                lexicalAccess = local.Vis.OrDefault() is "private" or "protected";
                 var definition = physicalTarget == null ? binding.Container.Type : lexicalDefinition;
                 var ownerParameters = definition == null ? [] : TypeParameterFrame.Declarations(definition).ToArray();
                 var methodParameters = local.TypeParams.OrEmpty();

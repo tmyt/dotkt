@@ -9,11 +9,16 @@ static partial class DeclarationRename
     {
         var refs = ReferenceMetadataIndex.DeclarationRenameTestIndex();
         var text = new TypeNode.Fqn("System.String");
-        BirOverride Marker(string owner, string member, string kind = "method", int arity = 1, TypeNode[] arguments = null)
-            => new() { Owner = new TypeNode.Fqn(owner, arguments), Member = member, Kind = kind, Arity = arity };
+        BirOverride Marker(string owner, string member, string kind = "method", int arity = 1, TypeNode[] arguments = null,
+            string selected = null)
+        {
+            var marker = new BirOverride { Owner = new TypeNode.Fqn(owner, arguments), Member = member, Kind = kind, Arity = arity };
+            if (selected != null) marker.DeclarationId = selected;
+            return marker;
+        }
         BirFunctionDeclaration Method(string name) => new() {
             Name = name, Ret = text, Params = new[] { new BirParameter { Name = "p", Type = text } },
-            TypeParams = Array.Empty<BirTypeParameter>(), Overrides = new[] { Marker("Slots", "source") },
+            TypeParams = Array.Empty<BirTypeParameter>(), Overrides = new[] { Marker("Slots", "source", selected: "bound-slot") },
             Override = false, Vis = "protected", DeclarationId = "source-id",
         };
         var ordinary = Method("source");
@@ -35,7 +40,7 @@ static partial class DeclarationRename
         var interfaceMethod = Method("source");
         var missingFlags = Method("source"); missingFlags.Override = default; missingFlags.Vis = default;
         var emptyOverride = Method("untouched"); emptyOverride.Overrides = Array.Empty<BirOverride>();
-        var wrongArity = Method("source"); wrongArity.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
+        var unbound = Method("source"); unbound.Overrides.Value[0].DeclarationId = "unbound-slot";
         var property = new BirFunctionDeclaration { Name = KotlinPropertyAccessors.PhysicalName("message", "get"),
             PropertyName = "message", PropertyAccessor = "get", PropertyAssociation = "property-id", Ret = text,
             Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(),
@@ -52,20 +57,21 @@ static partial class DeclarationRename
         var scalar = frame.Variable(source, NullableRepresentationFrame.Role.Ordinary);
         var framed = new BirFunctionDeclaration { Name = "source", Ret = text,
             Params = new[] { new BirParameter { Name = "p", Type = storage, NullableGeneric = source } },
-            Overrides = new[] { Marker("FrameSlots", "source", arguments: new TypeNode[] { scalar }) } };
+            Overrides = new[] { Marker("FrameSlots", "source", arguments: new TypeNode[] { scalar }, selected: "frame-slot") } };
         var selectedCall = new BirCallInstance { Method = "source", Sig = new TypeNode[] { storage },
-            DeclarationId = "selected-slot", Overrides = framed.Overrides };
-        var unselectedCall = (BirCallInstance)selectedCall.DeepClone(); unselectedCall.DeclarationId = default;
+            Overrides = framed.Overrides };
+        var unselectedCall = (BirCallInstance)selectedCall.DeepClone(); unselectedCall.Overrides.Value[0].DeclarationId = default;
         var framedOwner = new BirClassDefinition { Name = "Framed", Kind = "class",
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(frame), Methods = new[] { framed },
             Fields = new[] { new BirFieldDeclaration { Name = "selected", Init = selectedCall },
                 new BirFieldDeclaration { Name = "unselected", Init = unselectedCall } } };
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class",
-            Methods = new[] { ordinary, missingFlags, emptyOverride, wrongArity, property }, Properties = new[] { propertyRow } };
+            Methods = new[] { ordinary, missingFlags, emptyOverride, unbound, property }, Properties = new[] { propertyRow } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner,
             new BirInterfaceDefinition { Name = "Interface", Kind = "interface", Methods = new[] { interfaceMethod } }, framedOwner } };
         var owners = file.Types.Value; var methods = owner.Methods.Value;
         Apply(file, refs);
+        Check(unbound.Name.Value == "source", "an unbound selected override must not borrow another declaration's CLR name");
         Check(ReferenceEquals(file.Types.Value, owners) && ReferenceEquals(owner.Methods.Value, methods)
             && ReferenceEquals(owner.Methods.Value[0], ordinary) && ReferenceEquals(ordinary.Params.Value, parameters)
             && ReferenceEquals(ordinary.Overrides.Value[0], marker) && ReferenceEquals(call.Args.Value, arguments)
@@ -78,7 +84,7 @@ static partial class DeclarationRename
             && interfaceCall.Method.Value == "Physical" && interfaceMethod.Name.Value == "Physical"
             && !interfaceMethod.Override.Value && interfaceMethod.Vis.Value == "protected"
             && !missingFlags.Override.IsPresent && !missingFlags.Vis.IsPresent
-            && emptyOverride.Name.Value == "untouched" && wrongArity.Name.Value == "source",
+            && emptyOverride.Name.Value == "untouched",
             "semantic property calls, rule-3 aliases, interface scope and explicit generic/flag presence must stay distinct");
         Check(property.Name.Value == "get_Message" && property.Override.Value
             && property.Vis.Value == "protected" && propertyRow.Name.Value == "message" && !property.KotlinSourceMember.IsPresent
@@ -109,11 +115,12 @@ sealed partial class ReferenceMetadataIndex
         index._membersByOwner["Slots"] = new List<MemberBinding> {
             new("Slots", "source", 1, "Physical", true, false, ParamTypeNodes: new TypeNode[] { text }),
         };
+        index._declarationById["bound-slot"] = index._membersByOwner["Slots"][0];
+        index._declarationById["unbound-slot"] = index._membersByOwner["Slots"][0] with { Intrinsic = null };
         index._membersByOwner["FrameSlots"] = new List<MemberBinding> {
             new("FrameSlots", "source", 1, "FramePhysical", true, false, ParamTypeNodes: new TypeNode[] { logical }),
         };
-        index._declarationById["selected-slot"] = new MemberBinding("Stored", "source", 1, null, false, false,
-            ParamTypeNodes: new TypeNode[] { new TypeNode.Tv("type", 1) }, NullableGenericParams: new TypeNode[] { logical });
+        index._declarationById["frame-slot"] = index._membersByOwner["FrameSlots"][0];
         foreach (var owner in new[] { "AliasClass", "AliasInterface" })
         {
             index._ownerAlias[owner] = "System.String";

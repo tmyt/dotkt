@@ -197,6 +197,7 @@ static partial class KotlinOverrideSlotBridge
                     && ReferenceMetadataIndex.SourceDeclarationDescribesCall(pendingReturn, slot.SemanticReturn ?? slot.Return))
                 {
                     source.PendingOverrideOwner = default; source.PendingOverrideMember = default; source.PendingOverrideReturn = default;
+                    source.PendingOverrideNativeKey = default;
                 }
                 // Publish the exact attached MethodDef/MethodImpl after its original append/property/descriptor clock.
                 // A shared body can acquire additional exact descriptors, which are independently admitted.

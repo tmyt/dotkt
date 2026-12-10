@@ -73,7 +73,8 @@
                 "owner": { "t": "fqn", "name": "kotlin.AutoCloseable" },
                 "member": "close",
                 "kind": "method",
-                "arity": 0
+                "arity": 0,
+                "declarationId": "dotkt-declaration-v1:177bf7989c107eae7e39affc012946f407dbf45f52c07fc69affd52711c0d9b5"
               }
             ]
           }
@@ -230,7 +231,8 @@
                 },
                 "member": "clear",
                 "kind": "method",
-                "arity": 0
+                "arity": 0,
+                "declarationId": "dotkt-declaration-v1:fffbbfa33caf0a7a05d280edb486dfd973ad2ba4d9a9557be8104b6dce07dbdf"
               }
             ]
           }

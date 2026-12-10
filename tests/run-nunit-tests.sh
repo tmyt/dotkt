@@ -1161,7 +1161,8 @@ for proj in "${PROJECTS[@]}"; do
 	# count with EXPECTED_DISCOVERED. A count change is not inherently wrong, but it must be reviewed and recorded
 	# rather than silently expanding or shrinking the suite.
 	trxdir="$dir/TestResults"; rm -rf "$trxdir"
-	if dotnet test "$dir" -c "$CONFIGURATION" --no-build --logger "trx;LogFileName=results.trx" -v q --nologo \
+	if dotnet test "$dir" -c "$CONFIGURATION" --no-build --logger "trx;LogFileName=results.trx" \
+		--logger "console;verbosity=minimal" -v q --nologo \
 		>"$ROOT/build/nunit-$name.test.log" 2>&1; then test_ok=1; else test_ok=0; fi
 	trx="$(find "$trxdir" -name '*.trx' 2>/dev/null | head -1)"
 	if [[ ! -f "$trx" ]]; then

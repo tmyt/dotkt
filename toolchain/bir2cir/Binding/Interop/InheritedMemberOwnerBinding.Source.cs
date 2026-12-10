@@ -7,6 +7,20 @@ using DotKt.Cir;
 
 static partial class InheritedMemberOwnerBinding
 {
+    // Interpret trusted projection metadata while the Kotlin owner frame is
+    // intact. Defaults and inline bodies retain the closed selected application.
+    internal static void CloseNativeOverrideOwners(BirGraphValue node)
+    {
+        if (node is BirOverride edge && edge.ProjectedDeclaringOwner.HasValue)
+        {
+            if (!edge.NativeMethodKey.HasValue)
+                throw new InvalidOperationException("Projected CLR override has no selected MethodDef key");
+            edge.Owner = NetInteropBinding.SelectedProjectedInstanceOwner(edge.Owner.OrDefault(), edge.ProjectedDeclaringOwner.Value);
+            edge.ProjectedDeclaringOwner = default;
+        }
+        node.VisitChildren(CloseNativeOverrideOwners);
+    }
+
     // Project source owners, including the identity already selected by Kotlin.
     // Physical member signatures, dispatch and result closure are resolved later.
     internal static void ProjectOwners(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
