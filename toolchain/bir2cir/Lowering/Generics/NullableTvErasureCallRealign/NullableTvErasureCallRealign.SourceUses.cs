@@ -58,14 +58,21 @@ static partial class NullableTvErasureCallRealign
         foreach (var constructor in owner.Ctors.OrEmpty())
         {
             var context = SourceUseContext(index, constructor.Params.OrEmpty(), null, frame, null);
-            var baseOwner = owner.Base.OrDefault() as TypeNode.Fqn;
-            TryVisibleConstructors(baseOwner?.Name, index, out var baseParameters);
-            TryVisibleConstructors(owner.Name.OrDefault(), index, out var ownParameters);
-            SourceDelegation(constructor.BaseArgs.OrDefault(), baseParameters, OwnerArguments(baseOwner), context);
-            var arity = owner.TypeParams.OrEmpty().Length;
-            var ownArguments = arity == 0 ? null : Enumerable.Range(0, arity)
-                .Select(position => (TypeNode)new TypeNode.Tv("type", position)).ToArray();
-            SourceDelegation(constructor.ThisArgs.OrDefault(), ownParameters, ownArguments, context);
+            var identity = constructor.DelegationDeclarationId.OrDefault();
+            if (constructor.BaseArgs.HasValue)
+            {
+                var selected = SelectConstructorUse(owner.Base.OrDefault() as TypeNode.Fqn, identity, constructor.LocalCtorIndex, index);
+                SourceDelegation(constructor.BaseArgs.Value, selected.Parameters, selected.OwnerArguments, context);
+            }
+            if (constructor.ThisArgs.HasValue)
+            {
+                var own = new TypeNode.Fqn(owner.Name.OrDefault());
+                var selected = SelectConstructorUse(own, identity, constructor.LocalCtorIndex, index);
+                var arity = owner.TypeParams.OrEmpty().Length;
+                var ownArguments = arity == 0 ? null : Enumerable.Range(0, arity)
+                    .Select(position => (TypeNode)new TypeNode.Tv("type", position)).ToArray();
+                SourceDelegation(constructor.ThisArgs.Value, selected.Parameters, ownArguments, context);
+            }
             SourceUseStatements(constructor.Body.OrEmpty(), context);
         }
         foreach (var method in owner.Methods.OrEmpty()) SourceUseMethod(method, index, frame);

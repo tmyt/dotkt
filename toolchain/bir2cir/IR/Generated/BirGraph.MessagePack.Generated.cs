@@ -358,8 +358,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
         OptionalField<string> field3 = default;
-        OptionalField<bool> field4 = default;
-        OptionalField<string> field5 = default;
+        OptionalField<string> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -376,17 +375,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "stateMethod":
+                case "stateDeclaration":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "stateStatic":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
                 case "extensionCore":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -397,16 +392,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             StorageOwner = field0,
             StorageField = field1,
             StateOwner = field2,
-            StateMethod = field3,
-            StateStatic = field4,
-            ExtensionCore = field5,
+            StateDeclaration = field3,
+            ExtensionCore = field4,
         };
     }
 
     internal static void WriteBirPendingPropertyPlacement(ref MessagePackWriter writer, BirPendingPropertyPlacement value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.StorageOwner.IsPresent ? 1 : 0) + (value.StorageField.IsPresent ? 1 : 0) + (value.StateOwner.IsPresent ? 1 : 0) + (value.StateMethod.IsPresent ? 1 : 0) + (value.StateStatic.IsPresent ? 1 : 0) + (value.ExtensionCore.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.StorageOwner.IsPresent ? 1 : 0) + (value.StorageField.IsPresent ? 1 : 0) + (value.StateOwner.IsPresent ? 1 : 0) + (value.StateDeclaration.IsPresent ? 1 : 0) + (value.ExtensionCore.IsPresent ? 1 : 0));
         if (value.StorageOwner.IsPresent)
         {
             writer.Write("storageOwner");
@@ -434,22 +428,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 IrMessagePack.WriteString(ref writer, value.StateOwner.Value);
             }
         }
-        if (value.StateMethod.IsPresent)
+        if (value.StateDeclaration.IsPresent)
         {
-            writer.Write("stateMethod");
-            if (value.StateMethod.IsNull) writer.WriteNil();
+            writer.Write("stateDeclaration");
+            if (value.StateDeclaration.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.StateMethod.Value);
-            }
-        }
-        if (value.StateStatic.IsPresent)
-        {
-            writer.Write("stateStatic");
-            if (value.StateStatic.IsNull) writer.WriteNil();
-            else
-            {
-                writer.Write(value.StateStatic.Value);
+                IrMessagePack.WriteString(ref writer, value.StateDeclaration.Value);
             }
         }
         if (value.ExtensionCore.IsPresent)
@@ -14281,7 +14266,8 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field0 = default;
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
-        OptionalField<int[]> field3 = default;
+        OptionalField<string> field3 = default;
+        OptionalField<int[]> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -14294,13 +14280,17 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "invoke":
+                case "slotId":
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "slots":
+                case "invokerId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "slots":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
                 default: throw new FormatException();
             }
@@ -14310,15 +14300,16 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         {
             Owner = field0,
             Declaration = field1,
-            Invoke = field2,
-            Slots = field3,
+            SlotId = field2,
+            InvokerId = field3,
+            Slots = field4,
         };
     }
 
     internal static void WriteBirManagedReferenceContract(ref MessagePackWriter writer, BirManagedReferenceContract value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Declaration.IsPresent ? 1 : 0) + (value.Invoke.IsPresent ? 1 : 0) + (value.Slots.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Declaration.IsPresent ? 1 : 0) + (value.SlotId.IsPresent ? 1 : 0) + (value.InvokerId.IsPresent ? 1 : 0) + (value.Slots.IsPresent ? 1 : 0));
         if (value.Owner.IsPresent)
         {
             writer.Write("owner");
@@ -14337,13 +14328,22 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 IrMessagePack.WriteString(ref writer, value.Declaration.Value);
             }
         }
-        if (value.Invoke.IsPresent)
+        if (value.SlotId.IsPresent)
         {
-            writer.Write("invoke");
-            if (value.Invoke.IsNull) writer.WriteNil();
+            writer.Write("slotId");
+            if (value.SlotId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.Invoke.Value);
+                IrMessagePack.WriteString(ref writer, value.SlotId.Value);
+            }
+        }
+        if (value.InvokerId.IsPresent)
+        {
+            writer.Write("invokerId");
+            if (value.InvokerId.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.InvokerId.Value);
             }
         }
         if (value.Slots.IsPresent)

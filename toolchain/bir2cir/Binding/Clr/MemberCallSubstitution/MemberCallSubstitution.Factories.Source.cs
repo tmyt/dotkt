@@ -22,7 +22,7 @@ static partial class MemberCallSubstitution
     internal static IBirExpression TransformStaticField(BirStaticFieldGet node, ReferenceMetadataIndex refs)
     {
         if (node.Name.OrDefault() != "INSTANCE" || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
-            || string.IsNullOrEmpty(owner.Name) || !refs.TryResolveClrOwner(owner.Name, out _, out _)) return null;
+            || string.IsNullOrEmpty(owner.Name) || !refs.TryResolveClrOwner(owner, out _, out _)) return null;
         return new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() };
     }
 
@@ -36,11 +36,10 @@ static partial class MemberCallSubstitution
             && BirTypeLowering.PrimArrayElem.TryGetValue(owner.Name, out var unsignedElement) && arguments.Length == 1)
             return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(unsignedElement)),
                 E = FactoryExpression(FactoryClone(arguments[0])) };
-        var viaAlias = refs.TryResolveClrOwner(owner.Name, out var physicalName, out var kind);
+        var viaAlias = refs.TryResolveClrOwner(owner, out _, out var kind);
         if (!viaAlias)
         {
             if (refs.ResolveNetType(owner) == null) return null;
-            physicalName = owner.Name;
             kind = "class";
         }
         // Inline construction is identity, not a signed conversion: preserve bits.
@@ -49,7 +48,7 @@ static partial class MemberCallSubstitution
         var target = viaAlias ? (TypeNode.Fqn)ClrOwnerType(refs, owner) : owner;
         BirCallBinding[] plan = null;
         var declared = node.ArgTypes.OrDefault();
-        if (arguments.Length == 2 && refs.Aliases.ContainsKey(owner.Name) && declared?.Length == 2
+        if (arguments.Length == 2 && viaAlias && declared?.Length == 2
             && declared[1] is TypeNode.Fqn { Args: null, Name: "kotlin.Float" or "float" })
         {
             plan = MapAwayArguments(arguments, declared, 1, out arguments);

@@ -1,6 +1,11 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class ClrMemberResolution
 {
@@ -21,6 +26,11 @@ static partial class ClrMemberResolution
         var locals = new HashSet<string>(StringComparer.Ordinal) { "Consumer", "System.String" };
         var canonical = new HashSet<string>(StringComparer.Ordinal) { "System.String" };
         var ids = new HashSet<string>(StringComparer.Ordinal) { "local-method" };
+        using var pe = new PEReader(System.IO.File.OpenRead(typeof(object).Assembly.Location));
+        string Key(MethodInfo method) => RawSignatureTypeProvider<object>.MethodKey(pe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
+        var concatMethod = typeof(string).GetMethod("Concat", new[] { typeof(string), typeof(string) })!;
+        var concatKey = Key(concatMethod);
         BirFileDeclaration File(params IBirExpression[] expressions) => new() { FileClass = "Consumer", Methods = new[] {
             new BirFunctionDeclaration { Name = "use", Ret = unit,
                 TypeParams = new[] { new BirTypeParameter { Name = "Receiver", Constraints = new TypeNode[] { interfaceType } } },
@@ -32,7 +42,8 @@ static partial class ClrMemberResolution
             new BirFunctionDeclaration { Name = "local", DeclarationId = "local-method", Static = true,
                 Ret = unit, Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() },
         } };
-        BirCallStatic Concat() => new() { Owner = text, Method = "Concat", Sig = new TypeNode[] { declarationText, declarationText },
+        BirCallStatic Concat() => new() { Owner = text, Method = "Concat", NativeMethodKey = concatKey,
+            Sig = new TypeNode[] { declarationText, declarationText },
             Ret = text, Sty = text, Args = new IBirExpression[] {
                 new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("left") },
                 new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("right") } } };
@@ -41,8 +52,7 @@ static partial class ClrMemberResolution
             var call = Concat();
             signatures.Capture(call);
             var clone = (BirCallStatic)call.DeepClone();
-            // Representation erased the visible vector after source capture.
-            // The same snapshot row still selects the authored string overload.
+            // The exact key stays authoritative even after the visible shape changed.
             call.Sig = new TypeNode[] { declarationObject, declarationObject }; call.ArgTypes = new TypeNode[] { declarationObject, declarationObject };
             var sibling = Concat(); signatures.Capture(sibling);
             var siblingId = sibling.DotktKotlinSigId.Value;
@@ -52,10 +62,15 @@ static partial class ClrMemberResolution
                 Sig = new TypeNode[] { declarationInteger }, Args = new IBirExpression[] { index },
                 Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = false };
             var generic = new BirCallStatic { Owner = new TypeNode.Fqn("System.Array"), Method = "Empty",
+                NativeMethodKey = Key(typeof(Array).GetMethod("Empty")!),
                 TypeArgs = new TypeNode[] { text }, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
                 Ret = new TypeNode.Array(text) };
             var direct = new BirNewDelegate { CalleeOwner = text, Method = "Concat", Sig = new TypeNode[] { declarationText, declarationText },
+                MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, concatMethod,
+                    MemberRefNode.Kinds.Method, typeof(string), null)),
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }), DotktDeclarationIdentityBound = false };
+            var keyless = Concat() with { NativeMethodKey = default };
+            var keylessDelegate = direct with { MemberRef = default };
             var boundReceiver = new BirLocal { Name = "text", Sty = text };
             var bound = new BirNewBoundDelegate { OwnerType = text, Method = "StartsWith", Sig = new TypeNode[] { declarationText },
                 ArgTypes = new TypeNode[] { text }, Recv = OptionalField<IBirExpression>.Of(boundReceiver),
@@ -81,11 +96,14 @@ static partial class ClrMemberResolution
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) }),
                 Method = "get_Item", Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
-            var root = File(call, item, generic, direct, bound, registration, stale, selectedLocal, exact, unselected, localBound);
+            var root = File(call, item, generic, direct, bound, registration, stale, selectedLocal, exact, unselected,
+                localBound, keyless, keylessDelegate);
             var methods = root.Methods.Value; var body = methods[0].Body.Value; var callArguments = call.Args.Value;
             var saved = new byte[] { 1, 2, 4 }; methods[0].InlineBir = saved;
             ResolveReferencedStaticCalls(root, refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Consumer.kt");
             Require(!localBound.MemberRef.IsPresent, "reference binding overwrote a selected local delegate target");
+            Require(!keyless.MemberRef.IsPresent && !keylessDelegate.MemberRef.IsPresent,
+                "static operand without a selected declaration linked by descriptor");
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
             Require(call.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text }),
                 "source snapshot selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));
@@ -97,11 +115,11 @@ static partial class ClrMemberResolution
             Require(sibling.DotktKotlinSigId.Value == siblingId && signatures.Read(sibling).Length == 2,
                 "current file consumed a sibling's snapshot");
             // Resolve the independently owned clone after the original file
-            // released its token. Shared source facts outlive either file.
+            // released its token. The exact selection survives either file.
             clone.Sig = new TypeNode[] { declarationObject, declarationObject };
             ResolveReferencedStaticCalls(File(clone), refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Clone.kt");
             Require(clone.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text })
-                && !clone.DotktKotlinSigId.IsPresent, "a cross-file clone lost the source overload after file release");
+                && !clone.DotktKotlinSigId.IsPresent, "a cross-file clone lost the selected overload after file release");
             Require(item.MemberRef.Value.DeclaringType.Value == receiver.Sty.Value
                 && item.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && item.Ret.Value == text && item.Sty.Value == text && !item.Super.IsPresent && !item.Virtual.Value

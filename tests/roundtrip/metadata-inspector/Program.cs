@@ -1730,9 +1730,11 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     var properties = containers.SelectMany(container => container.Properties).ToArray();
     MemberMetadata? Getter(string name) => attributes.Member(properties.Single(row =>
         md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == name).KotlinGetterImplementation);
-    Require(Getter("later") is { Flags: var lateFlags, LateinitState.Static: true, Storage: null } &&
+    bool StaticStateQuery(MemberLateinitState state) => (md.GetMethodDefinition(
+        UnsafeCarrierInspector.SelectStateQuery(md, attributes, state)).Attributes & MethodAttributes.Static) != 0;
+    Require(Getter("later") is { Flags: var lateFlags, LateinitState: { } later, Storage: null } && StaticStateQuery(later) &&
         lateFlags.HasFlag(MemberFlags.Lateinit), "extension lateinit should not carry an unused storage edge");
-    Require(Getter("annotatedLateinitStorage") is { Flags: var annotationFlags, LateinitState.Static: true, Storage: not null } &&
+    Require(Getter("annotatedLateinitStorage") is { Flags: var annotationFlags, LateinitState: { } annotated, Storage: not null } && StaticStateQuery(annotated) &&
         annotationFlags.HasFlag(MemberFlags.Lateinit), "annotated extension lateinit lost its selected field edge");
     Require(Getter("code") is { Storage: not null, LateinitState: null },
         "extension constant lost its storage edge");
@@ -2287,16 +2289,14 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
     var state = producerAttributes.Member(lateinitGetter)?.LateinitState
         ?? throw new InvalidOperationException("lateinit getter has no state edge");
     var stateOwner = state.Owner;
-    var stateMethod = state.Method;
-    var stateStatic = state.Static;
-    Require(stateOwner == StripArities(DefinitionName(producerMd, lateinitOwner)) && !stateStatic,
-        "generic lateinit getter lost its exact instance initialization-state edge");
+    var stateDefinition = producerMd.GetMethodDefinition(UnsafeCarrierInspector.SelectStateQuery(producerMd, producerAttributes, state));
+    var stateMethod = producerMd.GetString(stateDefinition.Name);
     var stateAccessors = accessors.Where(pair =>
     {
         var attribute = pair.Definition.GetCustomAttributes().Select(md.GetCustomAttribute).Single(attribute =>
             AttributeName(md, attribute) == "System.Runtime.CompilerServices.UnsafeAccessorAttribute");
         var blob = md.GetBlobReader(attribute.Value);
-        if (blob.ReadUInt16() != 1 || blob.ReadInt32() != (stateStatic ? 2 : 1) || blob.ReadUInt16() != 1 ||
+        if (blob.ReadUInt16() != 1 || blob.ReadInt32() != 1 || blob.ReadUInt16() != 1 ||
             blob.ReadByte() != 0x54 || blob.ReadByte() != 0x0e || blob.ReadSerializedString() != "Name" ||
             blob.ReadSerializedString() != stateMethod || blob.RemainingBytes != 0) return false;
         var signature = md.GetBlobReader(pair.Definition.Signature);

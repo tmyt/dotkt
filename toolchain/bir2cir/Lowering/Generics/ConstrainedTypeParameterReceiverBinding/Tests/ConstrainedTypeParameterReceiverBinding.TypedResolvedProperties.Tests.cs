@@ -218,7 +218,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var raw = "{\"0\":[{\"t\":\"tv\",\"scope\":\"method\",\"i\":1}],\"1\":[{\"t\":\"fqn\",\"name\":\"Probe.Contract\"}]}";
         var dispatchBounds = OwnerConstraintDispatchBounds.ReadFrozenText(raw);
         var slots = ResolvedConstraintFrame(new[] { new BirTypeParameter(), new BirTypeParameter() }, dispatchBounds, null, null);
-        if (dispatchBounds.FrozenText != raw || !ConstraintDispatchWasErased(variable, "Probe.Contract", Array.Empty<ConstraintSlot>(), slots))
+        if (dispatchBounds.FrozenText != raw || !ConstraintDispatchWasErased(variable, new TypeNode.Fqn("Probe.Contract"), Array.Empty<ConstraintSlot>(), slots))
             throw new InvalidOperationException("Physical dispatch carrier lost raw-map encoding or transitive erased-edge provenance");
         Console.WriteLine("[typed resolved properties] self-test OK (exact accessor, provenance, once-evaluation, local arities and complete cleanup)");
     }

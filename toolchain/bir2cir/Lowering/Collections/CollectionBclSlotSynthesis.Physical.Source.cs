@@ -91,7 +91,7 @@ static partial class CollectionBclSlotSynthesis
             {
                 AddQuery("Contains", collectionElement, "System.Boolean", ICollection, KotlinCollectionSlotSynthesis.CollectionDefaultSlots, "dotktContains");
                 AddSlot(ConstBoolGetterSource("get_IsReadOnly"), ICollection, collectionElement);
-                AddSlot(CopyToSource(collectionElement), ICollection, collectionElement);
+                AddSlot(CopyToSource(refs, collectionElement), ICollection, collectionElement);
             }
             if (listElement != null)
                 AddQuery("IndexOf", listElement, "System.Int32", IList, KotlinCollectionSlotSynthesis.ListDefaultSlots, "dotktIndexOf");
@@ -152,40 +152,41 @@ static partial class CollectionBclSlotSynthesis
                 Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(false),
             }) } });
 
-    // E is already an exact physical CLR element at this clock. Enumerate that
-    // native face, disposing even when an array write throws. Every call returns
-    // fresh authored declarations/operands; no source eligibility is captured.
-    internal static BirFunctionDeclaration CopyToSource(TypeNode element)
+    internal static BirFunctionDeclaration CopyToSource(ReferenceMetadataIndex refs, TypeNode element) =>
+        SourceMethod("CopyTo", CopyToParameters(element), new TypeNode.Fqn("void"), CopyToBody(refs, element));
+
+    internal static BirParameter[] CopyToParameters(TypeNode element) => [
+        new BirParameter { Name = "array", Type = new TypeNode.Array(BirGraphValue.CopyType(element)) },
+        new BirParameter { Name = "arrayIndex", Type = new TypeNode.Fqn("System.Int32") },
+    ];
+
+    // E is already physical. Preserve the selected interface slots and
+    // dispose the original cursor even if the array write throws.
+    internal static IBirStatement[] CopyToBody(ReferenceMetadataIndex refs, TypeNode element)
     {
-        TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
-        var iterator = new TypeNode.Fqn("System.Collections.Generic.IEnumerator", new[] { Copy(element) });
         static BirLocal Local(string name) => new() { Name = name };
-        static BirCallInstance Call(TypeNode owner, string method, IBirExpression receiver, TypeNode result) => new() {
-            OwnerType = BirGraphValue.CopyType(owner), Method = method, Virtual = true, Recv = OptionalField<IBirExpression>.Of(receiver),
-            Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = BirGraphValue.CopyType(result),
-        };
+        BirCallInstance Call(TypeNode.Fqn owner, string name, IBirExpression receiver) =>
+            ClrMemberResolution.CompilerCoreInstanceCall(refs, owner, name, receiver, [], []);
+        var factory = Call(new TypeNode.Fqn("System.Collections.Generic.IEnumerable`1", [element]), "GetEnumerator", new BirThis());
+        var iterator = (TypeNode.Fqn)factory.Ret.Value;
         var loop = new BirWhile {
-            Cond = OptionalField<IBirExpression>.Of(Call(new TypeNode.Fqn("System.Collections.IEnumerator"), "MoveNext", Local("it"), new TypeNode.Fqn("System.Boolean"))),
+            Cond = OptionalField<IBirExpression>.Of(Call(new TypeNode.Fqn("System.Collections.IEnumerator"), "MoveNext", Local("it"))),
             Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(new BirArraySet {
-                    Array = Local("array"), Index = Local("i"), Elem = Copy(element),
-                    Value = OptionalField<IBirExpression>.Of(Call(iterator, "get_Current", Local("it"), element)),
+                    Array = Local("array"), Index = Local("i"), Elem = BirGraphValue.CopyType(element),
+                    Value = OptionalField<IBirExpression>.Of(Call(iterator, "get_Current", Local("it"))),
                 }) },
                 new BirSetLocal { Name = "i", Value = OptionalField<IBirExpression>.Of(new BirBinaryOperation {
                     Op = "+", Lhs = Local("i"), Rhs = new BirConstant { Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(1) },
                 }) },
             },
         };
-        return SourceMethod("CopyTo", new[] {
-                new BirParameter { Name = "array", Type = new TypeNode.Array(Copy(element)) },
-                new BirParameter { Name = "arrayIndex", Type = new TypeNode.Fqn("System.Int32") },
-            }, new TypeNode.Fqn("void"), new IBirStatement[] {
-                new BirVariable { Name = "it", Type = Copy(iterator), Init = OptionalField<IBirExpression>.Of(Call(
-                    new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new[] { Copy(element) }), "GetEnumerator", new BirThis(), iterator)) },
+        return [
+                new BirVariable { Name = "it", Type = BirGraphValue.CopyType(iterator), Init = OptionalField<IBirExpression>.Of(factory) },
                 new BirVariable { Name = "i", Type = new TypeNode.Fqn("System.Int32"), Init = OptionalField<IBirExpression>.Of(Local("arrayIndex")) },
                 new BirTry { Body = new IBirStatement[] { loop }, Catches = Array.Empty<BirCatch>(), Finally = new IBirStatement[] {
-                    new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(Call(new TypeNode.Fqn("System.IDisposable"), "Dispose", Local("it"), new TypeNode.Fqn("void"))) },
+                    new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(Call(new TypeNode.Fqn("System.IDisposable"), "Dispose", Local("it"))) },
                 } },
-            });
+            ];
     }
 }

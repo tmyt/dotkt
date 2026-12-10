@@ -7,34 +7,35 @@ static partial class ConstrainedTypeParameterReceiverBinding
 {
     // Phase 1 only: do not author constrained dispatch or align arguments. The
     // inherited-owner walk still needs the receiver's constructed direct bound.
-    internal static void CloseOpenOwners(IEnumerable<BirFileDeclaration> roots)
+    internal static void CloseOpenOwners(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex refs = null)
     {
         foreach (var file in roots)
         {
-            foreach (var method in file.Methods.OrEmpty()) CloseMethod(method, Array.Empty<ConstraintSlot>());
+            foreach (var method in file.Methods.OrEmpty()) CloseMethod(method, Array.Empty<ConstraintSlot>(), refs);
             foreach (var type in file.Types.OrEmpty())
             {
                 var facts = NullableRepresentationViews.TypeFacts((BirGraphValue)type);
                 var frame = ResolvedConstraintFrame(TypeParameterFrame.Declarations(type).ToArray(),
                     DispatchBounds((BirGraphValue)type), facts?.Bounds, facts?.NullableFrame);
                 foreach (var constructor in type.Ctors.OrEmpty())
-                    CloseBody(constructor.Params.OrEmpty(), constructor.Body.OrEmpty(), frame, Array.Empty<ConstraintSlot>());
-                foreach (var method in type.Methods.OrEmpty()) CloseMethod(method, frame);
+                    CloseBody(constructor.Params.OrEmpty(), constructor.Body.OrEmpty(), frame, Array.Empty<ConstraintSlot>(), refs);
+                foreach (var method in type.Methods.OrEmpty()) CloseMethod(method, frame, refs);
             }
         }
         // The current property vocabulary contains accessor names/signatures,
         // not executable getter/setter records. Actual accessors are methods.
     }
 
-    static void CloseMethod(BirFunctionDeclaration method, ConstraintSlot[] owner)
+    static void CloseMethod(BirFunctionDeclaration method, ConstraintSlot[] owner, ReferenceMetadataIndex refs = null)
     {
         var frame = ResolvedConstraintFrame(method.TypeParams.OrEmpty(), method._ownerConstraintDispatchBounds.OrDefault(),
             method.MethodTypeParameterBoundsPre.OrDefault()?.Bounds, null);
-        CloseBody(method.Params.OrEmpty(), method.Body.OrEmpty(), owner, frame);
+        CloseBody(method.Params.OrEmpty(), method.Body.OrEmpty(), owner, frame, refs);
     }
 
-    static void CloseBody(BirParameter[] parameters, IBirStatement[] body, ConstraintSlot[] owner, ConstraintSlot[] method)
-        => CloseBody(parameters.Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())), body, owner, method, null);
+    static void CloseBody(BirParameter[] parameters, IBirStatement[] body, ConstraintSlot[] owner, ConstraintSlot[] method,
+        ReferenceMetadataIndex refs)
+        => CloseBody(parameters.Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())), body, owner, method, refs);
 
     static void CloseBody(IEnumerable<(string Name, TypeNode Type)> parameters, IBirStatement[] body,
         ConstraintSlot[] owner, ConstraintSlot[] method, ReferenceMetadataIndex refs)
@@ -77,12 +78,11 @@ static partial class ConstrainedTypeParameterReceiverBinding
             };
             if (selectedOwner is TypeNode.Fqn named && receiver != null && Receiver(receiver) is { } variable)
             {
-                var erased = false;
-                var bound = refs == null ? ConstraintAt(variable, named.Name, owner, method, out erased)
-                    : ConstraintAtPhysical(variable, named.Name, owner, method, refs, out erased);
-                if (bound != null)
+                var route = ConstrainedReceiverPolicy.SelectOwner(ConstraintDeclarations(variable, owner, method), named, refs);
+                if (route.Application is { } application)
                 {
-                    var closed = (named.Args == null || erased) && bound.Args != null ? bound : named;
+                    var erased = route.Erased;
+                    var closed = (named.Args == null || erased) && application.Args != null ? application : named;
                     // Preserve the actual node and every unrelated call fact. Only
                     // the direct owner and selected-route provenance belong here.
                     switch (node)

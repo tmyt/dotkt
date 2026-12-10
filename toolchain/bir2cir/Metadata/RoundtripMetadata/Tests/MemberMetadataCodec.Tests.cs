@@ -55,7 +55,7 @@ static class MemberMetadataCodecTests
         var receiver = new TypeNode.Fqn("Probe.Receiver");
         var property = new MemberMetadata(MemberFlags.Lateinit,
             Accessor: new("current", "get", "p1", "p0", "Changed", Inherited: true),
-            Storage: new("Holder", "storage"), LateinitState: new("Holder", "get_state", false),
+            Storage: new("Holder", "storage"), LateinitState: new("Holder", "state-declaration-id"),
             CompanionExtension: new(receiver, "current", "get"), ExtensionCore: "get_source");
         Require(Roundtrip(property, method) == property, "property delta and explicit instance state query");
         var partial = new MemberMetadata(Accessor: new(Association: "p0"));

@@ -42,21 +42,4 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var frame = ContinuationOwnerFrame((BirGraphValue)type);
         foreach (var method in type.Methods.OrEmpty()) CloseMethod(method, frame);
     }
-
-    // Both DOM and owning callers supply the same already-selected owner and
-    // declaration-owned constraint graph. There is no spelling/layout recovery.
-    static TypeNode.Fqn ConstraintAtPhysical(TypeNode.Tv variable, string ownerName,
-        IReadOnlyList<ConstraintSlot> owner, IReadOnlyList<ConstraintSlot> method,
-        ReferenceMetadataIndex refs, out bool erased)
-    {
-        erased = false;
-        var matches = ConstraintDeclarations(variable, owner, method).Where(candidate =>
-            candidate.Constraint.Name == ownerName
-            || refs.ExactReflectedOwner(candidate.Constraint.Name, refs.OwnerArity(candidate.Constraint.Name))
-                == refs.ExactReflectedOwner(ownerName, refs.OwnerArity(ownerName))
-            || refs.TryResolveClrOwner(candidate.Constraint.Name, out var physical, out _) && physical == ownerName).ToList();
-        if (matches.Count != 1) return null;
-        erased = matches[0].Erased;
-        return matches[0].Constraint;
-    }
 }

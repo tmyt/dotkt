@@ -641,7 +641,12 @@ static partial class MemberCallSubstitution
     // element args (clrg:<bcl>[<args>], or [object x arity] when the token erased them). Null if not CLR-bound.
     internal static TypeNode ClrOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn)
     {
-        if (!refs.TryResolveClrOwner(ownerFqn.Name, out var bcl, out _)) return null;
+        if (!refs.TryResolveClrOwner(ownerFqn, out var bcl, out _)) return null;
+        if (ownerFqn.KotlinAssembly != null)
+        {
+            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)) return ownerFqn;
+            return ProjectAliasApplication(refs, ownerFqn, bcl);
+        }
         // A collapsing generic alias must keep its source identity until PhysicalHead selects the final classifier;
         // authoring its non-generic BCL head with source arguments would manufacture a nonexistent CLR construction.
         var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)
@@ -665,6 +670,15 @@ static partial class MemberCallSubstitution
             if (ownerArguments.Length > 0) return new TypeNode.Fqn(head, ownerArguments);
         }
         return new TypeNode.Fqn(head);
+    }
+
+    // The aliased CLR TypeDef has the ordinary application, not the Kotlin
+    // implementation's nullable/storage companions.
+    internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string target)
+    {
+        var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
+            : refs.NullableTypeFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name));
+        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame));
     }
 
     static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch

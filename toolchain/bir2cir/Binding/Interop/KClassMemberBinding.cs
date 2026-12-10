@@ -74,8 +74,8 @@ static class KClassMemberBinding
                 operand = literal;
             } else return node;
             var type = new TypeNode.Fqn("System.Type");
-            return new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt"),
-                Method = "runtimeKClass", Sig = new TypeNode[] { type }, Ret = type, Args = new[] { operand } };
+            return LocalRuntimeStaticCalls.Call("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt",
+                "runtimeKClass", type, [type], null, operand);
         }
         Walk(root);
     }

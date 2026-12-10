@@ -27,14 +27,25 @@ static partial class LateinitGetLowering
         };
         var method = new BirFunctionDeclaration { Name = "reads", Body = body, InlineBir = new byte[] { 0x80 } };
         var methods = new[] { method };
-        var file = new BirFileDeclaration { Methods = methods };
+        const string exceptionType = "kotlin.UninitializedPropertyAccessException";
+        var parameterType = new TypeNode.Nullable(text);
+        var definition = new BirClassDefinition { Name = exceptionType, Kind = "class", Ctors = new[] {
+            new BirConstructor { DeclarationId = "cause", Params = new[] {
+                new BirParameter { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Throwable")) },
+            } },
+            new BirConstructor { DeclarationId = "message", Params = new[] { new BirParameter { Type = parameterType } } },
+        } };
+        var file = new BirFileDeclaration { Methods = methods, Types = new IBirTypeDeclaration[] { definition } };
+        using var references = ReferenceMetadataIndex.Build([], metadataBuild: true);
+        references.CaptureCompilerRuntimeDeclarations([file]);
         var opaque = method.InlineBir.Value;
-        ApplyAll(new[] { file });
+        ApplyAll([file], references);
         void Check(BirLateinitGet read, string name)
         {
             Need(read.Exception.Value is BirNew failure
-                && failure.Type.Value == new TypeNode.Fqn("kotlin.UninitializedPropertyAccessException")
-                && failure.ArgTypes.Value.SequenceEqual(new TypeNode[] { text })
+                && failure.Type.Value == new TypeNode.Fqn(exceptionType)
+                && failure.ConstructorDeclarationId.Value == "message"
+                && failure.ArgTypes.Value.SequenceEqual(new TypeNode[] { parameterType })
                 && failure.Args.Value is [BirConstant message] && message.Type.Value == text
                 && message.Value.Value is BirLiteral.TextLiteral literal
                 && literal.Value == $"lateinit property {name} has not been initialized"
@@ -49,7 +60,7 @@ static partial class LateinitGetLowering
             && ReferenceEquals(method.InlineBir.Value, opaque), "declarations, storage reads or opaque payload were cloned/replaced");
         var failure = missing.Exception.Value;
         var once = file.DeepClone();
-        ApplyAll(new[] { file });
+        ApplyAll([file], references);
         Need(ReferenceEquals(missing.Exception.Value, failure) && file.StructurallyEquals(once), "completed failure construction is not idempotent");
         Console.WriteLine("[owning lateinit failure] self-test OK (postorder, missing/null, explicit exception, exact constructor, storage MOVE and idempotence)");
     }

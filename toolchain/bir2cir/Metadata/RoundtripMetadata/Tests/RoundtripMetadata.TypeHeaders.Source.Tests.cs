@@ -39,7 +39,7 @@ static partial class RoundtripMetadata
             },
         };
         var contractFact = new BirManagedReferenceContract {
-            Owner = "Probe.Source", Declaration = OptionalField<string>.Null, Invoke = "$ref$invoke", Slots = new[] { 1 },
+            Owner = "Probe.Source", Declaration = OptionalField<string>.Null, SlotId = "slot", InvokerId = "invoker", Slots = new[] { 1 },
         };
         var contract = new BirInterfaceDefinition {
             Name = "Probe.Contract", Kind = "interface", RoundtripTypeHeaderPending = true, Generated = true,
@@ -98,7 +98,7 @@ static partial class RoundtripMetadata
             Companion: new("Probe.Owner", "Named", "internal")));
         ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
-            ManagedReference: new("Probe.Source", null, [1], "$ref$invoke")));
+            ManagedReference: new("Probe.Source", null, [1], "slot", "invoker")));
         ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value));
         ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored, RichEntries: [new("SECOND", "SlotTwo"), new("FIRST")]));
         ExpectTypeMetadata(enumeration, new(KotlinTypeRole.Authored));

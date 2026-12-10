@@ -66,29 +66,24 @@ static partial class NullableTvErasureCallRealign
         return new(index.TopLevel.GetValueOrDefault(method + "|" + argumentCount), false, null);
     }
 
-    static bool TryVisibleConstructors(string owner, DeclIndex index,
-        out Dictionary<int, TypeNode[]> parameters)
-    {
-        parameters = null;
-        return owner != null && index.IsVisibleOwner(owner) && index.Ctors.TryGetValue(owner, out parameters);
-    }
-
-    static (TypeNode[] Parameters, bool[] Refusals) SelectConstructorUse(TypeNode.Fqn owner,
-        string declaration, int argumentCount, DeclIndex index)
+    static (TypeNode[] Parameters, TypeNode[] OwnerArguments) SelectConstructorUse(TypeNode.Fqn owner,
+        string declaration, OptionalField<int> ordinal, DeclIndex index)
     {
         if (owner == null) return default;
-        if (owner.DeclarationAssembly != null)
-            return _refs != null && declaration != null
-                ? (_refs.SelectedNullableGenericConstructorSlots(owner, declaration), null) : default;
-        if (TryVisibleConstructors(owner.Name, index, out var local))
+        if (owner.DeclarationAssembly == null && index.Ctors.TryGetValue(owner.Name, out var local))
         {
-            // A visible local owner is authoritative even when this arity has
-            // no declaration. Only an absent owner may use reference metadata.
-            local.TryGetValue(argumentCount, out var parameters);
-            return (parameters, null);
+            if (!index.IsVisibleOwner(owner.Name)) return (null, OwnerArguments(owner));
+            var selected = ordinal.HasValue
+                ? (uint)ordinal.Value < (uint)local.Length ? local[ordinal.Value] : null
+                : declaration == null ? null : local.SingleOrDefault(row => row.Identity == declaration);
+            var parameters = declaration == null || selected?.Identity == declaration ? selected?.Parameters : null;
+            return (parameters, OwnerArguments(owner));
         }
-        return _refs != null && _refs.TryNullableGenericCtorSlot(owner.Name, argumentCount,
-            out var referenced, out var refused) ? (referenced, refused) : default;
+        // An unscoped row that is not visible locally may be a not-yet-admitted
+        // generated declaration. Its ID alone does not authorize a PE lookup.
+        var slots = owner.DeclarationAssembly != null && declaration != null
+            ? _refs?.SelectedNullableGenericConstructorSlots(owner, declaration) : null;
+        return (slots, OwnerArguments(owner));
     }
 
     static TypeNode SelectFieldSlot(TypeNode type, string name, DeclIndex index)

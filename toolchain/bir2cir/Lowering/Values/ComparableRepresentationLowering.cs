@@ -19,9 +19,12 @@ static class ComparableRepresentationLowering
     static readonly TypeNode.Fn NativeEnumComparison = new(false, Result, [Object, Object]);
     static readonly TypeNode.Fn ErasedComparison = new(false, Result, [Object, new TypeNode.Nullable(Object)]);
     static readonly TypeNode Parameter = new TypeNode.Tv("method", 0);
-    internal static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild)
+    internal static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
+        ReferenceMetadataIndex references = null)
     {
-        var enriched = roots.Select(RichEnumComparisonSynthesis.Apply).ToArray();
+        var enumFace = references?.CompilerRuntimeDeclaration(RichEnumComparisonSynthesis.Face)
+            ?? new TypeNode.Fqn(RichEnumComparisonSynthesis.Face);
+        var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, enumFace, references)).ToArray();
         var helperNames = enriched.Where(root => root.FileClass.HasValue)
             .GroupBy(root => root.FileClass.Value).ToDictionary(group => group.Key, group => {
                 var names = group.SelectMany(root => root.Methods.OrEmpty().Select(method => method.Name.OrDefault())).ToHashSet();
@@ -57,7 +60,7 @@ static class ComparableRepresentationLowering
                 };
             }
             var rewritten = (BirFileDeclaration)Rewrite(input);
-            if (used && inserted.Add(owner)) rewritten = rewritten with { Methods = rewritten.Methods.Value.Append(Helper(helperName, identity)).ToArray() };
+            if (used && inserted.Add(owner)) rewritten = rewritten with { Methods = rewritten.Methods.Value.Append(Helper(helperName, identity, enumFace)).ToArray() };
             return referenceBuild ? rewritten : (BirFileDeclaration)EraseBounds(rewritten);
         }).ToArray();
     }
@@ -89,10 +92,9 @@ static class ComparableRepresentationLowering
             .SingleOrDefault();
     }
 
-    static BirFunctionDeclaration Helper(string name, string identity)
+    static BirFunctionDeclaration Helper(string name, string identity, TypeNode.Fqn enumFace)
     {
         var generic = new TypeNode.Fqn("System.IComparable`1", new[] { Parameter });
-        var enumFace = new TypeNode.Fqn(RichEnumComparisonSynthesis.Face);
         BirLocal Read(string local) => new() { Name = local };
         BirCast Convert(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
         BirIsInstance Is(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
@@ -206,7 +208,7 @@ static class ComparableRepresentationLowering
                 || !JsonNode.DeepEquals(before, declaration.ToDom()))
                 throw new InvalidOperationException("Source bound carrier/ownership changed for " + declaration.GetType().Name);
         }
-        var typedHelper = Helper("typedComparison", "typed-comparison");
+        var typedHelper = Helper("typedComparison", "typed-comparison", new TypeNode.Fqn(RichEnumComparisonSynthesis.Face));
         var selectedHelpers = new List<BirCallStatic>();
         typedHelper.Visit(node => { if (node is BirCallStatic call) selectedHelpers.Add(call); });
         if (typedHelper.DeclarationId.Value != "typed-comparison"

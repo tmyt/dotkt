@@ -55,9 +55,10 @@ static partial class UnsafeAccessorLowering
         string targetName, int kind, TypeNode.Fqn owner, BirTypeParameter[] ownerParameters,
         BirTypeParameter[] methodParameters, TypeNode result, TypeNode[] signature, bool includeTarget,
         string targetDeclarationId = null, TypeNode nullableReturn = null, bool ownershipKnown = false,
-        bool shareGenericEntry = false, bool localTarget = false)
+        bool shareGenericEntry = false, bool localTarget = false, MethodDefinitionIdentity targetDefinition = null)
     {
-        if (context.Accessors.TryGetValue(key, out var existing)) return existing;
+        var cacheKey = (key, targetDefinition);
+        if (context.Accessors.TryGetValue(cacheKey, out var existing)) return existing;
         var ownerCount = ownerParameters?.Length ?? 0;
         if (ownerCount != (owner.Args?.Length ?? 0))
             throw new InvalidOperationException($"UnsafeAccessor owner generic frame does not match its construction: {owner.Name} has " +
@@ -124,7 +125,7 @@ static partial class UnsafeAccessorLowering
             context.Transitions.PublishTypes(caller.File, new IBirTypeDeclaration[] { holder });
             definition = new(entryName, holderName, declarationSignature, ownerCount, methodFrame?.Length ?? 0, wrapperIdentity);
         }
-        context.Accessors.Add(key, definition);
+        context.Accessors.Add(cacheKey, definition);
         return definition;
     }
 
