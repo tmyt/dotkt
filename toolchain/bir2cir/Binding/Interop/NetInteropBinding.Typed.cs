@@ -28,16 +28,6 @@ static partial class NetInteropBinding
                     ResolvedMemberReturn = accessor.ResolvedMemberReturn.HasValue ? accessor.ResolvedMemberReturn
                         : OptionalField<TypeNode>.Of(BirGraphValue.CopyType(accessor.MemberRef.Value.ReturnType.Value)),
                 },
-                BirFieldGet field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, default,
-                    field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
-                BirStaticFieldGet field when !field.FieldRef.HasValue && !field.ObjectValue.OrDefault() => LowerField(field, field.OwnerType, field.Name, default, default,
-                    field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
-                BirFieldSetExpression field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
-                    field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
-                BirStaticFieldSet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, field.Value,
-                    field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
-                BirSetField field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
-                    false, field.MemberVisibility.OrDefault(), default, default, references, write: true),
                 BirEventGet handle => LowerEvent(handle, references),
                 BirNewSuspendLambda lambda => LowerSuspend(lambda, references),
                 _ => node,
@@ -210,40 +200,6 @@ static partial class NetInteropBinding
             Ret = call.Ret, Recv = receiver, Args = args, Sty = sty, SuspendCall = suspend, Super = super,
             _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign,
         };
-    }
-
-    static BirGraphValue LowerField(BirGraphNode field, OptionalField<TypeNode> owner, OptionalField<string> name,
-        OptionalField<IBirExpression> receiver, OptionalField<IBirExpression> value, bool companion,
-        string visibility, OptionalField<TypeNode> sty, OptionalField<TypeNode> ret, ReferenceMetadataIndex refs, bool write = false)
-    {
-        if (UnwrapFqn(owner.OrDefault()) is { Assembly: not null } scoped && refs.ResolveForeignProjectionType(scoped) != null)
-            throw new InvalidOperationException($"Projected CLR field '{scoped.Name}.{name.OrDefault()}' has no selected declaration");
-        var plan = SelectField(refs, owner.OrDefault(), name.OrDefault(), null, companion, visibility);
-        if (plan == null) return field;
-        if (plan.EnumEntry is { } entry)
-        {
-            if (write) throw new InvalidOperationException("A rich enum entry is not writable");
-            return new BirStaticFieldGet { OwnerType = plan.Owner, Name = entry.Name, Sty = ValueOnly(sty),
-                Ret = ret.HasValue ? ret : BirGraphValue.CopyType(plan.Owner),
-                FieldRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(entry)) };
-        }
-        if (plan.Restricted)
-        {
-            switch (field)
-            {
-                case BirFieldGet node: node.Name = plan.Name; if (plan.Static) node.OwnerType = plan.Owner; break;
-                case BirStaticFieldGet node: node.Name = plan.Name; if (plan.Static) node.OwnerType = plan.Owner; break;
-                case BirFieldSetExpression node: node.Name = plan.Name; if (plan.Static) node.OwnerType = plan.Owner; break;
-                case BirStaticFieldSet node: node.Name = plan.Name; if (plan.Static) node.OwnerType = plan.Owner; break;
-                case BirSetField node: node.Name = plan.Name; if (plan.Static) node.OwnerType = plan.Owner; break;
-            }
-            return field;
-        }
-        var recv = plan.Static ? default : ValueOnly(receiver);
-        if (!write) return new BirPropertyGet { Type = plan.Owner, Name = plan.Name, Static = plan.Static,
-            Recv = recv, Sty = ValueOnly(sty), Ret = ValueOnly(ret) };
-        var lowered = new BirPropertySet { Type = plan.Owner, Name = plan.Name, Static = plan.Static, Recv = recv, Value = value };
-        return field is IBirStatement ? new BirExpressionStatement { Expr = lowered } : lowered;
     }
 
     static BirGraphValue LowerEvent(BirEventGet handle, ReferenceMetadataIndex refs)

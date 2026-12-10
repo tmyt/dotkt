@@ -136,42 +136,12 @@ static partial class ClrMemberResolution
                 WriteNativeStorage(write, property);
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), property.WrittenSlot);
                 break;
-            case BirFieldGet read:
-                if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, read.OwnerType.OrDefault(), read.Name.OrDefault(), false) is { } field)
-                    WriteNativeStorage(read, field);
-                break;
-            case BirFieldSetExpression write:
-                if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, write.OwnerType.OrDefault(), write.Name.OrDefault(), true) is { } fieldWrite)
-                {
-                    WriteNativeStorage(write, fieldWrite);
-                    MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), fieldWrite.WrittenSlot);
-                }
-                break;
-            case BirSetField write:
-                if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, write.OwnerType.OrDefault(), write.Name.OrDefault(), true) is { } statementWrite)
-                {
-                    WriteNativeStorage(write, statementWrite);
-                    MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), statementWrite.WrittenSlot);
-                }
-                break;
             case BirEventAdd add:
                 ResolveNativeEventSource(bindingLocalTypes, bindingReferences, add);
                 break;
             case BirEventRemove remove:
                 ResolveNativeEventSource(bindingLocalTypes, bindingReferences, remove);
                 break;
-            case BirStaticFieldGet read:
-                if (!read.FieldRef.IsPresent && read.OwnerType.OrDefault() is TypeNode.Fqn readOwner
-                    && read.Name.OrDefault() is string readName && StaticFieldReference(bindingLocalTypes, bindingReferences, readOwner, readName) is { } readRef)
-                    read.FieldRef = BirMemberReference.FromPhysical(readRef);
-                break;
-            case BirStaticFieldSet write:
-                if (!write.FieldRef.IsPresent && write.OwnerType.OrDefault() is TypeNode.Fqn writeOwner
-                    && write.Name.OrDefault() is string writeName && StaticFieldReference(bindingLocalTypes, bindingReferences, writeOwner, writeName) is { } writeRef)
-                    write.FieldRef = BirMemberReference.FromPhysical(writeRef);
-                break;
-            // clrStaticField has only the already-authored FieldRef, with no
-            // unresolved owner/name producer in the current owning vocabulary.
         }
     }
 
@@ -227,33 +197,4 @@ static partial class ClrMemberResolution
         if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
     }
 
-    static void WriteNativeStorage(BirFieldGet node, NativeStorageSelection selected)
-    {
-        node.OwnerType = selected.Owner;
-        if (selected.Member != null) node.Member = selected.Member;
-        if (selected.Accessor != null) node.Accessor = selected.Accessor;
-        node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
-        node.ResolvedMemberReturn = selected.DeclaredReturn;
-        if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
-    }
-
-    static void WriteNativeStorage(BirFieldSetExpression node, NativeStorageSelection selected)
-    {
-        node.OwnerType = selected.Owner;
-        if (selected.Member != null) node.Member = selected.Member;
-        if (selected.Accessor != null) node.Accessor = selected.Accessor;
-        node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
-        node.ResolvedMemberReturn = selected.DeclaredReturn;
-        if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
-    }
-
-    static void WriteNativeStorage(BirSetField node, NativeStorageSelection selected)
-    {
-        node.OwnerType = selected.Owner;
-        if (selected.Member != null) node.Member = selected.Member;
-        if (selected.Accessor != null) node.Accessor = selected.Accessor;
-        node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
-        node.ResolvedMemberReturn = selected.DeclaredReturn;
-        if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
-    }
 }

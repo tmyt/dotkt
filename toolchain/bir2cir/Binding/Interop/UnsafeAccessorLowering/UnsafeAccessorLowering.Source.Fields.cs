@@ -54,27 +54,25 @@ static partial class UnsafeAccessorLowering
         BirFieldDeclaration target = null;
         if (host != null)
         {
-            target = host.LookupFields.SingleOrDefault(f => node.LocalFieldDefinition is { } selectedField
-                ? f.LocalFieldDefinition == selectedField : f.Name.OrDefault() == edge.Name);
-            if (node.LocalFieldDefinition != null && target == null)
+            if (node.LocalFieldDefinition is not { } selectedField) return node;
+            target = host.LookupFields.SingleOrDefault(f => ReferenceEquals(f.LocalFieldDefinition, selectedField));
+            if (target == null)
                 throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{edge.Name}' has no selected local FieldDef");
-            if (target == null || target.Vis.OrDefault() is not ("private" or "protected")) return node;
+            if (target.Vis.OrDefault() is not ("private" or "protected")) return node;
         }
         else if (publishedId == null && edge.Visibility is not ("private" or "protected" or "internal")) return node;
         var isStatic = target?.Static.OrDefault() ?? edge.Static;
         var frontendType = edge.MemberType;
         var ownerParameters = edge.OwnerParameters;
         var isPublic = false;
-        if (selected == null && target == null && context.References != null)
+        if (selected == null && target == null)
         {
-            var reference = ClrMemberResolution.ResolveFieldForUnsafeAccessor(null, context.References, owner, edge.Name, isStatic,
-                out BirTypeParameter[] referencedParameters, out isPublic, publishedId);
-            if (reference != null)
-            {
-                selected = BirMemberReference.FromPhysical(reference);
-                if (publishedId != null) LocalFieldDefinitions.ConsumePublishedFieldId(node);
-                ownerParameters = referencedParameters;
-            }
+            if (publishedId == null || context.References == null)
+                throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{edge.Name}' has no selected external FieldDef");
+            var reference = ClrMemberResolution.ResolveFieldForUnsafeAccessor(context.References, owner, publishedId, isStatic,
+                out ownerParameters, out isPublic);
+            selected = BirMemberReference.FromPhysical(reference);
+            LocalFieldDefinitions.ConsumePublishedFieldId(node);
         }
         if (selected != null)
         {
