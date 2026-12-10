@@ -346,22 +346,25 @@ static partial class KotlinOverrideSlotBridge
     static OverrideMethod[] SelectedLocalInheritedBodies(IEnumerable<OverrideMethod> methods, TypeNode.Fqn owner,
         string member, string declarationId)
     {
-        var identity = SourceDeclarationId(declarationId)
+        var identity = declarationId
             ?? throw new InvalidOperationException($"bir2cir: inherited Kotlin implementation '{owner.Name}.{member}' has no selected declaration");
         // The reached owner closes the chosen body. Its closed signature and the interfaces
-        // it implements do not select another body. Suspend can have two rows for one source ID.
+        // it implements do not select another body. Only the exact cold sibling of the
+        // selected suspend declaration participates, not generated physical body helpers.
         var selected = methods.Where(method => !method.Static && !method.PhysicalBridge
-            && SourceDeclarationId(method.DeclarationId) == identity).ToArray();
-        if (selected.Length == 0 || selected.Length > 1 && !SameSelectedSuspendDeclaration(selected))
+            && (method.DeclarationId == identity || method.DeclarationId == identity + "|cold")).ToArray();
+        if (!(selected.Length == 1 && selected[0].DeclarationId == identity) && !SameSelectedSuspendDeclaration(selected))
             throw new InvalidOperationException($"bir2cir: cannot find a unique selected inherited Kotlin implementation '{owner.Name}.{member}' ({declarationId})");
         return selected;
     }
 
     static bool SameSelectedSuspendDeclaration(IReadOnlyList<OverrideMethod> projections)
     {
-        var identity = projections.Count == 0 ? null : SourceDeclarationId(projections[0].DeclarationId);
-        return identity != null && projections.All(projection => SourceDeclarationId(projection.DeclarationId) == identity
-            && projection.SuspendSourceParametersPresent && projection.SuspendSourceReturn != null);
+        if (projections.Count != 2 || projections.Any(projection => !projection.SuspendSourceParametersPresent
+                || projection.SuspendSourceReturn == null || projection.DeclarationId == null)) return false;
+        var first = projections[0].DeclarationId;
+        var second = projections[1].DeclarationId;
+        return first + "|cold" == second || second + "|cold" == first;
     }
 
 }

@@ -23,7 +23,7 @@ static partial class InheritedClassInterfaceBridge
             var fact = new BirInheritedClassMethod { Member = "read",
                 Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = text,
                 InheritedImplementation = new BirInheritedImplementation { Owner = new TypeNode.Fqn("Base"), Member = "read",
-                    TypeParams = Array.Empty<BirTypeParameter>() },
+                    DeclarationId = "base-read", TypeParams = Array.Empty<BirTypeParameter>() },
                 Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Contract"), Member = "read",
                     Kind = "method", DeclarationId = "interface-read" } } };
             var owner = new BirClassDefinition { Kind = "class", Name = "Derived",
@@ -41,6 +41,9 @@ static partial class InheritedClassInterfaceBridge
         }
 
         var fixture = Fixture();
+        var namesake = (BirFunctionDeclaration)fixture.Target.DeepClone();
+        namesake.DeclarationId = "other-read";
+        fixture.Base.Methods = new[] { namesake, fixture.Target };
         var originalTypes = fixture.File.Types.Value;
         var originalTargetParameters = fixture.Target.Params.Value;
         var originalFacts = fixture.Owner.InheritedClassMethods.Value;

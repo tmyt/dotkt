@@ -140,33 +140,30 @@ static partial class InheritedClassInterfaceBridge
         IReadOnlyDictionary<string, SourceDefinition> definitions, string interfaceName, string name, int arity,
         TypeNode[] parameters, TypeNode result, string slotIdentity)
     {
-        if (owner.Declaration is not BirClassDefinition { InheritedClassMethods.HasValue: true } declaration) return null;
+        if (slotIdentity == null
+            || owner.Declaration is not BirClassDefinition { InheritedClassMethods.HasValue: true } declaration) return null;
         var selected = declaration.InheritedClassMethods.Value.Where(fact => fact.Member.OrDefault() == name
             && fact.Params.HasValue && fact.Params.Value.Length == parameters.Length
-            && (slotIdentity != null ? fact.Overrides.OrEmpty().Any(edge => edge.DeclarationId.OrDefault() == slotIdentity)
-                : fact.Params.Value.Select(parameter => parameter.Type.OrDefault()).SequenceEqual(parameters))
             && fact.Ret.OrDefault() == result && fact.InheritedImplementation.HasValue
             && fact.InheritedImplementation.Value.TypeParams.OrEmpty().Length == arity && fact.Overrides.HasValue
-            && fact.Overrides.Value.Any(edge => edge.Owner.OrDefault() is TypeNode.Fqn type && type.Name == interfaceName
+            && fact.Overrides.Value.Any(edge => edge.DeclarationId.OrDefault() == slotIdentity
+                && edge.Owner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } type && type.Name == interfaceName
                 && edge.Member.OrDefault() == name && edge.Kind.OrDefault() == "method")).ToArray();
         if (selected.Length != 1) return null;
         var target = selected[0].InheritedImplementation.Value;
-        var selectedOwner = (target.Owner.OrDefault() as TypeNode.Fqn)?.Name;
-        var selectedMember = target.Member.OrDefault();
+        if (target.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selectedOwner
+            || target.DeclarationId.OrDefault() is not string selectedId) return null;
         var current = owner.Base == null ? null : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(owner.Base, owner.OwnArguments);
         var seen = new HashSet<TypeNode.Fqn>();
-        while (current != null && seen.Add(current) && definitions.TryGetValue(current.Name, out var definition))
+        while (current is { DeclarationAssembly: null } && seen.Add(current) && definitions.TryGetValue(current.Name, out var definition))
         {
             var arguments = EffectiveArgs(current, definition.Arity);
             if (arguments == null) return null;
-            if (current.Name == selectedOwner)
+            if (current.Name == selectedOwner.Name)
             {
-                var matches = ExactSourceMethods(definition.Methods, selectedMember, arity, parameters, result, arguments)
-                    .Where(method => !method.Static.OrDefault() && !method.Abstract.OrDefault()
-                        && method.Vis.OrDefault() is null or "public"
-                        && KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(
-                            KotlinOverrideSlotBridge.SemanticMethodTypeParameters(method),
-                            KotlinOverrideSlotBridge.SemanticMethodTypeParameters(target), arguments, arguments)).ToArray();
+                var matches = definition.Methods.Where(method => method.DeclarationId.OrDefault() == selectedId
+                    && !method.Static.OrDefault() && !method.Abstract.OrDefault()
+                    && method.Vis.OrDefault() is null or "public").ToArray();
                 if (matches.Length != 1 || matches[0].Virtual.OrDefault() || matches[0].Override.OrDefault()) return null;
                 return new SourceMethodMatch(current, matches[0]);
             }

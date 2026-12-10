@@ -114,7 +114,8 @@ static partial class KotlinOverrideSlotBridge
         var missingId=(BirFunctionDeclaration)suspend.DeepClone(); missingId.DeclarationId=default;
         var missingSignature=(BirFunctionDeclaration)cold.DeepClone(); missingSignature.SuspendSourceParams=default;
         bool Same(params BirFunctionDeclaration[] methods) => SameSelectedSuspendDeclaration(methods.Select(method=>new OverrideMethod(method)).ToArray());
-        if (!Same(suspend,cold) || !Same(cold,suspend) || Same(suspend,other) || Same(suspend,missingId) || Same(suspend,missingSignature))
+        if (!Same(suspend,cold) || !Same(cold,suspend) || Same(suspend,other) || Same(suspend,missingId)
+            || Same(suspend,missingSignature) || Same(suspend,suspend) || Same(suspend,cold,cold))
             throw new InvalidOperationException("Inherited suspend projections lost their exact source identity proof");
         var frame=new NullableRepresentationFrame(2,new[] { 0 },physicalOrder:new[] { 3,0,4,1,2,5 },
             storageIndices:new[] { 0,1 },nullableStorageIndices:new[] { 0 });
