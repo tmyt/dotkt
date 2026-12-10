@@ -12,18 +12,24 @@ sealed partial class ReferenceMetadataIndex
         // An imported base cannot implement a contract defined by this output.
         if (slot.Reference is not { } declaration) return null;
         var start = ClrMemberResolution.ResolveOwnerType(owner, this);
-        // App MethodImpls link to the shipped stdlib. Translate the selected
-        // reference row by declaration identity before comparing PE rows.
-        declaration = PhysicalTwinOf(declaration) ?? declaration;
         var contract = new MetadataMethodSlot(OpenMetadataOwner(declaration.DeclaringType), declaration);
+        // The reference image maps its own slots; apps map the shipped
+        // counterpart. Compare each row against the exact declaration in its
+        // own image, since the two MethodDefs may have different signatures.
+        var shippedContract = PhysicalTwinOf(declaration) is { } shipped
+            ? new MetadataMethodSlot(OpenMetadataOwner(shipped.DeclaringType), shipped)
+            : (MetadataMethodSlot?)null;
         for (var current = start; current != null; current = current.BaseType)
         {
             var definition = current.IsConstructedGenericType ? current.GetGenericTypeDefinition() : current;
             var spec = current == start ? owner :
                 (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(NativeDeclarationType(current), owner.Args ?? []);
-            if (DeclaredNativeSlotBody(MetadataInterfaceRoot(definition, spec.Args ?? []), contract) is not { } body)
+            var provider = MetadataInterfaceRoot(definition, spec.Args ?? []);
+            var body = DeclaredNativeSlotBody(provider, contract)
+                ?? (shippedContract is { } physical ? DeclaredNativeSlotBody(provider, physical) : null);
+            if (body is not { } selected)
                 continue;
-            var method = body.Method;
+            var method = selected.Method;
             if (!method.IsAbstract && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly))
                 return (method, spec);
             throw new InvalidOperationException("Compiler interface base implementation is not accessible");
