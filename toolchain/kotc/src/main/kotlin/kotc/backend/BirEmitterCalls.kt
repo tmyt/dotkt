@@ -1323,7 +1323,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 				val id = sourceFieldId(staticProperty.backingField)
 				return if (isSetter)
 					BirStaticFieldSet(fieldOwner, fieldName, expr(accessorArgs.first()), sourceFieldId = id)
-				else BirStaticFieldGet(fieldOwner, fieldName, sourceFieldId = id)
+				else BirStaticFieldGet(ownerType = fieldOwner, name = fieldName, sourceFieldId = id)
 			}
 			return BirCallStatic(ownerType = selectedOwner, method = staticProperty.name.asString(), prop = propKind,
 				sig = signature, argTypes = signature, ret = ret, args = args)
@@ -1658,7 +1658,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					if (callee === prop.setter)
 						BirStaticFieldSet(fieldOwner, fieldName, expr(regularArgs(call).first()), companionCall = companionCall, sourceFieldId = id)
 					else
-						BirStaticFieldGet(fieldOwner, fieldName,
+						BirStaticFieldGet(ownerType = fieldOwner, name = fieldName,
 							ret = if ((fieldOwner as? TypeNode.Fqn)?.args != null) birType(call.type) else null, companionCall = companionCall, sourceFieldId = id)
 				} else {
 					val receiver = expr(recv!!)
@@ -1802,7 +1802,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					if (fieldKey != null) {
 						return if (setter)
 							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), nativeFieldKey = fieldKey)
-						else BirStaticFieldGet(fileClass, p.name.asString(), nativeFieldKey = fieldKey)
+						else BirStaticFieldGet(ownerType = fileClass, name = p.name.asString(), nativeFieldKey = fieldKey)
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
 					return accessor(values, ret, companionReceiver.takeUnless { selectedAccessor }, accessorId)
@@ -1904,7 +1904,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 				else if (isLateinitProperty(p))
 					BirLateinitGet(ownerType = TypeNode.Fqn(owner), static = true, name = p.name.asString(), companionReceiver = companionReceiver, sourceFieldId = storage)
 				else
-					BirStaticFieldGet(TypeNode.Fqn(owner), p.name.asString(), companionReceiver = companionReceiver, sourceFieldId = storage)
+					BirStaticFieldGet(ownerType = TypeNode.Fqn(owner), name = p.name.asString(), companionReceiver = companionReceiver, sourceFieldId = storage)
 			}
 		}
 	}

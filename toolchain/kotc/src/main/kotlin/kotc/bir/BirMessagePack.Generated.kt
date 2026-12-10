@@ -1186,7 +1186,7 @@ internal object BirMessagePack {
 
     private fun writeBirStaticFieldGet(value: BirStaticFieldGet, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.companionCall == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.companionCall == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.sourceFieldId == null) 0 else 1) + (if (value.objectValue == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberType == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("staticField")
         value.companionCall?.let { child ->
@@ -1199,8 +1199,10 @@ internal object BirMessagePack {
         }
         packer.packString("ownerType")
         writeType(value.ownerType, packer, depth + 1)
-        packer.packString("name")
-        MessagePackText.write(packer, value.name)
+        value.name?.let { child ->
+            packer.packString("name")
+            MessagePackText.write(packer, child)
+        }
         value.companionReceiver?.let { child ->
             packer.packString("companionReceiver")
             MessagePackText.write(packer, child.toJson())
@@ -1212,6 +1214,10 @@ internal object BirMessagePack {
         value.sourceFieldId?.let { child ->
             packer.packString("sourceFieldId")
             MessagePackText.write(packer, child)
+        }
+        value.objectValue?.let { child ->
+            packer.packString("objectValue")
+            packer.packBoolean(child)
         }
         value.memberVisibility?.let { child ->
             packer.packString("memberVisibility")

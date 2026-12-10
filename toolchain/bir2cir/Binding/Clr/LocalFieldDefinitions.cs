@@ -34,7 +34,12 @@ static class LocalFieldDefinitions
         => declaration.LocalFieldDefinition ??= new FieldDefinitionIdentity();
 
     static void SelectSource(BirGraphValue operand, BirGraphValue declaration)
-        => operand.LocalFieldDefinition = IdentityOf(declaration);
+    {
+        operand.LocalFieldDefinition = IdentityOf(declaration);
+        if (operand is BirStaticFieldGet read && read.ObjectValue.OrDefault()
+            && declaration is BirFieldDeclaration singleton && singleton.ObjectSingleton.OrDefault())
+            read.Name = singleton.Name;
+    }
 
     // Read source identity only at the owning module's input boundary, before
     // executable payloads from another assembly can enter the graph.
@@ -86,6 +91,17 @@ static class LocalFieldDefinitions
         }
         publishField = node =>
         {
+            if (node is BirStaticFieldGet objectRead && objectRead.ObjectValue.OrDefault())
+            {
+                // A foreign object value binds through its selected type's
+                // singleton association, not a serialized physical label or
+                // a second FieldDef ID. A carried local definition keeps its
+                // existing source-occurrence recipe.
+                objectRead.Name = default;
+                if (objectRead.OwnerType.OrDefault() is TypeNode.Fqn { ProducerRelative: true })
+                    objectRead.SourceFieldId = default;
+                return;
+            }
             if (FieldOwner(node) is not TypeNode.Fqn { ProducerRelative: true } owner
                 || SourceId(node).OrDefault() is not { } key) return;
             if (!published.TryGetValue(key, out var field))

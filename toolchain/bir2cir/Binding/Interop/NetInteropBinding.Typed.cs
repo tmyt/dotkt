@@ -30,7 +30,7 @@ static partial class NetInteropBinding
                 },
                 BirFieldGet field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, default,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
-                BirStaticFieldGet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, default,
+                BirStaticFieldGet field when !field.FieldRef.HasValue && !field.ObjectValue.OrDefault() => LowerField(field, field.OwnerType, field.Name, default, default,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
                 BirFieldSetExpression field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
