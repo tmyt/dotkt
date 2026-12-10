@@ -24,9 +24,9 @@ sealed class TypeInfo
     public bool IsFileClass;
     public MethodBuilder EntryPointTarget;
     public OptionalField<AttributeApplication[]> EntryPointAttrs;
-    public string BaseName;                 // the base's bare FQN name (for _types lookup / chain-walk)
-    public DotKt.Bir.TypeNode.Fqn BaseFqn;  // the base as a structured Fqn (with args), for constructing a generic base
-    public Type ClrBase;   // set when the base is a REFERENCED .NET type; resolved by reflection, not in _types
+    public DotKt.Bir.TypeNode.Fqn BaseFqn;  // the exact base application from CIR
+    public TypeInfo LocalBase;             // the emitted TypeDef selected when setting the parent
+    public List<TypeInfo> LocalInterfaces; // emitted TypeDefs selected for the InterfaceImpl rows
     public readonly Dictionary<CirField, FieldBuilder> DeclaredFields = new(ReferenceEqualityComparer.Instance);
     public readonly Dictionary<CirEnumEntry, FieldBuilder> DeclaredEnumEntries = new(ReferenceEqualityComparer.Instance);
     // Bodies and attributes attach to the same CIR occurrence that declared the MethodDef.

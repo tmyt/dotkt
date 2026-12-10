@@ -9,6 +9,18 @@ verify_scoped_return_carrier() (
     DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
     dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
+    # Express the same local generic base with its exact CLR TypeDef name.
+    # The selected local constructor ordinal must still initialize the parent.
+    local producer_cir="$out/producer-cir/Producer.cir.json"
+    jq -e '
+        (.types[] | select(.name == "scoped.returncarrier.Parent")) as $parent
+        | if ([.types[] | select(.name == "scoped.returncarrier.Derived"
+              and .base.name == $parent.name)] | length) != 1 then error("missing local base") else
+            (.types[] | select(.name == "scoped.returncarrier.Derived") | .base) |=
+                (.name = ($parent.name + "`" + ($parent.typeParams | length | tostring))
+                 | .assembly = "ScopedReturnProducer")
+          end' "$producer_cir" > "$out/with-scoped-parent.json"
+    mv "$out/with-scoped-parent.json" "$producer_cir"
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnProducer --compile-refs "$frameworks" --runtime-refs "$STDLIB_RT_DLL" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/producer-cir/"*.cir.json
 

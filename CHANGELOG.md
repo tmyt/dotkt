@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep the selected local base constructor when a base type is named by its scoped CLR metadata identity (#2390).
 - Preserve both selected CLR comparison operators when Kotlin projects a `compareTo` view (#2390).
 - Keep generated closures, coroutines, and rich enums bound to their standard-library declarations even when an application defines a namesake (#2390).
 - Preserve the exact CLR signature of a selected field, including modifier order and array shape (#2390).
