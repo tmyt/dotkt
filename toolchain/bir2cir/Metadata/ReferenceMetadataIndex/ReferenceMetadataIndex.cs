@@ -75,10 +75,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _existentialSemanticByPhysicalOwner = new();
     readonly ScopedOwnerFacts<bool> _companionStaticByPhysicalOwner = new();
-    readonly ScopedOwnerFacts<(string Carrier, int FieldToken)> _singletonCompanionCarrierBySemanticOwner = new();
+    readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
     readonly ScopedOwnerFacts<string> _companionCarrierByPhysicalOwner = new();
-    readonly ScopedOwnerFacts<string> _companionSourceNameByPhysicalOwner = new();
     readonly Dictionary<string, string> _companionExtensionMembers = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _companionPhysicalOwnerBySemanticType = new();
     readonly ScopedOwnerFacts<string> _genericStaticCarrierBySemanticOwner = new();
@@ -1046,11 +1045,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
                 _companionCarrierByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
-            }
-            foreach (var kv in asm.DotKt.CompanionSourceNameByPhysicalOwner)
-            {
-                var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
-                _companionSourceNameByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
             }
             foreach (var kv in asm.DotKt.CompanionExtensionMembers)
             {
@@ -2978,12 +2972,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         carrier = null;
         singleton = null;
         if (CompileStdlibName is not { } scope || !_singletonCompanionCarrierBySemanticOwner.TryGetValue(
-                CarrierKey(semanticOwner), scope, out var producer, out var association))
+                CarrierKey(semanticOwner), scope, out var producer, out var physicalCarrier))
             return false;
-        carrier = CarrierAt(producer, association.Carrier);
+        carrier = CarrierAt(producer, physicalCarrier);
         var definition = ResolveSelectedType(carrier);
-        var field = definition.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Single(row => row.MetadataToken == association.FieldToken);
+        var field = ReferenceMetadataReader.SelectedCompanionSingleton(definition);
         singleton = BirMemberReference.FromPhysical(_metadataBuild
             ? ClrMemberReferences.MetadataDeclaration(this, field, ClrDefinitionType(definition))
             : ClrMemberReferences.FieldRefOf(this, null, field, definition, []));
@@ -6062,9 +6055,8 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string> ExistentialPhysicalByDefinition = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, ManagedReferenceMethods Methods)>> ManagedReferenceContracts = new(StringComparer.Ordinal);
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, (string Carrier, int FieldToken)> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, string> CompanionSourceNameByPhysicalOwner = new(StringComparer.Ordinal);
     // owner + semantic receiver + member role + Kotlin source name -> exact MethodDef/FieldDef name.
     public readonly Dictionary<string, string> CompanionExtensionMembers = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionPhysicalOwnerBySemanticType = new(StringComparer.Ordinal);

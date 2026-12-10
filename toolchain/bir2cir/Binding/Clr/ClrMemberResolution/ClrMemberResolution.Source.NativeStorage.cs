@@ -62,9 +62,12 @@ static partial class ClrMemberResolution
         TypeNode.Fqn owner, bool metadataBuild)
     {
         var definition = refs.ResolveSelectedType(owner);
-        var identity = ReferenceMetadataReader.TypeFacts(definition)?.SingletonFieldId
-            ?? throw new InvalidOperationException($"The selected object '{owner.Name}' has no published singleton storage");
-        var field = refs.ReadPublishedField(definition, identity, isStatic: true);
+        var facts = ReferenceMetadataReader.TypeFacts(definition);
+        var field = facts?.Companion != null
+            ? ReferenceMetadataReader.SelectedCompanionSingleton(definition)
+            : refs.ReadPublishedField(definition, facts?.SingletonFieldId
+                ?? throw new InvalidOperationException($"The selected object '{owner.Name}' has no published singleton storage"),
+                isStatic: true);
         if (field.DeclaringType != definition || field.IsLiteral)
             throw new InvalidOperationException($"The singleton storage selected by '{owner.Name}' is not a field on that declaration");
         return metadataBuild

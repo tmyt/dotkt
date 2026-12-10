@@ -17,6 +17,7 @@ import ScopeCase.Transform
 import ScopeCase.Witness
 import ScopeCase.increment
 import ScopeCase.authored
+import ScopeCase.authoredCompanion
 import ScopeCase.defaultSingleton
 import ScopeCase.producerSingleton
 import ScopeCase.readDefault
@@ -173,6 +174,7 @@ fun main() {
     check(increment("abc") == 3)
     val fromLibrary = authored()
     check(fromLibrary.value == "library" && Authored("use").read() == "use")
+    check(Authored.Companion === authoredCompanion() && Authored.Companion.tag() == "companion")
     check(readDefault() == "default")
     check(readPayload() == 41)
     check(SelectedSingleton === producerSingleton() && SelectedSingleton.INSTANCE == 73)

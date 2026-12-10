@@ -36,10 +36,15 @@ fun increment(value: Int): Int = value + 1
 fun increment(value: String): Int = value.length
 
 open class Authored<T>(val value: T) {
+    companion object {
+        fun tag(): String = "companion"
+    }
+
     open fun read(): T = value
     inline fun <R> use(block: (T) -> R): R = block(value)
 }
 
 fun authored(): Authored<String> = Authored("library")
+fun authoredCompanion(): Authored.Companion = Authored.Companion
 
 fun readDefault(value: Authored<String> = Authored("default")): String = value.read()
