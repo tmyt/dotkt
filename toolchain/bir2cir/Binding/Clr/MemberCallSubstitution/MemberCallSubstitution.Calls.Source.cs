@@ -470,12 +470,9 @@ static partial class MemberCallSubstitution
         if (compare) arguments = new[] { receiver };
         else
         {
-            if (!context.Constraints.TryGetValue(variable.Scope + ":" + variable.I, out var constraints)) return built;
-            arguments = null;
-            foreach (var bound in constraints)
-                if (bound is TypeNode.Fqn { Args: not null } named
-                    && refs.TryResolveClrOwner(named, out _, out var boundKind) && boundKind == "interface")
-                { arguments = named.Args; break; }
+            var declarations = ConstrainedReceiverPolicy.ConstraintDeclarations(variable,
+                slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
+            arguments = ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, out _, refs)?.Args;
             if (arguments == null) return built;
         }
         return new BirConstrainedCall {

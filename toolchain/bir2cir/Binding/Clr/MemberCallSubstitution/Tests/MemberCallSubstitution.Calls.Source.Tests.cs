@@ -160,14 +160,17 @@ static partial class MemberCallSubstitution
 
             var variable = new TypeNode.Tv("method", 0);
             context.Variables["destination"] = variable;
-            context.Constraints["method:0"] = new() { new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }) };
+            context.Constraints["method:0"] = new() {
+                new TypeNode.Fqn("Probe.Comparable", new TypeNode[] { text }),
+                new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+            };
             var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
                 Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
             Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall constrained
                 && constrained.RecvType.Value == variable
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
-                "local generic receivers must use the declaration's interface constraint frame");
+                "local generic receivers must use the selected interface's constraint frame, not the first generic interface bound");
             source = new SourceCall(new BirCallInstance { Recv = new BirCallInstance { Ret = variable, Method = "Read" } });
             Require(ReferenceEquals(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")), nativeClear),
                 "non-compareTo constrained dispatch must not broaden to expression return shapes");
