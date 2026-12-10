@@ -19,9 +19,9 @@ static partial class KotlinOverrideSlotBridge
 
         void Add(string name,string accessor,TypeNode.Fqn callOwner,SelectedMethodHeader source,
             string association,IEnumerable<BirMethodImpl> descriptors,TypeNode[] sourceArguments,
-            TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference=null)
+            TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference=null,string nativeMethodKey=null)
             => AddFinalSourceDefaultBridge(definition,declaration,context,bridges,ref ordinal,name,accessor,
-                callOwner,source,association,descriptors,sourceArguments,descriptorArguments,virtualCall,callReference);
+                callOwner,source,association,descriptors,sourceArguments,descriptorArguments,virtualCall,callReference,nativeMethodKey);
 
         // The selected default body and the slot the bridge implements are different declarations.
         MemberRefNode ImportedBody(ReferencedMethodImpl slot, TypeNode[] arguments) =>
@@ -79,7 +79,10 @@ static partial class KotlinOverrideSlotBridge
                 var selectedArguments = spec.Args ?? [];
                 var semanticArguments = refs.NullableTypeFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
                 ReferencedMethodDeclaration selected;
-                var found = spec.Assembly != null && implementation.NativeMethodKey.OrDefault() is { } key
+                var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
+                if (implementationOwner.Assembly != null && selectedId == null && nativeMethodKey == null)
+                    throw new InvalidOperationException($"bir2cir: inherited CLR default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected MethodDef");
+                var found = nativeMethodKey is { } key
                     ? refs.TrySelectedInheritedNativeDeclaration(spec,implementation.Member.Value,key,out selected)
                     : selectedId != null && spec.DeclarationAssembly != null
                     ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
@@ -90,14 +93,26 @@ static partial class KotlinOverrideSlotBridge
                     : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
-                var physicalParameters = selected.SignatureParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type,selectedArguments)).ToArray();
-                var physicalReturn = SupertypeGraph.SubstOwnerTvs(selected.PhysicalReturn,selectedArguments);
                 var owner = spec.DeclarationAssembly != null ? spec
                     : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
-                var selectedParameters = SubstituteParameters(selected.TypeParams,selectedArguments);
+                var native = selected.PhysicalDeclaration;
+                // A callable DIM is not necessarily an overridable CLR slot.
+                // A nonvirtual or final declaration cannot be captured by a
+                // class member with the same physical signature.
+                if (native is { IsVirtual: false } or { IsFinal: true }) continue;
+                var nativeSignature = native == null ? null : ClrMemberResolution.NativeInterfaceDeclarationReference(
+                    refs,context.LocalNames,native,owner,context.ReferenceBuild);
+                var declaringArguments = (nativeSignature?.DeclaringType as TypeNode.Fqn)?.Args ?? selectedArguments;
+                var physicalParameters = (nativeSignature?.ParameterTypes ?? selected.SignatureParameters)
+                    .Select(type => SupertypeGraph.SubstOwnerTvs(type,declaringArguments)).ToArray();
+                var physicalReturn = SupertypeGraph.SubstOwnerTvs(nativeSignature?.ReturnType ?? selected.PhysicalReturn,declaringArguments);
+                var selectedParameters = SubstituteParameters(native == null ? selected.TypeParams
+                    : native.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(),declaringArguments);
                 var header = FinalMethodHeader(selected.PhysicalMember,physicalParameters,physicalReturn,arity,selectedParameters);
-                Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(owner,selected.PhysicalMember,arity,
-                    physicalParameters,physicalReturn,selectedParameters,false) },[],[],false);
+                var exactSlot = SourceImplDescriptor(owner,selected.PhysicalMember,arity,
+                    physicalParameters,physicalReturn,selectedParameters,false);
+                exactSlot.SelectedReferenceMethod = selected.PhysicalDeclaration;
+                Add(fact.Member.Value,null,owner,header,null,[exactSlot],[],[],false,nativeMethodKey:nativeMethodKey);
                 foreach (var slot in refs.ReferencedMethodImpls(spec,selected.DeclarationId))
                     Add(fact.Member.Value,null,owner,header,null,
                         [ImportedMethodImplDescriptor(slot,slot.DeclarationOwner,slot.Parameters,slot.Return,slot.TypeParams)],
@@ -282,7 +297,7 @@ static partial class KotlinOverrideSlotBridge
     static void AddFinalSourceDefaultBridge(Def definition,IBirTypeDeclaration declaration,FinalSourceContext context,
         Dictionary<string,BirFunctionDeclaration> bridges,ref int ordinal,string name,string accessor,TypeNode.Fqn callOwner,
         SelectedMethodHeader source,string association,IEnumerable<BirMethodImpl> descriptors,
-        TypeNode[] sourceArguments,TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference)
+        TypeNode[] sourceArguments,TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference,string nativeMethodKey)
     {
         if (!source.Params.HasValue || !source.Ret.HasValue) return;
         var sourceParameters = source.Params.Value.Select(parameter=>parameter.Type.OrDefault() is {} type
@@ -326,7 +341,7 @@ static partial class KotlinOverrideSlotBridge
                 bridge=BuildBridgeSource(declaration,header,slotParameters,slotReturn,
                     $"dotkt${(property ? "$dimprop" : "$dimmethod")}${SafeName(name)}${ordinal++}",
                     context.IsValue,context.References,callOwner,dispatch,member,physicalImplementation:true,
-                    declarationSignature:callSignature,nativeReference:callReference);
+                    declarationSignature:callSignature,nativeReference:callReference,nativeMethodKey:nativeMethodKey);
                 if (!property) RoundtripMetadata.AddSourceMethodIdentity(bridge,name);
                 else KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,name,accessor,association);
                 bridges[key]=bridge;
@@ -352,7 +367,9 @@ static partial class KotlinOverrideSlotBridge
             {
                 // Match ilemit's MethodAttributes.Virtual projection. A nonvirtual collision matters
                 // only when the selected DIM is publicly callable, not beside a private-final body.
-                if (method.Static.OrDefault() || method.Name.OrDefault()!=member || KotlinPropertyAccessors.TryIdentity(method,out _,out _)
+                // CLR method collisions are physical: a property accessor can
+                // occupy the same name and signature as a normal method.
+                if (method.Static.OrDefault() || method.Name.OrDefault()!=member
                     || method.Vis.OrDefault() is not (null or "public") || method.TypeParams.OrEmpty().Length!=arity
                     || !method.Params.HasValue || method.Params.Value.Length!=parameters.Length || !method.Ret.HasValue
                     || !includeNonVirtual && !(method.Override.OrDefault() || method.Virtual.OrDefault() || method.Abstract.OrDefault()
