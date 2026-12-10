@@ -6472,11 +6472,9 @@ internal sealed partial class AssemblyScanner : IDisposable
     private void AttachFieldKey(Property property, NameTable names, TypeDefinitionHandle surfaceOwner,
         MetadataReader reader, FieldDefinitionHandle field)
     {
-        // A Kotlin-authored field keeps its Kotlin ABI in its own projection.
-        // A CLR projection that re-exposes it owns a selected CLR field view.
-        if (_attrs.OwnsKotlinAbi(surfaceOwner)
-            && SignatureDecoderSeeds.Attributes(reader).OwnsKotlinAbi(reader.GetFieldDefinition(field).GetDeclaringType()))
-            return;
+        // The Kotlin-facing property shape does not replace the selected
+        // physical storage. Address-taking needs the same FieldDef across
+        // DLLs, regardless of which compiler authored the declaration.
         var binding = property.PropertyAnnotation.SingleOrDefault(annotation => annotation.Id == names.Class("kotlin.clr.ClrExternal"));
         if (binding == null)
         {
