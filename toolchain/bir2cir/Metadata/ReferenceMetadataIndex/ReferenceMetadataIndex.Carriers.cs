@@ -58,8 +58,12 @@ sealed partial class ReferenceMetadataIndex
     HashSet<string> _compilerRuntimeSourceTypes;
     Dictionary<string, (string Target, string Kind)> _compilerSourceAliases;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
+    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
+    ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
+    internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, MethodInfo Reference = null);
+    readonly Dictionary<(string Owner, string Member, int Parameters, bool Getter), RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
 
     internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
     {
@@ -86,6 +90,14 @@ sealed partial class ReferenceMetadataIndex
                     ctor.DeclarationId.Value, ctor.Primary.HasValue ? ctor.Primary.Value : null,
                     ctor.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray()))))
             .ToLookup(row => row.Owner, row => row.Constructor, StringComparer.Ordinal);
+        _compilerRuntimeSourceInstanceMethods = types
+            .SelectMany(owner => owner.Methods.OrEmpty().Where(method =>
+                    method.DeclarationId.HasValue && !method.Static.OrDefault()
+                    && !method.PropertyAccessor.HasValue && method.TypeParams.OrEmpty().Length == 0)
+                .Select(method => (Owner: owner.Name.Value, Method: new RuntimeSourceInstanceMethod(
+                    method.DeclarationId.Value, method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault(),
+                    method.Params.OrEmpty().Length))))
+            .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
     }
 
     // Compiler recipes name a stdlib constructor role, not a candidate in an
@@ -114,6 +126,39 @@ sealed partial class ReferenceMetadataIndex
                 && constructor.Parameters.Zip(parameters, TypeNodeDataEquality.Equal).All(match => match)).Identity
             : null;
         return (owner, identity);
+    }
+
+    // Choose a fixed generated operation on the owning compiler stdlib.
+    // The recipe's name is not a substitute for a MethodDef at any use site.
+    internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, int parameters, bool getter = false)
+    {
+        var key = (name, member, parameters, getter);
+        if (_compilerRuntimeInstanceSlots.TryGetValue(key, out var selected)) return selected;
+        var owner = CompilerRuntimeDeclaration(name);
+        if (owner.DeclarationAssembly == null)
+        {
+            // Local range getters already link to their owned method occurrences.
+            if (getter || _compilerRuntimeSourceInstanceMethods?[name].Where(method =>
+                method.Parameters == parameters && method.Name == member).ToArray() is not [var source])
+                throw NoRuntimeSlot();
+            return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity);
+        }
+        var definition = ResolveSelectedType(owner);
+        var properties = MetadataDeclaredMembers.Properties(definition).ToArray();
+        var accessors = getter ? null : properties.SelectMany(property => property.GetAccessors(nonPublic: true))
+            .Select(method => method.MetadataToken).ToHashSet();
+        var declared = getter
+            ? properties.Select(property => (Method: property.GetGetMethod(nonPublic: true), Property: property.Name))
+            : MetadataDeclaredMembers.Methods(definition).Where(method => !accessors.Contains(method.MetadataToken))
+                .Select(method => (Method: method, Property: (string)null));
+        if (declared.Where(row => row.Method != null && !row.Method.IsStatic && !row.Method.IsGenericMethod
+                && row.Method.GetParameters().Length == parameters)
+            .Select(row => (row.Method, Slot: ReadRuntimeInstanceRole(row.Method, row.Property)))
+            .Where(row => row.Slot?.Name == member).ToArray() is not [var imported])
+            throw NoRuntimeSlot();
+        return _compilerRuntimeInstanceSlots[key] = new(owner, imported.Slot.Value.Identity, imported.Method);
+
+        InvalidOperationException NoRuntimeSlot() => new($"bir2cir: compiler runtime slot '{name}.{member}' has no unique selected MethodDef");
     }
 
     // Carrier relations are facts of the selected Kotlin declaration. A

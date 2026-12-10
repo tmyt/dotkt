@@ -13,12 +13,15 @@ static class RichEnumComparisonSynthesis
 {
     internal const string Face = "DotKt.Runtime.CompilerServices.KotlinEnumComparison";
     const string RuntimeBase = "DotKt.Runtime.CompilerServices.KotlinEnumComparable";
-    internal static BirFileDeclaration Apply(BirFileDeclaration root, TypeNode.Fqn face, ReferenceMetadataIndex references)
+    internal static BirFileDeclaration Apply(BirFileDeclaration root,
+        Func<ReferenceMetadataIndex.RuntimeInstanceSlot> selectComparison, ReferenceMetadataIndex references)
     {
         if (!root.Types.HasValue) return root;
         return root with { Types = root.Types.Value.Select(type =>
         {
             if (type is not BirClassDefinition { RichEnum.HasValue: true } declaration) return type;
+            var slot = selectComparison();
+            var face = slot.Owner;
             var selectedBase = references?.CompilerRuntimeConstructor(RuntimeBase) ?? (new TypeNode.Fqn(RuntimeBase), null);
             var owner = declaration.Name.Value;
             var ordinal = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Ordinal.Value);
@@ -41,6 +44,8 @@ static class RichEnumComparisonSynthesis
                 ClrInterfaceImpls = new[] { new BirMethodImpl {
                     Owner = face, Member = "compareEnumTo", Arity = 0,
                     Params = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Ret = new TypeNode.Fqn("kotlin.Int"),
+                    SelectedReferenceMethod = slot.Reference,
+                    LocalOverrideTarget = slot.Reference == null ? slot.Identity : null,
                 } },
             };
             return declaration with {

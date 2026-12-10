@@ -812,7 +812,7 @@ sealed partial class ReferenceMetadataIndex
                 var path = Path.Combine(slotDirectory.FullName, assembly + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [], marked: true,
                     generated: true, fields: [], physicalMethod: (name, "selected-override"),
-                    modifiedArrayReturn: shipped, authoredVirtualMethod: true));
+                    modifiedArrayReturn: shipped, authoredVirtualMethod: true, sourceMethodName: "originalRead"));
                 return path;
             }
             using (var slots = Build([typeof(object).Assembly.Location,
@@ -821,9 +821,11 @@ sealed partial class ReferenceMetadataIndex
                 var declaring = slots.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
                 var target = ClrMemberReferences.MemberRefOf(slots, null, declaring.GetMethod("Read"),
                     MemberRefNode.Kinds.Method, declaring, null);
+                var recipe = slots.CompilerRuntimeInstanceSlot("CarrierScanSubject", "originalRead", 0);
                 if (!slots.TryDeclarationSignatureSlot("selected-override", out var slot, requireOverridable: true)
                     || slot.Owner != declaring.FullName || slot.Return != target.ReturnType
-                    || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
+                    || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } }
+                    || recipe.Identity != "selected-override" || recipe.Reference != declaring.GetMethod("Read"))
                     throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");
             }
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
@@ -1018,7 +1020,7 @@ sealed partial class ReferenceMetadataIndex
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
-        string subjectClassConstraint = null, bool authoredVirtualMethod = false)
+        string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1107,9 +1109,9 @@ sealed partial class ReferenceMetadataIndex
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
-        BlobHandle IdentityBody(string identity, bool physicalOnly = true)
+        BlobHandle IdentityBody(string identity, bool physicalOnly = true, string sourceName = null)
         {
-            var bytes = DeclarationIdentityCodec.Encode(new(identity, PhysicalOnly: physicalOnly));
+            var bytes = DeclarationIdentityCodec.Encode(new(identity, DistinctName: sourceName, PhysicalOnly: physicalOnly));
             return AttributeBody(blob => {
                 blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
             });
@@ -1135,7 +1137,8 @@ sealed partial class ReferenceMetadataIndex
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
         if (physicalMethod is { } methodIdentity)
-            metadata.AddCustomAttribute(read, carrierCtor, IdentityBody(methodIdentity.Identity, physicalOnly: !authoredVirtualMethod));
+            metadata.AddCustomAttribute(read, carrierCtor,
+                IdentityBody(methodIdentity.Identity, physicalOnly: !authoredVirtualMethod, sourceName: sourceMethodName));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
