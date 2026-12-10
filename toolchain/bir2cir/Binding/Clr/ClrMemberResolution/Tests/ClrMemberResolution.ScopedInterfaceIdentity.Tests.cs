@@ -5,6 +5,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
@@ -26,8 +27,10 @@ static partial class ClrMemberResolution
             using var refs = ReferenceMetadataIndex.Build([core, forwarder, a, b, join]);
             var firstValue = new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueA" };
             var secondValue = new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueB" };
-            if (!refs.HasReferencedFieldLocation(firstValue, "Slot", isStatic: true)
-                || refs.HasReferencedFieldLocation(secondValue, "Slot", isStatic: true))
+            var slot = refs.ResolveSelectedType(firstValue).GetField("Slot", BindingFlags.Public | BindingFlags.Static);
+            var fieldUse = BirMemberReference.FromPhysical(ClrMemberReferences.MetadataDeclaration(refs, slot, firstValue));
+            if (refs.ResolveSelectedField(fieldUse, isStatic: true)?.Module.Assembly.GetName().Name != "ScopedValueA"
+                || refs.ResolveSelectedField(fieldUse with { Assembly = "ScopedValueB", DeclaringType = secondValue }, isStatic: true) != null)
                 throw new InvalidOperationException("A field location was read from the wrong declaring TypeDef");
             TypeNode Callback(TypeNode element) => new TypeNode.Fqn("System.Func`1", [new TypeNode.Array(element)]);
             if (MethodImplComparisonType(Callback(firstValue), refs) == MethodImplComparisonType(Callback(secondValue), refs)

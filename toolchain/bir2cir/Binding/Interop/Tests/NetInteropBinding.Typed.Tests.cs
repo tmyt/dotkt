@@ -19,7 +19,12 @@ static partial class NetInteropBinding
         var text = new TypeNode.Fqn("System.String");
         var integer = new TypeNode.Fqn("kotlin.Int");
         var builder = new TypeNode.Fqn("System.Text.StringBuilder");
-        var vector = new TypeNode.Fqn("System.Numerics.Vector3");
+        var vectorType = typeof(System.Numerics.Vector3);
+        var vector = ReferenceMetadataIndex.ClrDefinitionType(vectorType);
+        using var vectorPe = new PEReader(File.OpenRead(vectorType.Assembly.Location));
+        var component = vectorType.GetField(nameof(System.Numerics.Vector3.X))!;
+        var fieldKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.FieldKey(vectorPe.GetMetadataReader(),
+            (FieldDefinitionHandle)MetadataTokens.EntityHandle(component.MetadataToken));
         var floating = new TypeNode.Fqn("System.Single");
         var decimalType = new TypeNode.Fqn("System.Decimal");
         BirLocal Local(string name) => new() { Name = name };
@@ -75,7 +80,8 @@ static partial class NetInteropBinding
             Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] {
                 Statement(call),
-                Statement(new BirFieldGet { OwnerType = vector, Name = "X", Recv = fieldReceiver, Ret = floating, Sty = floating }),
+                Statement(new BirFieldGet { OwnerType = vector, Name = "display", NativeFieldKey = fieldKey,
+                    Recv = fieldReceiver, Ret = floating, Sty = floating }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.String"), Method = "get", Prop = "index-get",
                     Recv = indexReceiver, Args = new IBirExpression[] { index }, Sig = new TypeNode[] { integer }, Ret = new TypeNode.Fqn("kotlin.Char") }),
                 Statement(new BirCallInstance { OwnerType = wrappedBuilder, Method = "Length", Prop = "get", Recv = memberReceiver,
@@ -85,7 +91,8 @@ static partial class NetInteropBinding
                     Sig = Array.Empty<TypeNode>(), Ret = text, Sty = text }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.DayOfWeek"), Method = "ordinal", Prop = "get",
                     Recv = Local("day"), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer }),
-                new BirSetField { OwnerType = vector, Name = "X", Recv = Local("destination"), Value = assigned },
+                new BirSetField { OwnerType = vector, Name = "display", NativeFieldKey = fieldKey,
+                    Recv = Local("destination"), Value = assigned },
                 Statement(new BirCallInstance { OwnerType = decimalType, Method = "unrelatedDisplayName", Recv = operatorReceiver,
                     NativeMethodKey = operatorKey,
                     Args = new IBirExpression[] { operatorArgument }, ArgTypes = new TypeNode[] { decimalType }, Ret = decimalType }),
@@ -100,7 +107,7 @@ static partial class NetInteropBinding
         IBirExpression At(int position) => ((BirExpressionStatement)method.Body.Value[position]).Expr.Value;
         if (At(0) is not BirGenericStatic { Method.Value: "CreateInstance", ResolvedMemberParams.Value.Length: 0 } generic
             || generic.Ret.OrDefault() != builder || generic.Sty.OrDefault() != builder || generic.TypeArgs.Value.Single() != builder
-            || At(1) is not BirPropertyGet { Name.Value: "X", Static.Value: false } field
+            || At(1) is not BirFieldGet { MemberRef.Value.Name.Value: "X" } field
             || field.Ret.OrDefault() != floating || field.Sty.OrDefault() != floating || !ReferenceEquals(field.Recv.Value, fieldReceiver)
             || At(2) is not BirNativeInstance { Method.Value: "get_Chars" } indexed
             || !ReferenceEquals(indexed.Recv.Value, indexReceiver) || !ReferenceEquals(indexed.Args.Value.Single(), index)
@@ -111,7 +118,8 @@ static partial class NetInteropBinding
             || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0 } reference
             || !ReferenceEquals(reference.Recv.Value, boundReceiver) || reference.Ret.Value != text || reference.Sty.Value != text
             || At(5) is not BirEnumOrdinal { Values.Value.Length: 7 } ordinal || ordinal.Values.Value[0].Ordinal.Value != 0
-            || At(6) is not BirPropertySet { Name.Value: "X", Static.Value: false } store || !ReferenceEquals(store.Value.Value, assigned)
+            || method.Body.Value[6] is not BirSetField { MemberRef.Value.Name.Value: "X" } store
+            || !ReferenceEquals(store.Value.Value, assigned)
             || At(7) is not BirNativeStatic { Method.Value: "op_Addition", ArgTypes.Value.Length: 2, Args.Value.Length: 2 } operation
             || operation.NativeMethodKey.Value != operatorKey
             || !ReferenceEquals(operation.Args.Value[0], operatorReceiver) || !ReferenceEquals(operation.Args.Value[1], operatorArgument)

@@ -26,9 +26,12 @@ static partial class FBoundStarProjectionErasure
         var originalMethods = originals.Select(method => method.DeepClone()).ToArray();
         BirFieldDeclaration Field(string name) => new() { Name = name, Type = fieldType };
         var mutable = Field("x");
+        mutable.DeclarationId = "selected-field";
         mutable.KotlinType = new TypeNode.Fqn("SourceBox", new TypeNode[] { variable });
         mutable.NullableFlags = new[] { 1, 0 };
-        var fields = new[] { mutable, Field("read"), Field("write"),
+        var routed = Field("read");
+        routed.AnnotationBackingGetter = "read";
+        var fields = new[] { mutable, routed, Field("write"),
             new BirFieldDeclaration { Name = "immutable", Type = fieldType, InitOnly = true },
             new BirFieldDeclaration { Name = "readOnly", Type = fieldType, ReadOnly = true },
             new BirFieldDeclaration { Name = "late", Type = fieldType, Lateinit = true },
@@ -44,7 +47,7 @@ static partial class FBoundStarProjectionErasure
         var bindings = new CurrentDeclarationBindings(new[] { root });
         var indexedMethods = bindings.SourceLocalMethods.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
         var appended = AddFieldAccessorsSource("Owner", 1, definition, bindings);
-        var expected = new[] { "x$field$get$2", "x$field$set$1", "write$field$get", "immutable$field$get",
+        var expected = new[] { "x$field$get$2", "x$field$set$1", "write$field$get", "write$field$set", "immutable$field$get",
             "readOnly$field$get", "readOnly$field$set", "late$field$get", "late$field$set" };
         Require(appended.Select(method => method.Name.Value).SequenceEqual(expected)
             && definition.Methods.Value.Length == originals.Length + expected.Length
@@ -71,9 +74,13 @@ static partial class FBoundStarProjectionErasure
             var identity = KotlinPropertyAccessors.TryIdentity(method, out var property, out var role);
             var storage = fields.Single(field => field.Name.Value == property);
             Require(storage.LocalFieldDefinition is { } selected
-                && ReferenceEquals(((BirGraphValue)Access(method)).LocalFieldDefinition, selected),
+                && ReferenceEquals(((BirGraphValue)Access(method)).LocalFieldDefinition, selected)
+                && ReferenceEquals(role == "get" ? selected.ProjectedGetter : selected.ProjectedSetter, method.LocalMethodDefinition)
+                && ReferenceEquals(method.LocalMethodDefinition.ProjectedField, selected),
                 "generated accessor did not retain its declaring field occurrence");
-            Require(!method.DeclarationId.IsPresent && !method.TypeParams.IsPresent
+            Require((storage.DeclarationId.OrDefault() is { } fieldId
+                    ? method.DeclarationId.OrDefault() == FieldProjectionAccessorIdentity(fieldId, role)
+                    : !method.DeclarationId.IsPresent) && !method.TypeParams.IsPresent
                 && method.Static.HasValue && !method.Static.Value
                 && method.Override.HasValue && !method.Override.Value
                 && method.Virtual.HasValue && !method.Virtual.Value
@@ -99,7 +106,8 @@ static partial class FBoundStarProjectionErasure
         }
         Require(Access(appended[0]) is BirFieldGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
             && Access(appended[1]) is BirFieldSetExpression { Recv.Value: BirThis, Value.Value: BirLocal { Name.Value: "value" }, Ret.HasValue: true }
-            && Access(appended[6]) is BirLateinitGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
+            && Access(appended.Single(method => method.Name.Value == "late$field$get"))
+                is BirLateinitGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
             && !ReferenceEquals(((TypeNode.Fqn)appended[0].Ret.Value).Args, fieldType.Args)
             && !ReferenceEquals(((TypeNode.Fqn)((BirFieldGet)Access(appended[0])).Ret.Value).Args,
                 ((TypeNode.Fqn)appended[0].Ret.Value).Args)
@@ -110,14 +118,14 @@ static partial class FBoundStarProjectionErasure
         Require(AddFieldAccessorsSource("Owner", 1, definition, bindings).Count == 0
             && ReferenceEquals(definition.Methods.Value, methodsAfter), "second preparation appended competing accessors");
 
-        // The appended ID-less records keep their actual captured occurrence.
+        // Generated methods keep their own occurrences, whether or not they can be published.
         var ledger = new SourceDeclarationProjection(new[] { root }, bindings);
         ledger.SealSourceContinuations();
         for (var index = 0; index < appended.Count; index++)
         {
             ledger.RequireOccurrence(appended[index]);
             Require(ReferenceEquals(bindings.GetCapturedSource(appended[index]).Source,
-                definition.Methods.Value[originals.Length + index]), "generated ID-less method lost its actual occurrence");
+                definition.Methods.Value[originals.Length + index]), "generated method lost its actual occurrence");
         }
         bindings.CompleteSourceCustody(ledger);
         ledger.Release();

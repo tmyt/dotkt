@@ -63,12 +63,28 @@ static partial class ClrMemberResolution
             var tuple = Type("System.ValueTuple", integer, text);
             var tupleReceiver = new BirLocal { Name = "tuple", Sty = tuple };
             var directProperty = new BirPropertyGet { Type = tuple, Name = "Item1", Recv = tupleReceiver };
-            var field = new BirFieldGet { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver };
+            using var pe = new PEReader(File.OpenRead(typeof(ValueTuple<,>).Assembly.Location));
+            var itemOne = typeof(ValueTuple<,>).GetField("Item1")!;
+            var key = RawSignatureTypeProvider<object>.FieldKey(pe.GetMetadataReader(),
+                (FieldDefinitionHandle)MetadataTokens.Handle(itemOne.MetadataToken));
+            var selectedOwner = ReferenceMetadataIndex.ClrDefinitionType(itemOne.DeclaringType) with { Args = tuple.Args };
+            var field = new BirFieldGet { OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, NativeFieldKey = key };
             var fieldValue = new BirLocal { Name = "value", Sty = integer };
-            var fieldWrite = new BirFieldSetExpression { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
-            var statementWrite = new BirSetField { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
+            var fieldWrite = new BirFieldSetExpression {
+                OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
+            };
+            var statementWrite = new BirSetField {
+                OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
+            };
             var directPropertySet = new BirPropertySet { Type = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
-            foreach (var node in new BirGraphValue[] { directProperty, directPropertySet, field, fieldWrite, statementWrite }) Resolve(node);
+            foreach (var node in new BirGraphValue[] { directProperty, directPropertySet, field, fieldWrite, statementWrite })
+            {
+                var instruction = node as IBirStatement ?? new BirExpressionStatement {
+                    Expr = OptionalField<IBirExpression>.Of((IBirExpression)node),
+                };
+                NetInteropBinding.Apply(Document(instruction), references);
+                Resolve(node);
+            }
             Need(directProperty.Member.Value == "field" && directProperty.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
                 && field.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Field && !field.Member.IsPresent
                 && field.ResolvedMemberReturn.Value is TypeNode.Tv { Scope: "type", I: 0 }
@@ -76,11 +92,6 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(fieldWrite.Value.Value, fieldValue) && ReferenceEquals(statementWrite.Value.Value, fieldValue)
                 && ReferenceEquals(field.Recv.Value, tupleReceiver), "field spelling, open declaration slots or actual operands changed");
 
-            using var pe = new PEReader(File.OpenRead(typeof(ValueTuple<,>).Assembly.Location));
-            var itemOne = typeof(ValueTuple<,>).GetField("Item1")!;
-            var key = RawSignatureTypeProvider<object>.FieldKey(pe.GetMetadataReader(),
-                (FieldDefinitionHandle)MetadataTokens.Handle(itemOne.MetadataToken));
-            var selectedOwner = ReferenceMetadataIndex.ClrDefinitionType(itemOne.DeclaringType) with { Args = tuple.Args };
             var address = new BirFieldGet { OwnerType = selectedOwner, Name = "Item2", Recv = tupleReceiver, NativeFieldKey = key };
             var store = new BirFieldSetExpression {
                 OwnerType = selectedOwner, Name = "Item2", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
@@ -91,7 +102,8 @@ static partial class ClrMemberResolution
             var file = Document(new BirExpressionStatement { Expr = new BirByRefOf { Inner = address } },
                 new BirExpressionStatement { Expr = store });
             var missing = address with { NativeFieldKey = default };
-            Reject(() => NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = missing }), references));
+            Reject(() => DeclarationIdentityBinding.ValidateImportedCallSelections(
+                Document(new BirExpressionStatement { Expr = missing }), "missing-selected-field"));
             NetInteropBinding.Apply(file, references, preserveKotlinAbi: true);
             NetInteropBinding.Apply(file, references);
             Need(address.MemberRef.Value.Name.Value == "Item1"
@@ -112,13 +124,10 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(directPropertySet.Value.Value, fieldValue),
                 "a surviving descriptor replaced the exact field of a bound CLR property");
 
-            var accessorField = new BirFieldGet { OwnerType = listClass, Name = "Count", Recv = receiver };
-            Resolve(accessorField);
-            Need(accessorField.Member.Value == "accessor" && accessorField.Accessor.Value == "get_Count"
-                && accessorField.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor,
-                "external backing storage bypassed its actual accessor");
-            var accessorReference = accessorField.MemberRef.Value;
-            var accessorOwner = accessorField.OwnerType.Value;
+            var accessorReference = read.MemberRef.Value;
+            var accessorOwner = read.Type.Value;
+            var accessorField = new BirFieldGet { OwnerType = accessorOwner, Name = "Count", Recv = receiver,
+                MemberRef = accessorReference, Member = read.Member, Accessor = read.Accessor };
             accessorField.Name = "Capacity";
             Resolve(accessorField);
             Need(ReferenceEquals(accessorField.MemberRef.Value, accessorReference)
@@ -141,8 +150,9 @@ static partial class ClrMemberResolution
             var delegateValue = new BirNewDelegate { Method = "target",
                 FuncType = new TypeNode.Fn(false, Type("void"), Array.Empty<TypeNode>(), Clr: "System.Action") };
             var delegateWrite = new BirFieldSetExpression {
-                OwnerType = Type("System.ValueTuple", Type("System.Threading.ThreadStart"), integer),
-                Name = "Item1", Value = delegateValue };
+                OwnerType = selectedOwner with { Args = new[] { Type("System.Threading.ThreadStart"), integer } },
+                Name = "Item1", Value = delegateValue, NativeFieldKey = key };
+            NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = delegateWrite }), references);
             Resolve(delegateWrite);
             Need(ReferenceEquals(delegateWrite.Value.Value, delegateValue)
                 && delegateValue.DotktDelegateSlot.Value is TypeNode.Fqn { Name: "System.Threading.ThreadStart" },
@@ -153,11 +163,20 @@ static partial class ClrMemberResolution
             Resolve(stale); Resolve(localStatic);
             Need(!stale.MemberRef.IsPresent && !localStatic.FieldRef.IsPresent, "same-emission storage bound a stale reference twin");
             localTypes.Clear();
-            var staticRead = new BirStaticFieldGet { OwnerType = text, Name = "Empty" };
-            var staticWrite = new BirStaticFieldSet { OwnerType = text, Name = "Empty", Value = fieldValue };
+            var empty = typeof(string).GetField(nameof(string.Empty))!;
+            var emptyKey = RawSignatureTypeProvider<object>.FieldKey(pe.GetMetadataReader(),
+                (FieldDefinitionHandle)MetadataTokens.Handle(empty.MetadataToken));
+            var stringDeclaration = ReferenceMetadataIndex.ClrDefinitionType(typeof(string));
+            var staticRead = new BirStaticFieldGet { OwnerType = stringDeclaration, Name = "Empty", NativeFieldKey = emptyKey };
+            var staticWrite = new BirStaticFieldSet {
+                OwnerType = stringDeclaration, Name = "Empty", Value = fieldValue, NativeFieldKey = emptyKey,
+            };
             var nullReference = new BirStaticFieldGet { OwnerType = text, Name = "Empty", FieldRef = OptionalField<BirMemberReference>.Null };
+            NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = staticRead },
+                new BirExpressionStatement { Expr = staticWrite }), references);
             foreach (var node in new BirGraphValue[] { staticRead, staticWrite, nullReference }) Resolve(node);
-            Need(staticRead.FieldRef.Value.Name.Value == "Empty" && staticRead.FieldRef.Value.DeclaringType.Value == text
+            Need(staticRead.FieldRef.Value.Name.Value == "Empty"
+                && ExactDeclaringOwner(staticRead.FieldRef.Value).Name == text.Name
                 && staticWrite.FieldRef.Value.Name.Value == "Empty" && ReferenceEquals(staticWrite.Value.Value, fieldValue)
                 && nullReference.FieldRef.IsNull, "static storage or explicit-null field identity guard changed");
 
@@ -264,11 +283,15 @@ static partial class ClrMemberResolution
             ReferenceMetadataIndex.AddNativeStorageTestAlias(eventRefs, nameof(NativeStorageEventChild), "System.String");
             var valueOwner = Type(nameof(NativeStorageValueOwner)) with { Assembly = eventScope };
             var readValue = new BirPropertyGet { Type = valueOwner, Name = "Value", Ret = text };
-            var readField = new BirFieldGet { OwnerType = valueOwner, Name = "Stored" };
+            var stored = typeof(NativeStorageValueOwner).GetField(nameof(NativeStorageValueOwner.Stored))!;
+            var storedKey = RawSignatureTypeProvider<object>.FieldKey(eventPe.GetMetadataReader(),
+                (FieldDefinitionHandle)MetadataTokens.Handle(stored.MetadataToken));
+            var readField = new BirFieldGet { OwnerType = valueOwner, Name = "Stored", NativeFieldKey = storedKey };
             var readMethod = new BirNativeInstance { Type = valueOwner, Method = "Read",
                 Recv = new BirLocal { Name = "owner", Sty = valueOwner }, Ret = text,
                 Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() };
             Apply(readValue, eventRefs, localTypes);
+            NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = readField }), eventRefs);
             Apply(readField, eventRefs, localTypes);
             Apply(readMethod, eventRefs, localTypes);
             Need(readValue.ResolvedMemberReturn.Value == readValue.MemberRef.Value.ReturnType.Value

@@ -376,6 +376,11 @@ private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInherit
 		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
 }
 
+/** A native field or event-only view is a Kotlin property, not an ordinary getter or setter declaration. */
+private fun BirEmitter.suppliesOrdinaryAccessor(accessor: IrSimpleFunction, property: IrProperty): Boolean =
+	hasOrdinaryPropertySlot(property) && !isClrField(property) &&
+		(nativeDeclarationKey(accessor, "methodKey") != null || nativeDeclarationKey(property, "fieldKey") == null)
+
 /**
  * A class emits no declaration for an accessor inherited from a default interface member. Keep the selected accessor
  * and its class-frame signature as a type-level BIR fact so bir2cir can decide whether CLR representation needs a
@@ -387,6 +392,7 @@ private fun BirEmitter.sourceInheritedDefaultAccessor(property: IrProperty, acce
 	val targetOwner = target.parent as? IrClass ?: return null
 	if (targetOwner.kind != ClassKind.INTERFACE) return null
 	val targetProperty = target.correspondingPropertySymbol?.owner ?: return null
+	if (!suppliesOrdinaryAccessor(target, targetProperty)) return null
 	val targetKind = if (target === targetProperty.getter) "getter" else "setter"
 	val selected = inheritedImplementationSelection(accessor, target, targetOwner) ?: return null
 	val extRecv = extensionReceiverParam(accessor)
@@ -395,7 +401,7 @@ private fun BirEmitter.sourceInheritedDefaultAccessor(property: IrProperty, acce
 	val ret = if (kind == "get") birType(accessor.returnType) else TypeNode.Fqn("kotlin.Unit")
 	val implementation = BirInheritedImplementation(selected.owner, targetProperty.name.asString(), targetKind,
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = selected.declarationId)
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
 	return BirInheritedDefaultAccessor(property.name.asString(), kind, parameterTypes, ret, implementation,
 		overrides = overrideDeclarations(accessor))
 }
@@ -434,7 +440,8 @@ private fun BirEmitter.sourceInheritedClassMethods(klass: IrClass): List<BirInhe
 		}
 		if (!reachesInterfaceDeclaration(fn)) return@mapNotNull null
 		val target = selectedOrdinaryPropertyImplementation(fn) ?: return@mapNotNull null
-		if (target.correspondingPropertySymbol?.owner?.let(::hasOrdinaryPropertySlot) == false) return@mapNotNull null
+		val targetProperty = target.correspondingPropertySymbol?.owner
+		if (targetProperty != null && !suppliesOrdinaryAccessor(target, targetProperty)) return@mapNotNull null
 		val owner = target.parent as? IrClass ?: return@mapNotNull null
 		if (owner.kind == ClassKind.INTERFACE || isInheritedStaticFunction(fn)) return@mapNotNull null
 		val selectedImplementation = inheritedImplementation(fn) ?: return@mapNotNull null
@@ -1143,7 +1150,9 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
 		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations
 			else bf.annotations + propertyBindingAnnotations(p))
-		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+		// This exact association distinguishes backing storage from a field
+		// next to an unrelated property with the same name.
+		val backingGetter = p.getter?.takeIf { routed }?.let { declarationIdForPhysicalAllocation(it) }
 		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			sourceFieldId = sourceFieldId(bf),
@@ -1152,8 +1161,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
-			annotationBackingGetter = annotationGetter,
-			annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" })
+			annotationBackingGetter = backingGetter,
+			annotationBackingRole = backingGetter?.let { if (p.isDelegated) "delegate" else "field" })
 	}
 	// Standalone frontend-synthesized fields (chiefly class-delegation storage) follow the same instance-initializer
 	// expansion below as property backing fields.

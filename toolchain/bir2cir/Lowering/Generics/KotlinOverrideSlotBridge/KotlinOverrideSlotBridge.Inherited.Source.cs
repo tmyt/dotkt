@@ -185,14 +185,16 @@ static partial class KotlinOverrideSlotBridge
     // The actual source and physical readers share this one selected-declaration algorithm.
     static List<SelectedInheritedSourceMethod> SelectInheritedMethods(OverrideOwner cls,
         IReadOnlyDictionary<string, Def> definitions, OverrideViews views, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
-        IEnumerable<InheritedFact> facts, bool suspendValues, bool defaults, bool collectionQueries)
+        IEnumerable<InheritedFact> facts, bool suspendValues, bool defaults, bool collectionQueries,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
         var result = new List<SelectedInheritedSourceMethod>();
         var bases = SupertypeGraph.Reachable(cls.Definition, definitions, refs)
             .Where(edge => edge.isInterface == defaults).ToArray();
         foreach (var fact in facts)
         {
-            if (fact == null || fact.ImplementationOwner is not TypeNode.Fqn implementationOwner
+            if (fact == null || (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() != true)
+                || fact.ImplementationOwner is not TypeNode.Fqn implementationOwner
                 || fact.ImplementationMember is not string member || !fact.Header.Params.HasValue
                 || fact.Header.Ret.OrDefault() is not TypeNode factReturn) continue;
             var parameters = fact.Header.Params.Value;
@@ -239,12 +241,25 @@ static partial class KotlinOverrideSlotBridge
                     string nativeMethodKey = null;
                     var callOwner = spec.DeclarationAssembly != null
                         ? spec : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name, args.Length), spec.Args);
-                    if (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() == true)
+                    if (suspendValues)
                     {
                         if (!refs.TrySelectedOverrideDeclarationByShape(spec, member, accessor, arity, factParams, args,
                             MethodTypeParameterShapeKey(fact.ImplementationParameters, args, refs.PhysicalConstraintType),
                             true, out source, false, fact.DeclarationId)) continue;
                         logical = SupertypeGraph.SubstOwnerTvs(source.Return, args);
+                    }
+                    else if (accessor != null && implementationOwner.Assembly != null)
+                    {
+                        if (arity != 0) continue;
+                        var selected = defaults
+                            ? refs.SelectedNativeDefaultAccessor(spec, member, accessor, fact.NativeMethodKey,
+                                fact.Header.Overrides.OrEmpty(), selectedInterfaceApplication)?.Contract
+                            : refs.SelectedInheritedNativeClassAccessor(spec, member, accessor, fact.NativeMethodKey,
+                                fact.Header.Overrides.OrEmpty(), selectedInterfaceApplication);
+                        if (selected is not { } target) continue;
+                        source = refs.DescribeSelectedNativeAccessor(target);
+                        callOwner = target.Owner.Owner;
+                        args = callOwner.Args ?? [];
                     }
                     else
                     {
@@ -269,13 +284,7 @@ static partial class KotlinOverrideSlotBridge
                             : refs.TrySelectedSourceMethodDeclaration(spec.Name, member, selectedArity,
                                 declarationParams, factReturn, args, semanticParameters, selectedArgs, out source,
                                 selectedDeclarationId: fact.DeclarationId);
-                        if (!found)
-                        {
-                            if (!defaults || accessor == null || selectedArity != 0 || fact.DeclarationId != null ||
-                                !refs.TryNativeDefaultAccessor(spec, member, accessor, declarationParams, factReturn,
-                                    out callOwner, out source)) continue;
-                            args = callOwner.Args ?? [];
-                        }
+                        if (!found) continue;
                     }
                     Publish(null, source.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
                         SupertypeGraph.SubstOwnerTvs(logical != null ? source.Return : source.PhysicalReturn, args),

@@ -61,12 +61,12 @@ static partial class SuspendColdLowering
         IBirExpression CompanionFactoryCall(string semanticOwner, string method, TypeNode[] typeArgs,
             TypeNode[] signature, IBirExpression[] arguments, TypeNode result)
         {
-            if (_refs.TrySingletonCompanionCarrier(semanticOwner, out var carrier))
+            if (_refs.TryCompilerStdlibCompanionSingleton(semanticOwner, out var type, out var singleton))
             {
-                var type = new TypeNode.Fqn(carrier);
                 return BindAuthoredCall(new BirCallInstance { OwnerType = type, Method = method,
                     TypeArgs = typeArgs, Sig = signature, Args = arguments, Ret = result, Virtual = false,
-                    Recv = new BirStaticFieldGet { OwnerType = type, Name = "$INSTANCE", Sty = type } },
+                    Recv = new BirStaticFieldGet { OwnerType = ClrMemberResolution.ExactDeclaringOwner(singleton),
+                        Name = singleton.Name, Sty = type, FieldRef = singleton } },
                     typeArgs.Length, signature);
             }
             return BindAuthoredCall(new BirCallStatic { Owner = new TypeNode.Fqn(semanticOwner),

@@ -444,20 +444,16 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 			kotc.bir.BirEnumValue(owner, entry.name.asString(), ord)
 		}
 	}
-	// `object Foo` reference -> load the singleton `Foo.INSTANCE` static field (item 10). (Projected .NET objects
-	// like Math are static call sites handled at the call site; only user singletons reach here as a value.)
-	// The `Unit` object as a VALUE (e.g. `Result.success(Unit)`) is just another singleton: the stdlib's own
-	// `kotlin.Unit` object INSTANCE (this-assembly under stdlib-compile, else resolved against the referenced
-	// stdlib) — no DotKt.Runtime. A dll2klib declaration whose Kotlin object identity differs from its physical CLR
-	// singleton forwards its existing @ClrExternal owner fact here, matching the external IrGetField path below and
-	// external call ownerType nodes. This does not infer a CLR name or shape; bir2cir still binds the carried owner.
+	// A Kotlin object value carries its selected classifier and, for local
+	// storage, its exact source field. The referenced CLR field is not known here.
 	is IrGetObjectValue -> if (node.symbol.owner.isCompanion) {
 		val companion = node.symbol.owner
 		val owner = companion.parent as IrClass
 		companionValueType(owner, companion)
-	} else
-		kotc.bir.BirStaticFieldGet(ownerType = objectStorageOwner(node.symbol.owner),
-			name = "INSTANCE", sourceFieldId = objectStorageId(node.symbol.owner))
+	} else {
+		BirStaticFieldGet(ownerType = objectStorageOwner(node.symbol.owner),
+			sourceFieldId = objectStorageId(node.symbol.owner), objectValue = true)
+	}
 	is IrBlock -> blockExpr(node)
 	is IrComposite -> containerValue(node)
 	is IrGetField -> {

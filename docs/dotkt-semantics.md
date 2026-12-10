@@ -1980,10 +1980,14 @@ Kotlin-owned `HashMap` and `LinkedHashMap` constructors retain both arguments an
 
 **An `object` qualifier splits on whether this backend gives it an instance**, and the split follows the same rule:
 
-- A **real `object`** and every `companion object` have an
-  `INSTANCE`. Loading it runs the object's body, which can print, throw or mutate — an observable evaluation. So it
+- A **real `object`** and every `companion object` have singleton storage. Loading it runs the object's body,
+  which can print, throw or mutate — an observable evaluation. So it
   is evaluated where Kotlin evaluates it: **before every argument**. `O.f(side())` runs `O`'s initializer first, and
   if that initializer throws, `side()` has not run.
+- An ordinary object's CLR singleton field is named `INSTANCE` unless an authored FieldDef already uses that
+  label after backing fields have been placed. A true collision gives the synthetic field a reserved CLR name;
+  it may then be accessible to C# only through reflection. Kotlin always uses the selected singleton FieldDef,
+  including across assemblies, independent of its CLR label.
 - `kotc` always emits one logical companion declaration. `bir2cir` gives it a compiler-reserved CLR carrier with one
   `$INSTANCE`; calls, defaults/inlines, callable/property references, value identity, and type uses all share that
   carrier. **The carrier never declares a generic parameter, and a companion is therefore one object no matter how its

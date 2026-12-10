@@ -206,7 +206,7 @@ static partial class NullableTvErasureCallRealign
             case BirFieldGet field:
             {
                 field.Recv = SourceUseEdge(field.Recv, context, out _);
-                type = SourceSlotType(field.OwnerType.OrDefault(), field.Name.OrDefault(), context);
+                type = SelectFieldSlot(field, field.OwnerType.OrDefault(), context.Idx);
                 if (type == null) { type = field.Type.OrDefault(); return node; }
                 if (field.Type.HasValue && !field.Type.Value.Equals(type) && IsObjectErasureOf(type, field.Type.Value))
                 { field.Type = BirGraphValue.CopyType(type); SourceRestamp(field, type); }
@@ -224,18 +224,18 @@ static partial class NullableTvErasureCallRealign
             case BirSetField set:
             {
                 set.Recv = SourceUseEdge(set.Recv, context, out _);
-                set.Value = SourceStore(set.Value, SourceSlotType(set.OwnerType.OrDefault(), set.Name.OrDefault(), context), context);
+                set.Value = SourceStore(set.Value, SelectFieldSlot(set, set.OwnerType.OrDefault(), context.Idx), context);
                 return node;
             }
             case BirFieldSetExpression set:
             {
                 set.Recv = SourceUseEdge(set.Recv, context, out _);
-                set.Value = SourceStore(set.Value, SourceSlotType(set.OwnerType.OrDefault(), set.Name.OrDefault(), context), context);
+                set.Value = SourceStore(set.Value, SelectFieldSlot(set, set.OwnerType.OrDefault(), context.Idx), context);
                 return node;
             }
             case BirStaticFieldSet set:
             {
-                set.Value = SourceStore(set.Value, SourceSlotType(set.OwnerType.OrDefault(), set.Name.OrDefault(), context), context);
+                set.Value = SourceStore(set.Value, SelectFieldSlot(set, set.OwnerType.OrDefault(), context.Idx), context);
                 return node;
             }
             case BirArraySet set:
@@ -328,9 +328,6 @@ static partial class NullableTvErasureCallRealign
         value = SourceUseEdge(value, context, out var source);
         return SourceCoerce(value.OrDefault(), source, target) is { } wrapped ? OptionalField<IBirExpression>.Of(wrapped) : value;
     }
-
-    static TypeNode SourceSlotType(TypeNode type, string name, Ctx context)
-        => SelectFieldSlot(type, name, context.Idx);
 
     static void SourceArrayElements(IBirExpression[] elements, TypeNode element, Ctx context)
     {

@@ -76,8 +76,10 @@ static partial class MemberCallSubstitution
                     is BirCast { Type.Value: TypeNode.Array { Elem: TypeNode.Fqn { Name: "kotlin.Int" } } }
                 && TransformNew(new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"), Args = new IBirExpression[] { array } }, refs)
                     is BirCast { Type.Value: TypeNode.Array { Elem: TypeNode.Fqn { Name: "kotlin.UInt" } } }
-                && TransformStaticField(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.String"), Name = "INSTANCE" }, refs)
-                    is BirConstant { Value.Value: BirLiteral.NullLiteral }, "unsigned storage/wrap or erased companion value changed");
+                && TransformStaticField(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.String"), ObjectValue = true }, refs)
+                    is BirConstant { Value.Value: BirLiteral.NullLiteral }
+                && TransformStaticField(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.String"), Name = "INSTANCE" }, refs) == null,
+                "unsigned storage/wrap or erased object value changed");
 
             var pack = new BirNewArray { Elem = text, Elems = new IBirExpression[] { Effect("first", text), Effect("second", text) } };
             var referenced = Factory("referenced-array", new IBirExpression[] { pack }, new TypeNode[] { text });

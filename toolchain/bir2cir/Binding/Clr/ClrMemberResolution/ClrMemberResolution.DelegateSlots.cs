@@ -238,7 +238,6 @@ static partial class ClrMemberResolution
     }
 
     internal const string UnitFqn = "kotlin.Unit";
-    const string SingletonInstance = "INSTANCE";
 
     // Replace the void-returning construction with a `newClosure` over an adapter that produces the Unit value the
     // slot's Invoke has to return. The original construction becomes the adapter's single capture, so its own

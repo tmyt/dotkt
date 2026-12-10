@@ -88,6 +88,8 @@ open class InheritedVisibilityBase {
     val publicValue: Int get() = 11
     @ClrField var publicField: Int = 12
     @ClrField protected var protectedField: Int = 13
+
+    fun readProtectedDefault(value: Int = protectedField): Int = value
 }
 
 class PublishedChild<T> : InheritedVisibilityBase() {

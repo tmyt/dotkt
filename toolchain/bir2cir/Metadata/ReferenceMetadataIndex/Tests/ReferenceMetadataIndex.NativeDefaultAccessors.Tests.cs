@@ -13,8 +13,10 @@ sealed partial class ReferenceMetadataIndex
         const string mapBase = "ScopedAccessor.BaseMap", mapDerived = "ScopedAccessor.DerivedMap";
         const string reintroducedMap = "ScopedAccessor.ReintroducedMap";
         const string defaultRead = "ScopedAccessor.IDefaultRead", defaultNamesake = "ScopedAccessor.DefaultNamesake";
+        const string facadeDefault = "ScopedAccessor.IFacade", hiddenDefault = "ScopedAccessor.IHidden";
         const string newFaceBase = "ScopedAccessor.NewFaceBase";
         const string genericMap = "ScopedAccessor.GenericMap`2";
+        const string constrainedFace = "ScopedAccessor.IConstrained`1";
         const string leftScope = "ScopedAccessorLeft", rightScope = "ScopedAccessorRight";
         const string rootScope = "ScopedAccessorRoot", providerScope = "ScopedAccessorProvider";
         const TypeAttributes face = TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract;
@@ -54,6 +56,7 @@ sealed partial class ReferenceMetadataIndex
             mapped.AddInterfaceImplementation(contract.Type);
             var explicitBody = DefaultAccessor(mapped, contract.Getters[0].Method, typeof(int), [left.Type]);
             var implicitBody = PublicAccessor(mapped, right.Type);
+            mapped.DefineProperty("Item", PropertyAttributes.None, typeof(int), [right.Type]).SetGetMethod(implicitBody);
             var mappedBase = mapped.CreateType();
             module.DefineType(mapDerived, TypeAttributes.Public | TypeAttributes.Abstract, mappedBase).CreateType();
             var hidden = module.DefineType("ScopedAccessor.HiddenMap", TypeAttributes.Public | TypeAttributes.Abstract, mappedBase);
@@ -63,8 +66,16 @@ sealed partial class ReferenceMetadataIndex
             redeclared.CreateType();
             var dim = module.DefineType(defaultRead, face);
             var dimSlot = PublicAccessor(dim, left.Type);
+            dim.DefineProperty("Item", PropertyAttributes.None, typeof(int), [left.Type]).SetGetMethod(dimSlot);
+            var dimType = dim.CreateType();
+            var hiddenDefaultType = module.DefineType(hiddenDefault, face & ~TypeAttributes.Public);
+            hiddenDefaultType.AddInterfaceImplementation(dimType);
+            var selectedHiddenBody = DefaultAccessor(hiddenDefaultType, dimSlot, typeof(int), [left.Type]);
+            var facade = module.DefineType(facadeDefault, face);
+            facade.AddInterfaceImplementation(hiddenDefaultType.CreateType());
+            facade.CreateType();
             var defaultOnly = module.DefineType("ScopedAccessor.DefaultOnly", TypeAttributes.Public);
-            defaultOnly.AddInterfaceImplementation(dim.CreateType());
+            defaultOnly.AddInterfaceImplementation(dimType);
             var shadow = module.DefineType(defaultNamesake, TypeAttributes.Public, defaultOnly.CreateType());
             var shadowBody = PublicAccessor(shadow, left.Type);
             shadow.CreateType();
@@ -78,6 +89,15 @@ sealed partial class ReferenceMetadataIndex
             var genericBody = DefaultAccessor(generic, TypeBuilder.GetMethod(appliedFrame, contract.FrameGetter),
                 typeof(int), [mapArgument]);
             generic.CreateType();
+            var constrained = module.DefineType(constrainedFace, face);
+            var ownerParameter = constrained.DefineGenericParameters("T")[0];
+            var constrainedMethod = constrained.DefineMethod("Describe",
+                MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract | MethodAttributes.NewSlot,
+                typeof(int), []);
+            var methodParameter = constrainedMethod.DefineGenericParameters("U")[0];
+            methodParameter.SetBaseTypeConstraint(ownerParameter);
+            methodParameter.SetInterfaceConstraints(typeof(IDisposable));
+            constrained.CreateType();
             var providerPath = Path.Combine(directory.FullName, providerScope + ".dll");
             assembly.Save(providerPath);
             foreach (var roots in new[] { new[] { contract.Path, decoy.Path }, new[] { decoy.Path, contract.Path } })
@@ -87,47 +107,77 @@ sealed partial class ReferenceMetadataIndex
                 var result = new TypeNode.Fqn("kotlin.Int");
                 var leftArgument = new TypeNode.Fqn(payload) { Assembly = leftScope };
                 var rightArgument = new TypeNode.Fqn(payload) { Assembly = rightScope };
+                var contractOwner = new TypeNode.Fqn(root) { Assembly = rootScope };
+                BirOverride Edge(TypeNode.Fqn declaring, int token, string property = "Item", string role = "getter")
+                {
+                    var method = index.CallerDefinition(declaring).GetMethods(DeclaredInstanceSlots).Single(m => m.MetadataToken == token);
+                    return new() { Owner = declaring, Member = property, Kind = role, NativeMethodKey = index.NativeMethodKeyOf(method) };
+                }
+                (MetadataMethodSlot Contract, MetadataMethodSlot Body)? Select(TypeNode.Fqn selectedProvider, BirOverride edge) =>
+                    index.SelectedNativeDefaultAccessor(selectedProvider, edge.Member.Value, edge.Kind.Value == "getter" ? "get" : "set",
+                        edge.NativeMethodKey.Value, [edge]);
                 Verify(leftArgument, 0);
                 Verify(rightArgument, 1);
                 Verify(new TypeNode.Array(leftArgument), 2);
                 Verify(TypeNode.Array.General(leftArgument, 2), 3);
                 Verify(new TypeNode.Fqn("kotlin.IntArray"), 4, new TypeNode.Array(new TypeNode.Fqn("System.Int32")));
-                if (index.TryNativeDefaultAccessor(owner, "Item", "get", [new TypeNode.Fqn(payload)], result, out _, out _))
-                    throw new InvalidOperationException("An ambiguous default accessor acquired a namesake parameter TypeDef");
+                var namesake = contractOwner with { Assembly = "ScopedAccessorNamesake" };
+                if (Select(owner, Edge(namesake, decoy.Getters[1].Method.MetadataToken)) != null)
+                    throw new InvalidOperationException("The default accessor acquired a contract from the namesake assembly");
                 var applied = new TypeNode.Fqn(frameProvider, [rightArgument, leftArgument]) { Assembly = providerScope };
-                if (!index.TryNativeDefaultAccessor(applied, "Item", "get", [leftArgument], result, out var frameOwner, out var frameMethod)
-                    || frameOwner.Name != frameRoot || frameOwner.Assembly != rootScope || frameOwner.Args is not [var argument]
-                    || argument != leftArgument || frameMethod.MetadataToken != contract.FrameGetter.MetadataToken
-                    || index.TryNativeDefaultAccessor(applied, "Item", "get", [rightArgument], result, out _, out _))
+                var frameOwner = new TypeNode.Fqn(frameRoot, [leftArgument]) { Assembly = rootScope };
+                var frameEdge = Edge(frameOwner, contract.FrameGetter.MetadataToken);
+                if (Select(applied, frameEdge) is not { Contract: var frameSlot }
+                    || frameSlot.Owner.Owner.Args is not [var argument]
+                    || argument != leftArgument || frameSlot.Method.MetadataToken != contract.FrameGetter.MetadataToken
+                    || Select(applied, frameEdge with { Owner = frameOwner with { Args = [rightArgument] } }) != null)
                     throw new InvalidOperationException("Native default accessor lost the selected declaring type arguments");
-                var unresolved = new TypeNode.Fqn(payload);
-                if (index.TryNativeDefaultAccessor(applied with { Args = [rightArgument, unresolved] },
-                        "Item", "get", [unresolved], result, out _, out _))
-                    throw new InvalidOperationException("An ambiguous provider argument acquired an unscoped default accessor");
                 VerifyBridge(rightArgument);
                 VerifyClassMaps();
+                var dimEdge = Edge(new TypeNode.Fqn(defaultRead) { Assembly = providerScope }, dimSlot.MetadataToken);
+                if (Select(new TypeNode.Fqn(facadeDefault) { Assembly = providerScope }, dimEdge)
+                        is not { Contract: var dimContract, Body: var dimBody }
+                    || dimContract.Method.MetadataToken != dimSlot.MetadataToken
+                    || dimBody.Method.MetadataToken != selectedHiddenBody.MetadataToken || dimBody.Owner.Owner.Name != hiddenDefault)
+                    throw new InvalidOperationException("A public inherited default lost its most specific implementation");
+                var constraintOwner = new TypeNode.Fqn(constrainedFace, [rightArgument]) { Assembly = providerScope };
+                var constraintMethod = index.CallerDefinition(constraintOwner).GetMethod("Describe");
+                var disposable = ClrDefinitionType(typeof(IDisposable));
+                var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
+                if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, "Describe", false, 0, 1, [], result,
+                        [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
+                        out _, out _, out _, out _, out var selectedBounds, out _, out _, out _,
+                        semanticConstraints: true, selectedNativeSlot: constraintMethod)
+                    || selectedBounds is not [var selectedParameter]
+                    || !selectedParameter.Constraints.Value.SequenceEqual(new TypeNode[] { new TypeNode.Tv("type", 0), disposable }))
+                    throw new InvalidOperationException("The selected native MethodDef lost its scoped or owner-dependent constraint");
                 var write = new TypeNode.Fqn(setterProvider) { Assembly = providerScope };
+                var writeEdge = Edge(new TypeNode.Fqn(setterRoot) { Assembly = providerScope }, setter.MetadataToken, "Stored", "setter");
                 if (!index.DeclaredMethodImpls(index.CallerDefinition(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
-                    || !index.TryNativeDefaultAccessor(write, "Stored", "set", [result], new TypeNode.Fqn("kotlin.Unit"),
-                        out var writeOwner, out var writeMethod)
-                    || writeOwner.Name != setterRoot || writeOwner.Assembly != providerScope
-                    || writeMethod.ReturnsValue || writeMethod.MetadataToken != setter.MetadataToken)
+                    || Select(write, writeEdge) is not { Contract: var writeSlot }
+                    || writeSlot.Owner.Owner.Name != setterRoot || writeSlot.Owner.Owner.Assembly != providerScope
+                    || index.DescribeSelectedNativeAccessor(writeSlot).ReturnsValue || writeSlot.Method.MetadataToken != setter.MetadataToken)
                     throw new InvalidOperationException("Native default setter did not retain its same-module MethodDef");
 
                 void Verify(TypeNode argumentType, int slot, TypeNode physicalParameter = null)
                 {
-                    if (!index.TryNativeDefaultAccessor(owner, "Item", "get", [argumentType], result, out var selected, out var method)
-                        || selected.Name != root || selected.Assembly != rootScope
-                        || method.MetadataToken != contract.Getters[slot].Method.MetadataToken
+                    var token = contract.Getters[slot].Method.MetadataToken;
+                    if (Select(owner, Edge(contractOwner, token)) is not { Contract: var target, Body: var body }
+                        || target.Owner.Owner.Name != root || target.Owner.Owner.Assembly != rootScope
+                        || target.Method.MetadataToken != token || body.Method.IsPublic || body.Method.IsAbstract
+                        || index.DescribeSelectedNativeAccessor(target) is not { } method
                         || method.NativeReference?.ParameterTypes is not [var parameter] || parameter != (physicalParameter ?? argumentType))
                         throw new InvalidOperationException("Native default accessor lost the selected MethodImpl declaration");
                 }
 
                 void VerifyBridge(TypeNode argumentType)
                 {
+                    var edge = Edge(contractOwner, contract.Getters[1].Method.MetadataToken);
                     var defaultAccessor = new BirInheritedDefaultAccessor {
                         PropertyName = "Item", PropertyAccessor = "get", Params = new[] { argumentType }, Ret = result,
-                        Implementation = new BirInheritedImplementation { Owner = owner, Member = "Item", Kind = "getter", Arity = 0 },
+                        Overrides = new[] { edge },
+                        Implementation = new BirInheritedImplementation { Owner = owner, Member = "projectedItem", Kind = "getter", Arity = 0,
+                            NativeMethodKey = edge.NativeMethodKey },
                     };
                     var source = new BirClassDefinition {
                         Kind = "class", Name = "AccessorConsumer", Interfaces = new TypeNode[] { owner },
@@ -169,6 +219,17 @@ sealed partial class ReferenceMetadataIndex
                     var right = Target(rightSlot);
                     var closed = Target(closedSlot, leftArgument);
                     var defaultTarget = Target(defaultSlot);
+                    var classMethod = index.CallerDefinition(baseOwner).GetMethods(DeclaredInstanceSlots)
+                        .Single(method => method.MetadataToken == implicitBody.MetadataToken);
+                    var classRow = index.SelectedInheritedNativeClassAccessor(derived, "projectedItem", "get",
+                        index.NativeMethodKeyOf(classMethod), []);
+                    var privateEdge = Edge(contractOwner, leftSlot.MetadataToken);
+                    if (classRow is not { Method: var selectedClass } || selectedClass != classMethod
+                        || index.DescribeSelectedNativeAccessor(classRow.Value).NativeReference?.ParameterTypes is not [var selectedParameter]
+                        || selectedParameter != rightArgument
+                        || index.SelectedInheritedNativeClassAccessor(derived, "Item", "get",
+                            privateEdge.NativeMethodKey.Value, [privateEdge]) != null)
+                        throw new InvalidOperationException("The inherited accessor did not preserve its class MethodDef or called a private implementation");
                     if (index.BindNativeInterfaceSlot(Scoped(frameProvider, providerScope) with { Args = [rightArgument, leftArgument] },
                             closedSlot) != closed
                         || !index.HasInheritedNativeInterfaceMap(derived, left, explicitOnly: true)

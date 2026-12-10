@@ -576,10 +576,13 @@
         "companionCall": { "type": "boolean" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "k": { "const": "staticField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" },
         "sourceFieldId": { "type": "string" },
+        "objectValue": { "type": "boolean", "$comment": "The selected Kotlin object value, not a CLR field name." },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
         "nativeFieldKey": { "type": "string" }
       },
-      "required": ["k", "ownerType", "name"], "additionalProperties": false
+      "required": ["k", "ownerType"],
+      "anyOf": [{ "required": ["name"] }, { "required": ["objectValue"], "properties": { "objectValue": { "const": true } } }],
+      "additionalProperties": false
     },
     "birFieldSetExpression": {
       "type": "object", "x-dotkt-model": { "name": "BirFieldSetExpression", "domain": "birCore", "role": "expression" },
@@ -851,7 +854,7 @@
         "companionGetterExplicitClrName": { "type": "string" }, "companionSetterExplicitClrName": { "type": "string" },
         "companionGetterDeclarationId": { "type": "string" }, "companionSetterDeclarationId": { "type": "string" },
         "companionPropertyAttrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
-        "annotationBackingGetter": { "type": "string", "$comment": "BIR-only source declaration ID of the property getter owning this annotated field." },
+        "annotationBackingGetter": { "type": "string", "$comment": "BIR-only source declaration ID of the property getter owning this backing field." },
         "annotationBackingRole": { "enum": ["field", "delegate"], "$comment": "BIR-only source annotation site of a property's ordinary or delegated storage." },
         "ctxFnType": { "type": "integer", "minimum": 1, "$comment": "Source context count for the function-valued field itself; consumed into slot metadata before CIR." },
         "executableFieldId": { "type": "string", "$comment": "Stable source identity of implementation storage, published only when referenced by a persisted executable body." }
