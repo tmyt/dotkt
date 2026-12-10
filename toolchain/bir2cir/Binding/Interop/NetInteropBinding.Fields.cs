@@ -41,11 +41,25 @@ static partial class NetInteropBinding
         definition = open;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
             | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+        FieldInfo SelectedOn(Type type) => ClrDeclarationMatching.SafeDef(type).GetFields(flags).SingleOrDefault(field =>
+            (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly) && refs.MatchesNativeField(field, key));
+
+        // A projected Kotlin static may be stored on the generic owner's
+        // declared non-generic carrier. The scoped placement admits that
+        // TypeDef; only the original raw key selects the field on it.
+        if (isStatic && scoped.Args is not { Length: > 0 }
+            && refs.TryGenericStaticCarrier(scoped, out var carrier)
+            && ClrMemberResolution.ResolveOwnerType(carrier, refs) is { } carrierType
+            && SelectedOn(carrierType) is { } moved)
+        {
+            receiver = carrier;
+            definition = carrierType;
+            return moved;
+        }
         // An inherited use may carry the derived receiver. Its raw key, not
         // the receiver's display name or a hiding FieldDef, selects the row.
         for (var view = open; view != null; view = view.BaseType)
-            if (ClrDeclarationMatching.SafeDef(view).GetFields(flags).SingleOrDefault(field =>
-                    (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly) && refs.MatchesNativeField(field, key)) is { } selected)
+            if (SelectedOn(view) is { } selected)
                 return selected;
         throw new InvalidOperationException($"The selected CLR field is absent from '{scoped.Name}'");
     }
