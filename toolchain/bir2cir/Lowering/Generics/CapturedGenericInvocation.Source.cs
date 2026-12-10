@@ -508,7 +508,7 @@ static partial class CapturedGenericInvocation
         {
             var captureIndices = capture.Arguments.Value.Select(value => value.Argument.Value).ToArray();
             var arguments = call.Arguments.Value;
-            var selectedFrame = call.SelectedFrame;
+            BirTypeParameter[] selectedFrame = null;
             var local = call.Member == null;
             TypeNode.Fqn owner;
             TypeNode[] declarationParameters;
@@ -530,7 +530,6 @@ static partial class CapturedGenericInvocation
                 declarationParameters = call.Member.ParameterTypes.Value.Select(SignatureValueTypes.Of).ToArray();
                 declaredReturn = SignatureValueTypes.Of(call.Member.ReturnType.OrDefault());
             }
-            if (selectedFrame == null) throw new InvalidOperationException("Captured invocation has no selected generic frame");
             if (captureIndices.Any(index => index < 0 || index >= arguments.Length) || declarationParameters.Length != arguments.Length)
                 throw new InvalidOperationException("Captured invocation argument does not match selected declaration");
             // This value transport does not change managed-address storage.
@@ -572,13 +571,21 @@ static partial class CapturedGenericInvocation
                 }
             }
 
+            System.Reflection.MethodInfo method = null;
+            AddressTarget target = null;
+            if (!local)
+            {
+                // A generated thunk copies CLR constraints, not source inference bounds.
+                if (!TrySelectedMethod(call, refs, out method))
+                    throw new InvalidOperationException("Captured invocation lost its selected MethodDef");
+                target = AddressTarget.FromReference(method, call.Member, refs);
+                selectedFrame = target.MethodFrame;
+            }
+
             if (typedInput || scalarNulls != null)
             {
                 // Close the invariant operand from its runtime witness, but pass
                 // independent stack-only values through the typed Invoke signature.
-                if (!TrySelectedMethod(call, refs, out var method))
-                    throw new InvalidOperationException("Captured invocation lost its selected MethodDef");
-                var target = AddressTarget.FromReference(method, call.Member, refs, selectedFrame);
                 constraintValidation.ValidateUncapturedArguments(call.Node, closedSlots, ownerFrame, methodFrame);
                 LexicalTarget lexical = null;
                 if (!method.IsPublic || call.Super)

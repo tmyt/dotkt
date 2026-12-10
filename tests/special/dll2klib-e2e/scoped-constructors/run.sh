@@ -87,9 +87,12 @@ verify_scoped_constructors() (
 
     emit_module ScopedInheritedFrameConsumer "$consumer_classpath" "$both" \
         "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" "$fixture/InheritedFrame.kt"
-    jq -e '[.. | objects | .constraints? // empty | .[] | .. | objects
-            | select(.name? == "scoped.constructor.FrameItem")]
-        | length > 0 and all(.[]; .assembly == "ScopedConstructorProducer")' \
+    jq -e '[.types[] | select(.name == "scoped.consumer.ConsumerOwner.Derived") | .methods[]
+            | select(any(.clrBaseImpls[]?; .memberRef.name == "identifyProjected"
+                and .memberRef.assembly == "ScopedConstructorProducer"))]
+        | length == 1 and ([.[0].typeParams[].constraints[]?
+                | select(.name? == "scoped.constructor.FrameItem")]
+            | length > 0 and all(.[]; .assembly == "ScopedConstructorProducer"))' \
         "$out/ScopedInheritedFrameConsumer-cir/InheritedFrame.cir.json" >/dev/null \
         || die "a reflected generic bound lost its selected TypeDef"
     write_runtimeconfig "$out" ScopedInheritedFrameConsumer

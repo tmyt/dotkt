@@ -1099,6 +1099,8 @@ static class ReferenceMetadataReader
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
                 ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,
+            InvocationPlan = pair.Value.InvocationPlan is MemberInvocationPlan.Method method
+                ? method.RewriteBoundTypes(BindProducer) : pair.Value.InvocationPlan,
         });
         return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),

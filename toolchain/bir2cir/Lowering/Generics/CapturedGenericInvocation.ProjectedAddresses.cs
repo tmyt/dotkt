@@ -13,13 +13,13 @@ static partial class CapturedGenericInvocation
         TypeNode Result, bool TypedResult)
     {
         internal static AddressTarget FromReference(MethodInfo method, BirMemberReference reference,
-            ReferenceMetadataIndex refs, BirTypeParameter[] methodFrame = null)
+            ReferenceMetadataIndex refs)
         {
             var owner = method.DeclaringType;
             if (owner.IsConstructedGenericType) owner = owner.GetGenericTypeDefinition();
             var parameters = method.GetParameters();
             return new(() => RuntimeMethodDefinitions.SelectExternal(TypedCirProjection.ProjectMemberReference(reference), refs),
-                refs.SelectedPhysicalOwnerTypeParameters(owner), methodFrame ?? refs.SelectedPhysicalMethodTypeParameters(method), owner.IsValueType,
+                refs.SelectedPhysicalOwnerTypeParameters(owner), refs.SelectedPhysicalMethodTypeParameters(method), owner.IsValueType,
                 reference.ParameterTypes.Value, parameters.Select(p => RequiresTypedSlot(p.ParameterType)).ToArray(),
                 reference.ReturnType.Value, RequiresTypedSlot(method.ReturnType));
         }

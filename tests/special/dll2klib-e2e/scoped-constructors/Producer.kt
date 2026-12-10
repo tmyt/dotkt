@@ -11,6 +11,11 @@ class Marked<T> : Base(), Tag, ImportedTag<Int>
 
 interface FrameItem { val id: Int }
 
+class MethodFacet {
+    fun <T> select(first: T, fallback: T): T where T : Base, T : FrameItem =
+        if (first.id != 0) first else fallback
+}
+
 open class FrameOwner<A>(val outer: A?) {
     open inner class Frame<B : FrameItem>(val value: B?) {
         open fun <R : B> identify(input: R?, fallback: R): R = input ?: fallback
