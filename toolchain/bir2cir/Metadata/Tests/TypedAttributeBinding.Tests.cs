@@ -97,7 +97,9 @@ static partial class TypedAttributeBinding
         using var image = new PEReader(File.OpenRead(declaring.Assembly.Location));
         var key = DotKt.Toolchain.RawSignatureTypeProvider<object>.ConstructorKey(image.GetMetadataReader(),
             MetadataTokens.MethodDefinitionHandle(constructor.MetadataToken & 0xffffff));
-        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, declaring.Assembly.Location]);
+        var core = typeof(object).Assembly.Location;
+        using var refs = ReferenceMetadataIndex.Build([
+            core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll"), declaring.Assembly.Location]);
         BirAttribute Bind(string name, TypeNode type, BirLiteral value)
         {
             var attribute = new BirAttribute {
@@ -112,10 +114,15 @@ static partial class TypedAttributeBinding
         var integer = new TypeNode.Fqn("System.Int32");
         var value = new BirLiteral.IntegerLiteral(42);
         var selected = Bind(nameof(NamedAttribute.Own), integer, value);
-        if (!selected.MemberRef.HasValue || selected.NamedArgs.Value[0].Name.Value != nameof(NamedAttribute.Own))
+        if (!selected.MemberRef.HasValue || selected.NamedArgs.Value is not [var operand]
+            || operand.Name.Value != nameof(NamedAttribute.Own)
+            || !TypeNodeDataEquality.Equal(BirTypeLowering.CanonicalPhysicalSlotType(operand.Type.Value), integer)
+            || operand.Value.Value is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 42 } })
             throw new InvalidOperationException("Named attribute did not preserve its selected declaration");
         Reject(() => Bind(nameof(BaseNamedAttribute.Inherited), integer, value), "has no selected property on its declaring type");
         Reject(() => Bind(nameof(NamedAttribute.Own), new TypeNode.Fqn("System.String"), new BirLiteral.TextLiteral("base")),
+            "does not match its selected slot type");
+        Reject(() => Bind(nameof(NamedAttribute.Token), new TypeNode.Fqn("System.String"), new BirLiteral.TextLiteral("System.String")),
             "does not match its selected slot type");
 
         static void Reject(Action bind, string diagnostic)
@@ -126,6 +133,15 @@ static partial class TypedAttributeBinding
         }
     }
 
-    class BaseNamedAttribute : Attribute { public int Inherited { get; set; } public string Own { get; set; } }
-    sealed class NamedAttribute : BaseNamedAttribute { public new int Own { get; set; } }
+    class BaseNamedAttribute : Attribute
+    {
+        public int Inherited { get; set; }
+        public string Own { get; set; }
+        public string Token { get; set; }
+    }
+    sealed class NamedAttribute : BaseNamedAttribute
+    {
+        public new int Own { get; set; }
+        public new Type Token { get; set; }
+    }
 }

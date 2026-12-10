@@ -550,6 +550,7 @@ sealed class Pipeline
         // companion uses before realizing their final ordered evaluation plans.
         foreach (var source in captured)
         {
+            TypedAttributeBinding.ProjectImportedNamedTypeOperands(source, refs);
             ValueJoinNullWidening.Apply(source, isValueFqn);
             TypeOwnershipLowering.PrepareSplicedOwnershipFacts(source, ownership);
             LocalFunctionLowering.Apply(source, refs, scalarSlots.ProjectMethod);

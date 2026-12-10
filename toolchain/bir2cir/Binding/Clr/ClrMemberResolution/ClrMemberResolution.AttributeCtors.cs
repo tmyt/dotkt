@@ -92,16 +92,11 @@ static partial class ClrMemberResolution
                 || AnnotationNamedMemberType(constructor.DeclaringType, name, kind == "field") is not { } declared)
                 throw new InvalidOperationException(
                     $"bir2cir: named attribute argument '{constructor.DeclaringType}.{name}' has no selected {kind} on its declaring type");
-            if (AnnotationTypeOperand(declared) is { } type)
-            {
-                // CLR class-token slots are projected to KClass on the Kotlin side.
-                named.Type = type;
-                continue;
-            }
-            if (!MatchesNamedAttributeSlot(named.Type.OrDefault(), declared, references))
+            var classToken = AnnotationTypeOperand(declared);
+            if (!MatchesNamedAttributeSlot(named.Type.OrDefault(), declared, references, classToken != null))
                 throw new InvalidOperationException(
                     $"bir2cir: named attribute argument '{constructor.DeclaringType}.{name}' does not match its selected slot type");
-            named.Type = ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references);
+            named.Type = classToken ?? ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references);
         }
 
         static TypeNode AnnotationTypeOperand(Type type)
@@ -115,17 +110,20 @@ static partial class ClrMemberResolution
         }
     }
 
-    static bool MatchesNamedAttributeSlot(TypeNode supplied, Type declared, ReferenceMetadataIndex references)
+    static bool MatchesNamedAttributeSlot(TypeNode supplied, Type declared, ReferenceMetadataIndex references, bool classToken)
     {
         // CLR named arguments carry kind, name, and type. Even with kind/name
         // fixed, a different type can bind a hidden member in a base TypeDef.
         if (supplied is TypeNode.Oblivious oblivious)
-            return MatchesNamedAttributeSlot(oblivious.Of, declared, references);
+            return MatchesNamedAttributeSlot(oblivious.Of, declared, references, classToken);
         if (supplied is TypeNode.Nullable nullable && !declared.IsValueType)
-            return MatchesNamedAttributeSlot(nullable.Of, declared, references);
+            return MatchesNamedAttributeSlot(nullable.Of, declared, references, classToken);
         if (declared.IsArray)
             return declared.IsSZArray && supplied is TypeNode.Array { Rank: 1, SzArray: true } array
-                && MatchesNamedAttributeSlot(array.Elem, declared.GetElementType(), references);
+                && MatchesNamedAttributeSlot(array.Elem, declared.GetElementType(), references, classToken);
+        if (classToken)
+            return supplied is TypeNode.Fqn { Name: "System.Type", Args: null or { Length: 0 } } token
+                && (token.DeclarationAssembly == null || references.ResolvesToCoreType(token.Name, token.DeclarationAssembly));
         if (BirTypeLowering.CanonicalPhysicalSlotType(supplied) is not TypeNode.Fqn { Args: null or { Length: 0 } } actual
             || BirTypeLowering.CanonicalPhysicalSlotType(ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references))
                 is not TypeNode.Fqn { Args: null or { Length: 0 } } expected)
