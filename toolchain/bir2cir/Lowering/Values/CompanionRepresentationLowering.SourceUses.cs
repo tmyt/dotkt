@@ -55,10 +55,6 @@ static partial class CompanionRepresentationLowering
 
     static void BindExternalUses(BirFileDeclaration root, ReferenceMetadataIndex refs)
     {
-        // The association selects the carrier here. Physical field binding
-        // consumes its validated singleton row, just as for other object values.
-        static BirStaticFieldGet Load(TypeNode.Fqn carrier) => SingletonLoad(carrier) with { ObjectValue = true };
-
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
@@ -84,13 +80,13 @@ static partial class CompanionRepresentationLowering
                 && SameCompanionMemberOwner(directOwner, directRepresentation, refs))
             {
                 member.SetOwner(directRepresentation.Carrier);
-                member.SetReceiver(Load(directRepresentation.Carrier));
+                member.SetReceiver(SingletonLoad(directRepresentation.Carrier));
                 if (node is BirNewBoundDelegate bound)
                     bound.CalleeOwner = directRepresentation.Carrier;
             }
             if (node is BirCompanionValue companion
                 && ResolveUse(companion, [], refs, bindExternal: true) is { } representation)
-                return Load(representation.Carrier);
+                return SingletonLoad(representation.Carrier);
 
             node.RewriteTypeFieldsInPlace(type => MapCompanionTypes(type, named =>
                 refs.TryCompanionMetadataCarrier(named, out var exact)

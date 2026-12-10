@@ -45,6 +45,9 @@ open class Authored<T>(val value: T) {
 }
 
 fun authored(): Authored<String> = Authored("library")
-fun authoredCompanion(): Authored.Companion = Authored.Companion
+fun authoredCompanion(): Authored.Companion = inlineAuthoredCompanion()
+
+@Suppress("NOTHING_TO_INLINE")
+inline fun inlineAuthoredCompanion(): Authored.Companion = Authored.Companion
 
 fun readDefault(value: Authored<String> = Authored("default")): String = value.read()
