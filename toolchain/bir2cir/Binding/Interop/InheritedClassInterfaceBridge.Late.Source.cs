@@ -6,9 +6,10 @@ static partial class InheritedClassInterfaceBridge
 {
     // These are THIS phase's physical declarations, not the original source
     // inventory. Methods remain live as forwarders are appended to an owner.
-    sealed class SourceDefinition(IBirTypeDeclaration declaration)
+    sealed class SourceDefinition(IBirTypeDeclaration declaration, Func<TypeNode, TypeNode, bool> selectedInterfaceProjection)
     {
         internal IBirTypeDeclaration Declaration => declaration;
+        internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection { get; } = selectedInterfaceProjection;
         internal string Name => declaration.Name.OrDefault();
         internal string Kind => declaration.Kind.OrDefault();
         // Match this owner's late collector, not the earlier hierarchy's
@@ -23,11 +24,13 @@ static partial class InheritedClassInterfaceBridge
     readonly record struct SourceMethodMatch(TypeNode.Fqn ConstructedOwner, BirFunctionDeclaration Method);
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
-        Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> onAppended = null)
+        Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> onAppended = null,
+        Func<string, Func<TypeNode, TypeNode, bool>> localInterfaceProjection = null)
     {
         var definitions = new Dictionary<string, SourceDefinition>(StringComparer.Ordinal);
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
-            if (declaration.Name.HasValue) definitions[declaration.Name.Value] = new SourceDefinition(declaration);
+            if (declaration.Name.OrDefault() is { } name)
+                definitions[name] = new SourceDefinition(declaration, localInterfaceProjection?.Invoke(name));
         var classes = definitions.Values.Where(definition => definition.Kind == "class").ToArray();
         // Finish every owned slot first. A derived class must not observe an
         // inherited nonvirtual method which will become virtual in this pass.
@@ -39,27 +42,22 @@ static partial class InheritedClassInterfaceBridge
         }
     }
 
-    static IEnumerable<TypeNode.Fqn> ReachableSourceInterfaces(SourceDefinition owner,
+    static IEnumerable<(TypeNode.Fqn Application, SourceDefinition Definition, TypeNode[] Arguments)> ReachableSourceInterfaces(SourceDefinition owner,
         IReadOnlyDictionary<string, SourceDefinition> definitions)
     {
         var pending = new Queue<TypeNode.Fqn>(owner.Interfaces);
         var seen = new HashSet<TypeNode.Fqn>();
         while (pending.TryDequeue(out var application))
         {
-            if (!seen.Add(application)) continue;
-            yield return application;
-            if (!definitions.TryGetValue(application.Name, out var definition)) continue;
+            if (application.DeclarationAssembly != null || !seen.Add(application)
+                || !definitions.TryGetValue(application.Name, out var definition) || definition.Kind != "interface") continue;
             var arguments = EffectiveArgs(application, definition.Arity);
             if (arguments == null) continue;
+            yield return (application, definition, arguments);
             foreach (var parent in definition.Interfaces)
                 pending.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(parent, arguments));
         }
     }
-
-    static IEnumerable<BirFunctionDeclaration> ExactSourceMethods(IEnumerable<BirFunctionDeclaration> methods,
-        string name, int arity, TypeNode[] parameters, TypeNode result, TypeNode[] ownerArguments, TypeNode[] signature = null)
-        => methods.Where(method => method.Name.OrDefault() == name
-            && MatchesSourceSignature(method, arity, parameters, result, ownerArguments, signature));
 
     static bool MatchesSourceSignature(BirFunctionDeclaration method, int arity, TypeNode[] parameters, TypeNode result,
         TypeNode[] ownerArguments, TypeNode[] signature)
@@ -70,14 +68,27 @@ static partial class InheritedClassInterfaceBridge
                 .All(matches => matches)
             && SupertypeGraph.SubstOwnerTvs(method.Ret.OrDefault(), ownerArguments) == result;
 
+    static bool OwnsSelectedSlot(BirFunctionDeclaration method, BirFunctionDeclaration slot, TypeNode.Fqn application,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceProjection)
+    {
+        if (slot.DeclarationId.OrDefault() is not string identity || application.DeclarationAssembly != null
+            || method.Static.OrDefault()) return false;
+        if (method.ClrInterfaceImpls.OrEmpty().Any(edge => edge.LocalOverrideTarget == identity
+                && SupertypeGraph.SameLocalApplication(edge.Owner.OrDefault(), application))) return true;
+        if (method.Vis.OrDefault() is not (null or "public")) return false;
+        // Carrier synthesis records the exact physical slot on its implicit
+        // implementer. A bare declaration ID suffices only without a TypeSpec.
+        if (application.Args is not { Length: > 0 }
+            && method.SignatureOverrideDeclarations.OrEmpty().Contains(identity)) return true;
+        return method.Overrides.OrEmpty().Any(edge =>
+            SupertypeGraph.SelectsLocalMethodSlot(edge, identity, application, selectedInterfaceProjection));
+    }
+
     static void NormalizeOwnedSourceSlots(SourceDefinition owner, IReadOnlyDictionary<string, SourceDefinition> definitions)
     {
         if (!owner.Declaration.Methods.HasValue) return;
-        foreach (var application in ReachableSourceInterfaces(owner, definitions))
+        foreach (var (application, iface, arguments) in ReachableSourceInterfaces(owner, definitions))
         {
-            if (!definitions.TryGetValue(application.Name, out var iface) || iface.Kind != "interface") continue;
-            var arguments = EffectiveArgs(application, iface.Arity);
-            if (arguments == null) continue;
             foreach (var slot in iface.Methods)
             {
                 if (slot.Static.OrDefault() || !slot.Abstract.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
@@ -85,10 +96,10 @@ static partial class InheritedClassInterfaceBridge
                 var result = SupertypeGraph.SubstOwnerTvs(slot.Ret.OrDefault(), arguments);
                 if (parameters.Any(type => type == null) || result == null) continue;
                 var signature = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), arguments)).ToArray();
-                var selected = ExactSourceMethods(owner.Methods, slot.Name.Value, slot.TypeParams.OrEmpty().Length,
-                    parameters, result, owner.OwnArguments, signature)
-                    .Where(method => !method.Static.OrDefault() && method.Vis.OrDefault() is null or "public").ToArray();
-                if (selected.Length == 1) selected[0].Virtual = true;
+                var selected = owner.Methods.Where(method => OwnsSelectedSlot(method, slot, application,
+                    owner.SelectedInterfaceProjection)).ToArray();
+                if (selected.Length == 1 && MatchesSourceSignature(selected[0], slot.TypeParams.OrEmpty().Length,
+                        parameters, result, owner.OwnArguments, signature)) selected[0].Virtual = true;
             }
         }
     }
@@ -98,11 +109,9 @@ static partial class InheritedClassInterfaceBridge
     {
         if (!owner.Declaration.Methods.HasValue) owner.Declaration.Methods = Array.Empty<BirFunctionDeclaration>();
         var appended = new List<BirFunctionDeclaration>();
-        foreach (var application in ReachableSourceInterfaces(owner, definitions))
+        var forwarders = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+        foreach (var (application, iface, arguments) in ReachableSourceInterfaces(owner, definitions))
         {
-            if (!definitions.TryGetValue(application.Name, out var iface) || iface.Kind != "interface") continue;
-            var arguments = EffectiveArgs(application, iface.Arity);
-            if (arguments == null) continue;
             foreach (var slot in iface.Methods.ToArray())
             {
                 if (slot.Static.OrDefault() || !slot.Abstract.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
@@ -113,16 +122,23 @@ static partial class InheritedClassInterfaceBridge
                 // owns any distinct CLR signature (including modifiers).
                 if (!slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(
                         FunctionSignatureIdentity.SignatureType(parameter), arguments)).SequenceEqual(parameters)) continue;
-                var own = ExactSourceMethods(owner.Methods, slot.Name.Value, slot.TypeParams.OrEmpty().Length,
-                    parameters, result, owner.OwnArguments)
-                    .Where(method => !method.Static.OrDefault() && method.Vis.OrDefault() is null or "public").ToArray();
-                if (own.Length != 0 || owner.Declaration is BirClassDefinition concrete && concrete.Abstract.OrDefault()) continue;
-                var target = FindSelectedSourceBaseMethod(owner, definitions, iface.Name, slot.Name.Value,
+                if (owner.Methods.Any(method => OwnsSelectedSlot(method, slot, application, owner.SelectedInterfaceProjection))
+                    || owner.Declaration is BirClassDefinition concrete && concrete.Abstract.OrDefault()) continue;
+                var target = FindSelectedSourceBaseMethod(owner, definitions, application,
                     slot.TypeParams.OrEmpty().Length, parameters, result, slot.DeclarationId.OrDefault());
                 if (target == null) continue;
-                var bridge = BuildSourceBridge(application, arguments, slot, parameters, result, target.Value);
                 var identity = target.Value.Method.DeclarationId.OrDefault()
                     ?? throw new InvalidOperationException("Selected inherited implementation has no declaration identity");
+                // One selected base declaration has one reachable construction
+                // in the class chain. Each admitted slot shares its calling
+                // signature, but owns a separate closed MethodImpl.
+                if (forwarders.TryGetValue(identity, out var forwarder))
+                {
+                    AttachSelectedSourceSlot(forwarder, application, arguments, slot, parameters.Length, result);
+                    continue;
+                }
+                var bridge = BuildSourceBridge(application, arguments, slot, parameters, result, target.Value);
+                forwarders.Add(identity, bridge);
                 bridge.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(owner.Name, new[] { identity });
                 if (bridge.MaterialFrameOrigin != null)
                     bridge.LocalBodyEntry = (bridge.DeclarationId.Value, slot.NullableRepresentationFrame.OrDefault());
@@ -136,21 +152,19 @@ static partial class InheritedClassInterfaceBridge
     }
 
     static SourceMethodMatch? FindSelectedSourceBaseMethod(SourceDefinition owner,
-        IReadOnlyDictionary<string, SourceDefinition> definitions, string interfaceName, string name, int arity,
+        IReadOnlyDictionary<string, SourceDefinition> definitions, TypeNode.Fqn application, int arity,
         TypeNode[] parameters, TypeNode result, string slotIdentity)
     {
         if (slotIdentity == null
             || owner.Declaration is not BirClassDefinition { InheritedClassMethods.HasValue: true } declaration) return null;
-        var selected = declaration.InheritedClassMethods.Value.Where(fact => fact.Member.OrDefault() == name
-            && fact.Params.HasValue && fact.Params.Value.Length == parameters.Length
-            && fact.Ret.OrDefault() == result && fact.InheritedImplementation.HasValue
-            && fact.InheritedImplementation.Value.TypeParams.OrEmpty().Length == arity && fact.Overrides.HasValue
-            && fact.Overrides.Value.Any(edge => edge.DeclarationId.OrDefault() == slotIdentity
-                && edge.Owner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } type && type.Name == interfaceName
-                && edge.Member.OrDefault() == name && edge.Kind.OrDefault() == "method")).ToArray();
+        var selected = declaration.InheritedClassMethods.Value.Where(fact =>
+            fact.Overrides.OrEmpty().Any(edge => edge.Kind.OrDefault() == "method"
+                && SupertypeGraph.SelectsLocalMethodSlot(edge, slotIdentity, application, owner.SelectedInterfaceProjection))).Take(2).ToArray();
         if (selected.Length != 1) return null;
-        var target = selected[0].InheritedImplementation.Value;
-        if (target.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selectedOwner
+        var fact = selected[0];
+        if (!fact.Params.HasValue || fact.Params.Value.Length != parameters.Length || fact.Ret.OrDefault() != result
+            || fact.InheritedImplementation.OrDefault() is not { } target || target.TypeParams.OrEmpty().Length != arity
+            || target.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selectedOwner
             || target.DeclarationId.OrDefault() is not string selectedId) return null;
         var current = owner.Base == null ? null : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(owner.Base, owner.OwnArguments);
         var seen = new HashSet<TypeNode.Fqn>();
@@ -202,10 +216,7 @@ static partial class InheritedClassInterfaceBridge
             Body = result is TypeNode.Fqn { Name: "kotlin.Unit" }
                 ? new IBirStatement[] { new BirExpressionStatement { Expr = call } }
                 : new IBirStatement[] { new BirReturn { Value = call } },
-            Attrs = Array.Empty<BirAttribute>(), Overrides = new[] { new BirOverride {
-                Owner = BirGraphValue.CopyType(application), Member = slot.Name, Kind = "method", Arity = parameters.Length,
-                DeclarationId = slot.DeclarationId.HasValue ? slot.DeclarationId : OptionalField<string>.Null,
-            } } };
+            Attrs = Array.Empty<BirAttribute>() };
         if (suspend)
         {
             bridge.Mods = new BirModifiers { Suspend = true };
@@ -216,24 +227,30 @@ static partial class InheritedClassInterfaceBridge
         if (slot.NullableGenericRet.HasValue) bridge.NullableGenericRet = BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(slot.NullableGenericRet.Value, ownerArguments));
         if (slot.TypeParams.HasValue)
             bridge.TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(slot.TypeParams.Value, ownerArguments);
-        if (!suspend)
+        if (!suspend && arity != 0) bridge.MaterialFrameOrigin = slot.DeclarationId.OrDefault();
+        AttachSelectedSourceSlot(bridge, application, ownerArguments, slot, parameters.Length, result);
+        return MaterializedExecutable.NormalizeSource(bridge);
+    }
+
+    static void AttachSelectedSourceSlot(BirFunctionDeclaration bridge, TypeNode.Fqn application, TypeNode[] ownerArguments,
+        BirFunctionDeclaration slot, int parameterCount, TypeNode result)
+    {
+        bridge.Overrides = bridge.Overrides.OrEmpty().Append(new BirOverride {
+            Owner = BirGraphValue.CopyType(application), Member = slot.Name, Kind = "method", Arity = parameterCount,
+            DeclarationId = slot.DeclarationId.HasValue ? slot.DeclarationId : OptionalField<string>.Null,
+        }).ToArray();
+        if (slot.Mods.OrDefault()?.Suspend.OrDefault() != true)
         {
             bridge.PhysicalSlotBridge = true;
-            var descriptor = new BirMethodImpl { Owner = BirGraphValue.CopyType(application), Member = slot.Name, Arity = arity,
+            var descriptor = new BirMethodImpl { Owner = BirGraphValue.CopyType(application), Member = slot.Name,
+                Arity = slot.TypeParams.OrEmpty().Length,
                 Params = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments)).ToArray(),
-                Ret = BirGraphValue.CopyType(result) };
-            if (slot.DeclarationId.OrDefault() is string selected)
-            {
-                if (arity != 0) bridge.MaterialFrameOrigin = selected;
-                // Keep the directive tied to the selected slot so that replacing
-                // that virtual slot also retires its old MethodImpl.
-                descriptor.LocalOverrideTarget = selected;
-            }
-            if (bridge.TypeParams.HasValue && bridge.TypeParams.Value.Length > 0)
-                descriptor.TypeParams = bridge.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-            bridge.ClrInterfaceImpls = new[] { descriptor };
+                Ret = BirGraphValue.CopyType(result),
+                LocalOverrideTarget = slot.DeclarationId.OrDefault() };
+            if (slot.TypeParams.OrEmpty() is { Length: > 0 } typeParameters)
+                descriptor.TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(typeParameters, ownerArguments);
+            KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
             DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
         }
-        return MaterializedExecutable.NormalizeSource(bridge);
     }
 }

@@ -11,10 +11,14 @@ static partial class InheritedClassInterfaceBridge
         var methodVariable = new TypeNode.Tv("method", 0);
         var sourceParameters = new[] { new BirTypeParameter { Name = "M", Constraints = new TypeNode[] { ownerVariable } } };
         var original = new BirFunctionDeclaration {
-            Name = "read", DeclarationId = "source-read", Static = false, Virtual = false,
+            Name = "projectedRead", DeclarationId = "source-read", Static = false, Virtual = false,
             Params = new[] { new BirParameter { Name = "input", Type = methodVariable } },
             Ret = text, TypeParams = sourceParameters, Mods = new BirModifiers { Suspend = true },
         };
+        var namesake = (BirFunctionDeclaration)original.DeepClone();
+        namesake.Name = "read";
+        namesake.DeclarationId = "unselected-read";
+        namesake.Virtual = true;
         var fact = new BirInheritedClassMethod {
             Member = "read", Params = new[] { new BirParameter { Name = "input", Type = methodVariable } },
             Ret = text, Mods = new BirModifiers { Suspend = true },
@@ -35,7 +39,7 @@ static partial class InheritedClassInterfaceBridge
             Methods = Array.Empty<BirFunctionDeclaration>(), InheritedClassMethods = new[] { fact },
         };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
-            new BirClassDefinition { Name = "Base", Kind = "class", Methods = new[] { original },
+            new BirClassDefinition { Name = "Base", Kind = "class", Methods = new[] { namesake, original },
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
             new BirInterfaceDefinition { Name = "Contract", Kind = "interface", Methods = Array.Empty<BirFunctionDeclaration>() },
             derived,
@@ -48,7 +52,7 @@ static partial class InheritedClassInterfaceBridge
             || !bridge.Generated.Value || bridge.DeclarationSourceName.Value != "read"
             || bridge.Overrides.Value.Single().DeclarationId.Value != "contract-read"
             || bridge.Body.Value.Single() is not BirReturn { Value.HasValue: true } returned
-            || returned.Value.Value is not BirCallInstance call || call.Method.Value != "read"
+            || returned.Value.Value is not BirCallInstance call || call.Method.Value != "projectedRead"
             || call.DeclarationId.Value != "source-read" || !call.SuspendCall.Value || !call.ClrOwnerResolved.Value
             || call.OwnerType.Value != new TypeNode.Fqn("Base", new TypeNode[] { text })
             || call.TypeArgs.Value.Single() != methodVariable || call.Sig.Value.Single() != methodVariable

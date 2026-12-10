@@ -27,6 +27,11 @@ private fun <T> inheritedCarrierDirect(value: InheritedCarrierDirect<T>): String
 private fun <T> inheritedCarrierIndirect(value: InheritedCarrierIndirect<T>): String =
     "${inheritedCarrierName(value)}:${inheritedCarrierBaseName(value)}"
 
+private interface InheritedLeft { fun shared(): String }
+private interface InheritedRight { fun shared(): String }
+private open class InheritedSharedBase { fun shared(): String = "shared" }
+private class InheritedShared : InheritedSharedBase(), InheritedLeft, InheritedRight
+
 class InheritedCarrierInterfaceTests {
     @TestAttribute
     fun genericBasesPreserveClosedInterfacesAndAncestorCarriers() {
@@ -41,5 +46,9 @@ class InheritedCarrierInterfaceTests {
         assertEquals("42:local", inheritedCarrierForward(InheritedCarrierTask(7)))
         val widened: InheritedCarrierTask<Any> = InheritedCarrierTask("text")
         assertEquals("42:local", inheritedCarrierForward(widened))
+
+        val shared = InheritedShared()
+        assertEquals("shared", (shared as InheritedLeft).shared())
+        assertEquals("shared", (shared as InheritedRight).shared())
     }
 }
