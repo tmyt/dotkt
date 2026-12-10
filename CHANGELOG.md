@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve inherited Kotlin interface slots across assemblies, including SAM implementations and suspend overrides (#2390).
 - Preserve the selected CLR inherited method, including a default interface body whose signature collides with a Kotlin property accessor (#2390).
 - Preserve the selected CLR override and its constructed declaring type through projected methods, properties, and indexers (#2390).
 - Keep the selected local base constructor when a base type is named by its scoped CLR metadata identity (#2390).

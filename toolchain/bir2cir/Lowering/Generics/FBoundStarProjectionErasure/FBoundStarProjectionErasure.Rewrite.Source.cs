@@ -225,7 +225,7 @@ static partial class FBoundStarProjectionErasure
                 || node is BirFunctionDeclaration && field == "pendingOverrideOwner"
                 || node is BirEventAdd or BirEventRemove && field == "nativeDeclaringOwner"
                 || facts.DeclarationDescriptor && field == "owner", preserveArrayShape: shape,
-                sourceOverrideOwner: node is BirOverride);
+                sourceOverrideOwner: node is BirOverride or BirInheritedOverrideTarget);
             return node is BirTypeParameter row && field == "constraints" && !scope.RepresentationCompanion
                 ? state.Projection.PreserveReferenceBound(row, type, projectedType) : projectedType;
         }, (field, role, child) => {
@@ -237,7 +237,8 @@ static partial class FBoundStarProjectionErasure
             var facts = SourceTypeSlotFacts(node, state.Projection, scope.Descriptor, state.LocalClrAliases);
             var next = childScope with { Bound = scope.Bound || BoundTypeSlot(facts, field),
                 ArrayShape = scope.ArrayShape || NativeArrayTypeSlot(facts, field),
-                Descriptor = field is "clrBaseImpls" or "clrInterfaceImpls" or "overrides" or "inheritedImplementation",
+                Descriptor = role == BirGenericFrameRole.OverrideDeclaration
+                    || field is "clrBaseImpls" or "clrInterfaceImpls" or "inheritedImplementation",
                 ParameterOwner = null, ParameterIndex = -1, RepresentationCompanion = false };
             if (field == "typeParams" && child.Value is BirTypeParameter)
             {

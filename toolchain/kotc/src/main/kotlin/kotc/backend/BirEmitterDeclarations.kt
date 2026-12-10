@@ -1615,33 +1615,83 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
  *  derive the BCL slot name. bir2cir consumes and strips the transient `overrides` key before the CIR boundary.
  *  `member` is the property name
  *  for an accessor (kind getter/setter) so bir2cir can resolve the external Property/MethodSemantics slot. */
-private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): TypeNode {
+private fun BirEmitter.overrideOwnerInstantiation(fn: IrSimpleFunction, owner: IrClass): IrType? {
 	val currentOwner = (fn.parent as? IrClass)
 		?: (fn.correspondingPropertySymbol?.owner?.parent as? IrClass)
 	val directOwner = currentOwner?.superTypes?.firstOrNull { superType ->
 		superType.classifierOrNull == owner.symbol
 	}
-	val instantiatedOwner = directOwner
-		?: currentOwner?.defaultType?.let { correspondingSupertypeInstantiation(it, owner) }
+	return directOwner ?: currentOwner?.defaultType?.let { correspondingSupertypeInstantiation(it, owner) }
+}
+
+private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): TypeNode {
 	// The constructed supertype is a frontend type-system fact. Preserve it when available so bir2cir can distinguish
 	// CLR generic definitions that share a source-facing FQN and can compare the inherited declaration in the
 	// overriding class's type frame. A missing type-system answer stays a bare identity; do not invent type arguments.
 	// Use the frontend's constructed supertype itself. External IR stubs may not expose their declaration type
 	// parameters even though the subclass supertype carries concrete arguments; ownerSpec intentionally treats such
 	// declarations as non-generic and would discard those arguments.
-	return instantiatedOwner?.let(::birType) ?: classifierHead(owner)
+	return overrideOwnerInstantiation(fn, owner)?.let(::birType) ?: classifierHead(owner)
 }
 
-private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeNode, member: String, kind: String, arity: Int): BirOverride {
+private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, owner: IrType): List<BirInheritedOverrideTarget>? {
+	val seen = HashSet<Triple<IrSimpleFunction, IrType, Boolean>>()
+	val selected = LinkedHashMap<Pair<TypeNode, String>, BirInheritedOverrideTarget>()
+	fun walk(fn: IrSimpleFunction, application: IrType, indirect: Boolean) {
+		if (!seen.add(Triple(fn, application, indirect))) return
+		val declared = !isInheritedSynthetic(fn)
+		if (fn !== declaration && (declared || ownsInheritedAbstractDeclaration(fn))) {
+			declarationIdForPhysicalAllocation(fn)?.let { id ->
+				val target = birType(application)
+				val key = target to id
+				val throughDeclaration = indirect || !declared
+				if (!throughDeclaration || key !in selected)
+					selected[key] = BirInheritedOverrideTarget(target, id, indirect = true.takeIf { throughDeclaration })
+			}
+		}
+		for (edge in fn.overriddenSymbols) {
+			val parent = edge.owner
+			val ownerClass = parent.parent as? IrClass ?: continue
+			val parentApplication = correspondingSupertypeInstantiation(application, ownerClass,
+				allowCapturedArguments = true, requireUnique = true) ?: continue
+			walk(parent, parentApplication, indirect || declared)
+		}
+	}
+	walk(declaration, owner, false)
+	return selected.values.toList().takeIf { it.isNotEmpty() }
+}
+
+private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeNode, member: String, kind: String, arity: Int,
+	ownerApplication: IrType? = null): BirOverride {
 	val selected = declaration?.takeUnless(::isInheritedSynthetic)
 	val key = selected?.let { nativeDeclarationKey(it, "methodKey") }
+	val owned = selected ?: declaration?.takeIf(::ownsInheritedAbstractDeclaration)
 	return BirOverride(owner, member, kind, arity,
-		declarationId = declaration?.let(::declarationIdForPhysicalAllocation), nativeMethodKey = key,
+		declarationId = owned?.let(::declarationIdForPhysicalAllocation), nativeMethodKey = key,
+		inheritedTargets = if (selected == null && declaration != null && ownerApplication != null)
+			inheritedOverrideTargets(declaration, ownerApplication) else null,
 		projectedDeclaringOwner = selected?.takeIf { key != null }?.let(::clrExternalMember)?.owner)
 }
 
-internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode): BirOverride =
-	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration))
+internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode, ownerApplication: IrType?): BirOverride =
+	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration), ownerApplication)
+
+internal fun BirEmitter.liftedOverrideDeclarations(slot: IrSimpleFunction, receiver: IrType, receiverType: TypeNode): List<BirOverride> {
+	val declarations = LinkedHashSet<IrSimpleFunction>()
+	fun collect(declaration: IrSimpleFunction) {
+		if (declarations.add(declaration)) declaration.overriddenSymbols.forEach { collect(it.owner) }
+	}
+	collect(slot)
+	return declarations.map { declaration ->
+		val owner = declaration.parent as IrClass
+		if (owner.symbol == receiver.classifierOrNull) methodOverrideEdge(declaration, receiverType, receiver)
+		else {
+			val application = correspondingSupertypeInstantiation(receiver, owner)
+				?: error("slot '${declaration.name}' has no resolved supertype instantiation")
+			methodOverrideEdge(declaration, birType(application), application)
+		}
+	}
+}
 
 internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPropertySlots: Boolean = false): List<kotc.bir.BirOverride>? {
 	val prop = fn.correspondingPropertySymbol?.owner
@@ -1664,7 +1714,8 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 				target.getter?.let(::isInheritedSynthetic) == true)
 		}.mapNotNull { p -> (p.parent as? IrClass)?.let { owner ->
 			val targetAccessor = if (kind == "getter") p.getter else p.setter
-			overrideEdge(targetAccessor, overrideOwnerType(fn, owner), p.name.asString(), kind, accArity) } }
+			val application = overrideOwnerInstantiation(fn, owner)
+			overrideEdge(targetAccessor, application?.let(::birType) ?: classifierHead(owner), p.name.asString(), kind, accArity, application) } }
 	} else {
 		val ordered = LinkedHashSet<IrSimpleFunction>()
 		fun walk(f: IrSimpleFunction) { for (ov in f.overriddenSymbols) { val o = ov.owner; if (ordered.add(o)) walk(o) } }
@@ -1676,8 +1727,9 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 			declarationIdForPhysicalAllocation(m) in selectedIds ||
 			(m.isFakeOverride && m.overriddenSymbols.any { replaced(it.owner) })
 		ordered.filterNot { selected.isNotEmpty() && replaced(it) }.mapNotNull { m -> (m.parent as? IrClass)?.let { owner ->
-			methodOverrideEdge(m, overrideOwnerType(fn, owner)) } } + selected.map { (m, owner) ->
-			methodOverrideEdge(m, birType(owner)) }
+			val application = overrideOwnerInstantiation(fn, owner)
+			methodOverrideEdge(m, application?.let(::birType) ?: classifierHead(owner), application) } } + selected.map { (m, owner) ->
+			methodOverrideEdge(m, birType(owner), owner) }
 	}
 	return items.takeIf { it.isNotEmpty() }
 }
