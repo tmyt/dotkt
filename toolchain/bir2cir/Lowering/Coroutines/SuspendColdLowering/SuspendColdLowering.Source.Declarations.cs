@@ -73,8 +73,8 @@ static partial class SuspendColdLowering
             var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
                 .Select(marker => marker.DeclarationId.Value);
             var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
-            task.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
-            cold.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id + "|cold" };
+            RoundtripMetadata.PublishPhysicalMethodDefinition(task, id);
+            RoundtripMetadata.PublishPhysicalMethodDefinition(cold, id + "|cold");
         }
 
         BirFunctionDeclaration ColdEntryStub(string reason) => ColdMethod(UnsupportedThrowBody(

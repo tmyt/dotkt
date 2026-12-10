@@ -4252,6 +4252,74 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         writer.Write("defaultArg");
     }
 
+    internal static BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<string> field1 = default;
+        OptionalField<bool> field2 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "owner":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "declarationId":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "indirect":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirInheritedOverrideTarget
+        {
+            Owner = field0,
+            DeclarationId = field1,
+            Indirect = field2,
+        };
+    }
+
+    internal static void WriteBirInheritedOverrideTarget(ref MessagePackWriter writer, BirInheritedOverrideTarget value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Indirect.IsPresent ? 1 : 0));
+        if (value.Owner.IsPresent)
+        {
+            writer.Write("owner");
+            if (value.Owner.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Owner.Value, depth + 1);
+            }
+        }
+        if (value.DeclarationId.IsPresent)
+        {
+            writer.Write("declarationId");
+            if (value.DeclarationId.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+            }
+        }
+        if (value.Indirect.IsPresent)
+        {
+            writer.Write("indirect");
+            if (value.Indirect.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.Indirect.Value);
+            }
+        }
+    }
+
     internal static BirOverride ReadBirOverride(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -4261,12 +4329,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field2 = default;
         OptionalField<int> field3 = default;
         OptionalField<string> field4 = default;
-        OptionalField<string> field5 = default;
-        OptionalField<SourceDeclarationType> field6 = default;
-        OptionalField<bool> field7 = default;
+        OptionalField<BirInheritedOverrideTarget[]> field5 = default;
+        OptionalField<string> field6 = default;
+        OptionalField<SourceDeclarationType> field7 = default;
         OptionalField<bool> field8 = default;
-        OptionalField<BirNativeEventBinding> field9 = default;
-        OptionalField<string> field10 = default;
+        OptionalField<bool> field9 = default;
+        OptionalField<BirNativeEventBinding> field10 = default;
+        OptionalField<string> field11 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -4291,29 +4360,33 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "nativeMethodKey":
+                case "inheritedTargets":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<BirInheritedOverrideTarget[]>.Null : OptionalField<BirInheritedOverrideTarget[]>.Of(ReadArray<BirInheritedOverrideTarget>(ref reader, (ref MessagePackReader reader) => ReadBirInheritedOverrideTarget(ref reader)));
+                    break;
+                case "nativeMethodKey":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "projectedDeclaringOwner":
-                    Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, 1UL << 7);
+                    field7 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "selectedPublicDeclaration":
-                    Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "nativeClassEventOverride":
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "nativeEvent":
+                case "nativeClassEventOverride":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<BirNativeEventBinding>.Null : OptionalField<BirNativeEventBinding>.Of(ReadBirNativeEventBinding(ref reader));
+                    field9 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "nativeEvent":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TryReadNil() ? OptionalField<BirNativeEventBinding>.Null : OptionalField<BirNativeEventBinding>.Of(ReadBirNativeEventBinding(ref reader));
                     break;
                 case "physicalDeclarationId":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -4326,19 +4399,20 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Kind = field2,
             Arity = field3,
             DeclarationId = field4,
-            NativeMethodKey = field5,
-            ProjectedDeclaringOwner = field6,
-            SelectedPublicDeclaration = field7,
-            NativeClassEventOverride = field8,
-            NativeEvent = field9,
-            PhysicalDeclarationId = field10,
+            InheritedTargets = field5,
+            NativeMethodKey = field6,
+            ProjectedDeclaringOwner = field7,
+            SelectedPublicDeclaration = field8,
+            NativeClassEventOverride = field9,
+            NativeEvent = field10,
+            PhysicalDeclarationId = field11,
         };
     }
 
     internal static void WriteBirOverride(ref MessagePackWriter writer, BirOverride value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Arity.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ProjectedDeclaringOwner.IsPresent ? 1 : 0) + (value.SelectedPublicDeclaration.IsPresent ? 1 : 0) + (value.NativeClassEventOverride.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.PhysicalDeclarationId.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Arity.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.InheritedTargets.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ProjectedDeclaringOwner.IsPresent ? 1 : 0) + (value.SelectedPublicDeclaration.IsPresent ? 1 : 0) + (value.NativeClassEventOverride.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.PhysicalDeclarationId.IsPresent ? 1 : 0));
         if (value.Owner.IsPresent)
         {
             writer.Write("owner");
@@ -4382,6 +4456,20 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+            }
+        }
+        if (value.InheritedTargets.IsPresent)
+        {
+            writer.Write("inheritedTargets");
+            if (value.InheritedTargets.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.InheritedTargets.Value.Length);
+                foreach (var item0 in value.InheritedTargets.Value)
+                {
+                    WriteBirInheritedOverrideTarget(ref writer, item0, depth + 1 + 1);
+                }
             }
         }
         if (value.NativeMethodKey.IsPresent)

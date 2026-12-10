@@ -455,6 +455,15 @@
       "type": "object", "x-dotkt-model": { "name": "BirDefaultArgument", "domain": "birCore", "role": "expression" },
       "properties": { "k": { "const": "defaultArg" } }, "required": ["k"], "additionalProperties": false
     },
+    "birInheritedOverrideTarget": {
+      "type": "object", "x-dotkt-model": { "name": "BirInheritedOverrideTarget", "domain": "birCoreValues" },
+      "properties": {
+        "owner": { "$ref": "#/$defs/type" },
+        "declarationId": { "type": "string" },
+        "indirect": { "type": "boolean", "description": "The lineage reaches this declaration through a closer declared override." }
+      },
+      "required": ["owner", "declarationId"], "additionalProperties": false
+    },
     "birOverride": {
       "type": "object", "x-dotkt-model": { "name": "BirOverride", "domain": "birCoreValues", "loweringProperties": { "physicalDeclarationId": { "type": "string" } } },
       "properties": {
@@ -463,6 +472,7 @@
         "kind": { "type": "string", "enum": ["method", "getter", "setter", "event-add", "event-remove"] },
         "arity": { "type": "integer" },
         "declarationId": { "type": "string" },
+        "inheritedTargets": { "x-dotkt-frame-role": "OverrideDeclaration", "type": "array", "items": { "$ref": "#/$defs/birInheritedOverrideTarget" }, "description": "Kotlin declarations reached through this inherited view, in its constructed source frame." },
         "nativeMethodKey": { "type": "string" },
         "projectedDeclaringOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType", "x-dotkt-json-content": "#/$defs/type", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "$comment": "The selected CLR MethodDef's declaring application in the projected owner's open frame. bir2cir closes it using owner before representation changes its arguments." },
         "selectedPublicDeclaration": { "type": "boolean", "description": "For an inherited abstract interface method, this edge identifies its uniquely selected, publicly accessible Kotlin redeclaration and constructed owner." },

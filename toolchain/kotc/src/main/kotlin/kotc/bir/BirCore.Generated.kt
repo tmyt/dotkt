@@ -694,12 +694,33 @@ data object BirDefaultArgument : BirExpression() {
     }
 }
 
+data class BirInheritedOverrideTarget(
+    val owner: TypeNode,
+    val declarationId: String,
+    val indirect: Boolean? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
+        owner.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+        TypeNodeJson.writeString(declarationId, output)
+        indirect?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"indirect\":")
+            output.append(value)
+        }
+        output.append('}')
+    }
+}
+
 data class BirOverride(
     val owner: TypeNode,
     val member: String,
     val kind: String,
     val arity: Int,
     val declarationId: String? = null,
+    val inheritedTargets: List<BirInheritedOverrideTarget>? = null,
     val nativeMethodKey: String? = null,
     val projectedDeclaringOwner: String? = null,
     val selectedPublicDeclaration: Boolean? = null,
@@ -720,6 +741,15 @@ data class BirOverride(
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
             TypeNodeJson.writeString(value, output)
+        }
+        inheritedTargets?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"inheritedTargets\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
         }
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
