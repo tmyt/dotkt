@@ -8,12 +8,13 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     // Variant Kotlin enumerators can retain a CLR value-type element behind an object slot.
     // Preserve the cursor (including its position) when its exact CLR view already exists.
-    internal static IBirExpression AdaptNativeCursor(IBirExpression input, TypeNode.Fqn target, Action demand)
+    internal static IBirExpression AdaptNativeCursor(IBirExpression input, TypeNode.Fqn target, Action demand,
+        ReferenceMetadataIndex refs)
     {
         demand();
         const string name = "dotkt$cursorValue";
         BirLocal Local() => new() { Name = name };
-        var raw = new TypeNode.Fqn(IEnumerator);
+        var raw = ClrMemberResolution.CompilerCoreInterfaceOwner(refs, new TypeNode.Fqn(IEnumerator));
         var obj = new TypeNode.Fqn("System.Object");
         var typed = BirGraphValue.CopyType(target);
         return new BirValueBlock {
@@ -33,12 +34,13 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     internal static BirClassDefinition NativeCursorType(ReferenceMetadataIndex refs)
     {
-        var raw = new TypeNode.Fqn(IEnumerator);
-        var generic = Constructed(IEnumeratorT, Tv0);
+        TypeNode.Fqn CoreFace(TypeNode.Fqn owner) => ClrMemberResolution.CompilerCoreInterfaceOwner(refs, owner);
+        var raw = CoreFace(new TypeNode.Fqn(IEnumerator));
+        var generic = CoreFace(Constructed(IEnumeratorT, Tv0));
         var obj = new TypeNode.Fqn("System.Object");
         var boolean = new TypeNode.Fqn("System.Boolean");
         var none = new TypeNode.Fqn("void");
-        var disposable = new TypeNode.Fqn(IDisposable);
+        var disposable = CoreFace(new TypeNode.Fqn(IDisposable));
         var source = new BirFieldDeclaration { Name = "_source", Type = raw, Vis = "private", InitOnly = true };
         TypeNode Self() => Constructed(NativeCursorName, Tv0);
         IBirExpression Cursor() => LocalFieldDefinitions.Select(new BirFieldGet {

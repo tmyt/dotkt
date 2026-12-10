@@ -34,8 +34,22 @@ static partial class ClrMemberResolution
         string member, TypeNode result)
         => CompilerCoreInterfaceSlot(refs, owner, member, Array.Empty<TypeNode>(), result);
 
+    // The bridge may implement the selected declaration's result verbatim.
+    // Close that signature in the owner frame instead of naming its CLR type again.
+    internal static BirMethodImpl CompilerCoreNullaryInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string member)
+    {
+        var definition = CompilerCoreInterfaceDefinition(refs, owner);
+        if (MetadataDeclaredMembers.Methods(definition).Where(method => method.Name == member
+            && method.IsPublic && !method.IsStatic && !method.IsGenericMethod
+            && method.GetParameters().Length == 0).ToArray() is not [var selected]
+            || refs.TryExactLinkMethodSignature(selected) is not { } signature)
+            throw new InvalidOperationException($"The framework has no unique interface slot '{definition.FullName}.{member}'");
+        var result = SupertypeGraph.SubstOwnerTvs(signature.Return, owner.Args ?? Array.Empty<TypeNode>());
+        return CoreInterfaceDescriptor(definition, owner.Args, selected, Array.Empty<TypeNode>(), result);
+    }
+
     internal static TypeNode.Fqn CompilerCoreInterfaceOwner(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
-        ReferenceMetadataIndex.ClrDefinitionType(CompilerCoreInterfaceDefinition(refs, owner)) with { Args = owner.Args };
+        CoreInterfaceApplication(CompilerCoreInterfaceDefinition(refs, owner), owner.Args);
 
     internal static BirMethodImpl CompilerCoreInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string member, TypeNode[] parameters, TypeNode result)
@@ -46,12 +60,18 @@ static partial class ClrMemberResolution
             && ExternalMethodImplSlotMatches(null, refs, method, definition, owner.Args, parameters, result))
             .ToArray() is not [var selected])
             throw new InvalidOperationException($"The framework has no unique interface slot '{definition.FullName}.{member}'");
-        return new BirMethodImpl {
-            Owner = ReferenceMetadataIndex.ClrDefinitionType(definition) with { Args = owner.Args },
-            Member = selected.Name, Arity = 0, Params = parameters, Ret = result,
+        return CoreInterfaceDescriptor(definition, owner.Args, selected, parameters, result);
+    }
+
+    static TypeNode.Fqn CoreInterfaceApplication(Type definition, TypeNode[] arguments) =>
+        ReferenceMetadataIndex.ClrDefinitionType(definition) with { Args = arguments?.Select(BirGraphValue.CopyType).ToArray() };
+
+    static BirMethodImpl CoreInterfaceDescriptor(Type definition, TypeNode[] arguments, MethodInfo selected,
+        TypeNode[] parameters, TypeNode result) => new() {
+            Owner = CoreInterfaceApplication(definition, arguments),
+            Member = selected.Name, Arity = 0, Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(result),
             SelectedReferenceMethod = selected,
         };
-    }
 
     static Type CompilerCoreInterfaceDefinition(ReferenceMetadataIndex refs, TypeNode.Fqn owner)
     {
