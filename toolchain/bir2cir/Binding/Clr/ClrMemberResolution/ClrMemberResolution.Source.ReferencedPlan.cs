@@ -8,7 +8,7 @@ static partial class ClrMemberResolution
         int MethodArity, string Identity, bool AlreadyBound, TypeNode[] SourceSignature,
         string PropertyName, string PropertyKind, string Prop, bool Super, string NativeMethodKey = null);
 
-    sealed record ReferencedCallPlan(bool ClearIdentity = false, bool PropertySelected = false,
+    sealed record ReferencedCallPlan(bool PropertySelected = false,
         string PropertyName = null, string PropertyKind = null, string PhysicalName = null, bool SetVirtual = false,
         TypeNode[] Signature = null, MemberRefNode Reference = null, MethodInfo Declaration = null,
         TypeNode[] DelegateOwnerArguments = null, bool IdentityBound = false, bool StampReturn = false);
@@ -32,16 +32,11 @@ static partial class ClrMemberResolution
     // This is the same final selector for the owning stage and the genuine
     // later physical DOM consumers. Readers/writers own transport, not matching.
     static ReferencedCallPlan PlanReferencedCall(ReferencedCallInput call, string context,
-        ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes, IReadOnlySet<string> externalCanonicalTypes,
+        ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes,
         IReadOnlySet<string> localDeclarationIds)
     {
         if (call.AlreadyBound || call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
             return new();
-        // Local current declarations outrank a shipped twin. A referenced ID
-        // temporarily carried by an inline/local wrapper must not cross onto
-        // the local declaration-allocation axis.
-        if (owner.DeclarationAssembly == null && localTypes.Contains(owner.Name) && !externalCanonicalTypes.Contains(owner.Name))
-            return new(ClearIdentity: call.Identity != null && !localDeclarationIds.Contains(call.Identity));
         if (call.Identity != null && localDeclarationIds.Contains(call.Identity)) return new();
         var isStatic = call.Kind is "callStatic" or "newDelegate";
         // The producer owns the target for both static and receiver calls.
@@ -71,7 +66,7 @@ static partial class ClrMemberResolution
         // Identity selected the MethodDef, not the receiver's instantiation
         // of its declaring type. Project through that actual call owner.
         var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method, callOwner, owner.Args);
-        return new(ClearIdentity: true, PropertySelected: property, PropertyName: propertyName,
+        return new(PropertySelected: property, PropertyName: propertyName,
             PropertyKind: propertyKind, PhysicalName: linked.Name, SetVirtual: property && declaration.IsVirtual && !call.Super,
             Signature: linked.ParameterTypes, Reference: linked, Declaration: declaration,
             DelegateOwnerArguments: (linked.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>(),

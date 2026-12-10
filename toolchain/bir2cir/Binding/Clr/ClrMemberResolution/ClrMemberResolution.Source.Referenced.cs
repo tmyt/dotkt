@@ -5,12 +5,11 @@ using DotKt.Cir;
 static partial class ClrMemberResolution
 {
     internal static void ResolveReferencedStaticCalls(BirGraphValue root, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTypes, IReadOnlySet<string> externalCanonicalTypes,
+        IReadOnlySet<string> localTypes,
         IReadOnlySet<string> localDeclarationIds, Func<BirCallStatic, TypeNode[]> readSourceSignature,
         Action<BirGraphValue> releaseSourceSignatures, string file = null)
     {
         localTypes = localTypes ?? new HashSet<string>();
-        externalCanonicalTypes ??= new HashSet<string>();
         localDeclarationIds ??= new HashSet<string>();
         void Walk(BirGraphValue node, string context)
         {
@@ -26,7 +25,7 @@ static partial class ClrMemberResolution
             var input = ReadSourceReferencedCall(node, readSourceSignature);
             if (input != null)
                 WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs,
-                    localTypes, externalCanonicalTypes, localDeclarationIds));
+                    localTypes, localDeclarationIds));
         }
         Walk(root, file ?? "<unknown>");
         releaseSourceSignatures(root);
@@ -91,10 +90,10 @@ static partial class ClrMemberResolution
                     if (plan.SetVirtual) call.Virtual = true;
                     break;
             }
-        if (plan.ClearIdentity && node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) &&
+        if (plan.IdentityBound && node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) &&
             node.ApplicationTypeArguments.OrEmpty().Length != 0 && node.DeclarationIdentityFact.OrDefault() is string id)
             node.SelectedGenericCallable = id;
-        if (plan.ClearIdentity)
+        if (plan.IdentityBound)
             switch (node)
             {
                 case BirCallStatic call: call.DeclarationId = default; break;
