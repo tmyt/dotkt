@@ -577,7 +577,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 		else ownerSpec(ifaceClass, funIface) ?: birType(funIface)
 	// A SAM body implements the selected Kotlin declaration just like an authored override. Preserve that
 	// relation independently of its substituted signature; bir2cir owns any physical slot adaptation.
-	val samOverride = BirOverride(ifaceSpec, samName, "method", emittedParamCount(sam), declarationId = declarationIdForPhysicalAllocation(sam))
+	val samOverride = methodOverrideEdge(sam, ifaceSpec)
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
 		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend }, overrides = listOf(samOverride), body = body)
 	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
