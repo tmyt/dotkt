@@ -50,7 +50,7 @@ static partial class KotlinOverrideSlotBridge
                     var arguments = SupertypeGraph.EffectiveArgs(spec,parent.Arity);
                     if (arguments == null) continue;
                     var methods = context.Index.Declarations[parent.Name].Methods.OrEmpty();
-                    var sources = SelectedLocalInheritedBodies(methods.Select(context.Views.Method), implementationOwner,
+                    var sources = context.Views.InheritedBodies(context.Views.Owner(parent), implementationOwner,
                         implementation.Member.Value, implementation.DeclarationId.OrDefault());
                     foreach (var chosen in sources)
                     {
@@ -134,8 +134,9 @@ static partial class KotlinOverrideSlotBridge
                     var arguments = SupertypeGraph.EffectiveArgs(spec,parent.Arity);
                     if (arguments == null) continue;
                     var methods = context.Index.Declarations[parent.Name].Methods.OrEmpty();
-                    var source = SelectedLocalInheritedBodies(methods.Select(context.Views.Method), implementationOwner,
-                        implementation.Member.Value, selectedAccessorId).Single().Source;
+                    var source = context.Views.InheritedBodies(context.Views.Owner(parent), implementationOwner,
+                        implementation.Member.Value, selectedAccessorId).SingleOrDefault()?.Source;
+                    if (source == null) continue;
                     var association = source.PropertyAssociation.OrDefault();
                     foreach (var bridge in methods.Where(candidate => candidate.ClrInterfaceSlotBridge.OrDefault()
                                  && candidate.ClrInterfaceImpls.HasValue && KotlinPropertyAccessors.TryIdentity(candidate,out var name,out var role)

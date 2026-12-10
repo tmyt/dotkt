@@ -8,7 +8,8 @@ sealed partial class ValueRepresentationLowering
     // callback observes the producer's exact selection before it removes it.
     internal void SynthesizeSlots(IReadOnlyList<BirFileDeclaration> roots, ValueTypeOracle isValue,
         Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>, IReadOnlyList<BirPropertyDeclaration>> retireMembers,
-        Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> appendedMethods)
+        Action<IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> appendedMethods,
+        AliasDeclarationTransitions aliasTransitions = null)
     {
         if (members.Count == 0) return;
         if (sourceCompleted) throw new InvalidOperationException("Source nominal slots used after declaration handoff");
@@ -43,7 +44,7 @@ sealed partial class ValueRepresentationLowering
                 && aliases.ContainsKey(member.Value.Owner)).ToArray();
             var inheritedImplementations = sourceMembers.Length == 0 ? null
                 : KotlinOverrideSlotBridge.SelectedInheritedImplementationsSource(owner, selection, refs, isValue,
-                    (facts, _) => sourceMembers.Any(source => Selects(facts, source.Key)));
+                    (facts, _) => sourceMembers.Any(source => Selects(facts, source.Key)), aliasTransitions);
             foreach (var (sourceId, source) in sourceMembers)
             {
                 var split = source.Slot.LastIndexOf('.');

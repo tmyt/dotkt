@@ -143,10 +143,11 @@ static partial class KotlinOverrideSlotBridge
     }
 
     internal static Dictionary<string, List<SelectedInheritedSourceMethod>> SelectedInheritedCollectionMethods(
-        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
+        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
+        AliasDeclarationTransitions aliases)
     {
         var index = CreateSourceSelection(roots);
-        var views = new OverrideViews(index.Declarations);
+        var views = new OverrideViews(index.Declarations, aliases);
         var result = new Dictionary<string, List<SelectedInheritedSourceMethod>>(StringComparer.Ordinal);
         foreach (var cls in index.Definitions.Values.Where(definition => definition.Kind == "class"))
         {
@@ -161,9 +162,9 @@ static partial class KotlinOverrideSlotBridge
 
     internal static IReadOnlyList<SelectedInheritedSourceMethod> SelectedInheritedImplementationsSource(
         IBirTypeDeclaration cls, SourceSelectionIndex index, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
-        Func<IReadOnlyList<BirOverride>, bool, bool> includeFact)
+        Func<IReadOnlyList<BirOverride>, bool, bool> includeFact, AliasDeclarationTransitions aliases = null)
     {
-        var views = new OverrideViews(index.Declarations);
+        var views = new OverrideViews(index.Declarations, aliases);
         var owner = views.Owner(index.Definitions[cls.Name.Value]);
         var result = new List<SelectedInheritedSourceMethod>();
         foreach (var defaults in new[] { false, true })
@@ -207,7 +208,7 @@ static partial class KotlinOverrideSlotBridge
                 if (spec.DeclarationAssembly == null && definitions.TryGetValue(spec.Name, out var sourceDefinition))
                 {
                     var owner = views.Owner(sourceDefinition);
-                    var sources = SelectedLocalInheritedBodies(owner.Methods, implementationOwner, member, fact.DeclarationId);
+                    var sources = views.InheritedBodies(owner, implementationOwner, member, fact.DeclarationId);
                     foreach (var source in sources)
                     {
                         var header = SelectedMethodHeader.FromSource(source.Source);

@@ -120,12 +120,23 @@ static partial class KotlinOverrideSlotBridge
         Reject("missing-selected-id", "cannot find a unique selected inherited Kotlin implementation");
         Reject(null, "has no selected declaration");
 
-        void Reject(string identity, string diagnosis)
+        var shell = parent with { Methods = Array.Empty<BirFunctionDeclaration>() };
+        var aliases = new AliasDeclarationTransitions();
+        var original = file.Types.Value;
+        file.Types = new IBirTypeDeclaration[] { owner, shell };
+        aliases.Record(file, original, file.Types.Value, new[] { new AliasDeclarationTransitions.Replacement(parent, shell, null) });
+        index = CreateSourceSelection(new[] { file });
+        fact.InheritedImplementation.Value.DeclarationId = "base-read";
+        if (SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true, aliases).Count != 0)
+            throw new InvalidOperationException("A displaced Kotlin method became a CLR instance body on the alias shell");
+        Reject("missing-selected-id", "cannot find a unique selected inherited Kotlin implementation", aliases);
+
+        void Reject(string identity, string diagnosis, AliasDeclarationTransitions transitions = null)
         {
             fact.InheritedImplementation.Value.DeclarationId = identity;
             try
             {
-                SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true);
+                SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true, transitions);
                 throw new InvalidOperationException("An inherited Kotlin implementation bound without its selected ID");
             }
             catch (InvalidOperationException exception) when (exception.Message.Contains(diagnosis, StringComparison.Ordinal)) { }
