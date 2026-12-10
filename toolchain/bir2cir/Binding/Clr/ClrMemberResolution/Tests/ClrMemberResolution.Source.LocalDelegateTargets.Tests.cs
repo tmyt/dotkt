@@ -49,13 +49,16 @@ static partial class ClrMemberResolution
             var byIdentity = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "old-selected-name", DeclarationId = "text-overload",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "selected", Sty = erased } } };
             var action = new TypeNode.Fqn("System.Action");
+            var originalDelegateSlot = new TypeNode.Fqn("System.Func`1", new TypeNode[] { text });
             var callback = Method("callback", "callback-id", unit);
             var actualDelegate = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "callback", DeclarationId = "callback-id",
                 Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()),
-                DotktDelegateSlot = new TypeNode.Fqn("System.Func`1", new TypeNode[] { text }) };
+                DotktDelegateSlot = originalDelegateSlot };
             var accept = Method("accept", "accept-id", unit, action);
             var caller = new BirCallStatic { CalleeOwner = new TypeNode.Fqn("Functions"), Owner = new TypeNode.Fqn("WrongOwner"),
                 Method = "accept", DeclarationId = "accept-id", Sig = new TypeNode[] { action }, Args = new IBirExpression[] { actualDelegate } };
+            var unselectedDelegate = (BirNewDelegate)actualDelegate.DeepClone();
+            var unselectedCaller = caller with { DeclarationId = default, Args = new IBirExpression[] { unselectedDelegate } };
             var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
                 FuncType = new TypeNode.Fn(false, unit, new TypeNode[] { erased }), Captures = Array.Empty<IBirExpression>() };
             var closureMethod = Method("invoke", "invoke-id", unit, erased); closureMethod.Params.Value[0].FunctionSignatureType = intFunction;
@@ -67,7 +70,7 @@ static partial class ClrMemberResolution
             var constrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Interface"), RecvType = new TypeNode.Tv("method", 0),
                 Method = "apply", DeclarationId = "iface-id", Sig = constrainedSignature, Args = new IBirExpression[] { constrainedDelegate } };
             var body = new IBirStatement[] { Evaluate(ordinary), Evaluate(bound), Evaluate(direct), Evaluate(selected), Evaluate(ambiguous),
-                Evaluate(byIdentity), Evaluate(caller), Evaluate(closure), Evaluate(constrained) };
+                Evaluate(byIdentity), Evaluate(caller), Evaluate(unselectedCaller), Evaluate(closure), Evaluate(constrained) };
             var use = Method("use", "use-id", unit); use.Body = body;
             use.TypeParams = new[] { new BirTypeParameter { Name = "Receiver", Constraints = new TypeNode[] { new TypeNode.Fqn("Interface") } } };
             var saved = new byte[] { 1, 3, 2 }; use.InlineBir = saved;
@@ -90,6 +93,8 @@ static partial class ClrMemberResolution
                 && constrainedDelegate.DotktDelegateSlot.Value == action && ReferenceEquals(constrained.Sig.Value, constrainedSignature)
                 && closure.LocalMethodDefinition == null && closure.FuncType.Value == new TypeNode.Fn(false, unit, new TypeNode[] { erased }),
                 "selected slot last-writer, constrained owner or initial-vs-physical closure clock changed");
+            Need(TypeNodeDataEquality.Equal(unselectedDelegate.DotktDelegateSlot.OrDefault(), originalDelegateSlot),
+                "an unselected call descriptor changed the delegate argument's slot");
             Need(ReferenceEquals(first.Methods.Value, sourceMethods) && ReferenceEquals(owner.Methods.Value, sourceOwnerMethods)
                 && ReferenceEquals(use.Body.Value, body) && ReferenceEquals(use.InlineBir.Value, saved),
                 "target binding cloned declarations/operands or interpreted opaque metadata");
