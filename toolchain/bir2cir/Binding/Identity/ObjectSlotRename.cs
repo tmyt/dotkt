@@ -78,7 +78,15 @@ static partial class ObjectSlotRename
         method is "Equals" or "GetHashCode" || virtualToString
         || kind == "callInstance" && AliasHelperHoist.UsesNativeArrayObjectSlot(owner, true);
 
-    static string RenameName(string name) => name != null && Slot.TryGetValue(name, out var slot) ? slot : name;
+    // The fact (`anySlot`/`objectOverride`, or the objMethod node itself) selects a member of kotlin.Any.
+    // kotlin.Any declares exactly these three members, so decoding the selected member's Kotlin name (or
+    // its already canonical slot name) is an exact mapping. A fact-bearing node naming anything else is
+    // broken linkage, never an ordinary member that passes through.
+    internal static string SlotOf(string name) =>
+        name != null && Slot.TryGetValue(name, out var slot) ? slot
+        : name is "ToString" or "GetHashCode" or "Equals" ? name
+        : throw new InvalidOperationException($"bir2cir: Any-slot fact names '{name ?? "<missing>"}', which is not a kotlin.Any member");
+
     static OptionalField<string> RenameField(OptionalField<string> value) =>
-        value.HasValue ? RenameName(value.Value) : value;
+        OptionalField<string>.Of(SlotOf(value.OrDefault()));
 }

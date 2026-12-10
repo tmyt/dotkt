@@ -284,6 +284,10 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   Kotlin-produced APIs. Explicit native `System.IComparable` declarations, native generic interfaces, overrides and
   managed-reference locations retain their exact CLR signatures. Kotlin comparable classifiers accept either the
   non-generic or any generic comparison face, without choosing one closure merely to test or cast a value.
+  A Kotlin class that declares a `Comparable<T>.compareTo` override also implements non-generic `System.IComparable`
+  through an explicit (private) interface implementation forwarding to that override, so C# sees
+  `((IComparable)x).CompareTo(o)` rather than a public `CompareTo(object)` member. An ordinary Kotlin member that
+  happens to be spelled `CompareTo(Any)` is unrelated to that slot.
   Erased stdlib comparisons (`compareValues`) preserve non-generic CLR
   `IComparable` dispatch when available. A foreign value implementing only generic `IComparable<T>` uses the
   unique interface whose argument type accepts the right-hand value. With no such interface, or more than one

@@ -600,6 +600,12 @@ sealed class Pipeline
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
         bool SelectsStdlibMember(string id, string owner) => SelectedStdlibDeclaration(id)?.Owner == owner;
+        // The selected stdlib declaration decides a role. Reference metadata names a generic owner by its
+        // CLR metadata name while the stdlib's own source index uses the Kotlin name; both denote one TypeDef.
+        bool SelectsStdlibDeclaration(string id, string owner, string name, int parameters, bool isStatic) =>
+            SelectedStdlibDeclaration(id) is { } selected
+            && ReferenceMetadataIndex.BareOwnerFqn(selected.Owner) == owner && selected.Name == name
+            && selected.ParameterCount == parameters && selected.Static == isStatic;
         bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
@@ -973,9 +979,18 @@ sealed class Pipeline
         // A bridge is a new declaration. Rehoming a lifted method below is an
         // owning-edge MOVE of the same declaration, never a birth/retirement.
         if (!referenceBuild)
+        {
+            var genericCompareTo = refs.CoreType("System.IComparable`1")?.GetMethod("CompareTo")
+                ?? throw new InvalidOperationException("The target framework has no 'System.IComparable`1.CompareTo' declaration");
             ComparableBridgeSynthesis.ApplyAll(captured,
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
+                edge => edge.Kind.OrDefault() == "method"
+                    && (SelectsStdlibDeclaration(edge.DeclarationId.OrDefault(), "kotlin.Comparable", "compareTo", 1, false)
+                        || edge.NativeMethodKey.OrDefault() is { } key && refs.MatchesNativeMethod(genericCompareTo, key)),
+                () => ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn("System.IComparable"), "CompareTo",
+                    [new TypeNode.Fqn("System.Object")], new TypeNode.Fqn("System.Int32")),
                 (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }));
+        }
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
         var externalCanonicalTypes = (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())

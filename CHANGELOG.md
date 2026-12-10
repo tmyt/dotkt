@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Classify `toString`/`hashCode`/`equals` and `Comparable.compareTo` by the selected declaration, not by spelling: an ordinary member named `CompareTo(Any)` no longer suppresses the `System.IComparable` face, and an inherited `equals(a, b)`/`hashCode(x)` overload in a `kotlin*` package is no longer called as `System.Object`'s slot (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).

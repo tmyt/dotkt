@@ -19,9 +19,11 @@ static partial class AnySlotRebind
         }
         BirGraphValue Rebind(BirGraphValue node)
         {
-            if (node is not BirCallInstance call || !call.Method.HasValue || !IsObjectSlot(call.Method.Value)) return node;
+            // Only the selected-member fact makes a call an Any slot. A member that merely
+            // shares an Object slot's spelling keeps its own selected declaration.
+            if (node is not BirCallInstance call || !call.AnySlot.OrDefault()) return node;
+            var slot = ObjectSlotRename.SlotOf(call.Method.OrDefault());
             var superCall = call.Super.OrDefault();
-            if (superCall && !call.AnySlot.OrDefault()) return call;
             var owner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
             if (IsVirtualToString(call))
             {
@@ -30,14 +32,15 @@ static partial class AnySlotRebind
                     return FromCall(call, consumeAnySlot: true);
                 if (!AliasHelperHoist.UsesNativeArrayObjectSlot(owner, true)) call.AnySlot = default;
             }
-            if (owner == null || !types.ContainsKey(owner) || ResolvesSlot(types, owner, call.Method.Value)) return call;
+            if (owner == null || !types.ContainsKey(owner) || ResolvesSlot(types, owner, slot)) return call;
             if (superCall)
             {
                 call.OwnerType = new TypeNode.Fqn("kotlin.Any");
                 return call;
             }
-            return call.Recv.HasValue && HasObjectSlotArity(call.Method.Value, call.Args.OrEmpty().Length)
-                ? FromCall(call, consumeAnySlot: true) : call;
+            if (!call.Recv.HasValue || !HasObjectSlotArity(slot, call.Args.OrEmpty().Length))
+                throw new InvalidOperationException($"bir2cir: Any slot '{owner}.{slot}' has no receiver or a non-slot arity");
+            return FromCall(call, consumeAnySlot: true);
         }
     }
 

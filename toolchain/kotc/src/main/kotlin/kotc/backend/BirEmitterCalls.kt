@@ -1983,7 +1983,9 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// a Pair|Triple|data-class toString (→ C11) — the call must REACH that member, so FALL THROUGH to the ordinary
 	// member-call path (bir2cir routes it: a real body → rule-3 helper, an @ClrIntrinsic → its BCL slot). Routing a
 	// declared override to System.Object here shadows the correct Kotlin body — the C11 miscompiles.
-	if (isBuiltin && dispatchReceiver(call) != null) {
+	// Only the frontend's override ancestry selects a kotlin.Any member; a same-spelled overload or
+	// unrelated member (`fun equals(a: Int, b: Int)`) is an ordinary call.
+	if (isBuiltin && dispatchReceiver(call) != null && isAnySlotMethod(callee)) {
 		// The receiver TYPE declares its OWN override iff the resolved callee is a real (non-fake-override) member of a
 		// type OTHER than kotlin.Any. A call resolved DIRECTLY to `kotlin.Any.hashCode/toString/equals` — e.g.
 		// `element.toString()` on a generic `T` with no more-derived override — is NOT a fake override yet IS the

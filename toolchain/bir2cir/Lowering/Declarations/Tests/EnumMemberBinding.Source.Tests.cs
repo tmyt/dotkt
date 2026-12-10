@@ -56,6 +56,11 @@ static partial class EnumMemberBinding
             && helper.Ret.OrDefault() == integer && helper.Sig.Value.SequenceEqual(new TypeNode[] { new TypeNode.Fqn("kotlin.Any") })
             && helper.Args.Value.Length == 1 && ReferenceEquals(helper.Args.Value[0], ordinalReceiver)
             && !helper.Sty.IsPresent && !helper.DeclarationId.IsPresent, "ordinal uses the explicit runtime contract and caller-owned receiver");
+        var homonym = Call("LocalEnum", "GetHashCode"); homonym.AnySlot = default;
+        var homonymStatement = new BirExpressionStatement { Expr = homonym };
+        Apply(new BirFileDeclaration { FileClass = "Homonym", Methods = new[] {
+            new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { homonymStatement } } } }, basic);
+        Require(ReferenceEquals(homonymStatement.Expr.Value, homonym), "an unmarked Object-slot spelling keeps its selected member");
         Console.WriteLine("[typed enum member slots] self-test OK (module enum identity, virtual/super intent, ordinal, operands and result facts)");
 
         static void Require(bool condition, string site)

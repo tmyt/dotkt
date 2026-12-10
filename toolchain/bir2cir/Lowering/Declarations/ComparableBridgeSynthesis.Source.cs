@@ -3,8 +3,8 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // Kotlin Comparable<X> supplies only the generic CLR face. Erased consumers and Comparable<*> slots
-// also require System.IComparable, so non-reference builds add its CompareTo(Any) forwarding bridge
-// on classes. Keep the target's semantic return stamp until normalization: a legal Nothing override
+// also require System.IComparable, so non-reference builds add an explicit implementation of its
+// CompareTo(object) slot, forwarding to the class's selected compareTo override. Keep the target's semantic return stamp until normalization: a legal Nothing override
 // must terminate this physical Int32 slot rather than return Nothing's CLR object erasure (#321).
 static partial class ComparableBridgeSynthesis
 {
@@ -28,17 +28,19 @@ static partial class ComparableBridgeSynthesis
         return nonGeneric ? null : argument;
     }
 
-    static bool IsErasedCompareTo(string name, IReadOnlyList<TypeNode> parameters)
-        => name == "CompareTo" && parameters is { Count:1 }
-            && parameters[0] is TypeNode.Fqn { Args:null, Name:"object" or "kotlin.Any" };
-
-    static bool IsComparableOverride(TypeNode owner, string member, string kind, TypeNode argument)
-        => owner is TypeNode.Fqn { Name:"kotlin.Comparable" or "System.IComparable", Args.Length:1 } face
-            && face.Args[0].Equals(argument) && member is "compareTo" or "CompareTo" && kind == "method";
+    // The selected declaration identity decides the role: an override edge implements Comparable's compareTo
+    // only when its declaration is the configured stdlib `kotlin.Comparable.compareTo` (or the core
+    // `System.IComparable`1.CompareTo` MethodDef for a projected face), never by its owner or member spelling.
+    static bool IsComparableOverride(BirOverride edge, TypeNode argument, Func<BirOverride, bool> selectsCompareTo)
+        => edge.Owner.OrDefault() is TypeNode.Fqn { Args.Length: 1 } face && face.Args[0].Equals(argument)
+            && selectsCompareTo(edge);
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, Func<TypeNode,TypeNode> physical,
+        Func<BirOverride, bool> selectsCompareTo, Func<BirMethodImpl> erasedSlot,
         Action<BirFileDeclaration,IBirTypeDeclaration,BirFunctionDeclaration> onMaterialized)
     {
+        ArgumentNullException.ThrowIfNull(selectsCompareTo);
+        ArgumentNullException.ThrowIfNull(erasedSlot);
         ArgumentNullException.ThrowIfNull(onMaterialized);
         foreach (var file in roots)
         foreach (var declaration in file.Types.OrEmpty())
@@ -48,18 +50,16 @@ static partial class ComparableBridgeSynthesis
             if (selfArgument == null) continue;
             if (!declaration.Methods.HasValue) declaration.Methods = Array.Empty<BirFunctionDeclaration>();
             var methods = declaration.Methods.Value;
-            // A declared erased slot (including a prior synthesized bridge) already satisfies this ABI.
-            if (methods.Any(method => IsErasedCompareTo(method.Name.OrDefault(),
-                    method.Params.OrDefault()?.Select(parameter => parameter.Type.OrDefault()).ToArray()))) continue;
             var name = declaration.Name.OrDefault();
             if (string.IsNullOrEmpty(name)) continue;
             // Only the frontend's Comparable override relation selects the target. A same-name unrelated
             // overload can return Nothing and would give an otherwise returning bridge a false terminator.
-            var targets = methods.Where(method => method.Name.OrDefault() is "CompareTo" or "compareTo"
-                && method.Params.HasValue && method.Params.Value.Length == 1
-                && method.Overrides.OrEmpty().Any(edge => IsComparableOverride(edge.Owner.OrDefault(),
-                    edge.Member.OrDefault(), edge.Kind.OrDefault(), selfArgument))).ToArray();
-            if (targets.Length != 1 || !targets[0].Params.Value[0].Type.HasValue) continue;
+            var targets = methods.Where(method => method.Params.HasValue && method.Params.Value.Length == 1
+                && method.Overrides.OrEmpty().Any(edge => IsComparableOverride(edge, selfArgument, selectsCompareTo))).ToArray();
+            // An inherited implementation is bridged where it is declared.
+            if (targets.Length == 0) continue;
+            if (targets.Length != 1 || !targets[0].Params.Value[0].Type.HasValue)
+                throw new InvalidOperationException($"bir2cir: '{name}' has no unique selected Comparable.compareTo implementation");
             var target = targets[0];
             var targetParameter = target.Params.Value[0].Type.Value;
             var call = new BirCallInstance {
@@ -74,12 +74,20 @@ static partial class ComparableBridgeSynthesis
                 // object erasure from this physical Int32 bridge. Only an actual return value supplies a stamp.
                 Sty = target.Ret.HasValue ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(target.Ret.Value)) : default,
             };
+            // The erased slot is an explicit implementation of the selected core MethodDef under a name no
+            // declaration uses, so a same-spelled ordinary member (`fun CompareTo(o: Any)`) is neither
+            // mistaken for the slot nor collides with it.
+            var used = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+            var suffix = 0;
+            string bridgeName;
+            do { bridgeName = "$comparableCompareTo$" + suffix++; } while (used.Contains(bridgeName));
             var bridge = MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
-                Name = "CompareTo", Static = false, Override = false, Virtual = true,
-                Abstract = false, ObjectOverride = false, Vis = "public",
+                Name = bridgeName, Static = false, Override = false, Virtual = true,
+                Abstract = false, ObjectOverride = false, Vis = "private", Generated = true, PhysicalSlotBridge = true,
                 Params = new[] { new BirParameter { Name="obj", Type=new TypeNode.Fqn("kotlin.Any") } },
                 Ret = new TypeNode.Fqn("kotlin.Int"),
                 Body = new IBirStatement[] { new BirReturn { Value=OptionalField<IBirExpression>.Of(call) } },
+                ClrInterfaceImpls = new[] { erasedSlot() },
             });
             declaration.Interfaces = declaration.Interfaces.Value.Append<TypeNode>(new TypeNode.Fqn("System.IComparable")).ToArray();
             declaration.Methods = methods.Append(bridge).ToArray();

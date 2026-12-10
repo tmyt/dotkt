@@ -19,6 +19,9 @@ using DotKt.Cir;
 // Rebind such a CALL to an `objMethod` (a box-free `callvirt instance object::Slot`, i.e. virtual dispatch to the
 // receiver's runtime type) — the exact shape EmitObjMethod services and always-correct Kotlin semantics for a
 // reference receiver. Bound-delegate nodes are produced later and do not pass through this source owner.
+// Only kotc's `anySlot` fact (the frontend's override ancestry to kotlin.Any) classifies a call, and only the
+// `objectOverride` fact makes a declaration the type's slot; a member merely spelled `GetHashCode`/`ToString`/`Equals`
+// is an ordinary member and keeps its own selected declaration.
 //
 // The local path fires where ilemit would throw: the owner is a locally-declared reference type whose own declaration AND
 // resolvable base chain (a local base that declares it, or ANY external/.NET base whose inherited slot ilemit reflects)
@@ -30,19 +33,8 @@ using DotKt.Cir;
 // not own the Object virtual slot: use the carried Any fact and the reference ABI, not the carrier's name or members.
 static partial class AnySlotRebind
 {
-    // BCL Object-slot spellings (ObjectSlotRename renames a call's `method` to these before this pass runs).
-    static readonly HashSet<string> ObjectSlots = new(System.StringComparer.Ordinal) { "ToString", "GetHashCode", "Equals" };
-
-    internal static bool IsObjectSlot(string method) => ObjectSlots.Contains(method);
-    internal static bool HasObjectSlotArity(string method, int argumentCount)
-        => IsObjectSlot(method) && argumentCount == (method == "Equals" ? 1 : 0);
-
-    // The explicit Kotlin override fact selects its CLR Object slot. An already-canonical declaration name
-    // passes through unchanged when collecting the slots the emitted type declares.
-    static readonly Dictionary<string, string> KotlinToSlot = new(System.StringComparer.Ordinal)
-    {
-        ["toString"] = "ToString", ["hashCode"] = "GetHashCode", ["equals"] = "Equals",
-    };
+    internal static bool HasObjectSlotArity(string slot, int argumentCount)
+        => argumentCount == (slot == "Equals" ? 1 : 0);
 
     public readonly struct TypeInfo
     {
@@ -51,11 +43,9 @@ static partial class AnySlotRebind
         public string BaseName { get; }                 // the base's bare FQN name; null == the implicit kotlin.Any
     }
 
-    static string EmittedObjectSlot(string name, bool objectOverride)
-        => objectOverride && KotlinToSlot.TryGetValue(name, out var slot) ? slot : name;
-
-    // Module-wide declaration facts match the emitted method spelling: genuine Any overrides take the BCL
-    // slot, while same-name Kotlin overloads do not. Enums belong to EnumMemberBinding, not this reference table.
+    // A type declares an Object slot only through the explicit Kotlin override fact. A same-spelled
+    // ordinary member (`fun ToString()`, `fun GetHashCode()`) is not that slot and must not shadow it.
+    // Enums belong to EnumMemberBinding, not this reference table.
     public static Dictionary<string, TypeInfo> CollectLocalTypes(IEnumerable<BirFileDeclaration> roots)
     {
         var result = new Dictionary<string, TypeInfo>(System.StringComparer.Ordinal);
@@ -65,11 +55,7 @@ static partial class AnySlotRebind
                 if (type.Kind.OrDefault() is not ("class" or "interface") || !type.Name.HasValue) continue;
                 var slots = new HashSet<string>(System.StringComparer.Ordinal);
                 foreach (var method in type.Methods.OrEmpty())
-                    if (method.Name.HasValue)
-                    {
-                        var emitted = EmittedObjectSlot(method.Name.Value, method.ObjectOverride.OrDefault());
-                        if (ObjectSlots.Contains(emitted)) slots.Add(emitted);
-                    }
+                    if (method.ObjectOverride.OrDefault()) slots.Add(ObjectSlotRename.SlotOf(method.Name.OrDefault()));
                 result[type.Name.Value] = new TypeInfo(slots, (type.Base.OrDefault() as TypeNode.Fqn)?.Name);
             }
         return result;
