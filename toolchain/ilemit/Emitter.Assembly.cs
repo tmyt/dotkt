@@ -179,7 +179,7 @@ sealed partial class Emitter
                 var baseType = type.Base.OrDefault() as DotKt.Bir.TypeNode.Fqn;
                 if (type.Base.HasValue && baseType == null) throw new FormatException("CIR base must be an fqn Type node");
                 var info = new TypeInfo {
-                    TB = typeBuilder, Def = type, IsInterface = isInterface, BaseFqn = baseType, BaseName = baseType?.Name,
+                    TB = typeBuilder, Def = type, IsInterface = isInterface, BaseFqn = baseType,
                 };
                 var names = type.CapturedTypeParams.OrEmpty().Concat(type.TypeParams.OrEmpty()).Select(p => p.Name).ToArray();
                 if (names.Length > 0) info.TypeParams.AddRange(typeBuilder.DefineGenericParameters(names));
@@ -212,41 +212,16 @@ sealed partial class Emitter
                 ApplyConstraints(genericDeclaration.TypeParams.OrEmpty(), ti.TypeParams, ti.IsInterface || ti.IsDelegate,
                     captured.Length);
             }
-            if (ti.BaseFqn is { Assembly: not null } selectedBase)
+            if (ti.BaseFqn is { } selectedBase)
             {
-                var localBase = SelfScopedDefinition(selectedBase);
-                if (localBase?.TB.IsGenericTypeDefinition == true && selectedBase.Args is not { Length: > 0 })
-                    throw new InvalidOperationException($"generic base '{selectedBase.Name}' emitted without type arguments on '{ti.TB.Name}'");
-                var parent = MapType(selectedBase);
-                if (localBase == null) ti.ClrBase = parent;
+                ti.LocalBase = EmittedMemberOwner(selectedBase);
+                if (ti.LocalBase is { } local && (selectedBase.Args?.Length ?? 0) != EffectiveTps(local).Count)
+                    throw new InvalidOperationException($"base '{selectedBase.Name}' on '{ti.TB.Name}' disagrees with its selected TypeDef arity");
+                var parent = ti.LocalBase is not { } localBase ? MapType(selectedBase)
+                    : selectedBase.Args is { Length: > 0 } args
+                        ? ConstructedType(localBase.AsType, args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
+                        : localBase.AsType;
                 ti.TB.SetParent(ParentType(parent));
-            }
-            else if (ti.BaseName != null)
-            {
-                // A constructed base carries its actual type arguments in the structured Fqn. Resolve local
-                // TypeBuilders before the declared reference universe; the structured Fqn is the only owner input.
-                var (bopen, bconstructed) = ParseOwnerT(ti.BaseFqn!);
-                if (bconstructed != null)
-                {
-                    ti.TB.SetParent(ParentType(bconstructed));
-                    // An external referenced generic base (open name not emitted here) is a REFERENCED .NET base —
-                    // record it as ClrBase so the base-ctor emission calls its ctor, not object's.
-                    if (!_types.ContainsKey(bopen)) ti.ClrBase = bconstructed;
-                }
-                else if (_types.TryGetValue(bopen, out var baseTi))
-                {
-                    var baseTb = baseTi.TB;
-                    var bArity = baseTb.IsGenericTypeDefinition ? baseTb.GetGenericArguments().Length : 0;
-                    // A generic base MUST arrive with its type args carried. If it reaches here arg-less with arity>0,
-                    // the emitting layer dropped them; ilemit must not infer them from the subclass frame.
-                    if (bArity > 0)
-                        throw new InvalidOperationException(
-                            $"generic base '{bopen}' (arity {bArity}) emitted without type args on '{ti.TB.Name}' — " +
-                            "the emitting layer dropped them; ilemit does not infer base args");
-                    ti.TB.SetParent(baseTb);
-                }
-                // A bare external .NET base is not in `_types`; resolve it from the declared reference universe.
-                else ti.TB.SetParent(ti.ClrBase = ResolveType(bopen));
             }
             if (ti.TypeDeclaration is { } implementingDeclaration)
             {
@@ -256,7 +231,8 @@ sealed partial class Emitter
                 foreach (var i in implementingDeclaration.Interfaces.OrEmpty())
                 {
                     if (i is not DotKt.Bir.TypeNode.Fqn iFqn) continue;
-                    ti.TB.AddInterfaceImplementation(InterfaceOwnerType(iFqn, out _));
+                    ti.TB.AddInterfaceImplementation(InterfaceOwnerType(iFqn, out var localInterface));
+                    if (localInterface != null) (ti.LocalInterfaces ??= new()).Add(localInterface);
                 }
             }
         }
@@ -507,14 +483,11 @@ sealed partial class Emitter
         void Visit(TypeInfo ti)
         {
             if (!done.Add(ti)) return;
-            if (ti.BaseName != null && _types.TryGetValue(ti.BaseName, out var b)) Visit(b);
+            if (ti.LocalBase is { } b) Visit(b);
             // A generic interface used as a constructed parent/interface must be created before its implementers
             // (PersistedAssemblyBuilder materializes the instantiation at the implementer's CreateType).
-            if (ti.TypeDeclaration is { } type)
-                foreach (var i in type.Interfaces.OrEmpty())
-                {
-                    if (i is DotKt.Bir.TypeNode.Fqn iF && _types.TryGetValue(iF.Name, out var inf)) Visit(inf);
-                }
+            if (ti.LocalInterfaces != null)
+                foreach (var inf in ti.LocalInterfaces) Visit(inf);
             // A nested type must be CreateType()'d BEFORE its enclosing type (Reflection.Emit bakes children into the
             // parent). `done` already holds `ti` (added at entry), so a child whose base IS `ti` won't recurse forever.
             var myName = ti.TypeDeclaration?.Name;

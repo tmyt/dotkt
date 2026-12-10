@@ -9,6 +9,26 @@ verify_scoped_return_carrier() (
     DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
     dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
+    # Express existing local parents with their exact CLR TypeDef names and
+    # place their dependents first. The selected ctor and interface must survive.
+    local producer_cir="$out/producer-cir/Producer.cir.json"
+    jq -e '
+        (.types[] | select(.name == "scoped.returncarrier.Parent")) as $parent
+        | if ([.types[] | select(.name == "scoped.returncarrier.Derived"
+              and .base.name == $parent.name)] | length) != 1 then error("missing local base") else . end
+        | if ([.types[] | select(.name == "scoped.returncarrier.Container.Entry") | .interfaces[]
+              | select(.name == "scoped.returncarrier.Container.Entry$star")] | length) != 1
+          then error("missing local interface") else . end
+        | (.types[] | select(.name == "scoped.returncarrier.Derived") | .base) |=
+            (.name = ($parent.name + "`" + ($parent.typeParams | length | tostring))
+             | .assembly = "ScopedReturnProducer")
+        | (.types[] | select(.name == "scoped.returncarrier.Container.Entry") | .interfaces[]
+            | select(.name == "scoped.returncarrier.Container.Entry$star")) |=
+            (.name = "scoped.returncarrier.Container+Entry$star" | .assembly = "ScopedReturnProducer")
+        | .types |= sort_by(if .name == "scoped.returncarrier.Derived"
+            or .name == "scoped.returncarrier.Container.Entry" then 0 else 1 end)' \
+        "$producer_cir" > "$out/with-scoped-parent.json"
+    mv "$out/with-scoped-parent.json" "$producer_cir"
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnProducer --compile-refs "$frameworks" --runtime-refs "$STDLIB_RT_DLL" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/producer-cir/"*.cir.json
 
