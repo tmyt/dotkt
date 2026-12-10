@@ -806,6 +806,12 @@ sealed partial class ReferenceMetadataIndex
                 || method.Name != "ReadImplementation"
                 || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
                 throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
+            var selectedProvider = ClrDefinitionType(owner);
+            var emittedProvider = ClrDefinitionType(index.PhysicalOwnerOf(owner));
+            if (index.TrySelectGeneratedStatic(selectedProvider, "ReadImplementation", 0, [], out _, out _)
+                || !index.TrySelectGeneratedStatic(emittedProvider, "ReadImplementation", 0, [], out var runtimeMethod, out _)
+                || runtimeMethod != index.EmittedMethodOf(owner.GetMethod("Read")))
+                throw new InvalidOperationException("Generated static selection exchanged an explicit provider for its twin");
             var slotDirectory = directory.CreateSubdirectory("virtual");
             string EmitSlot(string assembly, string name, bool shipped)
             {

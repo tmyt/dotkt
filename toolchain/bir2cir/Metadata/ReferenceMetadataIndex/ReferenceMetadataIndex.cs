@@ -3979,9 +3979,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         declaration = null;
         declaringOwner = null;
-        if (ownerToken?.DeclarationAssembly == null || name == null || callSignature == null
-            || FindSelectedType(ownerToken) is not { } owner)
-            return false;
+        if (ownerToken?.DeclarationAssembly == null || name == null || callSignature == null) return false;
+        // A CLR owner token can explicitly name the shipped image. Do not
+        // apply the Kotlin compile catalog's reference-twin alias to it.
+        var owner = ownerToken.Assembly is { } physicalScope
+            ? ResolvePhysicalMemberOwner(ownerToken, physicalScope) : FindSelectedType(ownerToken);
+        if (owner == null) return false;
         var ownerTypeArguments = ownerToken.Args;
         const BindingFlags memberFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
         var candidates = owner.GetMethods(memberFlags)
