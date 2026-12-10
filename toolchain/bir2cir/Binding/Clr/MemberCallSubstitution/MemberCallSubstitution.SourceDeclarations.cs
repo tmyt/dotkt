@@ -7,6 +7,21 @@ static partial class MemberCallSubstitution
     // Keep the selected source binding after retirement of its non-executable stub.
     internal sealed record LocalIntrinsic(string Target, int[] ByRefParameters);
 
+    internal static string ReadLocalIntrinsic(BirFunctionDeclaration method)
+    {
+        var marker = method.Attrs.OrEmpty().SingleOrDefault(attribute =>
+            attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" });
+        if (marker == null) return null;
+        var literal = marker.Args.OrEmpty().SingleOrDefault() switch {
+            BirConstant value => value.Value.OrDefault(),
+            BirAttributeLiteral value => value.Value.OrDefault(),
+            _ => null,
+        };
+        return literal is BirLiteral.TextLiteral { Value.Length: > 0 } target ? target.Value
+            : throw new InvalidOperationException(
+                $"bir2cir: invalid intrinsic on selected declaration '{method.DeclarationId.OrDefault()}'");
+    }
+
     internal static IReadOnlyDictionary<string, LocalIntrinsic> CollectLocalTopLevelIntrinsics(
         IReadOnlyList<BirFileDeclaration> roots)
     {
@@ -14,21 +29,12 @@ static partial class MemberCallSubstitution
         foreach (var method in roots.SelectMany(root => root.Methods.OrEmpty()))
         {
             if (method.DeclarationId.OrDefault() is not { } id) continue;
-            var marker = method.Attrs.OrEmpty().SingleOrDefault(attribute =>
-                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" });
-            if (marker == null) continue;
-            var literal = marker.Args.OrEmpty().SingleOrDefault() switch {
-                BirConstant value => value.Value.OrDefault(),
-                BirAttributeLiteral value => value.Value.OrDefault(),
-                _ => null,
-            };
-            if (literal is not BirLiteral.TextLiteral { Value.Length: > 0 } target)
-                throw new InvalidOperationException($"bir2cir: invalid intrinsic on selected declaration '{id}'");
+            if (ReadLocalIntrinsic(method) is not { } target) continue;
             var byref = method.Params.OrEmpty().Select((parameter, position) => (parameter, position))
                 .Where(item => item.parameter.Attrs.OrEmpty().Any(attribute =>
                     attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrRefArgument" }))
                 .Select(item => item.position).ToArray();
-            result.Add(id, new LocalIntrinsic(target.Value, byref));
+            result.Add(id, new LocalIntrinsic(target, byref));
         }
         return result;
     }

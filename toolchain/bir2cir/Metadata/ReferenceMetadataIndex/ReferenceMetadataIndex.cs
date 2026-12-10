@@ -134,6 +134,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
             && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
 
+    internal string PublishedInheritedProjection(TypeNode.Fqn owner, BirOverride edge, bool cold = false)
+    {
+        if (owner.KotlinAssembly == null || edge?.InheritedTargets.OrDefault() is not { Length: > 0 } targets
+            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || IsAliasedOwner(owner))
+            return null;
+        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
+            targets.Select(target => target.DeclarationId.Value));
+        if (cold) id += "|cold";
+        return HasPublishedMethodDefinition(owner, id) ? id : null;
+    }
+
     internal MethodInfo ReadPublishedMethodDefinition(TypeNode.Fqn owner, string id)
     {
         if (owner.DeclarationAssembly != null && TryPublishedMethodDefinition(CallerDefinition(owner), id, out var binding)
@@ -3859,8 +3870,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             // arguments only if it is that declaration's own owner, not an
             // intermediate class or interface that inherits the selected slot.
             // A source-only owner does not require a second TypeDef lookup.
-            if (!_declarationById.TryGetValue(selectedDeclarationId, out var selected)
-                || !SuppliesDeclaringFrame(owner, selected)) return false;
+            if (!TrySelectedMethodInDeclaringFrame(owner, selectedDeclarationId, out var selected)) return false;
             candidates = [selected];
         }
         else
@@ -3940,6 +3950,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return recorded == metadataName;
         return owner.Name == DottedFqn(BareOwnerFqn(selected.Owner))
             || owner.Name == DottedFqn(BareOwnerFqn(metadataName));
+    }
+
+    bool TrySelectedMethodInDeclaringFrame(TypeNode.Fqn owner, string identity, out MemberBinding selected)
+    {
+        selected = null;
+        if (identity == null) return false;
+        if (owner.DeclarationAssembly != null && _publishedMethodById.ContainsKey(identity))
+            return TryPublishedMethodDefinition(CallerDefinition(owner), identity, out selected);
+        return _declarationById.TryGetValue(identity, out selected) && SuppliesDeclaringFrame(owner, selected);
     }
 
     // Late bridge selection compares physical constraints, even while local declarations still use Kotlin
@@ -4344,13 +4363,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool TrySelectedNullableDeclaration(TypeNode.Fqn owner, string identity, string accessorKind,
         bool isStatic, int parameterCount, int methodArity, out MemberBinding selected)
     {
-        selected = null;
-        if (identity == null) return false;
-        if (owner.DeclarationAssembly != null && _publishedMethodById.ContainsKey(identity))
-        {
-            if (!TryPublishedMethodDefinition(CallerDefinition(owner), identity, out selected)) return false;
-        }
-        else if (!_declarationById.TryGetValue(identity, out selected) || !SuppliesDeclaringFrame(owner, selected))
+        if (!TrySelectedMethodInDeclaringFrame(owner, identity, out selected))
             return false;
         // The ID owns the MethodDef, including its existing association with
         // Property/MethodSemantics. The signature does not select a candidate.
@@ -4467,7 +4480,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Its name comes from the already selected Kotlin accessor's binding,
     // not another lookup of a Kotlin property with the same source name.
     internal MethodInfo SelectAliasedPropertyOverride(TypeNode.Fqn owner, TypeNode.Fqn projectedOwner, MemberBinding selected,
-        out TypeNode.Fqn declarationOwner, out PropertyInfo property)
+        out TypeNode.Fqn declarationOwner, out PropertyInfo property, TypeNode[] declaringArguments = null)
     {
         declarationOwner = null;
         property = null;
@@ -4478,7 +4491,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // the native property belongs to a base, its override edge owns it.
         declarationOwner = ClrDefinitionType(definition) with { Args = projectedOwner.Args };
         var parameters = selected.ParamTypeNodes.Select(type =>
-            SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? [])).ToArray();
+            SupertypeGraph.SubstOwnerTvs(type, declaringArguments ?? owner.Args ?? [])).ToArray();
         return SelectNativePropertyOverride(definition, declarationOwner, target, selected.AccessorKind, parameters, out property);
     }
 
