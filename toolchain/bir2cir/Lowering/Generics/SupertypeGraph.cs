@@ -117,13 +117,14 @@ static class SupertypeGraph
 
     internal static bool SelectsLocalMethodSlot(BirOverride edge, string identity, TypeNode.Fqn application,
         Func<TypeNode, TypeNode, bool> projectedApplication = null)
-    {
-        if (identity == null || (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault()) != identity
-            || edge.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selected
-            || application.DeclarationAssembly != null || selected.Name != application.Name) return false;
-        return SameLocalApplication(selected, application)
-            || projectedApplication?.Invoke(selected, application) == true;
-    }
+        => identity != null && (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault()) == identity
+            && SelectsLocalApplication(edge, application, projectedApplication);
+
+    internal static bool SelectsLocalApplication(BirOverride edge, TypeNode.Fqn application,
+        Func<TypeNode, TypeNode, bool> projectedApplication)
+        => edge.Owner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } selected
+            && application.DeclarationAssembly == null && selected.Name == application.Name
+            && (SameLocalApplication(selected, application) || projectedApplication?.Invoke(selected, application) == true);
 
     // The establishing lowering records the actual projection of each changed
     // direct edge. Consumers must not reapply erasure to a closed ancestor.

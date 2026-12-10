@@ -65,9 +65,14 @@ static partial class CovariantInterfaceReturnBridge
         var bridges = new Dictionary<SourceBridgedSlot, BirFunctionDeclaration>(new SourceSlotComparer());
         var ordinal = 0;
         var mapping = new Lazy<NullableRepresentationTypes>(() => SourceNativeSlotMapping(owner, definitions, refs, isValue, representations));
-        bool RepresentsSelectedApplication(TypeNode selected, TypeNode physical) =>
-            selectedInterfaceProjection?.Invoke(selected, physical) == true
-            || refs != null && physical is TypeNode.Fqn application && SupertypeGraph.SameLocalApplication(mapping.Value.Slot(selected), application);
+        bool RepresentsSelectedApplication(TypeNode selected, TypeNode physical)
+        {
+            if (selectedInterfaceProjection?.Invoke(selected, physical) == true) return true;
+            if (refs == null || physical is not TypeNode.Fqn application) return false;
+            var mapped = mapping.Value.Slot(selected);
+            return SupertypeGraph.SameLocalApplication(mapped, application)
+                || selectedInterfaceProjection?.Invoke(mapped, application) == true;
+        }
         foreach (var application in ReachableSourceInterfaces(owner, definitions))
         {
             if (!definitions.TryGetValue(application.Name, out var declaration) || declaration.Kind != "interface") continue;
@@ -75,8 +80,21 @@ static partial class CovariantInterfaceReturnBridge
             if (arguments == null) continue;
             foreach (var slot in declaration.Methods)
             {
-                if (slot.Static.OrDefault() || slot.PhysicalSlotBridge.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue
-                    || slot.DeclarationId.OrDefault() is not string slotId) continue;
+                if (slot.Static.OrDefault() || slot.PhysicalSlotBridge.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
+                var slotId = slot.DeclarationId.OrDefault();
+                // A retained abstract fake override owns a CLR slot but not
+                // a Kotlin declaration. Its selected lineage identifies the
+                // MethodDef in this owner, just as it does across assemblies.
+                var inheritedIds = slotId == null && slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault()
+                    ? RoundtripMetadata.SelectedOverrideIds(slot).ToHashSet(StringComparer.Ordinal) : null;
+                if (slotId == null && inheritedIds is not { Count: > 0 }) continue;
+                bool SelectsSlot(BirOverride edge)
+                    => slotId != null
+                        ? SupertypeGraph.SelectsLocalMethodSlot(edge, slotId, application, RepresentsSelectedApplication)
+                        : !edge.DeclarationId.HasValue && !edge.PhysicalDeclarationId.HasValue
+                            && edge.InheritedTargets.OrDefault() is { Length: > 0 } targets
+                            && SupertypeGraph.SelectsLocalApplication(edge, application, RepresentsSelectedApplication)
+                            && inheritedIds.SetEquals(targets.Select(target => target.DeclarationId.Value));
                 var suspend = SourceSuspend(slot);
                 var arity = slot.TypeParams.OrEmpty().Length;
                 var slotParameters = SourceParameterTypes(slot).Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray();
@@ -88,9 +106,9 @@ static partial class CovariantInterfaceReturnBridge
                 var candidates = owner.Methods.Where(method => !method.Static.OrDefault()
                     && !(owner.Kind == "interface" && method.Abstract.OrDefault()) && !method.PhysicalSlotBridge.OrDefault()
                     && method.DeclarationId.HasValue && SourceSuspend(method) == suspend
-                    && (application.Args is not { Length: > 0 } && method.SignatureOverrideDeclarations.OrEmpty().Contains(slotId)
-                        || method.Overrides.OrEmpty().Any(edge => SupertypeGraph.SelectsLocalMethodSlot(edge, slotId, application,
-                            RepresentsSelectedApplication)))
+                    && (slotId != null && application.Args is not { Length: > 0 }
+                            && method.SignatureOverrideDeclarations.OrEmpty().Contains(slotId)
+                        || method.Overrides.OrEmpty().Any(SelectsSlot))
                     && method.TypeParams.OrEmpty().Length == arity
                     && KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(slot.TypeParams.OrDefault(),
                         method.TypeParams.OrDefault(), arguments, owner.OwnArguments)
@@ -120,7 +138,8 @@ static partial class CovariantInterfaceReturnBridge
                 var descriptor = SourceDescriptor(application, slot.Name.Value,
                     arity, signature, slotReturn, KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
                         slot.TypeParams.OrDefault(), arguments), valueReturn);
-                descriptor.LocalOverrideTarget = slot.DeclarationId.OrDefault();
+                if (slotId != null) descriptor.LocalOverrideTarget = slotId;
+                else descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
                 KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
                 RecordSourceListGetter(owner, implementation, bridge,
                     SourceListGet(slot.DeclarationId.OrDefault(), declaration.Name, slot.Name.Value, "method"), metadataBuild);
