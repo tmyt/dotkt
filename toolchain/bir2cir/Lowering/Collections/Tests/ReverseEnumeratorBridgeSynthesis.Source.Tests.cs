@@ -77,9 +77,18 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && ReferenceEquals(bag.Methods.Value[0], selectedIterator) && selectedIterator.RetKotlinType.Value is TypeNode.Fqn { Name: "Cursor" },
             "synthesis replaced original declarations or confused logical iterator ancestry with its carrier return");
         var generic = bag.Methods.Value[2]; var raw = bag.Methods.Value[3];
+        var rawCursor = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(IEnumerator));
+        TypeNode.Fqn TypedCursor(TypeNode element) =>
+            ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(IEnumeratorT + "`1")) with { Args = new[] { element } };
         Need(generic.Name.Value == AliasGetEnumeratorName && generic.Vis.Value == "private" && generic.Generated.Value
             && raw.Name.Value == NonGenericBridgeName && raw.Generated.Value
-            && generic.ClrInterfaceImpls.Value.Single().Owner.Value == Constructed(IEnumerableT, ownerU),
+            && generic.ClrInterfaceImpls.Value.Single().Owner.Value is TypeNode.Fqn { Args: [var argument], DeclarationAssembly: not null }
+            && argument == ownerU
+            && generic.Ret.Value == TypedCursor(ownerU) && raw.Ret.Value == rawCursor
+            && generic.ClrInterfaceImpls.Value.Single().Ret.Value == generic.Ret.Value
+            && raw.ClrInterfaceImpls.Value.Single().Ret.Value == raw.Ret.Value
+            && generic.ClrInterfaceImpls.Value.Single().SelectedReferenceMethod?.DeclaringType == refs.CoreType(IEnumerableT + "`1")
+            && raw.ClrInterfaceImpls.Value.Single().SelectedReferenceMethod?.DeclaringType == refs.CoreType(IEnumerable),
             "nullary physical name collision or generic/non-generic MethodImpl append order changed");
         var construction = (BirNew)((BirReturn)generic.Body.Value.Single()).Value.Value;
         var iteratorCall = (BirCallInstance)construction.Args.Value.Single();
@@ -91,6 +100,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             "iterator's unrelated first generic argument replaced its selected element or declared physical call return");
         var rawCall = (BirCallInstance)((BirReturn)raw.Body.Value.Single()).Value.Value;
         Need(rawCall.OwnerType.Value == new TypeNode.Fqn("Bag", new TypeNode[] { ownerT, ownerU })
+            && rawCall.Ret.Value == generic.Ret.Value
             && rawCall.Method.Value == AliasGetEnumeratorName
             && generic.LocalMethodDefinition != null && ReferenceEquals(rawCall.LocalMethodDefinition, generic.LocalMethodDefinition)
             && ((BirCallInstance)((BirNew)((BirReturn)fromDefault.Methods.Value[0].Body.Value.Single()).Value.Value).Args.Value.Single())
@@ -99,8 +109,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
         var adapter = emitted[0];
         var disposable = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(IDisposable));
-        Need(adapter.Interfaces.Value.SequenceEqual(new TypeNode[] { Constructed(IEnumeratorT, ownerT),
-                new TypeNode.Fqn(IEnumerator), disposable, new TypeNode.Fqn(ErasedEnumerator) })
+        Need(adapter.Interfaces.Value.SequenceEqual(new TypeNode[] { TypedCursor(ownerT),
+                rawCursor, disposable, new TypeNode.Fqn(ErasedEnumerator) })
             && adapter.Fields.Value.Select(field => field.Name.Value).SequenceEqual(new[] { "_it", "_cur" })
             && adapter.Fields.Value[0].Type.Value == carrier && adapter.Fields.Value[0].InitOnly.Value
             && adapter.Ctors.Value.Single().BaseArgs.IsNull && adapter.Ctors.Value.Single().ThisArgs.IsNull
@@ -112,6 +122,11 @@ static partial class ReverseEnumeratorBridgeSynthesis
         Need(((BirExpressionStatement)cleanup.Branches.Value.Single().Body.Value.Single()).Expr.Value is
                 BirCallInstance { MemberRef.Value: { Name.Value: "Dispose", Assembly.Value: var scope } }
             && scope == disposable.Assembly, "adapter disposal must call the exact CLR interface declaration");
+        var native = NativeCursorType(refs);
+        Need(native.Interfaces.Value.SequenceEqual(new TypeNode[] { TypedCursor(ownerT), rawCursor, disposable })
+            && native.Fields.Value.Single().Type.Value == rawCursor
+            && native.Methods.Value.Last().ClrInterfaceImpls.Value.Single().MemberRef.Value.Assembly.Value == disposable.Assembly,
+            "native cursor republished a scoped framework declaration without its identity");
         var erasedCurrent = adapter.Methods.Value[3];
         Need(erasedCurrent.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn(ErasedEnumerator)
             && erasedCurrent.ClrInterfaceImpls.Value.Single().Member.Value == "dotktCurrentValue"

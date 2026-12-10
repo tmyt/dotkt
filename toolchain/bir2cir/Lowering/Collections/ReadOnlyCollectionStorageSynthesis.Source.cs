@@ -46,19 +46,21 @@ static partial class ReadOnlyCollectionStorageSynthesis
     static BirLocal SourceLocal(string name) => new() { Name = name };
     static BirReturn SourceReturn(IBirExpression value) => new() { Value = OptionalField<IBirExpression>.Of(value) };
     static BirParameter SourceParameter(string name, TypeNode type) => new() { Name = name, Type = SourceType(type) };
-    static BirFunctionDeclaration SourceMethod(string slot, TypeNode result, BirParameter[] parameters,
-        IBirStatement[] body, string face = CollectionViewFaces.ICollection) => new() {
+    static BirFunctionDeclaration SourceMethod(ReferenceMetadataIndex refs, TypeNode.Fqn face, string slot,
+        TypeNode result, BirParameter[] parameters, IBirStatement[] body) => new() {
         Name = "dotkt$storage$" + slot, Static = false, Virtual = true,
         Abstract = false, Override = false, Vis = "private", Generated = true, ClrInterfaceSlotBridge = true,
         Params = parameters, Ret = SourceType(result), Body = body,
-        ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = Face(face, SourceType(Element)), Member = slot, Arity = 0,
-            Params = parameters.Select(parameter => SourceType(parameter.Type.Value)).ToArray(), Ret = SourceType(result) } },
+        ClrInterfaceImpls = new[] { ClrMemberResolution.CompilerCoreInterfaceSlot(refs, face, slot,
+            parameters.Select(parameter => SourceType(parameter.Type.Value)).ToArray(), SourceType(result)) },
     };
     static IBirStatement[] UnsupportedSource() => new IBirStatement[] { new BirThrow { Value = new BirNew {
         Type = new TypeNode.Fqn("System.NotSupportedException"), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
     } } };
-    static BirCast ReadOnlySelfSource(string face = CollectionViewFaces.IReadOnlyCollection) => new() {
-        Type = Face(face, SourceType(Element)), E = new BirThis(),
+    static TypeNode.Fqn CoreFace(ReferenceMetadataIndex refs, string name) =>
+        ClrMemberResolution.CompilerCoreInterfaceOwner(refs, Face(name, SourceType(Element)));
+    static BirCast ReadOnlySelfSource(TypeNode.Fqn face) => new() {
+        Type = SourceType(face), E = new BirThis(),
     };
     static BirCallStatic StorageHelperSource(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType,
         string name, string sourceCollection,
@@ -73,45 +75,50 @@ static partial class ReadOnlyCollectionStorageSynthesis
 
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType)
     {
+        var face = CoreFace(refs, CollectionViewFaces.ICollection);
+        var readOnly = CoreFace(refs, CollectionViewFaces.IReadOnlyCollection);
+        BirFunctionDeclaration Slot(string name, TypeNode result, BirParameter[] parameters, IBirStatement[] body) =>
+            SourceMethod(refs, face, name, result, parameters, body);
         var methods = new[] {
-            SourceMethod("get_Count", Int, [], [SourceReturn(ClrMemberResolution.CompilerCoreInstanceCall(refs,
-                new TypeNode.Fqn(CollectionViewFaces.IReadOnlyCollection + "`1", [Element]), "get_Count", ReadOnlySelfSource(), [], []))]),
-            SourceMethod("get_IsReadOnly", Bool, Array.Empty<BirParameter>(), new IBirStatement[] { SourceReturn(new BirConstant {
+            Slot("get_Count", Int, [], [SourceReturn(ClrMemberResolution.CompilerCoreInstanceCall(refs,
+                readOnly, "get_Count", ReadOnlySelfSource(readOnly), [], []))]),
+            Slot("get_IsReadOnly", Bool, Array.Empty<BirParameter>(), new IBirStatement[] { SourceReturn(new BirConstant {
                 Type = SourceType(Bool), Value = new BirLiteral.BooleanLiteral(true),
             }) }),
-            SourceMethod("Contains", Bool, new[] { SourceParameter("element", Element) }, new IBirStatement[] {
-                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrCollStorageContains", "kotlin.collections.Collection", Bool, ReadOnlySelfSource())) }),
-            SourceMethod("CopyTo", Void, CollectionBclSlotSynthesis.CopyToParameters(Element),
+            Slot("Contains", Bool, new[] { SourceParameter("element", Element) }, new IBirStatement[] {
+                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrCollStorageContains", "kotlin.collections.Collection", Bool, ReadOnlySelfSource(readOnly))) }),
+            Slot("CopyTo", Void, CollectionBclSlotSynthesis.CopyToParameters(Element),
                 CollectionBclSlotSynthesis.CopyToBody(refs, Element)),
-            SourceMethod("Add", Void, new[] { SourceParameter("element", Element) }, UnsupportedSource()),
-            SourceMethod("Remove", Bool, new[] { SourceParameter("element", Element) }, UnsupportedSource()),
-            SourceMethod("Clear", Void, Array.Empty<BirParameter>(), UnsupportedSource()),
+            Slot("Add", Void, new[] { SourceParameter("element", Element) }, UnsupportedSource()),
+            Slot("Remove", Bool, new[] { SourceParameter("element", Element) }, UnsupportedSource()),
+            Slot("Clear", Void, Array.Empty<BirParameter>(), UnsupportedSource()),
         };
         return new() { Name = CarrierName, Kind = "interface", Vis = "internal", Generated = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
             Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
-            Interfaces = new TypeNode[] { Face(CollectionViewFaces.ICollection, SourceType(Element)),
-                Face(CollectionViewFaces.IReadOnlyCollection, SourceType(Element)) }, Methods = methods };
+            Interfaces = new TypeNode[] { face, readOnly }, Methods = methods };
     }
 
     static BirInterfaceDefinition ListCarrierSource(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType)
     {
-        const string face = CollectionViewFaces.IList;
-        const string readOnly = CollectionViewFaces.IReadOnlyList;
+        var face = CoreFace(refs, CollectionViewFaces.IList);
+        var readOnly = CoreFace(refs, CollectionViewFaces.IReadOnlyList);
+        BirFunctionDeclaration Slot(string name, TypeNode result, BirParameter[] parameters, IBirStatement[] body) =>
+            SourceMethod(refs, face, name, result, parameters, body);
         var methods = new[] {
-            SourceMethod("get_Item", Element, [SourceParameter("index", Int)], [SourceReturn(
-                ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn(readOnly + "`1", [Element]),
-                    "get_Item", ReadOnlySelfSource(readOnly), [refs.CoreType("System.Int32")], [SourceLocal("index")]))], face),
-            SourceMethod("IndexOf", Int, new[] { SourceParameter("element", Element) }, new IBirStatement[] {
-                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrListStorageIndexOf", "kotlin.collections.List", Int, ReadOnlySelfSource(readOnly))) }, face),
-            SourceMethod("set_Item", Void, new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource(), face),
-            SourceMethod("Insert", Void, new[] { SourceParameter("index", Int), SourceParameter("element", Element) }, UnsupportedSource(), face),
-            SourceMethod("RemoveAt", Void, new[] { SourceParameter("index", Int) }, UnsupportedSource(), face),
+            Slot("get_Item", Element, [SourceParameter("index", Int)], [SourceReturn(
+                ClrMemberResolution.CompilerCoreInstanceCall(refs, readOnly,
+                    "get_Item", ReadOnlySelfSource(readOnly), [refs.CoreType("System.Int32")], [SourceLocal("index")]))]),
+            Slot("IndexOf", Int, new[] { SourceParameter("element", Element) }, new IBirStatement[] {
+                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrListStorageIndexOf", "kotlin.collections.List", Int, ReadOnlySelfSource(readOnly))) }),
+            Slot("set_Item", Void, new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource()),
+            Slot("Insert", Void, new[] { SourceParameter("index", Int), SourceParameter("element", Element) }, UnsupportedSource()),
+            Slot("RemoveAt", Void, new[] { SourceParameter("index", Int) }, UnsupportedSource()),
         };
         return new() { Name = ListCarrierName, Kind = "interface", Vis = "internal", Generated = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
             Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
-            Interfaces = new TypeNode[] { Face(CarrierName, SourceType(Element)), Face(face, SourceType(Element)), Face(readOnly, SourceType(Element)) },
+            Interfaces = new TypeNode[] { Face(CarrierName, SourceType(Element)), face, readOnly },
             Methods = methods };
     }
 }

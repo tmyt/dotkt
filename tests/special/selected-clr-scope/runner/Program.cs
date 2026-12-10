@@ -26,6 +26,11 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         var type = metadata.GetTypeReference(handle);
         var ns = metadata.GetString(type.Namespace);
         var typeName = metadata.GetString(type.Name);
+        if ((ns, typeName) is ("System.Collections", "IEnumerator" or "IEnumerable")
+                or ("System.Collections.Generic", "IEnumerator`1" or "ICollection`1")
+            && (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
+                metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != "System.Runtime"))
+            throw new InvalidOperationException($"Wrong framework type scope for {ns}.{typeName}");
         if ((ns, typeName) is ("System", "Func`2") or ("DotKt.Runtime.CompilerServices", "KFunc`18"))
         {
             if (type.ResolutionScope.Kind != HandleKind.AssemblyReference)
@@ -84,6 +89,12 @@ var loader = AssemblyLoadContext.Default;
 foreach (var dependency in args[1..^1])
     loader.LoadFromAssemblyPath(dependency);
 var consumer = loader.LoadFromAssemblyPath(args[0]);
+var collection = consumer.GetType("scope.consumer.CollectionSlotsKt", throwOnError: true)!
+    .GetMethod("selectedCollection")!.Invoke(null, null);
+if (collection is not ICollection<string> selected || selected.Count != 2 || !selected.IsReadOnly
+    || !selected.Contains("framework") || !selected.SequenceEqual(["selected", "framework"])
+    || !((System.Collections.IEnumerable)selected).Cast<string>().SequenceEqual(["selected", "framework"]))
+    throw new InvalidOperationException("The generated collection slots must dispatch through the framework");
 var localContract = consumer.GetType("scope.consumer.LocalTextSink", throwOnError: true)!;
 var localBody = consumer.GetType("scope.consumer.LocalInheritedSink", throwOnError: true)!;
 var load = localContract.GetMethod("load", [typeof(string)])!;

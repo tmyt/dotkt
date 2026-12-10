@@ -39,13 +39,17 @@ static partial class ReadOnlyCollectionStorageSynthesis
                 (_, _) => throw new InvalidOperationException("Unselected read-only carrier was published"),
                 new CurrentDeclarationBindings(new[] { mapFile })).Count == 0
             && ReferenceEquals(mapFile.Types.Value, vector), "dictionary storage acquired a fabricated read-only Count carrier");
-        var mutation = SourceMethod("set_Item", Void,
-            new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource(), CollectionViewFaces.IList);
-        Check(mutation.ClrInterfaceImpls.Value[0].Owner.Value == Face(CollectionViewFaces.IList, Element)
+        var mutableList = CoreFace(refs, CollectionViewFaces.IList);
+        var mutation = SourceMethod(refs, mutableList, "set_Item", Void,
+            new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource());
+        var slot = mutation.ClrInterfaceImpls.Value.Single();
+        var setter = refs.CoreType(CollectionViewFaces.IList + "`1").GetProperty("Item").SetMethod;
+        Check(slot.Owner.Value == mutableList && slot.SelectedReferenceMethod == setter
             && mutation.Body.Value is [BirThrow] && mutation.Params.Value[1].Type.Value == Element,
             "read-only mutation stub lost exact list MethodImpl/element storage contract");
-        var source = (BirCast)ReadOnlySelfSource(CollectionViewFaces.IReadOnlyList);
-        Check(source.Type.Value == Face(CollectionViewFaces.IReadOnlyList, Element) && source.E.Value is BirThis,
+        var readOnlyList = CoreFace(refs, CollectionViewFaces.IReadOnlyList);
+        var source = ReadOnlySelfSource(readOnlyList);
+        Check(source.Type.Value == readOnlyList && source.E.Value is BirThis,
             "read operations no longer dispatch on the same original object");
         Console.WriteLine("[typed read-only storage] self-test OK (physical frame, exact faces, native suppression, map exclusion and immutable mutation surface)");
     }

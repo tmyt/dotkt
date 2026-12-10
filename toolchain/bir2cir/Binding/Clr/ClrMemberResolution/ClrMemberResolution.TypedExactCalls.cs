@@ -19,10 +19,7 @@ static partial class ClrMemberResolution
     internal static BirCallInstance CompilerCoreInstanceCall(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string name, IBirExpression receiver, Type[] parameters, IBirExpression[] arguments, IReadOnlySet<string> localTypes = null)
     {
-        var definition = refs.CoreType(owner.Name);
-        var method = definition?.GetMethod(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
-            null, parameters, null)
-            ?? throw new InvalidOperationException($"The target framework has no '{owner.Name}.{name}' declaration");
+        var method = CompilerCoreInstanceMethod(refs, owner.Name, name, parameters);
         var plan = PlanExactDispatch(localTypes, refs, method, owner, isStatic: false);
         return new BirCallInstance {
             OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
@@ -30,6 +27,64 @@ static partial class ClrMemberResolution
             MemberRef = BirMemberReference.FromPhysical(plan.Reference),
         };
     }
+
+    // A generated framework slot is an initial binding on its core TypeDef,
+    // not a descriptor for a consumer to search across compile references.
+    internal static BirMethodImpl CompilerCoreNullaryInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string member, TypeNode result)
+        => CompilerCoreInterfaceSlot(refs, owner, member, Array.Empty<TypeNode>(), result);
+
+    // The bridge may implement the selected declaration's result verbatim.
+    // Close that signature in the owner frame instead of naming its CLR type again.
+    internal static BirMethodImpl CompilerCoreNullaryInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string member)
+    {
+        var definition = CompilerCoreInterfaceDefinition(refs, owner);
+        if (MetadataDeclaredMembers.Methods(definition).Where(method => method.Name == member
+            && method.IsPublic && !method.IsStatic && !method.IsGenericMethod
+            && method.GetParameters().Length == 0).ToArray() is not [var selected]
+            || refs.TryExactLinkMethodSignature(selected) is not { } signature)
+            throw new InvalidOperationException($"The framework has no unique interface slot '{definition.FullName}.{member}'");
+        var result = SupertypeGraph.SubstOwnerTvs(signature.Return, owner.Args ?? Array.Empty<TypeNode>());
+        return CoreInterfaceDescriptor(definition, owner.Args, selected, Array.Empty<TypeNode>(), result);
+    }
+
+    internal static TypeNode.Fqn CompilerCoreInterfaceOwner(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
+        CoreInterfaceApplication(CompilerCoreInterfaceDefinition(refs, owner), owner.Args);
+
+    internal static BirMethodImpl CompilerCoreInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string member, TypeNode[] parameters, TypeNode result)
+    {
+        var definition = CompilerCoreInterfaceDefinition(refs, owner);
+        if (MetadataDeclaredMembers.Methods(definition).Where(method => method.Name == member
+            && method.IsPublic && !method.IsStatic && !method.IsGenericMethod
+            && ExternalMethodImplSlotMatches(null, refs, method, definition, owner.Args, parameters, result))
+            .ToArray() is not [var selected])
+            throw new InvalidOperationException($"The framework has no unique interface slot '{definition.FullName}.{member}'");
+        return CoreInterfaceDescriptor(definition, owner.Args, selected, parameters, result);
+    }
+
+    static TypeNode.Fqn CoreInterfaceApplication(Type definition, TypeNode[] arguments) =>
+        ReferenceMetadataIndex.ClrDefinitionType(definition) with { Args = arguments?.Select(BirGraphValue.CopyType).ToArray() };
+
+    static BirMethodImpl CoreInterfaceDescriptor(Type definition, TypeNode[] arguments, MethodInfo selected,
+        TypeNode[] parameters, TypeNode result) => new() {
+            Owner = CoreInterfaceApplication(definition, arguments),
+            Member = selected.Name, Arity = 0, Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(result),
+            SelectedReferenceMethod = selected,
+        };
+
+    static Type CompilerCoreInterfaceDefinition(ReferenceMetadataIndex refs, TypeNode.Fqn owner)
+    {
+        var metadataName = owner.Name.Contains('`') || owner.Args is not { Length: > 0 }
+            ? owner.Name : owner.Name + "`" + owner.Args.Length;
+        return refs.CoreType(metadataName) is { IsInterface: true } definition ? definition
+            : throw new InvalidOperationException($"The target framework has no '{metadataName}' interface");
+    }
+
+    static MethodInfo CompilerCoreInstanceMethod(ReferenceMetadataIndex refs, string owner, string name, Type[] parameters) =>
+        refs.CoreType(owner)?.GetMethod(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
+            null, parameters, null)
+        ?? throw new InvalidOperationException($"The target framework has no '{owner}.{name}' declaration");
 
     internal static BirCallStatic ExactStaticCall(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, MethodInfo method,
         TypeNode.Fqn declaringOwner, IReadOnlyList<IBirExpression> arguments, OperandBinding operands = OperandBinding.ExactNative)
