@@ -103,7 +103,8 @@ static partial class RoundtripMetadata
         type.RoundtripTypeFacts = null;
         if (runtimeMode)
             value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
-                value.Flags & KotlinTypeFlags.Data, Representation: value.Representation, RichEntries: value.RichEntries);
+                value.Flags & KotlinTypeFlags.Data, Representation: value.Representation, RichEntries: value.RichEntries,
+                SingletonFieldId: value.SingletonFieldId);
         if (!value.IsEmpty) AppendHeader(type, TypeMetadataAttribute(value));
     }
 

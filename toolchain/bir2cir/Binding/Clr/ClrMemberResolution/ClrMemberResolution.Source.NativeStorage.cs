@@ -58,8 +58,22 @@ static partial class ClrMemberResolution
         method.PendingOverrideNativeKey = default;
     }
 
+    static MemberRefNode SelectedObjectField(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+        TypeNode.Fqn owner, bool metadataBuild)
+    {
+        var definition = refs.ResolveSelectedType(owner);
+        var identity = ReferenceMetadataReader.TypeFacts(definition)?.SingletonFieldId
+            ?? throw new InvalidOperationException($"The selected object '{owner.Name}' has no published singleton storage");
+        var field = refs.ReadPublishedField(definition, identity, isStatic: true);
+        if (field.DeclaringType != definition || field.IsLiteral)
+            throw new InvalidOperationException($"The singleton storage selected by '{owner.Name}' is not a field on that declaration");
+        return metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(refs, field, new TypeNode.Fqn(definition.FullName, owner.Args))
+            : ClrMemberReferences.FieldRefOf(refs, localTypes, field, definition, owner.Args ?? []);
+    }
+
     static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
-        BirGraphValue node, Func<string, BirStaticFieldGet> stdlibSingleton)
+        BirGraphValue node, Func<string, BirStaticFieldGet> stdlibSingleton, bool metadataBuild = false)
     {
         if (node is BirStaticFieldGet pending && pending.PendingStdlibSingleton.OrDefault() is { } classifier)
         {
@@ -69,6 +83,21 @@ static partial class ClrMemberResolution
             pending.FieldRef = singleton.FieldRef;
             pending.LocalFieldDefinition = singleton.LocalFieldDefinition;
             pending.PendingStdlibSingleton = default;
+            return;
+        }
+        if (node is BirStaticFieldGet objectRead && objectRead.ObjectValue.OrDefault())
+        {
+            objectRead.ObjectValue = default;
+            if (objectRead.LocalFieldDefinition == null)
+            {
+                var owner = objectRead.OwnerType.OrDefault() as TypeNode.Fqn
+                    ?? throw new InvalidOperationException("Singleton load has no selected object classifier");
+                var reference = BirMemberReference.FromPhysical(
+                    SelectedObjectField(bindingLocalTypes, bindingReferences, owner, metadataBuild));
+                StampSelectedField(objectRead, ExactDeclaringOwner(reference), reference);
+                objectRead.Name = reference.Name;
+                LocalFieldDefinitions.ConsumePublishedFieldId(objectRead);
+            }
             return;
         }
         // Local storage has already been selected by its producer. Neither a

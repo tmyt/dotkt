@@ -33,13 +33,20 @@ static class LocalFieldDefinitions
         => declaration.LocalFieldDefinition ??= new FieldDefinitionIdentity();
 
     static void SelectSource(BirGraphValue operand, BirGraphValue declaration)
-        => operand.LocalFieldDefinition = SourceIdentityOf(declaration);
+    {
+        operand.LocalFieldDefinition = SourceIdentityOf(declaration);
+        if (operand is BirStaticFieldGet read && read.ObjectValue.OrDefault()
+            && declaration is BirFieldDeclaration singleton && singleton.ObjectSingleton.OrDefault())
+            read.Name = singleton.Name;
+    }
 
     // Read source identity only at the owning module's input boundary, before
     // executable payloads from another assembly can enter the graph.
     internal static Action<BirGraphValue> BindSource(IReadOnlyList<BirFileDeclaration> roots,
         out Action<BirGraphValue> publishField)
     {
+        foreach (var type in roots.SelectMany(root => root.Types.OrEmpty()))
+            AllocateSingletonLabel(type.Fields.OrEmpty());
         var fields = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
         var references = new List<(BirGraphValue Use, string Id)>();
         foreach (var root in roots) Visit(root, node =>
@@ -101,6 +108,20 @@ static class LocalFieldDefinitions
             if (use.LocalFieldDefinition == null && SourceId(use).OrDefault() is { } id
                 && fields.TryGetValue(id, out var field)) SelectSource(use, field);
         });
+    }
+
+    // The synthetic slot can change its CLR label without taking the
+    // authored member's name or changing the selected FieldDef occurrence.
+    static void AllocateSingletonLabel(BirFieldDeclaration[] fields)
+    {
+        if (fields.SingleOrDefault(field => field.ObjectSingleton.OrDefault()) is not { } singleton
+            || !fields.Any(field => !ReferenceEquals(field, singleton) && field.Name.OrDefault() == singleton.Name.Value))
+            return;
+        var labels = fields.Select(field => field.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+        const string stem = "dotkt$object";
+        var label = stem;
+        for (var ordinal = 1; labels.Contains(label); ordinal++) label = $"{stem}${ordinal}";
+        singleton.Name = label;
     }
 
     static OptionalField<string> SourceId(BirGraphValue node) => node switch

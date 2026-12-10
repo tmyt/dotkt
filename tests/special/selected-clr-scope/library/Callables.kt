@@ -23,6 +23,12 @@ class SecondChoice : Choice()
 
 fun readPayload(value: Payload = Payload(41)): Int = value.value
 
+object SelectedSingleton {
+    const val INSTANCE = 73
+}
+
+fun producerSingleton(): SelectedSingleton = SelectedSingleton
+
 fun increment(value: Int): Int = value + 1
 fun increment(value: String): Int = value.length
 

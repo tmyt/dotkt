@@ -1740,7 +1740,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			else if (isLateinitProperty(prop))
 				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = placement,
 					sourceFieldId = propertyStorageId)
-			else BirStaticFieldGet(owner, name, companionReceiver = placement, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+			else BirStaticFieldGet(ownerType = owner, name = name, companionReceiver = placement, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
@@ -1762,7 +1762,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			// projected declaration; prefer it, exactly as the extension-property path above does.
 			val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 			if (readsAsStaticField(prop))
-				BirStaticFieldGet(owner, name, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+				BirStaticFieldGet(ownerType = owner, name = name, sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 			else BirCallStatic(owner = BirField.Value(owner), method = name, prop = "get",
 				sig = overloadSignature(getterFn), args = emptyList(), declarationId = declarationIdForPhysicalAllocation(getterFn))
 		}

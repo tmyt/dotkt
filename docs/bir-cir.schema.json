@@ -576,10 +576,13 @@
         "companionCall": { "type": "boolean" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "k": { "const": "staticField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" },
         "sourceFieldId": { "type": "string" },
+        "objectValue": { "type": "boolean", "$comment": "The selected Kotlin object value, not a CLR field name." },
         "memberVisibility": { "type": "string" }, "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
         "nativeFieldKey": { "type": "string" }
       },
-      "required": ["k", "ownerType", "name"], "additionalProperties": false
+      "required": ["k", "ownerType"],
+      "anyOf": [{ "required": ["name"] }, { "required": ["objectValue"], "properties": { "objectValue": { "const": true } } }],
+      "additionalProperties": false
     },
     "birFieldSetExpression": {
       "type": "object", "x-dotkt-model": { "name": "BirFieldSetExpression", "domain": "birCore", "role": "expression" },
