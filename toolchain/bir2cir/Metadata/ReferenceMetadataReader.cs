@@ -2084,6 +2084,10 @@ static class ReferenceMetadataReader
         bool IsCore(Type definition) => references == null || references.ResolvesToCoreType(
             definition.FullName, definition.Assembly.GetName().Name);
         if (type == null) return null;
+        // Reflection strips custom modifiers from a top-level parameter type but keeps them on nested element and
+        // argument types. This declaration view is modifier-free at every depth; the exact signature, modifiers
+        // included, comes from the PE signature reader.
+        if (!ReferenceEquals(type.UnderlyingSystemType, type)) return Project(type.UnderlyingSystemType);
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer)
             return Project(type.GetElementType()!) is TypeNode ep ? new TypeNode.Ptr(ep) : null;
