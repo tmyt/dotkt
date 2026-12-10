@@ -832,9 +832,6 @@ static class ReferenceMetadataReader
             NativeSignatureReader.DeclarationWithIdentity(reader, declaration, [], nominal, core);
         MethodSignature<TypeNode>? signature;
         internal MethodSignature<TypeNode> Signature => signature ??= NativeSignatureReader.Declaration(reader, declaration);
-        internal bool ConcreteDefaultBody => body.Kind == HandleKind.MethodDefinition
-            && (reader.GetMethodDefinition((MethodDefinitionHandle)body).Attributes
-                & (MethodAttributes.Abstract | MethodAttributes.Static)) == 0;
     }
 
     internal static NativeImplementationDeclaration[] NativeImplementations(MetadataReader reader, Type provider)

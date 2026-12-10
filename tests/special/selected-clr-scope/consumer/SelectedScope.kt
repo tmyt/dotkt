@@ -5,6 +5,8 @@ import ScopeCase.Authored
 import ScopeCase.IValue
 import ScopeCase.IBound
 import ScopeCase.IConstrained
+import ScopeCase.IOwnerConstrained
+import ScopeCase.IProjectedDefault
 import ScopeCase.ISelectedDefault
 import ScopeCase.ISource
 import ScopeCase.Node
@@ -55,6 +57,14 @@ open class DefaultWithCollision : ISelectedDefault {
     fun get_Value(): Int = -2
     open val Collision: Int get() = -3
     open val ClosedCollision: Int get() = -4
+}
+
+open class ProjectedDefaultWithCollision : IProjectedDefault<Int?> {
+    open fun get_Value(): Int = -5
+}
+
+class OwnerConstrained : IOwnerConstrained<Node> {
+    override fun <U> ReadOwner(): Int where U : Node, U : IBound = 6
 }
 
 class GenericInherited : Slot<String>()
@@ -144,6 +154,9 @@ fun main() {
     val default = DefaultWithCollision()
     check(Factory.VerifyDefault(default) && default.ordinaryMethod() == -1 && default.get_Value() == -2)
     check(default.Collision == -3 && default.ClosedCollision == -4)
+    val projectedDefault = ProjectedDefaultWithCollision()
+    check(Factory.VerifyProjectedDefault(projectedDefault) && projectedDefault.get_Value() == -5)
+    check(Factory.ReadOwner(OwnerConstrained()) == 6)
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))

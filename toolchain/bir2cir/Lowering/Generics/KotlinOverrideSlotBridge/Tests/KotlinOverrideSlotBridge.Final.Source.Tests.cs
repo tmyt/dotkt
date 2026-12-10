@@ -82,11 +82,11 @@ static partial class KotlinOverrideSlotBridge
                 implementation.Overrides = new[] { new BirOverride {
                     Owner = selected, Member = member, Kind = kind, NativeMethodKey = references.NativeMethodKeyOf(target),
                 } };
-                List<SelectedSlot> Select(TypeNode.Fqn spec)
+                List<SelectedSlot> Select(TypeNode.Fqn spec, Phase phase = Phase.PhysicalBridges)
                 {
                     var slots = new List<SelectedSlot>();
                     SelectReferenceSlots(bodyOwner, definitions, spec, true, [views.Method(implementation)], [], _ => false,
-                        references, Phase.PhysicalBridges, mapping, null, slots.Add);
+                        references, phase, mapping, null, slots.Add);
                     return slots;
                 }
                 var bound = Select(selected).Single();
@@ -94,6 +94,13 @@ static partial class KotlinOverrideSlotBridge
                     "the selected CLR interface MethodDef lost its owner application");
                 Require(Select(selected with { Args = [obj] }).Count == 0,
                     "the selected CLR interface MethodDef acquired a sibling TypeSpec");
+                if (kind == "method")
+                {
+                    implementation.Overrides.Value[0].Member = "sourceSpelling";
+                    Require(Select(selected, Phase.DeclarationMoves).Single().NativeInterfaceMethod == target
+                        && Select(selected with { Args = [obj] }, Phase.DeclarationMoves).Count == 0,
+                        "early binding of a selected CLR MethodDef depended on its spelling or accepted a sibling application");
+                }
                 implementation.Overrides.Value[0].NativeMethodKey = default;
                 Require(Select(selected).Count == 0,
                     "a CLR interface edge without a declaration must not authorize a slot by shape");

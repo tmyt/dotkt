@@ -66,7 +66,7 @@ for codec in json msgpack; do
                 | [.inheritedDefaultAccessors[].implementation, .inheritedDefaultMethods[].implementation]
                 | length == 4 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)
                     and (([.[] | select((.nativeMethodKey | type) == "string") | .member] | sort)
-                        == ["ReadDefault", "get_ClosedCollision", "get_Collision"])' \
+                        == ["ReadDefault", "Value", "get_ClosedCollision", "get_Collision"])' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
                 | [.methods[].clrInterfaceImpls[]?
