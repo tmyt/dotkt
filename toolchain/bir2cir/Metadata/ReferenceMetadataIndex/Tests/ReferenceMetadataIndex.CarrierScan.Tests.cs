@@ -363,6 +363,8 @@ sealed partial class ReferenceMetadataIndex
             }
             // Without a scope the spelling names three referenced TypeDefs that disagree on the alias. Neither the
             // aliased row nor "no alias" may be chosen for it: the lookup fails until the consumer carries a scope.
+            // (A local declaration of the spelling would name itself instead, so none is emitted here.)
+            aliasIndex.SetLocalEmittedTypes(new HashSet<string>());
             var unscopedApplication = applicationType with { KotlinAssembly = null };
             try
             {
@@ -370,6 +372,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new Exception("An unscoped namesake spelling selected one referenced alias row");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("the consumer must carry the declaration's assembly")) { }
+            aliasIndex.SetLocalEmittedTypes(new HashSet<string> { target, owner });
             if (AliasVarianceRepresentation.RequiresErasureFromSource(unscopedApplication, aliasIndex, ["out"], target))
                 throw new InvalidOperationException("A caller-supplied source binding consulted a namesake reference frame");
         }

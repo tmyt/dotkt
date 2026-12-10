@@ -175,19 +175,27 @@ sealed partial class ReferenceMetadataIndex
 
         internal UnscopedReferenceNames(ReferenceMetadataIndex index) => this.index = index;
 
+        internal static bool IsCompilerRuntimeSpelling(string spelling) =>
+            spelling.StartsWith(CompilerRuntimeNamespace, StringComparison.Ordinal);
+
         IEnumerable<ReferenceTypeKey> Candidates(string spelling, int? arity)
         {
             if (spelling == null || !index._typeKeysBySpelling.TryGetValue(
                     ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))
                 return Array.Empty<ReferenceTypeKey>();
             IEnumerable<ReferenceTypeKey> rows = keys;
+            var stdlib = index.ScopedReference(index.CompileStdlibName)?.Name;
             // Source wins: a spelling this module emits names its local declaration. Only the module's own
             // reference twin (the compile stdlib, while compiling the stdlib) describes that same declaration.
             if (index.IsLocalEmittedType(spelling))
-                rows = rows.Where(key => index.CompilesStdlib && key.Assembly == index.ScopedReference(index.CompileStdlibName)?.Name);
+                rows = rows.Where(key => index.CompilesStdlib && key.Assembly == stdlib);
+            // The compiler runtime namespace is the compile stdlib's: the compiler authors these spellings for its
+            // own runtime, so another reference's namesake there is never what they name.
+            else if (IsCompilerRuntimeSpelling(spelling))
+                rows = rows.Where(key => key.Assembly == stdlib);
             if (ReferenceDotKtMetadata.HasMetadataPunctuation(spelling))
             {
-                var exact = keys.Where(key => key.MetadataName == spelling).ToArray();
+                var exact = rows.Where(key => key.MetadataName == spelling).ToArray();
                 if (exact.Length != 0) rows = exact;
             }
             if (arity is { } count)

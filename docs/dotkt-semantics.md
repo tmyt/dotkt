@@ -2600,6 +2600,18 @@ actually used. Now the source declaration is authoritative and emits as a plain 
 - **MPP residual.** The shadow query sees only the current module's source, so a **common-module** source declaration
   does not suppress a platform dependency declaration of the same identity.
 
+### Same-named referenced types never merge
+
+The backend keys every fact about a referenced type by its defining assembly and exact metadata name. Two references
+that define the same type name are two types: a use that cannot tell which one it means fails the build loudly instead
+of borrowing facts from either. Three spellings are nevertheless unambiguous by definition:
+
+- a type this module declares (the source declaration above), including each compiler helper every module
+  synthesizes for itself (the `String`-as-`CharSequence` adapter, the suspend root continuations);
+- a plain spelling of a .NET arity family that has a non-generic member names that member ([8d](#8d-same-name-net-arity-families-task-stays-task-tasktresult-becomes-task1tresult));
+- a spelling in the compiler runtime namespace `DotKt.Runtime.CompilerServices` names the compile stdlib's
+  declaration. Another reference's type in that namespace is not reachable through an unqualified compiler spelling.
+
 ## 8g. A .NET `params` parameter is a Kotlin `vararg`, and it competes for overload resolution
 
 `dll2klib` projects `params T[]` as an ordinary Kotlin `vararg`, so the overload carrying it is one of the frontend's

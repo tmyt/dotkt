@@ -49,6 +49,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         && Array.IndexOf(positions, slot) >= 0;
     readonly ManagedReferenceCatalog _compileRefs;
     internal string CompileStdlibName => _compileRefs.CompileStdlibName;
+    // The namespace of the compiler runtime the compile stdlib ships (docs/dotkt-semantics.md).
+    internal const string CompilerRuntimeNamespace = "DotKt.Runtime.CompilerServices.";
 
     // Every per-type fact lives in its reference's own catalog under the TypeDef's exact metadata name; see
     // ReferenceMetadataIndex.TypeCatalog.cs. No index here merges rows of different references under one spelling.
@@ -908,7 +910,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // the unsigned set, in BOTH their kotlin.* spelling and the CLR shorthand a lowered/synthesized node may carry.
     // A nullable value type is the structural `System.Nullable<T>` (a DISTINCT type), so it keeps its `{t:nullable}`
     // wrapper through lowering — unlike a reference type, whose `?` is stripped to a bare type + an NRT byte. The
-    // authoritative source for a concrete NON-primitive is the ref.dll `_ownerKind` (struct/enum); this seed makes the
+    // authoritative source for a concrete NON-primitive is the referenced TypeDef's catalog kind (struct/enum); this seed makes the
     // primitives resolve even with no ref.dll loaded and shadows any ref-scan miss.
     static readonly HashSet<string> ValueTypePrimitiveFqns = new(StringComparer.Ordinal)
     {
@@ -2787,7 +2789,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // (a foundational primitive, or a ref.dll struct/enum). A value `T?` is `System.Nullable<T>` (keeps its wrapper);
     // a reference `T?` is a bare type + an NRT byte. Consulted by BirTypeLowering (the Nullable strip) and the decl
     // NRT-byte walk. Not for type VARIABLES — use TvConstraint for those. Foundational value primitives resolve from
-    // the hardcoded seed even with no ref.dll; a ref.dll struct/enum resolves from the scanned `_ownerKind`.
+    // the hardcoded seed even with no ref.dll; a ref.dll struct/enum resolves from its TypeDef's catalog kind.
     public bool IsValueType(TypeNode.Fqn type)
     {
         if (type == null) return false;
