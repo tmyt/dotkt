@@ -143,10 +143,11 @@ static partial class KotlinOverrideSlotBridge
     }
 
     internal static Dictionary<string, List<SelectedInheritedSourceMethod>> SelectedInheritedCollectionMethods(
-        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
+        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
+        AliasDeclarationTransitions aliases)
     {
         var index = CreateSourceSelection(roots);
-        var views = new OverrideViews(index.Declarations);
+        var views = new OverrideViews(index.Declarations, aliases);
         var result = new Dictionary<string, List<SelectedInheritedSourceMethod>>(StringComparer.Ordinal);
         foreach (var cls in index.Definitions.Values.Where(definition => definition.Kind == "class"))
         {
@@ -161,9 +162,9 @@ static partial class KotlinOverrideSlotBridge
 
     internal static IReadOnlyList<SelectedInheritedSourceMethod> SelectedInheritedImplementationsSource(
         IBirTypeDeclaration cls, SourceSelectionIndex index, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
-        Func<IReadOnlyList<BirOverride>, bool, bool> includeFact)
+        Func<IReadOnlyList<BirOverride>, bool, bool> includeFact, AliasDeclarationTransitions aliases = null)
     {
-        var views = new OverrideViews(index.Declarations);
+        var views = new OverrideViews(index.Declarations, aliases);
         var owner = views.Owner(index.Definitions[cls.Name.Value]);
         var result = new List<SelectedInheritedSourceMethod>();
         foreach (var defaults in new[] { false, true })
@@ -207,19 +208,7 @@ static partial class KotlinOverrideSlotBridge
                 if (spec.DeclarationAssembly == null && definitions.TryGetValue(spec.Name, out var sourceDefinition))
                 {
                     var owner = views.Owner(sourceDefinition);
-                    var sources = owner.Methods.Where(source => !source.Static && !source.PhysicalBridge
-                        && (accessor == null ? !source.Property(out _, out _)
-                            && (source.KotlinSourceMember ?? source.Name) == member
-                            : source.Property(out var name, out var kind) && name == member && kind == accessor)
-                        && source.Arity == arity
-                        && SameSourceMethodTypeParameterShape(SemanticParameters(source),
-                            SemanticParameters(fact.ImplementationParameters, fact.ImplementationBounds?.Bounds, null), args, args)
-                        && (defaults && fact.DeclarationId != null
-                            ? SourceDeclarationId(fact.DeclarationId) == SourceDeclarationId(source.DeclarationId)
-                            : fact.Header.Overrides.OrEmpty().Any(edge => edge.DeclarationId.OrDefault() is string id
-                                && id == SourceDeclarationId(source.DeclarationId))
-                            || SignatureMatches(source, factParams, factReturn, args, refs, isValue))).ToArray();
-                    if (sources.Length == 0 || sources.Length > 1 && !SameSelectedSuspendDeclaration(sources)) continue;
+                    var sources = views.InheritedBodies(owner, implementationOwner, member, fact.DeclarationId);
                     foreach (var source in sources)
                     {
                         var header = SelectedMethodHeader.FromSource(source.Source);
@@ -355,11 +344,28 @@ static partial class KotlinOverrideSlotBridge
         TypeParameterFrame.Declarations(owner.Source).Select(parameter => parameter.Constraints.OrEmpty()).ToArray(),
         NullableRepresentationViews.TypeFacts((BirGraphValue)owner.Source)?.Bounds);
 
+    static OverrideMethod[] SelectedLocalInheritedBodies(IEnumerable<OverrideMethod> methods, TypeNode.Fqn owner,
+        string member, string declarationId)
+    {
+        var identity = declarationId
+            ?? throw new InvalidOperationException($"bir2cir: inherited Kotlin implementation '{owner.Name}.{member}' has no selected declaration");
+        // The reached owner closes the chosen body. Its closed signature and the interfaces
+        // it implements do not select another body. Only the exact cold sibling of the
+        // selected suspend declaration participates, not generated physical body helpers.
+        var selected = methods.Where(method => !method.Static && !method.PhysicalBridge
+            && (method.DeclarationId == identity || method.DeclarationId == identity + "|cold")).ToArray();
+        if (!(selected.Length == 1 && selected[0].DeclarationId == identity) && !SameSelectedSuspendDeclaration(selected))
+            throw new InvalidOperationException($"bir2cir: cannot find a unique selected inherited Kotlin implementation '{owner.Name}.{member}' ({declarationId})");
+        return selected;
+    }
+
     static bool SameSelectedSuspendDeclaration(IReadOnlyList<OverrideMethod> projections)
     {
-        var identity = projections.Count == 0 ? null : SourceDeclarationId(projections[0].DeclarationId);
-        return identity != null && projections.All(projection => SourceDeclarationId(projection.DeclarationId) == identity
-            && projection.SuspendSourceParametersPresent && projection.SuspendSourceReturn != null);
+        if (projections.Count != 2 || projections.Any(projection => !projection.SuspendSourceParametersPresent
+                || projection.SuspendSourceReturn == null || projection.DeclarationId == null)) return false;
+        var first = projections[0].DeclarationId;
+        var second = projections[1].DeclarationId;
+        return first + "|cold" == second || second + "|cold" == first;
     }
 
 }

@@ -85,43 +85,6 @@ static partial class KotlinOverrideSlotBridge
         + "a callable producer-side trampoline is required");
 
 
-    static bool SignatureMatches(OverrideMethod method, TypeNode[] expectedParams, TypeNode expectedRet,
-        TypeNode[] ownerArgs, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
-    {
-        var sourceParameters = method.SuspendSourceParameters;
-        var parameters = method.Parameters;
-        var declaredRet = sourceParameters == null ? method.Return : method.SuspendSourceReturn;
-        if (sourceParameters == null && !method.ParamsPresent
-            || (sourceParameters?.Length ?? parameters.Length) != expectedParams.Length || declaredRet == null) return false;
-        for (var i = 0; i < expectedParams.Length; i++)
-        {
-            var declared = sourceParameters == null ? parameters[i].Signature ?? parameters[i].Type : sourceParameters[i];
-            if (declared == null
-                || !InheritedDefaultSignatureTypeMatches(
-                    SupertypeGraph.SubstOwnerTvs(declared, ownerArgs), expectedParams[i], refs, isValue,
-                    returnPosition: false))
-                return false;
-        }
-        return InheritedDefaultSignatureTypeMatches(
-            SupertypeGraph.SubstOwnerTvs(declaredRet, ownerArgs), expectedRet, refs, isValue,
-            returnPosition: true);
-    }
-
-    // The frontend fact is expressed in the inheriting class frame (`I<Int>.f(Int?)`), while the source declaration
-    // has already passed nullable-generic erasure (`I<T>.f(object)`) when the CLR bridge half runs. Compare the two in
-    // the physical frame selected by those same general lowering rules. `ErasureAligned` is deliberately directional:
-    // only an object position already present on the erased source declaration may absorb a concrete class-frame type.
-    static bool InheritedDefaultSignatureTypeMatches(TypeNode erasedDeclaration, TypeNode frontendFact,
-        ReferenceMetadataIndex refs, ValueTypeOracle isValue, bool returnPosition) =>
-        erasedDeclaration.Equals(frontendFact)
-        || BirTypeLowering.SamePhysicalSlotType(erasedDeclaration,
-            frontendFact,
-            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
-            returnPosition: returnPosition)
-        || ErasureAligned(erasedDeclaration, frontendFact);
-
-
-
     static bool SamePhysicalSignature(TypeNode[] candidateParams, TypeNode candidateRet,
         TypeNode[] slotParams, TypeNode slotRet, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
         Func<TypeNode, bool> hasClassifier = null)
