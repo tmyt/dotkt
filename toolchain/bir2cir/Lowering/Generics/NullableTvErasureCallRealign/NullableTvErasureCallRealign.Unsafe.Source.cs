@@ -8,6 +8,7 @@ static partial class NullableTvErasureCallRealign
     // are admitted additively; existing owner snapshots are never recaptured.
     internal static void CollectNewSyntheticTypes(BirFileDeclaration file, DeclIndex index)
     {
+        index.AdvanceSourceAdmission();
         index.SourceApplicationOrder?.Add(InnerApplicationOrder.Capture(file));
         // Some storage is born on an already-known owner after source
         // capture. Admit its actual FieldDef without recapturing earlier facts.

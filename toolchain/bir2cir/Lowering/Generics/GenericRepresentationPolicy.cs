@@ -402,6 +402,23 @@ sealed partial class GenericRepresentationPolicy
         NullableRepresentationMaterialization.Apply(new[] { importedAddressRoot }, _ => false, policy: importedPolicy);
         if (addressedImport.Ret.Value != new TypeNode.Tv("method", 0))
             throw new InvalidOperationException("Referenced field address result lost its native witness frame");
+        importedPolicy.PrepareSourceLocations([importedAddressRoot]);
+        NetInteropBinding.Apply(importedAddressRoot, fieldReferences, preserveKotlinAbi: true);
+        if (addressedImport.NativeFieldKey.IsPresent || !addressedImport.MemberRef.HasValue)
+            throw new InvalidOperationException("Projected field did not hand off to its bound FieldRef");
+        var lateAddress = addressedImport with { _nativeFieldAddress = default, _nativeLocation = default };
+        var intOwner = ReferenceMetadataIndex.ClrDefinitionType(typeof(int));
+        var intDef = fieldReferences.ResolveSelectedType(intOwner);
+        var literal = new BirStaticFieldGet { OwnerType = intOwner, Name = "display-only",
+            FieldRef = BirMemberReference.FromPhysical(
+                ClrMemberReferences.MetadataDeclaration(fieldReferences, intDef.GetField("MaxValue"), intOwner)) };
+        var lateCall = new BirCallStatic { ShapeTypes = new TypeNode[] { new TypeNode.ByRef(new TypeNode.Tv("method", 0)),
+            new TypeNode.ByRef(new TypeNode.Fqn("kotlin.Int")) }, Args = new IBirExpression[] { lateAddress, literal } };
+        var importMethod = importedAddressRoot.Methods.Value[0];
+        importMethod.Body = importMethod.Body.Value.Append(new BirExpressionStatement { Expr = lateCall }).ToArray();
+        importedPolicy.RefreshPhysicalNativeLocations([importedAddressRoot]);
+        if (!lateAddress._nativeFieldAddress.OrDefault() || literal._nativeFieldAddress.IsPresent)
+            throw new InvalidOperationException("Physical address admission lost the selected field or admitted a literal");
         var companionFields = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"fileClass":"CompanionFieldFrames","fields":[
           {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"},

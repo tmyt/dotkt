@@ -119,9 +119,36 @@ static partial class NullableTvErasureCallRealign
         Need(fieldIndex.FieldStorage(born.LocalFieldDefinition) == null
             && fieldIndex.FieldStorage(storage.LocalFieldDefinition) == old, "admission changed a captured field");
         var bornId = LocalFieldDefinitions.IdentityOf(born);
+        var beforeBirth = fieldIndex.BindSourceVisibility();
         CollectNewSyntheticTypes(fieldFile, fieldIndex);
+        Need(beforeBirth.FieldStorage(bornId) == null, "late FieldDef admission changed an earlier visibility view");
         Need(fieldIndex.FieldStorage(bornId) == integer && fieldIndex.FieldStorage(storage.LocalFieldDefinition) == old,
             "a newly admitted field did not retain its exact type or replaced a captured field");
+        var nestedStorage = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Tv("type", 0) };
+        var nestedOwner = new BirClassDefinition { Name = "Outer.Inner", Kind = "class", SemanticOwner = "Outer",
+            Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1,
+            TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
+            CapturedTypeParams = new[] { new BirTypeParameter { Name = "Enclosing" } },
+            Fields = new[] { nestedStorage } };
+        var nullableInt = new TypeNode.Nullable(integer);
+        var operand = new BirLocal { Name = "input", Sty = integer };
+        var nestedStore = LocalFieldDefinitions.Select(new BirSetField {
+            Name = "display-only", OwnerType = new TypeNode.Fqn("Outer.Inner", [new TypeNode.Fqn("kotlin.String"), nullableInt]),
+            Recv = new BirLocal { Name = "receiver" }, Value = operand,
+        }, nestedStorage);
+        var nestedFile = new BirFileDeclaration { FileClass = "NestedStorage", Types = new IBirTypeDeclaration[] { nestedOwner }, Methods = new[] {
+            new BirFunctionDeclaration { Name = "store", Ret = new TypeNode.Fqn("void"),
+                Params = new[] { new BirParameter { Name = "input", Type = integer } }, Body = new IBirStatement[] { nestedStore } },
+        } };
+        var nestedIndex = CollectDeclaredMemberRets([nestedFile]);
+        TypeOwnershipLowering.ProjectInnerApplications([nestedFile], null);
+        ProjectDeclarationApplications(nestedIndex);
+        ApplyAfterUnsafeAccessorSynthesis(nestedFile, nestedIndex, type => type == integer, null);
+        Need(nestedStore.OwnerType.Value is TypeNode.Fqn { Args: [var enclosing, var own] }
+            && enclosing == nullableInt && own == new TypeNode.Fqn("kotlin.String")
+            && nestedStore.Value.Value is BirNullableWrap { Elem.Value: var element, E.Value: var stored }
+            && element == integer && ReferenceEquals(stored, operand),
+            "the selected field store did not use the placed declaring-type frame");
         Console.WriteLine("[source post-Unsafe nullable] canonical admission, physical flow, ownership and field transitions: OK");
     }
 }
