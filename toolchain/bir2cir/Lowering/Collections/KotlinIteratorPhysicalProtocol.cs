@@ -49,10 +49,10 @@ sealed class KotlinIteratorPhysicalProtocol
             throw new InvalidOperationException("Iterator declaration has no existential physical owner");
         Slot Select(string member)
         {
-            if (!refs.TryStarProjectionMember(semantic, member, null, 0, [], 0, null,
+            var declaration = refs.SelectedStdlibProtocolMethod(semantic, member);
+            if (!refs.TryStarProjectionMember(semantic, null, 0, 0, declaration,
                     out var owner, out var name, out var signature, out _, out var ret, out var selection)
-                || owner.Name != carrier.Name || refs.LinkAssemblyName(owner.DeclarationAssembly) != carrier.Assembly
-                || selection.Slot == null)
+                || owner.Name != carrier.Name || refs.LinkAssemblyName(owner.DeclarationAssembly) != carrier.Assembly)
                 throw new InvalidOperationException($"Iterator member {member} has no selected existential physical slot");
             return new(name, signature, ret, selection.Slot);
         }

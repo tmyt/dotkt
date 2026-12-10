@@ -68,9 +68,11 @@ static partial class FBoundStarProjectionErasure
                 ?? RequiredParamTypeSource(parameter, 0, inner.Name + ".<init>"))).ToArray(),
             Args = arguments.ToArray(),
         };
+        // The bridge implements the factory slot created above; the MethodImpl names it, not its spelling.
         var implementation = new BirMethodImpl {
             Owner = new TypeNode.Fqn(outer.ErasedName), Member = name, Arity = typeParameters.Length,
             Params = parameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), Ret = result,
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
         };
         if (typeParameters.Length > 0) implementation.TypeParams = typeParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         var bridge = new BirFunctionDeclaration {

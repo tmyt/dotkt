@@ -134,16 +134,16 @@ static partial class ExistentialReceiverBinding
             ? authoredOwner : SourceReceiverType(receiver as BirGraphValue, locals, index) as TypeNode.Fqn;
         if (physicalReceiver == null || !IsCarrier(physicalReceiver)) return node;
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
-        if (signature?.Any(type => type == null) == true) signature = null;
+        var selectedId = FBoundStarProjectionErasure.SelectedSourceDeclaration(node, index.SourceHierarchy, refs);
         var selected = SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
-            accessor, count, methodArguments.Length, signature, node.DeclarationIdentityFact.OrDefault(),
+            accessor, count, methodArguments.Length, selectedId,
             authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null);
         if (selected == null)
         {
             // When the base and subclass come from different compilations there need not be a
             // forwarding slot. The selected non-generic class is itself a valid receiver for
             // every instantiation of the Kotlin subclass; never guess a closed generic owner.
-            if (receiver == null || refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) is not { } target)
+            if (receiver == null || refs.SelectedReferenceMemberOwner(selectedId) is not { } target)
                 return node;
             if (!refs.TryReferenceTypeShape(target, out var arity, out var shape, out _, out _)
                 || arity != 0 || shape != "class") return node;

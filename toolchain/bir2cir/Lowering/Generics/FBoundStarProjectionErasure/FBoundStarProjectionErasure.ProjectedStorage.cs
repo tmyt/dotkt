@@ -131,7 +131,9 @@ static partial class FBoundStarProjectionErasure
                 if (type is not TypeNode.Fqn { Args: { } args } face) return type;
                 TypeNode.Fqn erased;
                 BirTypeParameter[] formal;
-                if (face.DeclarationAssembly == null && declarations[face.Name].FirstOrDefault().type is { } local)
+                // Source declarations share a Kotlin name across arities; the application's arity selects one.
+                if (face.DeclarationAssembly == null && declarations[face.Name]
+                        .SingleOrDefault(row => TypeParameterFrame.Count(row.type) == args.Length).type is { } local)
                 {
                     if (!carriers.LocalOwners.TryGetValue(face.Name, out var localCarrier)) return type;
                     erased = new TypeNode.Fqn(localCarrier);

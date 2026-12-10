@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind members reached through a star-projected or existential receiver to the declaration the frontend selected, including inherited abstract members of a child view and overloads that differ only in nullability, and fail instead of choosing a slot by name, signature or search order when that selection is missing or ambiguous (#2390).
 - Keep the selected declaration on CLR slot views and generated forwarders of Kotlin classes in referenced assemblies, including explicitly implemented collection slots, so `CopyTo`, `Count` and `IndexOf` calls no longer abort or bind by name (#2390).
 - Keep the selected declaration on star-projected member references, `Lazy` delegate reads, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).

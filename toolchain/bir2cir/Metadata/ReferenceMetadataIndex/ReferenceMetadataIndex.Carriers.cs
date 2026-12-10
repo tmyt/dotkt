@@ -15,6 +15,21 @@ sealed partial class ReferenceMetadataIndex
             ?? throw new InvalidOperationException($"The selected stdlib does not uniquely declare '{sourceName}'/{arguments.Length}");
     }
 
+    // Initial selection for a compiler-authored protocol call: the configured stdlib owner (from
+    // SelectedStdlibKotlinType) declares exactly one parameterless, non-generic instance method with this source name.
+    internal string SelectedStdlibProtocolMethod(TypeNode.Fqn stdlibOwner, string sourceName)
+    {
+        if (stdlibOwner.KotlinAssembly == null || stdlibOwner.KotlinAssembly != CompileStdlibName)
+            throw new InvalidOperationException($"'{stdlibOwner.Name}' is not an owner from the configured stdlib");
+        if (!TryMembersByBirOwner(stdlibOwner, out var members))
+            throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' has no indexed members");
+        var selected = members.Where(member => !member.IsStatic && member.SourcePropertyName == null
+            && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceName
+            && member.ParamCount == 0 && member.MethodArity == 0 && member.DeclarationId != null).ToArray();
+        return selected is [var single] ? single.DeclarationId
+            : throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' declares {selected.Length} '{sourceName}' protocol methods");
+    }
+
     TypeNode.Fqn FindSelectedStdlibKotlinType(TypeNode.Fqn type)
     {
         var scope = CompileStdlibName;

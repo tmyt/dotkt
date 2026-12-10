@@ -650,7 +650,7 @@ sealed partial class ReferenceMetadataIndex
             Reject(expected with { Hierarchy = new(NullableFrame: new(1, [0])) }, new());
 
             var contract = new TypeMetadata(KotlinTypeRole.Implementation,
-                ManagedReference: new("SemanticOwner", null, [3], "reference-slot", "reference-invoker"));
+                ManagedReference: new("SemanticOwner", "selected-access", [3], "reference-slot", "reference-invoker"));
             var generatedInterface = new TypeScanOptions(ContractInterface: true);
             Write(contract, generatedInterface);
             Write(contract, generatedInterface with { InvokerName = "NamesakeInvoker" }, namesake);
@@ -659,17 +659,18 @@ sealed partial class ReferenceMetadataIndex
                 using var index = Build([typeof(object).Assembly.Location, .. files]);
                 var metadata = index.Assemblies.Single(assembly => assembly.Path == file).DotKt;
                 var relation = metadata.ManagedReferenceContracts["SemanticOwner"].Single();
-                if (relation.Declaration != null || !relation.Slots.SequenceEqual(new[] { 3 }))
+                if (relation.Declaration != "selected-access" || !relation.Slots.SequenceEqual(new[] { 3 }))
                     throw new InvalidOperationException("Managed-reference view changed invocation identity or owner-relative slot");
                 var scope = Path.GetFileNameWithoutExtension(file);
                 var owner = new TypeNode.Fqn("SemanticOwner`4", [new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Fqn("System.String")]) {
                     Assembly = scope,
                 };
-                if (!index.TryManagedReferenceContract(owner, "Access", null, 0, [new TypeNode.ByRef(new TypeNode.Tv("type", 0))],
-                        1, null, out var carrier, out var slot, out var methods) ||
+                if (index.TryManagedReferenceContract(owner, 0, 1, "another-declaration", out _, out _, out _))
+                    throw new InvalidOperationException("Managed-reference contract was selected for a declaration it does not record");
+                if (!index.TryManagedReferenceContract(owner, 0, 1, "selected-access", out var carrier, out var slot, out var methods) ||
                     carrier.Args?.Single() is not TypeNode.Tv { Scope: "type", I: 3 }
                     || slot.MetadataToken != methods.Slot || methods != relation.Methods)
-                    throw new InvalidOperationException("Identity-less managed-reference contract did not bind its exact slot and owner argument");
+                    throw new InvalidOperationException("Selected managed-reference contract did not bind its exact slot and owner argument");
                 var imported = index.ImportManagedReferenceContract(carrier, slot, methods);
                 if (imported.ImportedInvoker.Assembly.OrDefault() != scope || imported.ImportedSlot.Assembly.OrDefault() != scope
                     || imported.ImportedInvoker.Name.OrDefault() != "RenamedInvoker")
