@@ -3982,6 +3982,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (ownerToken?.DeclarationAssembly == null || name == null || callSignature == null) return false;
         // A CLR owner token can explicitly name the shipped image. Do not
         // apply the Kotlin compile catalog's reference-twin alias to it.
+        if (_universe.PhysicalStdlib == null && string.Equals(ownerToken.Assembly,
+                ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false), StringComparison.OrdinalIgnoreCase))
+            return false;
         var owner = ownerToken.Assembly is { } physicalScope
             ? ResolvePhysicalMemberOwner(ownerToken, physicalScope) : FindSelectedType(ownerToken);
         if (owner == null) return false;
@@ -3991,7 +3994,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Where(m => m.Name == name && m.GetGenericArguments().Length == methodArity
                 && m.GetParameters().Length == callSignature.Count
                 && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-            .Select(m => (method: m, ps: m.GetParameters().Select(p => SelectedDeclarationTypeNode(p.ParameterType, this)).ToArray()))
+            .Select(m => (method: m, ps: m.GetParameters()
+                .Select(p => SelectedDeclarationTypeNode(p.ParameterType, this, linkScopes: false)).ToArray()))
             .Where(c => c.ps.All(p => p != null))
             .ToList();
         if (candidates.Count == 0)
@@ -4028,7 +4032,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 signatureOwner = PhysicalTwinOf(definition, requireCounterpart: false);
                 if (signatureOwner == null) return null;
             }
-            return LinkMethodSignature(signatureOwner, required: true).Parameters;
+            // Compare the MethodDef's own TypeRef scopes. The linker can
+            // rename scopes in an emitted operand, but doing that before
+            // comparing would let a namesake replace a moved parameter.
+            var reader = _universe.ModuleMetadata(signatureOwner.Module);
+            return NativeSignatureReader.Declaration(reader, MetadataTokens.EntityHandle(signatureOwner.MetadataToken),
+                nominal: (scope, name) => ScopedDefinition(signatureOwner.DeclaringType, reader, scope, name) is { } target
+                    ? ClrDefinitionType(target)
+                    : new TypeNode.Fqn(name) { Assembly = scope }).ParameterTypes.ToArray();
         }
         var physical = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method))).ToArray();
         var source = physical.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();

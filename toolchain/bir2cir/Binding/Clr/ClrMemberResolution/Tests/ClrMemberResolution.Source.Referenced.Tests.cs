@@ -179,6 +179,17 @@ static partial class ClrMemberResolution
             var ordinaryProperty = Property(false);
             var superProperty = Property(true);
             var keylessProperty = Property(false) with { DeclarationId = default };
+            var delegateReceiver = new BirLocal { Name = "list", Sty = listType };
+            var selectedDelegate = new BirNewBoundDelegate { OwnerType = listType, Method = "element",
+                DeclarationId = selectedPropertyId, Recv = delegateReceiver, Sig = new TypeNode[] { integer },
+                FuncType = new TypeNode.Fn(false, text, new TypeNode[] { integer }) };
+            ResolveReferencedStaticCalls(File(selectedDelegate), refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers);
+            Require(selectedDelegate.DotktDeclarationIdentityBound.Value && !selectedDelegate.DeclarationId.IsPresent
+                && selectedDelegate.MemberRef.Value.Name.Value == "get_Item"
+                && selectedDelegate.MemberRef.Value.DeclaringType.Value == interfaceType
+                && selectedDelegate.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
+                && ReferenceEquals(selectedDelegate.Recv.Value, delegateReceiver),
+                "selected bound delegate did not bind its exact MethodDef through the live receiver");
             var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, keylessProperty);
             DeclarationIdentityBinding.BindReferenced(selectedRoot, refs, ids, preserveForScalarResolution: true);
             Require(selectedConstrained.Method.Value == "get_Item" && !selectedConstrained.Prop.IsPresent

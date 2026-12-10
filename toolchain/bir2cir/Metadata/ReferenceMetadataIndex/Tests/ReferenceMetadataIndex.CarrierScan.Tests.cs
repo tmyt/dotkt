@@ -83,6 +83,7 @@ sealed partial class ReferenceMetadataIndex
         TypeMetadataReadback();
         ReflectedPhysicalTypeIdentity();
         SelectedPhysicalMemberIdentity();
+        SelectedGeneratedStaticParameterIdentity();
         ScopedCarrierRelations();
         RestrictedReceiverIdentity();
         ScopedExistentialCarrierNormalization();
@@ -868,6 +869,9 @@ sealed partial class ReferenceMetadataIndex
             using var producer = Build([typeof(object).Assembly.Location, reference], runtimeStdlibBuild: true);
             if (producer.PhysicalTwinOf(producer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read")) != null)
                 throw new InvalidOperationException("The runtime build tried to bind against a shipped image");
+            if (producer.TrySelectGeneratedStatic(new TypeNode.Fqn("CarrierScanSubject") { Assembly = "DotKt.Stdlib" },
+                    "Read", 0, [], out _, out _))
+                throw new InvalidOperationException("Generated static selection used the compile twin as a missing physical provider");
 
             var namesakePath = Path.Combine(directory.CreateSubdirectory("namesake").FullName, "DotKt.Stdlib.dll");
             File.WriteAllBytes(namesakePath, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1, [],
@@ -880,6 +884,38 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("A member miss substituted an unrelated same-named TypeDef");
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    static void SelectedGeneratedStaticParameterIdentity()
+    {
+        var folder = Directory.CreateTempSubdirectory("dotkt-generated-parameter-twins-");
+        try
+        {
+            const string referenceAssembly = "DotKt.Private.Stdlib", shippedAssembly = "DotKt.Stdlib";
+            string Write(string assembly, string parameter, params (string Name, string Identity)[] types)
+            {
+                var path = Path.Combine(folder.FullName, assembly + ".dll");
+                File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
+                    marked: true, generated: true, fields: [], physicalType: "provider",
+                    physicalMethod: ("Read", "read"), additionalTypes: types, physicalParameterType: parameter));
+                return path;
+            }
+            var reference = Write(referenceAssembly, "OriginalArgument", ("OriginalArgument", "argument"));
+            var shipped = Write(shippedAssembly, "MovedArgument",
+                ("OriginalArgument", "unrelated"), ("MovedArgument", "argument"));
+            using var index = Build([typeof(object).Assembly.Location, reference, shipped]);
+            var provider = new TypeNode.Fqn("CarrierScanSubject") { Assembly = referenceAssembly };
+            bool Select(string assembly, string argument, out MethodInfo method) =>
+                index.TrySelectGeneratedStatic(provider, "Read", 0,
+                    [new TypeNode.Fqn(argument) { Assembly = assembly }], out method, out _);
+            if (Select(shippedAssembly, "OriginalArgument", out _))
+                throw new InvalidOperationException("Generated static selection accepted the shipped namesake parameter");
+            if (!Select(referenceAssembly, "OriginalArgument", out var selected)
+                || !Select(shippedAssembly, "MovedArgument", out var physical) || selected != physical
+                || index.EmittedMethodOf(selected).GetParameters()[0].ParameterType.FullName != "MovedArgument")
+                throw new InvalidOperationException("Generated static selection lost the exact parameter across the twin");
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     static void MemberMetadataReadback()
@@ -1028,7 +1064,8 @@ sealed partial class ReferenceMetadataIndex
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
-        string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null)
+        string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
+        string physicalParameterType = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1133,6 +1170,14 @@ sealed partial class ReferenceMetadataIndex
                     Text(fieldName), Signature(0x06, element));
                 metadata.AddCustomAttribute(definition, carrierCtor, IdentityBody(identity));
             }
+        BlobHandle ParameterizedRead()
+        {
+            var position = Array.FindIndex(additionalTypes, type => type.Name == physicalParameterType);
+            if (position < 0 || typeMetadata != null || member != null || truncateOrdinal != null)
+                throw new ArgumentException("Parameterized fixture requires its own additional TypeDef");
+            var coded = checked((byte)((MetadataTokens.GetRowNumber(subject) + 1 + position) << 2));
+            return Signature(0, 1, 0x1c, 0x12, coded);
+        }
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
                 | (virtualMethod ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
@@ -1140,6 +1185,7 @@ sealed partial class ReferenceMetadataIndex
                 ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
                 : modifiedArrayReturn ? Signature(virtualMethod ? (byte)0x20 : (byte)0, 0, 0x1d, 0x20,
                     checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
+                : physicalParameterType != null ? ParameterizedRead()
                 : virtualMethod ? Signature(0x20, 0, 0x1c)
                 : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), virtualMethod ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
@@ -1150,6 +1196,8 @@ sealed partial class ReferenceMetadataIndex
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
+        if (physicalParameterType != null)
+            metadata.AddParameter(ParameterAttributes.None, Text("value"), 1);
         if (suspendProbe)
             metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,
                 MethodImplAttributes.IL, Text("Plain"), Signature(0x20, 0, 0x1c), -1, MetadataTokens.ParameterHandle(4));
