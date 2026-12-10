@@ -101,6 +101,14 @@ static partial class InheritedClassInterfaceBridge
         ambiguous.Base.Methods = new[] { ambiguous.Target, (BirFunctionDeclaration)ambiguous.Target.DeepClone() };
         ApplyAll(new[] { ambiguous.File });
         Require(ambiguous.Owner.Methods.Value.Length == 0, "ambiguous selected base implementation was guessed");
+        var decorated = Fixture();
+        decorated.Slot.Params.Value[0].FunctionSignatureType = new TypeNode.Mod(false, text, variable);
+        ApplyAll(new[] { decorated.File });
+        Require(decorated.Owner.Methods.Value.Length == 0, "an early bridge erased the selected slot's separate CLR signature");
+        var adapted = Fixture();
+        adapted.Target.Params.Value[0].Type = new TypeNode.Fqn("kotlin.Any");
+        ApplyAll(new[] { adapted.File });
+        Require(adapted.Owner.Methods.Value.Length == 0, "an early bridge treated its selected body as ABI-identical");
         var abstractOwner = Fixture(); abstractOwner.Owner.Abstract = true;
         ApplyAll(new[] { abstractOwner.File });
         Require(abstractOwner.Owner.Methods.HasValue && abstractOwner.Owner.Methods.Value.Length == 0,

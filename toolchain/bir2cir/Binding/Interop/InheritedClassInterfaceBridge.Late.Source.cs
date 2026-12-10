@@ -58,22 +58,17 @@ static partial class InheritedClassInterfaceBridge
 
     static IEnumerable<BirFunctionDeclaration> ExactSourceMethods(IEnumerable<BirFunctionDeclaration> methods,
         string name, int arity, TypeNode[] parameters, TypeNode result, TypeNode[] ownerArguments, TypeNode[] signature = null)
-    {
-        foreach (var method in methods)
-        {
-            if (method.Name.OrDefault() != name || method.TypeParams.OrEmpty().Length != arity
-                || !method.Params.HasValue || method.Params.Value.Length != parameters.Length) continue;
-            var exact = true;
-            for (var index = 0; index < parameters.Length; index++)
-            {
-                var parameter = method.Params.Value[index];
-                if (parameter.Type.OrDefault() is not { } type || SupertypeGraph.SubstOwnerTvs(type, ownerArguments) != parameters[index]
-                    || signature != null && SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments) != signature[index])
-                { exact = false; break; }
-            }
-            if (exact && method.Ret.OrDefault() is { } ret && SupertypeGraph.SubstOwnerTvs(ret, ownerArguments) == result) yield return method;
-        }
-    }
+        => methods.Where(method => method.Name.OrDefault() == name
+            && MatchesSourceSignature(method, arity, parameters, result, ownerArguments, signature));
+
+    static bool MatchesSourceSignature(BirFunctionDeclaration method, int arity, TypeNode[] parameters, TypeNode result,
+        TypeNode[] ownerArguments, TypeNode[] signature)
+        => method.TypeParams.OrEmpty().Length == arity && method.Params.HasValue && method.Params.Value.Length == parameters.Length
+            && method.Params.Value.Select((parameter, index) =>
+                SupertypeGraph.SubstOwnerTvs(parameter.Type.OrDefault(), ownerArguments) == parameters[index]
+                && (signature == null || SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments) == signature[index]))
+                .All(matches => matches)
+            && SupertypeGraph.SubstOwnerTvs(method.Ret.OrDefault(), ownerArguments) == result;
 
     static void NormalizeOwnedSourceSlots(SourceDefinition owner, IReadOnlyDictionary<string, SourceDefinition> definitions)
     {
@@ -114,6 +109,10 @@ static partial class InheritedClassInterfaceBridge
                 var parameters = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter.Type.OrDefault(), arguments)).ToArray();
                 var result = SupertypeGraph.SubstOwnerTvs(slot.Ret.OrDefault(), arguments);
                 if (parameters.Any(type => type == null) || result == null) continue;
+                // This bridge copies the value types. The final slot bridge
+                // owns any distinct CLR signature (including modifiers).
+                if (!slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(
+                        FunctionSignatureIdentity.SignatureType(parameter), arguments)).SequenceEqual(parameters)) continue;
                 var own = ExactSourceMethods(owner.Methods, slot.Name.Value, slot.TypeParams.OrEmpty().Length,
                     parameters, result, owner.OwnArguments)
                     .Where(method => !method.Static.OrDefault() && method.Vis.OrDefault() is null or "public").ToArray();
@@ -165,6 +164,12 @@ static partial class InheritedClassInterfaceBridge
                     && !method.Static.OrDefault() && !method.Abstract.OrDefault()
                     && method.Vis.OrDefault() is null or "public").ToArray();
                 if (matches.Length != 1 || matches[0].Virtual.OrDefault() || matches[0].Override.OrDefault()) return null;
+                // Validate the selected body for this unadapted forwarder,
+                // without trying a different declaration if it needs a bridge.
+                if (!MatchesSourceSignature(matches[0], arity, parameters, result, arguments, parameters)
+                    || !KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(
+                        KotlinOverrideSlotBridge.SemanticMethodTypeParameters(matches[0]),
+                        KotlinOverrideSlotBridge.SemanticMethodTypeParameters(target), arguments, arguments)) return null;
                 return new SourceMethodMatch(current, matches[0]);
             }
             current = definition.Base == null ? null : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(definition.Base, arguments);
