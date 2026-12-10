@@ -113,8 +113,7 @@ TypeRef from the same trusted definition metadata; it never recovers source iden
     accessor slots, and the local slot of a MethodImpl descriptor); ilemit links that slot and checks it against the
     stated owner application, the same way it links an external reference. An override of an external base virtual,
     System.Object's slots included, carries its exact `clrOverrideRef`. Every operand's owner and method type-argument
-    counts equal the selected definition's generic arity, and an unscoped type name that both this assembly and the
-    reference set define is ambiguous and fails rather than preferring the local namesake.
+    counts equal the selected definition's generic arity; a disagreement fails at emit.
 
     Two things reflect on a member by name and are NOT that, because neither can name a different member:
 

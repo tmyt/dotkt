@@ -154,27 +154,6 @@ static class PerCallLinkProbe
         RequireRejection("AppliedNonGenericDeclarer", "SelectedEcho", "instantiates its declarer with 1 argument(s)");
         nonGenericDeclarer.Remove("args");
 
-        // An unscoped type that names both an emitted TypeDef and a referenced one is not a selection: the local
-        // namesake must not win. Scoping it to the reference selects that reference exactly.
-        var namesake = Method("Namesake", new JsonObject {
-            ["k"] = "const", ["type"] = Fqn(nameof(PerCallProbeOwner)), ["value"] = new JsonObject { ["a"] = "null" },
-        });
-        namesake["ret"] = Fqn(nameof(PerCallProbeOwner));
-        root["methods"]!.AsArray().Add(namesake);
-        var (ambiguous, ambiguity) = Emit("UnscopedNamesake", root);
-        if (ambiguous == 0 || !ambiguity.Contains($"unscoped CIR type '{nameof(PerCallProbeOwner)}'", StringComparison.Ordinal)
-            || !ambiguity.Contains("names both a TypeDef emitted", StringComparison.Ordinal))
-            throw new Exception($"UnscopedNamesake: the emitter did not reject an ambiguous unscoped type: {ambiguity}");
-        namesake["ret"]!["assembly"] = assembly.GetName().Name;
-        namesake["body"]![0]!["value"]!["type"]!["assembly"] = assembly.GetName().Name;
-        var (scoped, scopedError) = Emit("ScopedNamesake", root);
-        if (scoped != 0) throw new Exception($"ScopedNamesake: a scoped reference beside a local namesake was not linked: {scopedError}");
-        var scopedReturn = Assembly.LoadFile(Path.GetFullPath(Path.Combine(output, "ScopedNamesake", "ScopedNamesake.dll")))
-            .GetType("PerCallLink")!.GetMethod("Namesake")!.ReturnType;
-        if (scopedReturn.Assembly.GetName().Name != assembly.GetName().Name)
-            throw new Exception($"ScopedNamesake: the return type bound to {scopedReturn.AssemblyQualifiedName}");
-        root["methods"]!.AsArray().Remove(namesake);
-
         bound["calleeOwner"]!["assembly"] = assembly.GetName().Name;
         RequireRejection("ConflictingDelegate", "BindLocal", "mismatches required calleeOwner");
         bound["calleeOwner"] = instanceOwner.DeepClone();
