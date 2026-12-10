@@ -3961,6 +3961,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return _declarationById.TryGetValue(identity, out selected) && SuppliesDeclaringFrame(owner, selected);
     }
 
+    internal bool TrySelectedInheritedSuspendVirtual(TypeNode.Fqn owner, string identity, out bool isVirtual)
+    {
+        isVirtual = false;
+        if (!TrySelectedMethodInDeclaringFrame(owner, identity, out var selected)
+            || selected.IsStatic || selected.IsPropertyBridge || !selected.Suspend || selected.SuspendReturnType == null)
+            return false;
+        isVirtual = selected.IsVirtual;
+        return true;
+    }
+
     // Late bridge selection compares physical constraints, even while local declarations still use Kotlin
     // classifier names. Lower both sides into the same vocabulary; early semantic selection remains exact.
     internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(

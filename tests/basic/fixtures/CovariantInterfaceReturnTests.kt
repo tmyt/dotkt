@@ -45,6 +45,24 @@ private interface CovariantGenericDefaultDerived : CovariantGenericDefaultBase {
 }
 private class CovariantGenericDefaultImpl : CovariantGenericDefaultDerived
 
+private open class AppliedResult<T>(val mark: Int)
+private class NarrowAppliedResult<T> : AppliedResult<T>(42)
+private interface AppliedCovariantSlot<T> { fun read(): AppliedResult<T> }
+private class NullableCovariantSlot<T> : AppliedCovariantSlot<T?> {
+    override fun read(): NarrowAppliedResult<T?> = NarrowAppliedResult()
+}
+private class IntCovariantSlot : AppliedCovariantSlot<Int?> {
+    override fun read(): NarrowAppliedResult<Int?> = NarrowAppliedResult()
+}
+
+private open class AppliedPairResult<A, B>(val mark: Int)
+private class NarrowAppliedPairResult<A, B> : AppliedPairResult<A, B>(42)
+private interface AppliedPairSlot<A, B> { fun read(): AppliedPairResult<A, B> }
+private interface NullablePairSlot<T, B> : AppliedPairSlot<T?, B>
+private class TransitiveNullablePairSlot<T> : NullablePairSlot<T, Int?> {
+    override fun read(): NarrowAppliedPairResult<T?, Int?> = NarrowAppliedPairResult()
+}
+
 private interface CallbackSlot<K, V> {
     fun visit(key: (K) -> Boolean, value: (V) -> Int): CallbackSlot<K, V>
     fun visit(key: (Int) -> Boolean, value: (String) -> Int): CallbackSlot<K, V> = this
@@ -102,6 +120,13 @@ class CovariantInterfaceReturnTests {
         // A generic DIM needs the same exact-return MethodImpl as a class implementation; otherwise the eventual
         // concrete class has no implementation of the base interface's broad-returning slot.
         assertEquals(48, genericDefault.create("x").value)
+
+        val nullableSlot: AppliedCovariantSlot<String?> = NullableCovariantSlot<String>()
+        val intSlot: AppliedCovariantSlot<Int?> = IntCovariantSlot()
+        val pairSlot: AppliedPairSlot<String?, Int?> = TransitiveNullablePairSlot<String>()
+        assertEquals(42, nullableSlot.read().mark)
+        assertEquals(42, intSlot.read().mark)
+        assertEquals(42, pairSlot.read().mark)
 
         val callbacks: CallbackSlot<String, Int> = CallbackEntry(7, "key")
         val visited = callbacks.visit({ s: String -> s == "key" }, { i: Int -> i * 6 })

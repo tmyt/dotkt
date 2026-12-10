@@ -32,7 +32,8 @@ static partial class CovariantInterfaceReturnBridge
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
         out PendingListGetters listGetters,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration> onMaterialized = null, bool metadataBuild = false,
-        IReadOnlyDictionary<string, string> localCarriers = null)
+        IReadOnlyDictionary<string, string> localCarriers = null,
+        Func<string, Func<TypeNode, TypeNode, bool>> localInterfaceProjection = null)
     {
         // The late hierarchy is last-declaration-wins, with the actual flat
         // file inventory. Appended adapters do not enter this captured view.
@@ -44,7 +45,8 @@ static partial class CovariantInterfaceReturnBridge
         var bridged = new HashSet<SourceBridgedSlot>(new SourceSlotComparer());
         var hierarchy = new Lazy<Dictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(roots));
         foreach (var owner in definitions.Values.Where(value => value.Kind is "class" or "interface"))
-            ApplySourceOwner(owner, definitions, refs, isValue, representations, sourceParameters, bridged, onMaterialized, metadataBuild, hierarchy);
+            ApplySourceOwner(owner, definitions, refs, isValue, representations, sourceParameters, bridged, onMaterialized, metadataBuild,
+                hierarchy, localInterfaceProjection?.Invoke(owner.Name));
         listGetters = PublishSourceListGetters(definitions, refs, onMaterialized, metadataBuild);
         return bridged;
     }
@@ -57,11 +59,20 @@ static partial class CovariantInterfaceReturnBridge
         ReferenceMetadataIndex refs, ValueTypeOracle isValue, GenericRepresentationPolicy representations,
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters, ISet<SourceBridgedSlot> bridged,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration> onMaterialized, bool metadataBuild,
-        Lazy<Dictionary<string, SupertypeGraph.Def>> hierarchy)
+        Lazy<Dictionary<string, SupertypeGraph.Def>> hierarchy, Func<TypeNode, TypeNode, bool> selectedInterfaceProjection)
     {
         if (!owner.Declaration.Methods.HasValue) return;
         var bridges = new Dictionary<SourceBridgedSlot, BirFunctionDeclaration>(new SourceSlotComparer());
         var ordinal = 0;
+        var mapping = new Lazy<NullableRepresentationTypes>(() => SourceNativeSlotMapping(owner, definitions, refs, isValue, representations));
+        bool RepresentsSelectedApplication(TypeNode selected, TypeNode physical)
+        {
+            if (selectedInterfaceProjection?.Invoke(selected, physical) == true) return true;
+            if (refs == null || physical is not TypeNode.Fqn application) return false;
+            var mapped = mapping.Value.Slot(selected);
+            return SupertypeGraph.SameLocalApplication(mapped, application)
+                || selectedInterfaceProjection?.Invoke(mapped, application) == true;
+        }
         foreach (var application in ReachableSourceInterfaces(owner, definitions))
         {
             if (!definitions.TryGetValue(application.Name, out var declaration) || declaration.Kind != "interface") continue;
@@ -70,6 +81,20 @@ static partial class CovariantInterfaceReturnBridge
             foreach (var slot in declaration.Methods)
             {
                 if (slot.Static.OrDefault() || slot.PhysicalSlotBridge.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
+                var slotId = slot.DeclarationId.OrDefault();
+                // A retained abstract fake override owns a CLR slot but not
+                // a Kotlin declaration. Its selected lineage identifies the
+                // MethodDef in this owner, just as it does across assemblies.
+                var inheritedIds = slotId == null && slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault()
+                    ? RoundtripMetadata.SelectedOverrideIds(slot).ToHashSet(StringComparer.Ordinal) : null;
+                if (slotId == null && inheritedIds is not { Count: > 0 }) continue;
+                bool SelectsSlot(BirOverride edge)
+                    => slotId != null
+                        ? SupertypeGraph.SelectsLocalMethodSlot(edge, slotId, application, RepresentsSelectedApplication)
+                        : !edge.DeclarationId.HasValue && !edge.PhysicalDeclarationId.HasValue
+                            && edge.InheritedTargets.OrDefault() is { Length: > 0 } targets
+                            && SupertypeGraph.SelectsLocalApplication(edge, application, RepresentsSelectedApplication)
+                            && inheritedIds.SetEquals(targets.Select(target => target.DeclarationId.Value));
                 var suspend = SourceSuspend(slot);
                 var arity = slot.TypeParams.OrEmpty().Length;
                 var slotParameters = SourceParameterTypes(slot).Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray();
@@ -80,13 +105,14 @@ static partial class CovariantInterfaceReturnBridge
                 KotlinPropertyAccessors.TryIdentity(slot, out var property, out var accessor);
                 var candidates = owner.Methods.Where(method => !method.Static.OrDefault()
                     && !(owner.Kind == "interface" && method.Abstract.OrDefault()) && !method.PhysicalSlotBridge.OrDefault()
-                    && SourceSuspend(method) == suspend && SameSourceIdentity(method, slot.Name.Value, property, accessor)
+                    && method.DeclarationId.HasValue && SourceSuspend(method) == suspend
+                    && (slotId != null && application.Args is not { Length: > 0 }
+                            && method.SignatureOverrideDeclarations.OrEmpty().Contains(slotId)
+                        || method.Overrides.OrEmpty().Any(SelectsSlot))
                     && method.TypeParams.OrEmpty().Length == arity
                     && KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(slot.TypeParams.OrDefault(),
                         method.TypeParams.OrDefault(), arguments, owner.OwnArguments)
-                    && method.Params.HasValue && ParametersEqual(SourceParameterTypes(method), slotParameters, owner.OwnArguments)
-                    && SourceOverrides(method, slot.DeclarationId.OrDefault(), declaration.Name, property ?? slot.Name.Value,
-                        accessor switch { "get" => "getter", "set" => "setter", _ => "method" })).ToArray();
+                    && method.Params.HasValue && ParametersEqual(SourceParameterTypes(method), slotParameters, owner.OwnArguments)).ToArray();
                 if (candidates.Length != 1) continue;
                 var implementation = candidates[0];
                 if (SourceReturn(implementation) is not { } implementationReturn) continue;
@@ -112,14 +138,15 @@ static partial class CovariantInterfaceReturnBridge
                 var descriptor = SourceDescriptor(application, slot.Name.Value,
                     arity, signature, slotReturn, KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
                         slot.TypeParams.OrDefault(), arguments), valueReturn);
-                descriptor.LocalOverrideTarget = slot.DeclarationId.OrDefault();
+                if (slotId != null) descriptor.LocalOverrideTarget = slotId;
+                else descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
                 KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
                 RecordSourceListGetter(owner, implementation, bridge,
                     SourceListGet(slot.DeclarationId.OrDefault(), declaration.Name, slot.Name.Value, "method"), metadataBuild);
                 bridged.Add(new(implementation, DescriptorKey(application, slot.Name.Value, arity, slotParameters, slotReturn, refs, isValue)));
             }
         }
-        ApplySourceReferenced(owner, definitions, refs, isValue, representations, sourceParameters,
+        ApplySourceReferenced(owner, definitions, refs, isValue, mapping, sourceParameters,
             bridges, bridged, ref ordinal, onMaterialized, metadataBuild, hierarchy);
     }
 
@@ -140,7 +167,7 @@ static partial class CovariantInterfaceReturnBridge
     }
 
     static void ApplySourceReferenced(SourceDefinition owner, IReadOnlyDictionary<string, SourceDefinition> definitions,
-        ReferenceMetadataIndex refs, ValueTypeOracle isValue, GenericRepresentationPolicy representations,
+        ReferenceMetadataIndex refs, ValueTypeOracle isValue, Lazy<NullableRepresentationTypes> mapping,
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
         Dictionary<SourceBridgedSlot, BirFunctionDeclaration> bridges, ISet<SourceBridgedSlot> bridged, ref int ordinal,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration> onMaterialized, bool metadataBuild,
@@ -148,7 +175,6 @@ static partial class CovariantInterfaceReturnBridge
     {
         if (refs == null) return;
         var ownArguments = owner.OwnArguments;
-        var mapping = SourceNativeSlotMapping(owner, definitions, refs, isValue, representations);
         foreach (var implementation in owner.Methods.ToArray())
         {
             if (implementation.Static.OrDefault() || owner.Kind == "interface" && implementation.Abstract.OrDefault()
@@ -173,7 +199,7 @@ static partial class CovariantInterfaceReturnBridge
                 if (metadataBuild && !refs.HasDotKtOwner(semanticOwner.Name)) continue;
                 var sourceMember = edge.Member.Value;
                 var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
-                var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Slot(semanticOwner),
+                var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Value.Slot(semanticOwner),
                     new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
                     typeArg: false) as TypeNode.Fqn;
                 if (projectedOwner == null || !refs.TryReferenceTypeShape(projectedOwner, out var ownerArity, out var kind, out _, out _)
@@ -385,7 +411,7 @@ static partial class CovariantInterfaceReturnBridge
         var seen = new HashSet<TypeNode.Fqn>();
         while (queue.TryDequeue(out var application))
         {
-            if (!seen.Add(application)) continue;
+            if (application.DeclarationAssembly != null || !seen.Add(application)) continue;
             yield return application;
             if (!definitions.TryGetValue(application.Name, out var declaration)) continue;
             var arguments = EffectiveArgs(application, declaration.Arity);
@@ -394,11 +420,4 @@ static partial class CovariantInterfaceReturnBridge
         }
     }
 
-    static bool SameSourceIdentity(BirFunctionDeclaration method, string physicalName, string property, string accessor)
-        => property != null ? KotlinPropertyAccessors.TryIdentity(method, out var name, out var kind) && name == property && kind == accessor
-            : method.Name.OrDefault() == physicalName && !KotlinPropertyAccessors.TryIdentity(method, out _, out _);
-    static bool SourceOverrides(BirFunctionDeclaration method, string declarationId, string owner, string member, string kind)
-        => method.Overrides.OrEmpty().Any(edge => edge.Owner.OrDefault() is TypeNode.Fqn named && named.Name == owner
-            && edge.Member.OrDefault() == member && edge.Kind.OrDefault() == kind
-            && (declarationId == null || edge.DeclarationId.OrDefault() == KotlinOverrideSlotBridge.SourceDeclarationId(declarationId)));
 }
