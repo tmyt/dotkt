@@ -1,11 +1,36 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 // Applied attributes are owning graph occurrences regardless of their carrier
 // (assembly, return, declaration, or parameter). Saved executable payloads are
 // metadata, not further live declarations for this physical binding pass.
 static partial class TypedAttributeBinding
 {
+    // A named CLR class-token operand uses KClass in the imported Kotlin
+    // surface. Translate that selected vocabulary before the value pipeline
+    // erases KClass<*> to Object; its eventual value type is not a slot key.
+    internal static void ProjectImportedNamedTypeOperands(BirFileDeclaration root, ReferenceMetadataIndex references)
+    {
+        TypeNode ClassToken(TypeNode type) => type switch {
+            TypeNode.Array { Rank: 1, SzArray: true } array when ClassToken(array.Elem) is { } element =>
+                new TypeNode.Array(element),
+            TypeNode.Fqn { Name: "kotlin.reflect.KClass" or "kotlin.reflect.KClass`1", Args.Length: 1 } classifier
+                when references.TrySelectStdlibType(classifier) != null ||
+                    (classifier.Assembly == null && references.OwnsStdlibRuntimeDeclaration("kotlin.reflect.KClass") &&
+                     (classifier.KotlinAssembly == null ||
+                      DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(classifier.KotlinAssembly) ==
+                          DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false))) =>
+                new TypeNode.Fqn("System.Type"),
+            _ => null,
+        };
+        Visit(root, attribute => {
+            if (!attribute.AttrClr.OrDefault()) return;
+            foreach (var named in attribute.NamedArgs.OrEmpty())
+                if (ClassToken(named.Type.OrDefault()) is { } token) named.Type = token;
+        });
+    }
+
     internal static void PreserveDeclaredMethodMetadata(BirFileDeclaration root)
     {
         Visit(root, attribute => {
