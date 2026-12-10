@@ -77,7 +77,7 @@ static partial class InheritedClassInterfaceBridge
                     return type.DeclarationAssembly == null
                         ? declarations.TryGetValue(type.Name, out var local)
                             && local.Methods.OrEmpty().Any(m => m.DeclarationId.OrDefault() == id && m.OwnerDependentSourceSlots is { Count: > 0 })
-                        : refs?.HasPublishedMethodDefinition(type, ProjectedCallableEntries.EntryId(id)) == true;
+                        : refs?.HasProjectedMethodEntry(type, id) == true;
                 }
                 if (!suspend)
                 {

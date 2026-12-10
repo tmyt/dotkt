@@ -2,7 +2,11 @@ package fieldprojection
 
 import kotlin.clr.ClrField
 
-open class FieldBox<T>(seed: T) { @ClrField var value: T = seed }
+open class FieldBox<T>(seed: T) {
+    @ClrField var value: T = seed
+    private val String.value: Int get() = length
+    fun extensionValue(text: String): Int = text.value
+}
 class FieldMiddle<A, B>(seed: B) : FieldBox<B>(seed)
 class ReadonlyFieldBox<T>(seed: T) { @ClrField val value: T = seed }
 class CovariantFieldBox<out T>(seed: T) { @ClrField val value: T = seed }
@@ -16,6 +20,8 @@ fun stringFieldBox(): Any = FieldBox("native")
 fun intFieldBox(): Any = FieldBox(42)
 fun nullableFieldBox(): Any = FieldBox<Int?>(null)
 fun writeRestrictedField(box: RestrictedFieldBox<in String>, value: String) { box.value = value }
+private val initialFieldBox: FieldBox<*> = FieldBox(45)
+val initializedProjectedField: Any? = initialFieldBox.value
 
 object FieldSeed { fun value(): Int = 19 }
 

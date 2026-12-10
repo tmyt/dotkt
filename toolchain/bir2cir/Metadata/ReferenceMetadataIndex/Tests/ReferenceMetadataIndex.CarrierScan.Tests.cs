@@ -800,6 +800,9 @@ sealed partial class ReferenceMetadataIndex
                 || selected.Name != "Shipped"
                 || selected.ReturnType != new TypeNode.Fqn("System.String"))
                 throw new InvalidOperationException("Field reference did not use the selected shipped FieldDef's name and signature");
+            var sourceField = owner.GetField("Original");
+            if (index.SourceDeclarationOfProjectedField(index.PhysicalTwinOf(sourceField), identity) != sourceField)
+                throw new InvalidOperationException("Published field association was not retained across the moved TypeDef and FieldDef");
             var shippedField = index.ResolveSelectedField(BirMemberReference.FromPhysical(selected), isStatic: true);
             if (shippedField?.DeclaringType?.FullName != "ShippedSubject" || shippedField.Module.Assembly.GetName().Name != "DotKt.Stdlib"
                 || shippedField.Name != "Shipped" || shippedField.FieldType.FullName != "System.String")

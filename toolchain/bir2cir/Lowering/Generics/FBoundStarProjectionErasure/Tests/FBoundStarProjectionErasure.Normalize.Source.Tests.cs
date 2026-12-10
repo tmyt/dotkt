@@ -319,9 +319,15 @@ static partial class FBoundStarProjectionErasure
         var setter = new BirFunctionDeclaration { Name = "source_set", DeclarationId = "worklist-set", Vis = "private",
             PropertyName = "value", PropertyAccessor = "set", PropertyAssociation = "WorklistBox:field:value",
             Params = new[] { new BirParameter { Name = "value", Type = integer } }, Ret = unit, Body = Array.Empty<IBirStatement>() };
+        var field = new BirFieldDeclaration { Name = "value", Type = integer };
+        var storage = LocalFieldDefinitions.IdentityOf(field);
+        storage.ProjectedGetter = RuntimeMethodDefinitions.IdentityOf(getter);
+        storage.ProjectedSetter = RuntimeMethodDefinitions.IdentityOf(setter);
+        storage.ProjectedGetter.ProjectedField = storage;
+        storage.ProjectedSetter.ProjectedField = storage;
         var definition = new BirClassDefinition { Name = "WorklistBox", Kind = "class", Vis = "public",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { getter, setter },
-            Fields = new[] { new BirFieldDeclaration { Name = "value", Type = integer } } };
+            Fields = new[] { field } };
         var root = new BirFileDeclaration { FileClass = "Worklist", Types = new IBirTypeDeclaration[] { definition } };
         var context = SourceSynthesisTestContext(root, refs);
         var owner = context.Owners["WorklistBox"];
@@ -394,6 +400,8 @@ static partial class FBoundStarProjectionErasure
                     Recv = receiver, Sig = Array.Empty<TypeNode>(), CalleeRet = integer,
                     FuncType = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()) },
             };
+            if (access is BirFieldGet or BirLateinitGet or BirFieldSetExpression or BirSetField)
+                LocalFieldDefinitions.Select(access, field);
             Require(receiver.Sty.Value == logical, kind + " did not start with the authored logical receiver");
             var statement = access is IBirStatement direct ? direct
                 : new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)access) };

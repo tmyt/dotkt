@@ -57,7 +57,8 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true)
+    static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true,
+        ReferenceMetadataIndex.ReferencedFieldProjection fieldProjection = null)
     {
         if (node is not (BirCallInstance or BirNewBoundDelegate)) return node;
         var call = new SourceMemberUse(node);
@@ -106,6 +107,16 @@ static partial class FBoundStarProjectionErasure
                 ? state.AlignExistential((IBirExpression)node, physical, semantic)
                 : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, protectExactCast: true);
         }
+        if (fieldProjection is { } field)
+        {
+            CloseResult(field.DeclarationResult);
+            call.BindOwner(field.Owner);
+            call.Name = field.Slot.Name;
+            call.Parameters(field.Slot.SignatureParameters ?? field.Slot.ParamTypeNodes);
+            MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, field.Slot.PublishedPhysicalId);
+            return Align(refs.ProjectedInvocationResult(field.Slot) ?? field.Slot.ReturnType,
+                field.DeclarationResult, ownerArguments);
+        }
         BirGraphValue BindReference(SourceReferenceContract contract, TypeNode.Fqn application, string sourceId)
         {
             void RetainSelection(BirGraphValue replacement)
@@ -144,7 +155,8 @@ static partial class FBoundStarProjectionErasure
             if (arity != 0 && row.Slot.DeclarationId.HasValue)
                 state.SelectedMethodArgumentSlots[node] = (row.Declaration.DeclarationId.OrDefault(), row.Slot.DeclarationId.Value);
             MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor,
-                row.Declaration.DeclarationId.OrDefault() is { } identity ? ExistentialSlotIdentity(identity, declaring.Name) : null);
+                row.Declaration.LocalMethodDefinition?.ProjectedField == null && row.Declaration.DeclarationId.OrDefault() is { } identity
+                    ? ExistentialSlotIdentity(identity, declaring.Name) : null);
             if (row.EmittedSlot is { } emitted)
                 node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(emitted);
             var declarationResult = row.Declaration.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");

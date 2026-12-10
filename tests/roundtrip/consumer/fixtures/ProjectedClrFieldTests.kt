@@ -5,6 +5,7 @@ import fieldprojection.CovariantFieldBox
 import fieldprojection.ReadonlyFieldBox
 import fieldprojection.RestrictedFieldBox
 import fieldprojection.readField
+import fieldprojection.initializedProjectedField
 import fieldprojection.updateField
 import fieldprojection.writeRestrictedField
 import fieldprojection.topLevelReadOnly
@@ -24,6 +25,7 @@ class ReferencedProjectedClrFieldTests {
         check(textView.value === text.value && readField(text) == "reference")
         check(textView === text && textView.value === text.value)
         check(numberView.value == 42 && readField(number) == 42)
+        check(number.extensionValue("ext") == 3 && initializedProjectedField == 45)
         check(nullableView.value == null && readField(nullable) == null)
         val readonly: ReadonlyFieldBox<*> = ReadonlyFieldBox(43)
         check(readonly.value == 43)
