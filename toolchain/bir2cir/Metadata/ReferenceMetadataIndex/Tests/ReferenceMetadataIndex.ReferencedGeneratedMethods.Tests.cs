@@ -1,8 +1,12 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Toolchain;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -105,10 +109,22 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("Generated descriptor lookup lost the shape of an open CLR array");
             }
 
+            const string interfaceName = "GeneratedLookup.IFace`1";
+            var openSlot = index.ResolveRefType(interfaceName).GetMethod("Accept")!;
+            using var targetImage = new PEReader(File.OpenRead(target));
+            var slotKey = RawSignatureTypeProvider<object>.MethodKey(targetImage.GetMetadataReader(),
+                (MethodDefinitionHandle)MetadataTokens.Handle(openSlot.MetadataToken));
             foreach (var argument in new[] { intType, new TypeNode.Fqn("System.String") })
             {
-                var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("GeneratedLookup.Dual"),
+                var missing = new BirCallInstance { OwnerType = new TypeNode.Fqn("GeneratedLookup.Dual"),
                     Method = "Accept", Sig = new TypeNode[] { argument } };
+                ClrMemberResolution.ResolveReferencedStaticCalls(missing, index, null, null, null, _ => null, _ => { });
+                if (missing.MemberRef.HasValue)
+                    throw new InvalidOperationException("An unselected generated receiver call linked by signature");
+                var call = missing with {
+                    OwnerType = new TypeNode.Fqn(interfaceName, [argument]) { Assembly = "GeneratedLookupTarget" },
+                    NativeMethodKey = slotKey,
+                };
                 ClrMemberResolution.ResolveReferencedStaticCalls(call, index, null, null, null, _ => null, _ => { });
                 if (!call.MemberRef.HasValue
                     || call.MemberRef.Value.DeclaringType.OrDefault() is not TypeNode.Fqn { Args.Length: 1 } declaring

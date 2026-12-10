@@ -59,6 +59,7 @@ static partial class ClrMemberResolution
             var receiver = new BirLocal { Name = "list", Sty = listType };
             var index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
             var item = new BirCallInstance { OwnerType = receiver.Sty, Method = "get_Item", Ret = text, Sty = text,
+                NativeMethodKey = Key(typeof(List<>).GetProperty("Item")!.GetMethod!),
                 Sig = new TypeNode[] { declarationInteger }, Args = new IBirExpression[] { index },
                 Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = false };
             var generic = new BirCallStatic { Owner = new TypeNode.Fqn("System.Array"), Method = "Empty",
@@ -72,14 +73,20 @@ static partial class ClrMemberResolution
             var keyless = Concat() with { NativeMethodKey = default };
             var keylessDelegate = direct with { MemberRef = default };
             var boundReceiver = new BirLocal { Name = "text", Sty = text };
+            var startsWith = typeof(string).GetMethod("StartsWith", new[] { typeof(string) })!;
+            var selectedBound = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals,
+                startsWith, MemberRefNode.Kinds.Method, typeof(string), null));
             var bound = new BirNewBoundDelegate { OwnerType = text, Method = "StartsWith", Sig = new TypeNode[] { declarationText },
-                ArgTypes = new TypeNode[] { text }, Recv = OptionalField<IBirExpression>.Of(boundReceiver),
+                MemberRef = selectedBound, Recv = OptionalField<IBirExpression>.Of(boundReceiver),
                 FuncType = new TypeNode.Fn(false, new TypeNode.Fqn("System.Boolean"), new TypeNode[] { text }) };
+            var keylessBound = bound with { MemberRef = default };
             var localBound = (BirNewBoundDelegate)bound.DeepClone();
+            localBound.MemberRef = default;
             localBound.LocalMethodDefinition = new MethodDefinitionIdentity();
             var argument = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Consumer"), Method = "local",
                 DeclarationId = "local-method", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
             var registration = new BirCallInstance { OwnerType = tokenType, Method = "Register",
+                NativeMethodKey = Key(typeof(System.Threading.CancellationToken).GetMethod("Register", new[] { typeof(Action) })!),
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "token", Sty = tokenType }),
                 Sig = new TypeNode[] { new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Action") },
                 Args = new IBirExpression[] { argument } };
@@ -97,13 +104,13 @@ static partial class ClrMemberResolution
                 Method = "get_Item", Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
             var root = File(call, item, generic, direct, bound, registration, stale, selectedLocal, exact, unselected,
-                localBound, keyless, keylessDelegate);
+                localBound, keyless, keylessDelegate, keylessBound);
             var methods = root.Methods.Value; var body = methods[0].Body.Value; var callArguments = call.Args.Value;
             var saved = new byte[] { 1, 2, 4 }; methods[0].InlineBir = saved;
             ResolveReferencedStaticCalls(root, refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Consumer.kt");
             Require(!localBound.MemberRef.IsPresent, "reference binding overwrote a selected local delegate target");
-            Require(!keyless.MemberRef.IsPresent && !keylessDelegate.MemberRef.IsPresent,
-                "static operand without a selected declaration linked by descriptor");
+            Require(!keyless.MemberRef.IsPresent && !keylessDelegate.MemberRef.IsPresent && !keylessBound.MemberRef.IsPresent,
+                "an operand without a selected declaration linked by descriptor");
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
             Require(call.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text }),
                 "source snapshot selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));
@@ -135,7 +142,7 @@ static partial class ClrMemberResolution
             Require(direct.MemberRef.Value.Name.Value == "Concat" && direct.DotktDeclarationIdentityBound.HasValue
                 && !direct.DotktDeclarationIdentityBound.Value && !direct._resolvedMethodTypeParams.IsPresent,
                 "static delegate declaration or optional false presence changed");
-            Require(bound.MemberRef.Value.Name.Value == "StartsWith" && !bound.ArgTypes.IsPresent
+            Require(ReferenceEquals(bound.MemberRef.OrDefault(), selectedBound)
                 && ReferenceEquals(bound.Recv.Value, boundReceiver), "bound delegate declaration or receiver ownership changed");
             Require(argument.DeclarationId.Value == "local-method" && ReferenceEquals(registration.Args.Value[0], argument),
                 "local delegate identity or argument ownership changed");
@@ -165,16 +172,15 @@ static partial class ClrMemberResolution
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { selectedIndex } };
             BirCallInstance Property(bool super) => new() { OwnerType = interfaceType,
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "list", Sty = listType }),
-                Method = "element", Prop = "get", Super = super, Virtual = false,
+                Method = "element", Prop = "get", Super = super, Virtual = false, DeclarationId = selectedPropertyId,
+                PropertyName = "element", PropertyAccessor = "get",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
             var ordinaryProperty = Property(false);
             var superProperty = Property(true);
-            var selectedProperty = Property(false);
-            selectedProperty.DeclarationId = selectedPropertyId;
-            selectedProperty.PropertyName = "element";
-            selectedProperty.PropertyAccessor = "get";
-            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, selectedProperty);
+            var selectedProperty = Property(false) with { Method = "unused-display-label" };
+            var missingProperty = Property(false) with { DeclarationId = default };
+            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, selectedProperty, missingProperty);
             DeclarationIdentityBinding.BindReferenced(selectedRoot, refs, ids, preserveForScalarResolution: true);
             Require(selectedConstrained.Method.Value == "get_Item" && !selectedConstrained.Prop.IsPresent
                 && !selectedConstrained.PropertyName.IsPresent && !selectedConstrained.PropertyAccessor.IsPresent
@@ -205,6 +211,8 @@ static partial class ClrMemberResolution
                     "source property association changed its selected physical accessor or super dispatch");
             Require(selectedProperty.DotktDeclarationIdentityBound.OrDefault(),
                 "a source property association replaced an already selected accessor identity");
+            Require(!missingProperty.MemberRef.IsPresent && missingProperty.Method.OrDefault() == "element",
+                "an accessor without a selected declaration linked by descriptor");
             ResolveReferencedStaticCalls(File(sibling), refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Sibling.kt");
             Require(!sibling.DotktKotlinSigId.IsPresent && signatures.Read(sibling) == null,
                 "a sibling file lost its own snapshot lifetime");
