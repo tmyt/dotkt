@@ -8,13 +8,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
         TypeNode.Tv start, IReadOnlyList<ConstraintSlot> owner, IReadOnlyList<ConstraintSlot> method)
         => ConstrainedReceiverPolicy.ConstraintDeclarations(start, owner, method, static slot => (slot.Retained, slot.Erased));
 
-    static bool ConstraintDispatchWasErased(TypeNode.Tv variable, string owner,
-        IReadOnlyList<ConstraintSlot> ownerFrame, IReadOnlyList<ConstraintSlot> methodFrame)
-    {
-        var matches = ConstraintDeclarations(variable, ownerFrame, methodFrame)
-            .Where(candidate => candidate.Constraint.Name == owner).ToArray();
-        return matches.Length == 1 && matches[0].Erased;
-    }
+    static bool ConstraintDispatchWasErased(TypeNode.Tv variable, TypeNode.Fqn owner,
+        IReadOnlyList<ConstraintSlot> ownerFrame, IReadOnlyList<ConstraintSlot> methodFrame, ReferenceMetadataIndex refs = null)
+        => ConstraintAt(variable, owner, ownerFrame, methodFrame, out var erased, refs) != null && erased;
 
     static IEnumerable<(int Index, TypeNode[] Bounds)> ProjectedSourceBounds(IReadOnlyDictionary<int, TypeNode[]> bounds,
         int count, int offset, NullableRepresentationFrame frame)

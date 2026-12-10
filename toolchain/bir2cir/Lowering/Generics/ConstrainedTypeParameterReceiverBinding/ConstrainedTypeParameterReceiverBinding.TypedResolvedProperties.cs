@@ -7,12 +7,12 @@ static partial class ConstrainedTypeParameterReceiverBinding
 {
     // The arity snapshot belongs to this resolved file. Another input file
     // cannot change whether a bare local owner is already closed.
-    internal static void ApplyResolvedProperties(BirFileDeclaration file)
+    internal static void ApplyResolvedProperties(BirFileDeclaration file, ReferenceMetadataIndex refs = null)
     {
         var arities = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var owner in file.Types.OrEmpty())
             if (owner.Name.HasValue) arities[owner.Name.Value] = TypeParameterFrame.Count(owner);
-        foreach (var method in file.Methods.OrEmpty()) BindResolvedSourceMethod(method, Array.Empty<ConstraintSlot>(), arities);
+        foreach (var method in file.Methods.OrEmpty()) BindResolvedSourceMethod(method, Array.Empty<ConstraintSlot>(), arities, refs);
         foreach (var owner in file.Types.OrEmpty())
         {
             // Only live dispatch/source capabilities enter this frame. The
@@ -21,8 +21,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
             var frame = ResolvedConstraintFrame(owner.CapturedTypeParams.OrEmpty().Concat(owner.TypeParams.OrEmpty()).ToArray(),
                 DispatchBounds((BirGraphValue)owner), facts?.Bounds, facts?.NullableFrame);
             foreach (var constructor in owner.Ctors.OrEmpty())
-                BindResolvedSourceBody(constructor.Params.OrEmpty(), constructor.Body.OrEmpty(), frame, Array.Empty<ConstraintSlot>(), arities);
-            foreach (var method in owner.Methods.OrEmpty()) BindResolvedSourceMethod(method, frame, arities);
+                BindResolvedSourceBody(constructor.Params.OrEmpty(), constructor.Body.OrEmpty(), frame, Array.Empty<ConstraintSlot>(), arities, refs);
+            foreach (var method in owner.Methods.OrEmpty()) BindResolvedSourceMethod(method, frame, arities, refs);
         }
         ClearResolvedConstraintFacts(file);
     }
@@ -47,15 +47,16 @@ static partial class ConstrainedTypeParameterReceiverBinding
         return result;
     }
 
-    static void BindResolvedSourceMethod(BirFunctionDeclaration method, ConstraintSlot[] owner, Dictionary<string, int> arities)
+    static void BindResolvedSourceMethod(BirFunctionDeclaration method, ConstraintSlot[] owner, Dictionary<string, int> arities,
+        ReferenceMetadataIndex refs)
     {
         var frame = ResolvedConstraintFrame(method.TypeParams.OrEmpty(), method._ownerConstraintDispatchBounds.OrDefault(),
             method.MethodTypeParameterBoundsPre.OrDefault()?.Bounds, null);
-        BindResolvedSourceBody(method.Params.OrEmpty(), method.Body.OrEmpty(), owner, frame, arities);
+        BindResolvedSourceBody(method.Params.OrEmpty(), method.Body.OrEmpty(), owner, frame, arities, refs);
     }
 
     static void BindResolvedSourceBody(BirParameter[] parameters, IBirStatement[] body, ConstraintSlot[] owner,
-        ConstraintSlot[] method, Dictionary<string, int> arities)
+        ConstraintSlot[] method, Dictionary<string, int> arities, ReferenceMetadataIndex refs)
     {
         var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
@@ -96,7 +97,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             if (isProperty && accessor && !isStatic && type is TypeNode.Fqn named && receiver != null
                 && Receiver(receiver) is { } variable && ClosedOwner(named, arities) is { } closed)
             {
-                var routeErased = erased ?? ConstraintDispatchWasErased(variable, closed.Name, owner, method);
+                var routeErased = erased ?? ConstraintDispatchWasErased(variable, closed, owner, method, refs);
                 if (!routeErased && dispatch == "callvirt") node = ConstrainSourceProperty(node, variable, closed);
                 else
                 {

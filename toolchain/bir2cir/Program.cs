@@ -833,7 +833,7 @@ sealed class Pipeline
         // Close bound-owned receivers and normalize repeated variance before
         // FBound snapshots declarations and exact native proof requirements.
         genericRepresentations.RefreshPhysicalNativeLocations(captured);
-        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured);
+        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
         FBoundStarProjectionErasure.NormalizeRedundantProjections(captured, refs);
         var currentDeclarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(captured, genericRepresentations,
             out var currentDeclarationPreparation);
@@ -993,7 +993,7 @@ sealed class Pipeline
 
         if (!referenceBuild)
         {
-            ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured);
+            ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
             InheritedMemberOwnerBinding.ApplyAll(captured, refs);
             foreach (var source in captured)
             {
@@ -1367,7 +1367,7 @@ sealed class Pipeline
         // Consume their receiver-dispatch facts on the same owning typed graph;
         // retain each exact MemberRef and each resolved file's own arity snapshot.
         foreach (var root in physicalDocuments)
-            ConstrainedTypeParameterReceiverBinding.ApplyResolvedProperties(root);
+            ConstrainedTypeParameterReceiverBinding.ApplyResolvedProperties(root, refs);
         // Fixed BCL operands depend only on the reference universe. Author their
         // complete physical role table directly on the continuing typed roots.
         foreach (var root in physicalDocuments) ClrMemberResolution.ResolveWellKnown(emittedLocalTypes, root, refs);

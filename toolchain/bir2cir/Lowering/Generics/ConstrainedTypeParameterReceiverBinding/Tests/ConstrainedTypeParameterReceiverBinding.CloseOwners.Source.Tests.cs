@@ -73,6 +73,34 @@ static partial class ConstrainedTypeParameterReceiverBinding
             || !typeReceiver._erasedConstraintDispatch.Value || !ReferenceEquals(owner.KotlinSupertypesPre.Value, facts)
             || !method.MethodTypeParameterBoundsPre.HasValue)
             throw new InvalidOperationException("Owning physical owner closing lost bound provenance, actual frames, scope or record identity");
-        Console.WriteLine("[source physical owner closing] self-test OK (phase1 owners, retained/projected bounds, physical frame, capture scope)");
+        ScopedCloseOwnersSelfTest();
+        Console.WriteLine("[source physical owner closing] self-test OK (phase1 owners, retained/projected bounds, physical frame and selected scope)");
+    }
+
+    static void ScopedCloseOwnersSelfTest()
+    {
+        var selected = new TypeNode.Fqn("Twin.Contract") { Assembly = "SelectedProducer" };
+        var correct = selected with { Args = [new TypeNode.Fqn("System.String")] };
+        var namesake = new TypeNode.Fqn(selected.Name, [new TypeNode.Fqn("System.Int32")]) { Assembly = "NamesakeProducer" };
+        BirCallInstance Call(string receiver) => new() { OwnerType = selected, Recv = new BirLocal { Name = receiver },
+            Method = "read", Args = Array.Empty<IBirExpression>(), DeclarationId = "selected-read" };
+        var wrongOnly = Call("wrongOnly");
+        var twoBounds = Call("twoBounds");
+        var function = new BirFunctionDeclaration {
+            Name = "use", Params = new[] {
+                new BirParameter { Name = "wrongOnly", Type = new TypeNode.Tv("method", 0) },
+                new BirParameter { Name = "twoBounds", Type = new TypeNode.Tv("method", 1) },
+            }, TypeParams = new[] {
+                new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { namesake } },
+                new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { namesake, correct } },
+            }, Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = wrongOnly }, new BirExpressionStatement { Expr = twoBounds },
+            },
+        };
+        CloseOpenOwners([new BirFileDeclaration { FileClass = "Use", Methods = new[] { function } }]);
+        if (!TypeNodeDataEquality.Equal(wrongOnly.OwnerType.Value, selected) || wrongOnly._erasedConstraintDispatch.IsPresent
+            || !TypeNodeDataEquality.Equal(twoBounds.OwnerType.Value, correct) || twoBounds._erasedConstraintDispatch.Value
+            || twoBounds.DeclarationId.Value != "selected-read")
+            throw new InvalidOperationException("Constraint closing used a different same-named TypeDef or lost its selected method");
     }
 }
