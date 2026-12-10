@@ -1854,8 +1854,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             // Compiler implementation methods (local functions, state-machine helpers, bridges) are executable CLR
             // details, not Kotlin declarations. Their MethodDefs stay in the assembly but never re-enter the source
             // API on round-trip.
-            if (_attrs.IsDotKtAssembly && (_attrs.DeclarationIdentity(methodHandle) is { PhysicalOnly: true }
-                || _attrs.Has(methodHandle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false)))
+            if (_attrs.IsDotKtAssembly && _attrs.Has(methodHandle,
+                    "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
                 continue;
             if (!IsPublicOrProtected(method.Attributes)) continue;
             var declarationIdentity = KotlinDeclarationIdentityCarrier(methodHandle);
@@ -2000,10 +2000,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 ApplyPInvokeProjection(method, function, names);
                 AttachMethodKey(function, names, handle, methodHandle);
-                if (declarationIdentity is { } identity)
+                // The public view may be the only way to expose an inherited Kotlin signature.
+                // Bind that view to its published MethodDef, without using it as authored source metadata.
+                var selectedId = declarationIdentity?.Id
+                    ?? (_attrs.DeclarationIdentity(methodHandle) is { PhysicalOnly: true } published ? published.Id : null);
+                if (selectedId is not null)
                 {
                     function.FunctionAnnotation.Add(
-                        KotlinDeclarationIdentityAnnotation(names, identity.Id, ""));
+                        KotlinDeclarationIdentityAnnotation(names, selectedId, ""));
                     function.Flags |= 1;
                 }
                 result.Function.Add(function);
