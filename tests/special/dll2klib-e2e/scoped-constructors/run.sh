@@ -42,8 +42,8 @@ verify_scoped_constructors() (
     printf '%s\n' "$producer" "$comparison" >> "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     # Only the selected producer and contract are visible to Kotlin.
-    "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
-        -classpath "$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib$KLIB_CP_SEP$out/klib/ScopedComparisonProducer.klib" -d "$out/consumer-bir"
+    local consumer_classpath="$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib$KLIB_CP_SEP$out/klib/ScopedComparisonProducer.klib"
+    "$KOTC" "$fixture/Consumer.kt" -no-stdlib -classpath "$consumer_classpath" -d "$out/consumer-bir"
     local producer_ctor
     producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
@@ -51,8 +51,9 @@ verify_scoped_constructors() (
         | length == 2 and all(.[]; .constructorDeclarationId == $id)
           and ([.[] | select(.args[0].k? == "defaultArg")] | length) == 1' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
-    local both
+    local both runtime
     both="$(refset_join "$frameworks" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")"
+    runtime="$(refset_join "$STDLIB_RT_DLL" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
     jq -e '[.. | objects | select(.kind? == "method" and (.name == "op_LessThan" or .name == "op_GreaterThan"))]
         | length == 4 and (group_by(.name) | map(length)) == [2,2]
@@ -98,10 +99,26 @@ verify_scoped_constructors() (
             and (.declaringType.args | map(.name)) == ["System.Int32", "System.String"])' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "event overrides lost the selected CLR declaration or its inherited frame"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
-        --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")" \
+        --runtime-refs "$runtime" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/consumer-cir/"*.cir.json
     write_runtimeconfig "$out" ScopedConstructorConsumer
     cp "$STDLIB_RT_DLL" "$out/"
     dotnet "$out/ScopedConstructorConsumer.dll"
-    bash "$ROOT/tests/run-ilverify.sh" "$contract" "$producer" "$out/ScopedConstructorConsumer.dll"
+
+    emit_module ScopedInheritedFrameConsumer "$consumer_classpath" "$both" "$runtime" "$fixture/InheritedFrame.kt"
+    jq -e '[.types[] | select(.name == "scoped.consumer.ConsumerOwner.Derived") | .methods[]
+            | select(any(.clrBaseImpls[]?; .memberRef.name == "identifyProjected"
+                and .memberRef.assembly == "ScopedConstructorProducer"))]
+        | length == 1 and ([.[0].typeParams[].constraints[]?
+                | select(.name? == "scoped.constructor.FrameItem")]
+            | length > 0 and all(.[]; .assembly == "ScopedConstructorProducer"))' \
+        "$out/ScopedInheritedFrameConsumer-cir/InheritedFrame.cir.json" >/dev/null \
+        || die "a reflected generic bound lost its selected TypeDef"
+    jq -e '[.types[].typeParams[]?.constraints[]? | select(.name? == "Probe.Scope.IFrameItem")]
+        | length > 0 and all(.[]; .assembly == "ScopedComparisonProducer")' \
+        "$out/ScopedInheritedFrameConsumer-cir/InheritedFrame.cir.json" >/dev/null \
+        || die "the captured call adapter lost its selected CLR constraint"
+    write_runtimeconfig "$out" ScopedInheritedFrameConsumer
+    dotnet "$out/ScopedInheritedFrameConsumer.dll"
+    bash "$ROOT/tests/run-ilverify.sh" "$contract" "$producer" "$out/ScopedConstructorConsumer.dll" "$out/ScopedInheritedFrameConsumer.dll"
 )

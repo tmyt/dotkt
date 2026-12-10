@@ -34,12 +34,14 @@ sealed partial class ReferenceMetadataIndex
     internal ProjectedMethodPlan ProjectedMethod(string id)
     {
         if (SelectedReferenceMethod(id) is not { } declaration) return null;
-        var parameters = PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true)
+        var parameters = PhysicalMethodTypeParametersInPhysicalFrame(id)
             ?? throw new InvalidOperationException($"No shipped projected method '{id}'");
         return ReadProjectedMethodPlan(declaration, parameters, WitnessConstraintKey);
     }
     internal TypeNode WitnessConstraintKey(TypeNode type) =>
         ClrMemberResolution.MethodImplComparisonType(PhysicalConstraintType(type), this);
+    // A reflected GenericParamConstraint already refers to a selected type.
+    // Preserve its metadata scope (including nested arguments) on every physical read.
     internal BirTypeParameter SelectedNativeTypeParameter(System.Type parameter) =>
         GenericParamDeclaration(parameter, native: true,
             projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true));
@@ -101,27 +103,22 @@ sealed partial class ReferenceMetadataIndex
     // the actual shipped CLR TypeDef, including a required runtime twin. Source
     // metadata cannot supply a physical proof absent from that declaration.
     // Return independent records rather than exposing cached mutable facts.
-    internal BirTypeParameter[] PhysicalOwnerTypeParametersInPhysicalFrame(string owner, bool nativeNames = false)
-        => PhysicalOwnerForParameterFacts(owner) is { } type
-            ? type.GetGenericArguments().Select(p => GenericParamDeclaration(p, nativeNames)).ToArray() : null;
+    internal BirTypeParameter[] PhysicalOwnerTypeParametersInPhysicalFrame(string owner) =>
+        SelectedPhysicalOwnerTypeParameters(PhysicalOwnerForParameterFacts(owner));
 
-    internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner, bool nativeNames = false,
-        bool scopedConstraints = false)
-        => owner.DeclarationAssembly != null ? SelectedPhysicalOwnerTypeParameters(PhysicalTypeForProof(owner), nativeNames, scopedConstraints)
-            : PhysicalOwnerForParameterFacts(owner.Name)?.GetGenericArguments()
-                .Select(p => scopedConstraints ? SelectedNativeTypeParameter(p) : GenericParamDeclaration(p, nativeNames)).ToArray();
+    internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner) =>
+        SelectedPhysicalOwnerTypeParameters(owner.DeclarationAssembly != null
+            ? PhysicalTypeForProof(owner) : PhysicalOwnerForParameterFacts(owner.Name));
 
-    internal BirTypeParameter[] SelectedPhysicalOwnerTypeParameters(System.Type definition, bool nativeNames = false,
-        bool scopedConstraints = false) => definition?.GetGenericArguments()
-            .Select(p => scopedConstraints ? SelectedNativeTypeParameter(p) : GenericParamDeclaration(p, nativeNames,
-                projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true))).ToArray();
+    internal BirTypeParameter[] SelectedPhysicalOwnerTypeParameters(System.Type definition) =>
+        definition?.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray();
 
     // The identity selects an exact reference MethodDef token, then the existing
     // twin resolver selects its shipped declaration. Do not reuse the owner's
     // local/admission guard or a source parameter row as another selector here.
-    internal BirTypeParameter[] PhysicalMethodTypeParametersInPhysicalFrame(string identity, bool nativeNames = false,
-        bool scopedConstraints = false)
-        => SelectedPhysicalMethod(identity) is { } method
-            ? method.GetGenericArguments().Select(p => scopedConstraints ? SelectedNativeTypeParameter(p)
-                : GenericParamDeclaration(p, native: nativeNames)).ToArray() : null;
+    internal BirTypeParameter[] PhysicalMethodTypeParametersInPhysicalFrame(string identity) =>
+        SelectedPhysicalMethodTypeParameters(SelectedPhysicalMethod(identity));
+
+    internal BirTypeParameter[] SelectedPhysicalMethodTypeParameters(MethodBase definition) =>
+        definition?.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray();
 }
