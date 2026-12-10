@@ -34,8 +34,7 @@ static class LateinitInitializationLoweringTests
         var checkedRead = (BirLateinitGet)read.E.Value;
         if (field.Type.Value is not TypeNode.Fqn { Name: "object" } || field.Vis.Value != "private" || field.LateinitDeclarationId.IsPresent
             || getter.Ret.Value != logical || !getter.Lateinit.Value
-            || getter.RoundtripPropertyPlacement.OrDefault() is not { StateOwner.Value: "State",
-                StateMethod.Value: "dotkt<lateinitInitialized>1", StateStatic.Value: false }
+            || getter.RoundtripPropertyPlacement.OrDefault() is not { StateOwner.Value: "State", StateDeclaration.HasValue: true }
             || read.Type.Value != logical || checkedRead.LateinitSourceName.Value != "sourceValue"
             || checkedRead.Value.Value is not BirFieldGet { Name.Value: "value", SourceFieldId.Value: "state-storage" } raw
             || !ReferenceEquals(raw.Recv.Value, receiver) || namesakeWrite.Value.Value is not BirConstant
@@ -45,7 +44,8 @@ static class LateinitInitializationLoweringTests
         if (call.Method.Value != "dotkt<lateinitInitialized>1" || call.Virtual.Value || call.MemberVisibility.Value != "private"
             || call.OwnerType.Value is not TypeNode.Fqn { Args: { Length: 1 } } || type.Methods.Value.Length != 4
             || type.Methods.Value[3].Vis.Value != "private" || !type.Methods.Value[3].Generated.Value
-            || call.LocalMethodDefinition == null || call.LocalMethodDefinition != type.Methods.Value[3].LocalMethodDefinition)
+            || call.LocalMethodDefinition == null || call.LocalMethodDefinition != type.Methods.Value[3].LocalMethodDefinition
+            || getter.RoundtripPropertyPlacement.Value.StateDeclaration.Value != type.Methods.Value[3].DeclarationId.Value)
             throw new InvalidOperationException("Typed lateinit query lost its exact private target or open owner frame");
         var staticField = new BirFieldDeclaration { Name = "top", Static = true, Type = new TypeNode.Fqn("kotlin.String"),
             LateinitDeclarationId = "top-id", SourceFieldId = "top-storage" };

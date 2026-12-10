@@ -228,6 +228,17 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  CHECKED REFERENCE CAST BIR FAIL — see build/nunit-$name.checked-reference-casts-bir.log"
 			tail -25 "$ROOT/build/nunit-$name.checked-reference-casts-bir.log"; rc=1
 		fi
+		if ! jq -e '
+			(.types | INDEX(.name)) as $types
+			| [.. | objects | select(.k == "new" and .propertyFunction != null)] as $uses
+			| ($uses | map(.args | length) | unique) == [0, 1]
+			and all($uses[]; . as $use
+				| ($use.constructorDeclarationId | type) == "string"
+				and ($types[$use.type.name].ctors | map(.declarationId)) == [$use.constructorDeclarationId])
+			and ($uses | map(.constructorDeclarationId) | unique | length) == ($uses | length)
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/ReferencesPropertiesAndContractsTests.bir.json" >/dev/null; then
+			echo "  LIFTED PROPERTY CONSTRUCTOR FAIL — construction did not retain its lifted declaration ID"; rc=1
+		fi
 		if python3 "$ROOT/tests/basic/assert-qualified-rich-enum-owners.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/QualifiedRichEnumTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/QualifiedRichEnumTests.cir.json" \
@@ -370,6 +381,18 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 	fi
 	if [[ "$proj" == "tests/roundtrip/charsequence-polymorphic-consumer" ]]; then
+		if ! jq -e '
+			[.. | objects | select(.k == "new"
+				and .memberRef.assembly == "RoundtripProducer"
+				and (.memberRef.declaringType.name | contains("CharSequenceSupertypesKt")
+					and contains("$PropRef")))] as $constructors
+			| ($constructors | length) == 2
+			and ($constructors | map(.memberRef.declaringType.name) | unique | length) == 1
+			and ($constructors | map(.memberRef.declaringType.args) | unique | length) == 2
+			and ([.. | objects | select(.memberRef.name? == "liftedPropertyReference")] | length) == 0
+		' "$dir/obj/$CONFIGURATION/net10.0/cir/CharSequenceConstructorTests.cir.json" >/dev/null; then
+			echo "  INLINE PROPERTY CONSTRUCTOR FAIL — missing selected producer constructor"; rc=1
+		fi
 		if python3 "$ROOT/tests/roundtrip/assert-charsequence-boundary-inline.py" --polymorphic \
 			"$ROOT/tests/roundtrip/upstream-stdlib-producer/obj/$CONFIGURATION/net10.0/cir/CharSequenceBoundaries.cir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/CharSequencePolymorphicInlineTests.bir.json" \
@@ -397,6 +420,20 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
+		if jq -e --slurpfile producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/Ctxparams.bir.json" '
+			($producer[0].fields | map(select(.companionSourceName == "relocatedContextField")
+				| .companionGetterDeclarationId)) as $ids
+			| ($ids | length == 1 and (.[0] | type == "string"))
+			and ([.. | objects | select(.method? == "relocatedContextField" or .name? == "relocatedContextField")]
+				| any(.k == "callStatic" and .prop == "get" and .declarationId == $ids[0] and .companionReceiver == null)
+				and all(.k != "staticField"))
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/KotlinMetadataRoundtripTests.bir.json" \
+			>"$ROOT/build/nunit-$name.relocated-companion-getter.log" 2>&1; then
+			echo "  relocated companion property preserves its producer-selected getter ID"
+		else
+			echo "  RELOCATED COMPANION GETTER IDENTITY FAIL"
+			tail -25 "$ROOT/build/nunit-$name.relocated-companion-getter.log"; rc=1
+		fi
 		# Both call forms must keep the imported list declaration's second type slot.
 		jq -e '[.. | objects | select(.ownerType.classifier.name? == "IndexedRows"
 			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
@@ -675,6 +712,12 @@ for proj in "${PROJECTS[@]}"; do
 		producer_cir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/DispatchAndCompanion.cir.json"
 		ownership_bir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/NestedOwnership.bir.json"
 		ownership_cir="$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/NestedOwnership.cir.json"
+		if ! jq -e '[.. | objects | select(.k == "callStatic" and .memberRef.name? == "$ref$invoke"
+			and (.memberRef.returnType.name? | strings | contains("ReferenceEntry$star")))]
+			| length > 0 and all(.[]; .ret == .memberRef.returnType and .ret.assembly == "RoundtripProducer")' \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/NamedInnerConstructorSelectionTests.cir.json" >/dev/null; then
+			echo "  REFERENCED INNER CONSTRUCTOR RETURN LOST ITS SELECTED TYPEDEF"; rc=1
+		fi
 		consumer_cir="$dir/obj/$CONFIGURATION/net10.0/cir/CrossModuleMetadataTests.cir.json"
 		referenced_method_generic_cir="$dir/obj/$CONFIGURATION/net10.0/cir/ReferencedProtectedMethodGenericTests.cir.json"
 		referenced_generic_owner_cir="$dir/obj/$CONFIGURATION/net10.0/cir/ReferencedProtectedGenericOwnerTests.cir.json"

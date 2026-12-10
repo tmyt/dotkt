@@ -11,10 +11,13 @@ static class CompanionRepresentationLoweringTests
     {
         var owner = new BirClassDefinition { Kind = "class", Name = "Probe.Owner" };
         var companion = new BirClassDefinition { Kind = "class", Name = Semantic,
+            Ctors = new[] { new BirConstructor { DeclarationId = "other", Params = Array.Empty<BirParameter>() },
+                PrimaryConstructor("named-primary") },
             KotlinCompanion = new BirKotlinCompanion { Owner = "Probe.Owner", Name = "Named", Visibility = "public" } };
         var generic = new BirClassDefinition { Kind = "class", Name = "Probe.Generic",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
         var genericCompanion = new BirClassDefinition { Kind = "class", Name = "Probe.Generic.<companion:Named>",
+            Ctors = new[] { PrimaryConstructor("generic-primary") },
             KotlinCompanion = new BirKotlinCompanion { Owner = "Probe.Generic", Name = "Named", Visibility = "internal" } };
         var child = new BirClassDefinition { Kind = "class", Name = "Probe.Child", SemanticOwner = Semantic, Vis = "private" };
         BirCompanionValue Companion() => new() { CompanionType = new TypeNode.Fqn(Semantic) };
@@ -37,6 +40,8 @@ static class CompanionRepresentationLoweringTests
             || companion.NestedIn.Value != "Probe.Owner" || genericCompanion.NestedIn.IsPresent
             || genericCompanion.Name.Value != "Probe.Generic$companion$Named"
             || companion.Fields.Value[0].Name.Value != "$INSTANCE"
+            || companion.Fields.Value[0].Init.Value is not BirNew { ConstructorDeclarationId: { HasValue: true, Value: "named-primary" } }
+            || genericCompanion.Fields.Value[0].Init.Value is not BirNew { ConstructorDeclarationId: { HasValue: true, Value: "generic-primary" } }
             || selectedStorage == null
             || !ReferenceEquals(selectedStorage, ((BirGraphValue)call.Recv.Value).LocalFieldDefinition)
             || !ReferenceEquals(selectedStorage, ((BirGraphValue)owner.Fields.Value.Single().Init.Value).LocalFieldDefinition)
@@ -52,12 +57,21 @@ static class CompanionRepresentationLoweringTests
             || ordinary.OwnerType.Value != new TypeNode.Fqn(Physical) || ordinary.CalleeOwner.Value != new TypeNode.Fqn(Physical))
             throw new InvalidOperationException("Typed companion placement lost exact declaration/use/visibility facts");
 
+        ClrMemberResolution.ResolveLocalConstructors(new HashSet<string>(), ReferenceMetadataIndex.CompanionUseTestIndex(), new[] { root });
+        if (companion.Fields.Value[0].Init.Value is not BirNew { LocalCtorIndex.Value: 1, ConstructorDeclarationId.IsPresent: false }
+            || genericCompanion.Fields.Value[0].Init.Value is not BirNew { LocalCtorIndex.Value: 0, ConstructorDeclarationId.IsPresent: false })
+            throw new InvalidOperationException("Companion initialization did not keep the primary constructor through local binding");
+
         // Spliced payloads bind through the same local associations after initial declaration placement.
         SplicedUses(local);
         ExternalUses();
         NestedPlacementOrder();
         Console.WriteLine("[companion representation] self-test OK (uses, selected owners, independent nodes, placement order)");
     }
+
+    static BirConstructor PrimaryConstructor(string id) => new() {
+        Primary = true, DeclarationId = id, Params = Array.Empty<BirParameter>(),
+    };
 
     static BirCompanionValue Value(string semantic = Semantic) => new() { CompanionType = new TypeNode.Fqn(semantic) };
     static void SplicedUses(CompanionRepresentationLowering.LocalIndex local)
@@ -190,9 +204,11 @@ static class CompanionRepresentationLoweringTests
     {
         // The inner association appears first in source, but its enclosing generic companion must be placed first.
         var inner = new BirClassDefinition { Kind = "class", Name = "Outer.<companion:Named>.Child.<companion:Named>",
+            Ctors = new[] { PrimaryConstructor("inner-primary") },
             KotlinCompanion = new BirKotlinCompanion { Owner = "Outer.Named.Child", Name = "Named", Visibility = "public" } };
         var child = new BirClassDefinition { Kind = "class", Name = "Outer.<companion:Named>.Child", SemanticOwner = "Outer.<companion:Named>" };
         var outerCompanion = new BirClassDefinition { Kind = "class", Name = "Outer.<companion:Named>",
+            Ctors = new[] { PrimaryConstructor("outer-primary") },
             KotlinCompanion = new BirKotlinCompanion { Owner = "Outer", Name = "Named", Visibility = "public" } };
         var outer = new BirClassDefinition { Kind = "class", Name = "Outer", TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
         var value = new BirExpressionStatement { Expr = new BirCompanionValue { CompanionType = new TypeNode.Fqn(inner.Name.Value) } };

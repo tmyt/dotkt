@@ -90,8 +90,7 @@ internal static class BirGraphDom
                 case "storageOwner": break;
                 case "storageField": break;
                 case "stateOwner": break;
-                case "stateMethod": break;
-                case "stateStatic": break;
+                case "stateDeclaration": break;
                 case "extensionCore": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirPendingPropertyPlacement at {source.GetPath()}");
             }
@@ -100,8 +99,7 @@ internal static class BirGraphDom
             StorageOwner = Field<string>(fields, "storageOwner", value => value!.GetValue<string>()),
             StorageField = Field<string>(fields, "storageField", value => value!.GetValue<string>()),
             StateOwner = Field<string>(fields, "stateOwner", value => value!.GetValue<string>()),
-            StateMethod = Field<string>(fields, "stateMethod", value => value!.GetValue<string>()),
-            StateStatic = Field<bool>(fields, "stateStatic", value => value!.GetValue<bool>()),
+            StateDeclaration = Field<string>(fields, "stateDeclaration", value => value!.GetValue<string>()),
             ExtensionCore = Field<string>(fields, "extensionCore", value => value!.GetValue<string>()),
         };
     }
@@ -2560,7 +2558,8 @@ internal static class BirGraphDom
             {
                 case "owner": break;
                 case "declaration": break;
-                case "invoke": break;
+                case "slotId": break;
+                case "invokerId": break;
                 case "slots": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirManagedReferenceContract at {source.GetPath()}");
             }
@@ -2568,7 +2567,8 @@ internal static class BirGraphDom
         {
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
             Declaration = Field<string>(fields, "declaration", value => value!.GetValue<string>()),
-            Invoke = Field<string>(fields, "invoke", value => value!.GetValue<string>()),
+            SlotId = Field<string>(fields, "slotId", value => value!.GetValue<string>()),
+            InvokerId = Field<string>(fields, "invokerId", value => value!.GetValue<string>()),
             Slots = Field<int[]>(fields, "slots", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
         };
     }

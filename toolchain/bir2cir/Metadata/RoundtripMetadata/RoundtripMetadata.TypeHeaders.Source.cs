@@ -126,7 +126,7 @@ static partial class RoundtripMetadata
         {
             var fact = contract.ManagedReferenceContract.Value;
             type.RoundtripTypeFacts = TypeRecord(type) with { ManagedReference = new(fact.Owner.Value,
-                fact.Declaration.OrDefault(), fact.Slots.Value.ToImmutableArray(), fact.Invoke.Value) };
+                fact.Declaration.OrDefault(), fact.Slots.Value.ToImmutableArray(), fact.SlotId.Value, fact.InvokerId.Value) };
             contract.ManagedReferenceContract = default;
         }
         // Preserve producer-owned ordinals before the CLR-enum early return;

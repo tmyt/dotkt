@@ -28,7 +28,8 @@ static class AliasVarianceRepresentation
             sourceVariances = null;
             sourceFrame = null;
         }
-        else binding ??= refs.Aliases.GetValueOrDefault(application.Name);
+        else if (refs.TryGetLocalTypeAlias(application, out var local, out _)) binding = local;
+        else if (binding == null) refs.TryResolveClrOwner(application, out binding, out _);
         if (binding == null) return false;
         // Ordinary values must admit every Kotlin-variant view of the generic declaration.
         // A collapsed native head does not make those values implement its non-generic face.

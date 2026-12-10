@@ -18,16 +18,4 @@ sealed partial class ReferenceMetadataIndex
         return true;
     }
 
-    internal bool TryUnsafeAccessorVirtualSourceMethod(TypeNode.Fqn owner, string name, int arity, bool isStatic,
-        IReadOnlyList<TypeNode> signature, TypeNode result, TypeNode[] ownerArguments,
-        BirTypeParameter[] selectedParameters, out SourceUnsafeAccessorMethod declaration)
-    {
-        declaration = null;
-        var selected = SelectUnsafeAccessorVirtualMethod(owner, name, arity, isStatic, signature, result,
-            ownerArguments, KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selectedParameters, ownerArguments));
-        if (selected == null) return false;
-        declaration = new(selected.Name, selected.SignatureParameters, selected.SignatureReturn,
-            CloneReferencedTypeParameters(selected.MethodTypeParams), selected.NullableGenericRet, selected.IsPublic);
-        return true;
-    }
 }

@@ -1,4 +1,6 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
 using DotKt.Toolchain;
 using System.Reflection;
 using static ReferenceMetadataReader;
@@ -47,6 +49,72 @@ sealed partial class ReferenceMetadataIndex
     internal MethodInfo SelectedStdlibPublishedMethod(string declaringType, string id) =>
         TryPublishedMethodDefinition(ResolveRefTypeIn(declaringType, CompileStdlibName), id, out var selected)
             ? SelectedReferenceMethod(selected) : null;
+
+    internal string SelectedPrimaryConstructorId(TypeNode.Fqn owner) =>
+        MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
+            .Where(constructor => !constructor.IsStatic)
+            .Select(ReadPrimaryConstructorId).Single(id => id != null);
+
+    HashSet<string> _compilerRuntimeSourceTypes;
+    Dictionary<string, (string Target, string Kind)> _compilerSourceAliases;
+    readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
+    ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
+    readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
+
+    internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
+    {
+        if (!CompilesStdlib) return;
+        var types = roots.SelectMany(root => root.Types.OrEmpty()).Where(owner => owner.Name.HasValue).ToArray();
+        _compilerRuntimeSourceTypes = types.Select(owner => owner.Name.Value).ToHashSet(StringComparer.Ordinal);
+        _compilerSourceAliases = new(StringComparer.Ordinal);
+        foreach (var owner in types)
+        {
+            var attribute = owner.Attrs.OrEmpty().FirstOrDefault(value => value.Attr.OrDefault() is TypeNode.Fqn {
+                Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic",
+            });
+            var argument = attribute?.Args.OrEmpty().FirstOrDefault() switch {
+                BirConstant value => value.Value.OrDefault(),
+                BirAttributeLiteral value => value.Value.OrDefault(),
+                _ => null,
+            };
+            if (argument is BirLiteral.TextLiteral target)
+                _compilerSourceAliases.Add(owner.Name.Value, (target.Value, owner.Kind.OrDefault() ?? "class"));
+        }
+        _compilerRuntimeSourceConstructors = types
+            .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
+                .Select(ctor => (Owner: owner.Name.Value, Constructor: new RuntimeSourceConstructor(
+                    ctor.DeclarationId.Value, ctor.Primary.HasValue ? ctor.Primary.Value : null,
+                    ctor.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray()))))
+            .ToLookup(row => row.Owner, row => row.Constructor, StringComparer.Ordinal);
+    }
+
+    // Compiler recipes name a stdlib constructor role, not a candidate in an
+    // application's overload set. Select once on that authority and carry the
+    // resulting row through all later delegation and representation passes.
+    internal (TypeNode.Fqn Owner, string Identity) CompilerRuntimeConstructor(string name, bool primary = true)
+    {
+        var key = (name, primary);
+        if (_compilerRuntimeConstructors.TryGetValue(key, out var selected)) return selected;
+        var owner = CompilerRuntimeDeclaration(name);
+        var identity = owner.DeclarationAssembly == null
+            ? _compilerRuntimeSourceConstructors?[name].Single(constructor => constructor.Primary == primary).Identity
+            : CompileStdlibName == null ? null : MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))
+                .Where(row => !row.IsStatic).Select(row => ReadKotlinConstructorId(row, primary)).Single(id => id != null);
+        return _compilerRuntimeConstructors[key] = (owner, identity);
+    }
+
+    // For a recipe with explicit Kotlin parameter types, select the source row
+    // before representation for a local stdlib build. Imported runtime aliases
+    // are realized by their scoped classifier's CLR projection.
+    internal (TypeNode.Fqn Owner, string Identity) CompilerRuntimeConstructor(string name, TypeNode[] parameters)
+    {
+        var owner = CompilerRuntimeDeclaration(name);
+        var identity = owner.DeclarationAssembly == null && _compilerRuntimeSourceConstructors != null
+            ? _compilerRuntimeSourceConstructors[name].Single(constructor => constructor.Parameters.Length == parameters.Length
+                && constructor.Parameters.Zip(parameters, TypeNodeDataEquality.Equal).All(match => match)).Identity
+            : null;
+        return (owner, identity);
+    }
 
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.

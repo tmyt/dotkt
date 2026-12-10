@@ -108,8 +108,7 @@ static partial class FBoundStarProjectionErasure
         internal bool UsesNativeOwner(TypeNode.Fqn owner, IReadOnlyDictionary<string, string> aliases = null) =>
             owner.DeclarationAssembly != null ? Values.UsesNativeOwnerSlots(owner)
             : (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true
-                || References.TryResolveClrOwner(owner.Name, out _, out _)
-                || !References.HasDotKtOwner(owner.Name) && References.ResolveRefType(owner) != null;
+                || References.ResolveForeignProjectionType(owner) != null;
 
         internal bool IsBindingAlias(TypeNode.Fqn owner, IReadOnlyDictionary<string, string> aliases = null) =>
             Values.IsBindingAlias(owner) || owner.DeclarationAssembly == null

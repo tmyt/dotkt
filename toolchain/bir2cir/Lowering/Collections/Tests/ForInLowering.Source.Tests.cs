@@ -204,14 +204,28 @@ static partial class ForInLowering
         var decoy = Bounds("rangeTo", new TypeNode.Fqn("kotlin.Long") { Assembly = "Foreign" }, lo, hi);
         var decoyStatement = new BirExpressionStatement { Expr = decoy };
         RangeConstructionLowering.Apply(File(construction, userStatement, decoyStatement),
-            name => new TypeNode.Fqn(name) { KotlinAssembly = "DotKt.Private.Stdlib" });
+            name => (new TypeNode.Fqn(name) { KotlinAssembly = "DotKt.Private.Stdlib" }, "selected-range-ctor"));
         if (construction.Expr.Value is not BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.ranges.LongRange", KotlinAssembly: "DotKt.Private.Stdlib" },
                 Args.Value: [var start, BirBinaryOperation { Op.Value: "-", Lhs.Value: var end,
                     Rhs.Value: BirConstant { Type.Value: TypeNode.Fqn { Name: "kotlin.Long" }, Value.Value: BirLiteral.IntegerLiteral { Value: 1 } } }] } created
             || !ReferenceEquals(start, lo) || !ReferenceEquals(end, hi)
+            || created.ConstructorDeclarationId.OrDefault() != "selected-range-ctor"
             || created.ArgTypes.Value.Any(type => type is not TypeNode.Fqn { Name: "kotlin.Long" })
             || !ReferenceEquals(userStatement.Expr.Value, user) || !ReferenceEquals(decoyStatement.Expr.Value, decoy))
             throw new InvalidOperationException("Range construction lost endpoint evaluation, width or user-operator identity");
+
+        var currentRange = new BirClassDefinition {
+            Name = "kotlin.ranges.LongRange",
+            Ctors = new[] {
+                new BirConstructor { DeclarationId = "not-primary", Primary = false },
+                new BirConstructor { DeclarationId = "range-primary", Primary = true },
+            },
+        };
+        var localConstruction = new BirExpressionStatement { Expr = Bounds("rangeTo", longType, lo, hi) };
+        RangeConstructionLowering.Apply(File(localConstruction), RangeConstructionLowering.SelectConstructors(
+            [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { currentRange } }], null, local: true));
+        if (localConstruction.Expr.Value is not BirNew { ConstructorDeclarationId.Value: "range-primary" })
+            throw new InvalidOperationException("Local range construction did not select the primary declaration");
     }
 
     static BirFileDeclaration File(params IBirStatement[] statements) => new() {

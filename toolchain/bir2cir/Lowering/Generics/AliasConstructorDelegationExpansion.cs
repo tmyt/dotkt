@@ -27,7 +27,8 @@ sealed partial class AliasConstructorDelegationExpansion
             foreach (var type in file.Types.OrEmpty().OfType<BirClassDefinition>())
             {
                 var owner = ReferenceMetadataIndex.BareOwnerFqn(type.Name.Value);
-                if (refs.Aliases.ContainsKey(owner) || type.Attrs.OrEmpty().Any(attribute =>
+                if (refs.OwnsStdlibRuntimeDeclaration(owner) && refs.IsAliasedOwner(new TypeNode.Fqn(owner))
+                    || type.Attrs.OrEmpty().Any(attribute =>
                     attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" }))
                     if (!definitions.TryAdd(owner, (BirClassDefinition)type.DeepClone()))
                         throw new InvalidOperationException($"Duplicate alias constructor owner '{owner}'");

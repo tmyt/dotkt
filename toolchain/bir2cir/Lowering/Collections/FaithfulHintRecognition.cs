@@ -13,15 +13,6 @@ using DotKt.Bir.Lowering;
 // Shared recognition primitives used by BOTH this pass and PrimitiveOperatorLowering's EQEQ arm.
 static partial class FaithfulHints
 {
-    static Func<BirCallStatic, BirCallStatic> _bindHelper;
-
-    internal static void WithHelperBinding(Func<BirCallStatic, BirCallStatic> bind, Action lower)
-    {
-        var previous = _bindHelper;
-        _bindHelper = bind;
-        try { lower(); }
-        finally { _bindHelper = previous; }
-    }
     // Owner FQNs of the (unchanged) stdlib helpers.
     const string Numbers = "kotlin.NumbersKt";
 
@@ -110,12 +101,6 @@ static partial class FaithfulHints
         && IsAnyCastType(cast.Type.OrDefault()) ? cast.E.Value : value;
 
     static bool IsAnyCastType(TypeNode type) => type is TypeNode.Fqn { Name: "kotlin.Any" or "System.Object" or "object" };
-
-    sealed record HelperSpecification(string Owner, string Method, TypeNode[] Signature, TypeNode[] TypeArguments = null);
-    static TypeNode Any() => new TypeNode.Fqn("kotlin.Any");
-    static TypeNode AnyNullable() => new TypeNode.Nullable(Any());
-    static HelperSpecification DescriptionRenderer() => new("DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt",
-        "kotlinValueDescription", new[] { AnyNullable(), AnyNullable(), new TypeNode.Fqn("kotlin.Int") });
 
     // Double/Float total-order helpers on kotlin.NumbersKt (NO type-args). `method` = clrDoubleCompare/clrFloatCompare
     // (compareTo) or clrDoubleEquals/clrFloatEquals (boxed `==` / explicit `.equals`).

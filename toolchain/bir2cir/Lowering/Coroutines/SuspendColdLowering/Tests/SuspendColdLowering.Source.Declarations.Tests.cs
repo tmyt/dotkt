@@ -122,7 +122,10 @@ static partial class SuspendColdLowering
         Require(ReferenceEquals(lambdaBody[0], bodyStatement) && lambda.Body.Value.Length == 0,
             "lambda body was cloned or retained in two continuing owners");
         var retained = new BirFunctionDeclaration { Body = new IBirStatement[] { bodyStatement } };
-        var local = new SuspendModuleContext(new[] { file }, references, new HashSet<string> { ContinuationImplFqn }, false,
+        using var localReferences = ReferenceMetadataIndex.Build([], metadataBuild: true);
+        var runtimeTypes = new HashSet<string> { ContinuationImplFqn };
+        localReferences.SetLocalEmittedTypes(runtimeTypes);
+        var local = new SuspendModuleContext(new[] { file }, localReferences, runtimeTypes, false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
             _ => false, null, null, null, transitions, callSignatures.ProjectColdCall);
         var independent = local.AcquireBody(new SourceFunctionInput.Named(file, owner, retained, "", []));

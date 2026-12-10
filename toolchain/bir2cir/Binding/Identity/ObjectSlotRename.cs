@@ -38,11 +38,10 @@ static partial class ObjectSlotRename
     {
         if (node is IBirExecutablePayload) return;
         void Call(string kind, OptionalField<string> method, Action<OptionalField<string>> writeMethod,
-            Action clearIdentity, Action clearAnySlot, string owner = null, bool? virtualCall = null, bool superCall = false)
+            Action clearAnySlot, string owner = null, bool? virtualCall = null, bool superCall = false)
         {
             var renamed = RenameField(method);
             writeMethod(renamed);
-            clearIdentity?.Invoke();
             if (!RetainAnySlot(kind, renamed.OrDefault(),
                 AnySlotRebind.IsVirtualToString(kind, renamed.OrDefault(), true, virtualCall, superCall), owner))
                 clearAnySlot();
@@ -51,21 +50,21 @@ static partial class ObjectSlotRename
         {
             case BirCallInstance value when value.AnySlot.OrDefault():
                 Call(value.Tag, value.Method, next => value.Method = next,
-                    () => value.DeclarationId = default, () => value.AnySlot = default,
+                    () => value.AnySlot = default,
                     (value.OwnerType.OrDefault() as TypeNode.Fqn)?.Name,
                     value.Virtual.HasValue ? value.Virtual.Value : null, value.Super.OrDefault());
                 break;
             case BirCallStatic value when value.AnySlot.OrDefault():
                 Call(value.Tag, value.Method, next => value.Method = next,
-                    () => value.DeclarationId = default, () => value.AnySlot = default);
+                    () => value.AnySlot = default);
                 break;
             case BirNewBoundDelegate value when value.AnySlot.OrDefault():
                 Call(value.Tag, value.Method, next => value.Method = next,
-                    () => value.DeclarationId = default, () => value.AnySlot = default);
+                    () => value.AnySlot = default);
                 break;
             case BirObjectMethod value:
                 if (value.AnySlot.OrDefault())
-                    Call(value.Tag, value.Method, next => value.Method = next, null, () => value.AnySlot = default);
+                    Call(value.Tag, value.Method, next => value.Method = next, () => value.AnySlot = default);
                 else value.Method = RenameField(value.Method);
                 break;
             case BirFunctionDeclaration value when value.ObjectOverride.OrDefault():

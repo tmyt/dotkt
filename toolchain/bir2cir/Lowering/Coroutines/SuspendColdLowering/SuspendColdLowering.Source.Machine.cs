@@ -4,6 +4,12 @@ using DotKt.Cir;
 
 static partial class SuspendColdLowering
 {
+    // BuildMachine emits one constructor, also used by lambda create and by
+    // callers allocating the machine. Carry that slot, not an overload query.
+    internal static BirNew AllocateMachine(TypeNode type, TypeNode[] argumentTypes, IBirExpression[] arguments) => new() {
+        Type = type, LocalCtorIndex = 0, ArgTypes = argumentTypes, Args = arguments,
+    };
+
     internal sealed partial class SourceFunGen
     {
         BirClassDefinition SmType(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: false);
@@ -40,7 +46,7 @@ static partial class SuspendColdLowering
             };
             if (!_baseIsLocal)
             {
-                invoke.PendingOverrideOwner = new TypeNode.Fqn(BaseContinuationImplFqn);
+                invoke.PendingOverrideOwner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
                 invoke.PendingOverrideReturn = AnyTn;
             }
             var methods = new List<BirFunctionDeclaration> { invoke };
@@ -50,12 +56,18 @@ static partial class SuspendColdLowering
             var baseSignature = new List<TypeNode>();
             if (lambda) { baseArguments.Add(IntConst(_arity)); baseSignature.Add(IntTn); }
             baseArguments.Add(Local(CompletionParameter)); baseSignature.Add(NullableContAny());
+            var baseName = lambda ? _restrictedBase ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn : ContinuationImplFqn;
+            var delegation = baseSignature.ToArray();
+            // Named machines use ContinuationImpl's completion-only secondary;
+            // lambda machines use the (arity, completion) primary.
+            var selectedBase = _module.References.CompilerRuntimeConstructor(baseName, primary: lambda);
             var type = new BirClassDefinition {
                 Name = _smType, Kind = "class", Generated = true, Abstract = false, Vis = "public",
-                Base = new TypeNode.Fqn(lambda ? _restrictedBase ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn : ContinuationImplFqn),
+                Base = selectedBase.Owner,
                 Interfaces = Array.Empty<TypeNode>(), Fields = fields,
                 Ctors = new[] { new BirConstructor { Params = parameters.ToArray(), BaseArgs = baseArguments.ToArray(),
-                    DelegationSig = baseSignature.ToArray(), ThisArgs = OptionalField<IBirExpression[]>.Null,
+                    DelegationSig = delegation, ThisArgs = OptionalField<IBirExpression[]>.Null,
+                    DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
                     Vis = "public", Body = assignments.ToArray() } },
                 Methods = methods.ToArray(), Properties = Array.Empty<BirPropertyDeclaration>(), Attrs = Array.Empty<BirAttribute>(),
             };
@@ -114,7 +126,7 @@ static partial class SuspendColdLowering
             foreach (var (name, type) in _captures)
             { arguments.Add(FieldOf(name, type)); types.Add(BirGraphValue.CopyType(type)); }
             arguments.Add(new BirCast { Type = ContAny(), E = Local(CompletionParameter) }); types.Add(ContAny());
-            return new BirNew { Type = _smTypeInst, ArgTypes = types.ToArray(), Args = arguments.ToArray() };
+            return AllocateMachine(_smTypeInst, types.ToArray(), arguments.ToArray());
         }
 
         BirFunctionDeclaration CreateMethod(BirParameter[] parameters, IBirStatement[] body)
@@ -124,7 +136,7 @@ static partial class SuspendColdLowering
                 Ret = ContUnit(), Body = body, Attrs = Array.Empty<BirAttribute>() };
             if (!_baseIsLocal)
             {
-                method.PendingOverrideOwner = new TypeNode.Fqn(BaseContinuationImplFqn);
+                method.PendingOverrideOwner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
                 method.PendingOverrideReturn = ContUnit();
             }
             return method;

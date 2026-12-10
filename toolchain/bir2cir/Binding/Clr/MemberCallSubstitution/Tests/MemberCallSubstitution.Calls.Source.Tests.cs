@@ -160,21 +160,29 @@ static partial class MemberCallSubstitution
 
             var variable = new TypeNode.Tv("method", 0);
             context.Variables["destination"] = variable;
-            context.Constraints["method:0"] = new() { new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }) };
+            context.Constraints["method:0"] = new() {
+                new TypeNode.Fqn("Probe.Comparable", new TypeNode[] { text }),
+                new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+                new TypeNode.Fqn("Probe.RawComparable"),
+            };
             var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
                 Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
-            Require(Constrainify(nativeClear, source, refs, context, "Probe.Collection") is BirConstrainedCall constrained
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall constrained
                 && constrained.RecvType.Value == variable
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
-                "local generic receivers must use the declaration's interface constraint frame");
+                "local generic receivers must use the selected interface's constraint frame, not the first generic interface bound");
             source = new SourceCall(new BirCallInstance { Recv = new BirCallInstance { Ret = variable, Method = "Read" } });
-            Require(ReferenceEquals(Constrainify(nativeClear, source, refs, context, "Probe.Collection"), nativeClear),
-                "non-compareTo constrained dispatch must not broaden to expression return shapes");
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall,
+                "an expression receiver with the same proven constraint must use the same dispatch policy");
             var compare = nativeClear with { Method = "CompareTo", Type = new TypeNode.Fqn("System.IComparable`1", new TypeNode[] { variable }) };
-            Require(Constrainify(compare, source, refs, context, "Probe.Comparable") is BirConstrainedCall comparison
-                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == variable,
-                "compareTo must retain its independently permitted expression receiver shape");
+            Require(Constrainify(compare, source, refs, context, new TypeNode.Fqn("Probe.Comparable")) is BirConstrainedCall comparison
+                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == text,
+                "comparison dispatch must use the selected bound's actual argument, not the receiver variable");
+            var rawCompare = compare with { Type = new TypeNode.Fqn("System.IComparable") };
+            Require(Constrainify(rawCompare, source, refs, context, new TypeNode.Fqn("Probe.RawComparable")) is BirConstrainedCall rawComparison
+                && rawComparison.Iface.Value is TypeNode.Fqn { Name: "System.IComparable", Args: null },
+                "a nongeneric comparable bound must not gain a CLR type argument");
 
             var facts = new BirCallStatic { Ret = integer, DynRet = real, Sty = boolean };
             Require(InferArgType(facts) == integer && RetToken(facts) == real
@@ -228,6 +236,7 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
+            ("Probe.RawComparable", "System.IComparable", "interface"),
         }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
         index._ownerArity["Probe.Collection"] = 1;
         index._membersByOwner["Probe.Collection"] = new() {
@@ -249,8 +258,13 @@ sealed partial class ReferenceMetadataIndex
                 DeclaringReference = DeclaringReference.Of(authored),
             };
         }
-        index._companionPhysicalOwnerBySemanticType.Add("Test", "Probe.Companion", "Probe.Carrier");
-        index._semanticOwnerByCompanionCarrier.Add("Test", "Probe.Carrier", "Probe.Math");
+        var producer = authored.Assembly.GetName().Name;
+        var metadata = index._assembliesByName[producer].DotKt;
+        metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
+        metadata.PhysicalTypeKinds["Probe.Math"] = "class";
+        metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";
+        index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
+        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
         index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,

@@ -60,7 +60,7 @@ internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind 
 }
 
 internal sealed record MemberPropertyStorage(string Owner, string Field);
-internal sealed record MemberLateinitState(string Owner, string Method, bool Static);
+internal sealed record MemberLateinitState(string Owner, string Declaration);
 internal sealed record MemberCompanionExtension(TypeNode.Fqn Receiver, string Name, string Kind);
 
 internal sealed record MemberMetadata(
@@ -188,7 +188,7 @@ internal static class MemberMetadataCodec
             throw new FormatException("invalid property accessor facts");
         if (value.Storage is { } storage && (string.IsNullOrEmpty(storage.Owner) || string.IsNullOrEmpty(storage.Field)))
             throw new FormatException("invalid property storage edge");
-        if (value.LateinitState is { } state && (string.IsNullOrEmpty(state.Owner) || string.IsNullOrEmpty(state.Method)))
+        if (value.LateinitState is { } state && (string.IsNullOrEmpty(state.Owner) || string.IsNullOrEmpty(state.Declaration)))
             throw new FormatException("invalid lateinit state edge");
         if (value.CompanionExtension is { } extension &&
             (extension.Receiver is not { Args: null } || string.IsNullOrEmpty(extension.Name) || (target switch {
@@ -259,10 +259,9 @@ internal static class MemberMetadataCodec
         if (value.LateinitState is { } state)
         {
             writer.Write(LateinitState);
-            writer.WriteMapHeader(3);
+            writer.WriteMapHeader(2);
             WriteText(ref writer, "owner", state.Owner);
-            WriteText(ref writer, "method", state.Method);
-            writer.Write("static"); writer.Write(state.Static);
+            WriteText(ref writer, "declaration", state.Declaration);
         }
         if (value.CompanionExtension is { } extension)
         {
@@ -320,19 +319,17 @@ internal static class MemberMetadataCodec
 
     private static MemberLateinitState ReadLateinitState(ref MessagePackReader reader)
     {
-        if (reader.ReadMapHeader() != 3) throw new FormatException("invalid lateinit state field count");
-        string? owner = null, method = null;
-        bool? isStatic = null;
-        for (var i = 0; i < 3; i++)
+        if (reader.ReadMapHeader() != 2) throw new FormatException("invalid lateinit state field count");
+        string? owner = null, declaration = null;
+        for (var i = 0; i < 2; i++)
             switch (IrMessagePack.ReadString(ref reader))
             {
                 case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
-                case "method" when method is null: method = IrMessagePack.ReadString(ref reader); break;
-                case "static" when isStatic is null: isStatic = reader.ReadBoolean(); break;
+                case "declaration" when declaration is null: declaration = IrMessagePack.ReadString(ref reader); break;
                 default: throw new FormatException("unknown or duplicate lateinit state field");
             }
         return new(owner ?? throw new FormatException("missing lateinit state owner"),
-            method ?? throw new FormatException("missing lateinit state method"), isStatic ?? throw new FormatException("missing lateinit state scope"));
+            declaration ?? throw new FormatException("missing lateinit state declaration"));
     }
 
     private static MemberCompanionExtension ReadCompanionExtension(ref MessagePackReader reader)

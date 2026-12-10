@@ -40,6 +40,8 @@ static partial class SuspendLambdaLowering
         var construction = ((BirReturn)source.Body.Value[0]).Value.Value as BirNew;
         Require(construction?.Type.Value is TypeNode.Fqn { Args.Length: 2 } applied
             && applied.Args[0] is TypeNode.Tv { Scope: "type", I: 0 } && applied.Args[1] is TypeNode.Tv { Scope: "type", I: 1 }
+            && construction.LocalCtorIndex is { HasValue: true, Value: 0 }
+            && file.Types.Value[2].Name.Value == applied.Name && file.Types.Value[2].Ctors.OrEmpty().Length == 1
             && construction.Args.Value.Length == 2 && construction.Args.Value[0] is BirLocal { Name.Value: "value" }
             && construction.ArgTypes.Value[0] == b,
             "complete owner prefix or exact construction values/signature changed");
