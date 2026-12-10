@@ -27,24 +27,15 @@ static partial class ClrMemberResolution
             return new(ClearIdentity: call.Identity != null && !localDeclarationIds.Contains(call.Identity));
         if (call.Identity != null && localDeclarationIds.Contains(call.Identity)) return new();
         var isStatic = call.Kind is "callStatic" or "newDelegate";
-        // Static producers own their target. An unresolved descriptor cannot
-        // admit a referenced MethodDef or accessor by name.
-        if (isStatic && call.Identity == null && call.NativeMethodKey == null) return new();
+        // Producers own the selected target. A descriptor without a key
+        // cannot admit a referenced MethodDef or accessor by name.
+        if (call.Identity == null && call.NativeMethodKey == null) return new();
         var signature = call.SourceSignature ?? call.Signature;
         if (signature.Any(type => type == null)) return new();
         KotlinPropertyAccessors.TryCallIdentity(call.PropertyName, call.PropertyKind, call.Name, call.Prop,
             out var propertyName, out var propertyKind);
         var name = call.Name;
         var property = propertyKind is "get" or "set";
-        var setVirtual = false;
-        if (property && call.Identity == null && call.NativeMethodKey == null)
-        {
-            if (!refs.TryKotlinPropertyAccessor(owner.Name, propertyName, propertyKind, signature.Length, call.MethodArity,
-                signature, owner.Args ?? Array.Empty<TypeNode>(), out var accessor, out var accessorVirtual)) return new();
-            name = accessor;
-            // A virtual declaration does not override Kotlin's selected super dispatch.
-            setVirtual = accessorVirtual && !call.Super;
-        }
         if (call.NativeMethodKey != null)
         {
             var open = ResolveOwnerType(owner, refs);
@@ -70,17 +61,6 @@ static partial class ClrMemberResolution
                 DelegateOwnerArguments: (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>(),
                 IdentityBound: true, StampReturn: call.Kind == "constrainedCall");
         }
-        // The remaining descriptor path applies only to instance dispatch.
-        var plan = new ReferencedCallPlan(ClearIdentity: property, PropertySelected: property,
-            PropertyName: propertyName, PropertyKind: propertyKind, PhysicalName: name, SetVirtual: setVirtual);
-        if (!refs.TryResolveStaticMemberSignature(owner, name, call.MethodArity, false, signature,
-            out var declaration, out var declaringOwner))
-            return plan;
-        // Use the selected declaring view, not the receiver's first view of this open interface.
-        // Both the call and MemberRef must use the selected linked MethodDef's signature.
-        var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method,
-            declaringOwner, owner.Args, useSelectedDeclaringView: true);
-        return plan with { Signature = linked.ParameterTypes, Reference = linked, Declaration = declaration,
-            DelegateOwnerArguments = (linked.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>() };
+        return new();
     }
 }

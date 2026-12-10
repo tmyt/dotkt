@@ -136,11 +136,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal string PublishedInheritedProjection(TypeNode.Fqn owner, BirOverride edge, bool cold = false)
     {
-        if (owner.KotlinAssembly == null || edge?.InheritedTargets.OrDefault() is not { Length: > 0 } targets
-            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || IsAliasedOwner(owner))
+        if (edge?.InheritedTargets.OrDefault() is not { Length: > 0 } targets
+            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue)
             return null;
-        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
-            targets.Select(target => target.DeclarationId.Value));
+        return PublishedInheritedProjection(owner, targets.Select(target => target.DeclarationId.Value).ToArray(), cold);
+    }
+
+    internal string PublishedInheritedProjection(TypeNode.Fqn owner, IReadOnlyCollection<string> selectedDeclarations, bool cold = false)
+    {
+        if (owner.KotlinAssembly == null || selectedDeclarations.Count == 0 || IsAliasedOwner(owner))
+            return null;
+        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner), selectedDeclarations);
         if (cold) id += "|cold";
         return HasPublishedMethodDefinition(owner, id) ? id : null;
     }
@@ -4977,25 +4983,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Distinct(StringComparer.Ordinal).ToList();
         if (candidates.Count != 1) return false;
         physicalMethodName = candidates[0];
-        return true;
-    }
-
-    // Exact accessor identity carried by a referenced Kotlin declaration's PropertyInfo/MethodSemantics association.
-    // The reference assembly intentionally keeps the Kotlin declaration shape: an implementation such as
-    // ArrayDeque.size therefore retains its dedicated Kotlin accessor even though a separate MethodImpl maps that
-    // MethodDef to ICollection<T>.get_Count. Return the declaration's own associated MethodDef, never the interface
-    // slot it implements. The caller excludes directly @ClrTypeAlias-bound owners, whose CLR Property allocation is
-    // handled by the external-member path instead.
-    public bool TryKotlinPropertyAccessor(string ownerFqn, string propertyName, string accessorKind, int paramCount,
-        int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out string physicalMethodName, out bool isVirtual)
-    {
-        physicalMethodName = null;
-        isVirtual = false;
-        if (!TryKotlinPropertyAccessorBinding(new TypeNode.Fqn(ownerFqn), propertyName, accessorKind, paramCount,
-            methodArity, accessorSignature, ownerTypeArguments, out var selected)) return false;
-        physicalMethodName = selected.Name;
-        isVirtual = selected.IsVirtual;
         return true;
     }
 

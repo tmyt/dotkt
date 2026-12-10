@@ -1117,7 +1117,7 @@ sealed class Pipeline
             catch (IrSanityException ex)
             { throw new InvalidOperationException($"{outputName}: {ex.Decl}: sanity: {ex.Message}"); }
             KotlinHashStorageLowering.Complete(source);
-            KotlinPropertyAccessors.AllocateAll(source, refs, physicalPreparation.PropertyAccessors,
+            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors,
                 (owner, removed) => {
                     currentDeclarations.RetireSourceProperties(owner, removed);
                     foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
