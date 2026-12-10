@@ -189,6 +189,7 @@ fun consume(): Int {
 
 fun main() {
     checkSelectedBaseSlots()
+    checkEventPropertySlots()
     check(explicitslotprobe.DefaultOverride().InheritedDefault() == 143)
     checkStructuralEnumeration()
     checkSuspendingEnumeration()
@@ -200,6 +201,22 @@ fun main() {
     val generic: IIndependentFace<Int> = both
     check(legacy.ReadLegacy() + generic.ReadValue() == 42)
     println(consume())
+}
+
+private fun checkEventPropertySlots() {
+    val source = explicitslotprobe.EventPropertySlotSource()
+    var trace = ""
+    val first = source.First.subscribe { trace += "first;" }
+    val second = source.Second.subscribe { trace += "second;" }
+    source.fireFirst()
+    check(trace == "first;")
+    source.Second()
+    check(trace == "first;second;")
+    first.close()
+    source.fireFirst()
+    second.close()
+    source.Second()
+    check(trace == "first;second;")
 }
 
 private class StreamChunk<T> : System.IO.MemoryStream()

@@ -52,7 +52,7 @@ static partial class SuspendColdLowering
         }
 
         BirCallInstance CoroutineContextValue(bool smPath) => new() {
-            OwnerType = new TypeNode.Fqn(smPath ? ContinuationImplFqn : ContinuationFqn),
+            OwnerType = _refs.CompilerRuntimeDeclaration(smPath ? ContinuationImplFqn : ContinuationFqn),
             Method = "context", Prop = "get", Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(smPath ? new BirThis() : Local(CompletionParameter)),
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),

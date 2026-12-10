@@ -41,6 +41,11 @@ native = [node for node in nodes(methods["sourceArrayNativeLength"]["body"])
           if node.get("k") == "callInstance" and node.get("method") == "Length"]
 assert len(native) == 1 and native[0]["ownerType"] == native_array, native
 assert native[0]["recv"]["type"] == native_array, native
+key = native[0]["nativeMethodKey"]
+lifted = [node for node in nodes(probe["types"])
+          if node.get("k") == "callInstance" and node.get("method") == "Length"
+          and node.get("recv", {}).get("name") == "receiver"]
+assert lifted and all(node["ownerType"] == native_array and node["nativeMethodKey"] == key for node in lifted), lifted
 bound = [node for node in nodes(methods["sourceArrayBound"]["body"]) if node.get("method") == "boundedArray"]
 assert len(bound) == 1 and bound[0]["typeArgs"] == [fqn("kotlin.CharArray")], bound
 assert bound[0]["memberMethodTypeParams"][0]["constraints"] == [native_array], bound
@@ -57,4 +62,17 @@ for path in root.glob("*.bir.json"):
         assert declaration["base"] is None, f"native lookup base leaked into {name}"
         assert len(declaration.get("typeParams", [])) == (1 if name == "kotlin.Array" else 0), name
 assert found == expected, (found, expected)
-print("source-array assignability, exact calls, overloads, bounds and declaration ownership: OK")
+
+stub_name = "kotlin.reflect.ClrPropertyStub"
+stub = [declaration for path in root.glob("ClrPropertyStub.bir.json")
+        for declaration in json.loads(path.read_text())["types"] if declaration["name"] == stub_name]
+assert len(stub) == 1 and len(stub[0]["ctors"]) == 1, stub
+ctor_id = stub[0]["ctors"][0]["declarationId"]
+properties = json.loads((root / "MetadataPropertyReference.bir.json").read_text())
+delegations = [ctor for declaration in properties["types"]
+               if (declaration.get("base") or {}).get("name") == stub_name for ctor in declaration["ctors"]]
+assert len(delegations) == 1 and delegations[0]["delegationDeclarationId"] == ctor_id, delegations
+allocations = [node for node in nodes(properties) if node.get("k") == "new"
+               and node["type"].get("name") == stub_name]
+assert allocations and all(node["constructorDeclarationId"] == ctor_id for node in allocations), allocations
+print("source array calls, bounds and property constructor ownership: OK")

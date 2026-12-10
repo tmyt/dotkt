@@ -13,7 +13,7 @@ sealed class SourceHelperBinder
     readonly ReferenceMetadataIndex references;
 
     internal SourceHelperBinder(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex references)
-        : this(roots.SelectMany(root => root.Methods.OrEmpty().Select(method => new Declaration(
+        : this((references == null || references.CompilesStdlib ? roots : []).SelectMany(root => root.Methods.OrEmpty().Select(method => new Declaration(
             root.FileClass.OrDefault(), method.Name.OrDefault(), method.Static.OrDefault(),
             method.TypeParams.OrEmpty().Length, method.Params.HasValue
                 ? method.Params.Value.Select(parameter => parameter.Type.OrDefault()).ToArray() : null,

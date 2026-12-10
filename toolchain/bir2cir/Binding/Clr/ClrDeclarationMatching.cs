@@ -73,7 +73,7 @@ static class ClrDeclarationMatching
     }
 
     internal static MethodInfo MethodForNativeKey(ReferenceMetadataIndex refs, Type owner, int arity,
-        bool instance, string key) => ResolveNativeKey(refs, owner, arity, instance, key);
+        bool instance, string key, bool declaredOnly = false) => ResolveNativeKey(refs, owner, arity, instance, key, declaredOnly);
 
     internal static MethodInfo OverrideForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>
         ResolveNativeKey(refs, owner, null, true, key);
@@ -84,7 +84,7 @@ static class ClrDeclarationMatching
         ResolveNativeKey(refs, owner, null, true, key).GetGenericArguments();
 
     static MethodInfo ResolveNativeKey(ReferenceMetadataIndex refs, Type owner, int? applicationArity,
-        bool instance, string key)
+        bool instance, string key, bool declaredOnly = false)
     {
         var name = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(key);
         if (owner == null) throw new InvalidOperationException($"bir2cir: selected native method '{name}' has no resolved declaring owner");
@@ -94,6 +94,9 @@ static class ClrDeclarationMatching
             m.Name == name && ClrMemberResolution.IsPublicOrProtected(m)
             && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
             refs.MatchesNativeMethod(m, key));
+        if (declaredOnly)
+            return Find(owner) ?? throw new InvalidOperationException(
+                $"bir2cir: selected native method '{owner.FullName}.{name}' is not declared on its selected owner");
         for (var scope = owner; scope != null; scope = scope.BaseType)
             if (Find(scope) is { } member) return member;
         return (instance ? SafeInterfaces(owner).Select(Find).Where(m => m != null).Distinct().SingleOrDefault() : null)

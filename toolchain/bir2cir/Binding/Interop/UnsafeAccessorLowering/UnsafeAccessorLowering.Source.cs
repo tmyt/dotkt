@@ -21,7 +21,6 @@ static partial class UnsafeAccessorLowering
         internal BirConstructor[] Constructors => Type?.Ctors.OrEmpty() ?? Array.Empty<BirConstructor>();
         internal BirFieldDeclaration[] Fields => Type == null ? File.Fields.OrEmpty() : Type.Fields.OrEmpty();
         internal BirFunctionDeclaration[] LookupMethods;
-        internal BirConstructor[] LookupConstructors;
         internal BirFieldDeclaration[] LookupFields;
         internal void Append(BirFunctionDeclaration method, SuspendColdLowering.SourceDeclarationTransitions transitions)
         {
@@ -40,7 +39,7 @@ static partial class UnsafeAccessorLowering
         internal readonly Dictionary<string, SourceHost> Hosts;
         internal readonly ReferenceMetadataIndex References;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
-        internal readonly Dictionary<string, SourceAccessor> Accessors = new(StringComparer.Ordinal);
+        internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
         readonly Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> _physicalType;
 
@@ -86,10 +85,9 @@ static partial class UnsafeAccessorLowering
         hosts = callers.GroupBy(h => h.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => {
             var occurrences = g.ToArray();
             var methods = occurrences.SelectMany(h => h.Methods).ToArray();
-            var constructors = occurrences.SelectMany(h => h.Constructors).ToArray();
             var fields = occurrences.SelectMany(h => h.Fields).ToArray();
             foreach (var occurrence in occurrences)
-            { occurrence.LookupMethods = methods; occurrence.LookupConstructors = constructors; occurrence.LookupFields = fields; }
+            { occurrence.LookupMethods = methods; occurrence.LookupFields = fields; }
             return occurrences[0];
         }, StringComparer.Ordinal);
         return callers;
@@ -209,36 +207,21 @@ static partial class UnsafeAccessorLowering
     static BirTypeParameter[] SourceOwnerParameters(SourceHost host, BirTypeParameter[] semantic,
         TypeNode.Fqn owner, ReferenceMetadataIndex refs)
         => host != null ? (host.Type == null ? Array.Empty<BirTypeParameter>() : TypeParameterFrame.Declarations(host.Type).ToArray())
-            : owner.DeclarationAssembly != null ? refs?.SelectedOwnerTypeParametersInPhysicalFrame(owner, scopedConstraints: true) ?? semantic
+            : owner.DeclarationAssembly != null ? refs?.SelectedOwnerTypeParametersInPhysicalFrame(owner) ?? semantic
             : refs?.OwnerTypeParametersInPhysicalFrame(owner.Name)?.ToArray() ?? semantic;
     static BirTypeParameter[] SourceMethodParameters(BirFunctionDeclaration target, BirTypeParameter[] semantic)
         => target?.TypeParams.OrDefault() ?? semantic;
 
-    static T SelectSourceMethod<T>(T[] candidates, TypeNode[] signature, TypeNode[] ownerArgs,
-        Func<T, BirParameter[]> parameters) where T : class
-    {
-        if (candidates.Length == 0) return null;
-        var exact = candidates.Where(candidate => {
-            var declared = parameters(candidate);
-            for (var index = 0; index < declared.Length; index++)
-            {
-                var type = declared[index].Type.OrDefault();
-                if (SourceTypeKey(ownerArgs == null ? type : SubstituteOwnerSlots(type, ownerArgs)) != SourceTypeKey(signature[index])) return false;
-            }
-            return true;
-        }).ToArray();
-        return exact.Length == 1 ? exact[0] : candidates.Length == 1 ? candidates[0] : null;
-    }
+    static BirFunctionDeclaration SelectedSourceMethod(BirGraphValue use, SourceHost host, string identity)
+        => use.LocalMethodDefinition is { } definition
+            ? host.LookupMethods.SingleOrDefault(method => ReferenceEquals(method.LocalMethodDefinition, definition))
+            : identity == null ? null : host.LookupMethods.SingleOrDefault(method =>
+                !KotlinPropertyAccessors.IsPhysicalSlotBridge(method) && method.DeclarationId.OrDefault() == identity);
+
     static ReferenceMetadataIndex.SourceUnsafeAccessorMethod SourceReferencedMethod(BirFunctionDeclaration local,
-        string id, TypeNode.Fqn owner, string method, int arity, bool isStatic, TypeNode[] signature,
-        TypeNode result, BirTypeParameter[] methodParameters, bool propertyAccessor, ReferenceMetadataIndex refs)
+        string id, TypeNode.Fqn owner, string method, int arity, bool isStatic, ReferenceMetadataIndex refs)
     {
-        if (local != null) return null;
-        if (id == null)
-            return !propertyAccessor && refs != null && signature.All(t => t != null)
-                && (owner.DeclarationAssembly == null ? refs.HasDotKtOwner(owner.Name) : refs.DescribeSelectedType(owner).KotlinAbi)
-                && refs.TryUnsafeAccessorVirtualSourceMethod(owner, method, arity, isStatic, signature, result,
-                    owner.Args ?? Array.Empty<TypeNode>(), methodParameters, out var virtualTarget) ? virtualTarget : null;
+        if (local != null || id == null) return null;
         if (refs?.TryUnsafeAccessorSourceMethod(id, owner, arity, isStatic, out var target) == true) return target;
         throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{method}' has no exact referenced MethodDef for declaration identity '{id}'");
     }

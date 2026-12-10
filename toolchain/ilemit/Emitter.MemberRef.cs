@@ -313,14 +313,26 @@ sealed partial class Emitter
         // member-lookup-residual: exact memberRef decoding — name plus complete carried field type is one identity.
         var candidates = owner.GetFields(DeclaredMembers)
             .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly).ToArray();
-        // member-lookup-residual: exact memberRef field-name+type comparison.
-        var hits = candidates.Where(field => field.Name == reference.Name
-                && (NativeSignatures.Field(field) is { } native ? native == reference.ReturnType
-                    : TypeRefEquals(reference.ReturnType, field.FieldType, field.GetModifiedFieldType())))
-            .ToList();
-        if (hits.Count == 1) return hits[0];
+        var ordered = OrderedSlot(reference.ReturnType);
+        var signature = ordered ? DefinitionSigCanon(reference.ReturnType, ExternalSignatureTypeDefinition) : null;
+        // member-lookup-residual: decode the exact MemberRef by name and full CLR signature on the selected TypeDef.
+        var hits = candidates.Where(field => field.Name == reference.Name && CompareSignature(field)).ToList();
+        if (hits.Count == 1)
+        {
+            var field = hits[0];
+            if (ordered) _orderedFieldDeclarations.TryAdd((field.Module, field.MetadataToken), reference.ReturnType);
+            return field;
+        }
         // member-lookup-residual: diagnostic-only same-name list after exact memberRef matching failed.
         throw Mismatch(reference, owner, hits.Count, candidates.Where(field => field.Name == reference.Name));
+
+        bool CompareSignature(FieldInfo field)
+        {
+            if (ordered)
+                return DefinitionSigCanon(NativeSignatures.ExactField(field), ExternalSignatureTypeDefinition) == signature;
+            return NativeSignatures.Field(field) is { } native ? native == reference.ReturnType
+                : TypeRefEquals(reference.ReturnType, field.FieldType, field.GetModifiedFieldType());
+        }
     }
 
     bool SignatureEquals(MethodBase member, MemberRefNode reference)

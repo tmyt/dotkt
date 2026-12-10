@@ -366,7 +366,8 @@ sealed partial class Emitter
                 ? NominalDefinitionSignature(Bcl("System.Nullable`1"), [n.Of], Canon)
                 : Canon(n.Of),
             DotKt.Bir.TypeNode.Oblivious o => Canon(o.Of),
-            DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + Canon(a.Elem),
+            DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":"
+                + string.Join(",", a.Sizes ?? []) + ":" + string.Join(",", a.LowerBounds ?? []) + ":" + Canon(a.Elem),
             DotKt.Bir.TypeNode.ByRef b => "byref:" + Canon(b.Of),
             _ => "object",
         };

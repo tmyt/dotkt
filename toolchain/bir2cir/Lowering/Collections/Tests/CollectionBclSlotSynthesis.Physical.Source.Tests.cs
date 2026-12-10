@@ -59,8 +59,8 @@ static partial class CollectionBclSlotSynthesis
             "query forwarding stopped using the already-selected semantic object slot");
 
         var openElement = new TypeNode.Fqn("Tests.Pair", new TypeNode[] { new TypeNode.Tv("type", 1) });
-        var fresh = CopyToSource(openElement);
-        var second = CopyToSource(openElement);
+        var fresh = CopyToSource(refs, openElement);
+        var second = CopyToSource(refs, openElement);
         Require(!ReferenceEquals(fresh, second) && !ReferenceEquals(fresh.Params.Value, second.Params.Value)
             && fresh.Params.Value[0].Type.Value is TypeNode.Array { Elem: TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 1 }] } }
             && fresh.Body.Value is [BirVariable, BirVariable, BirTry],
@@ -71,13 +71,18 @@ static partial class CollectionBclSlotSynthesis
         var store = (BirArraySet)((BirExpressionStatement)loop.Body.Value[0]).Expr.Value;
         var current = (BirCallInstance)store.Value.Value;
         var cleanup = (BirCallInstance)((BirExpressionStatement)attempt.Finally.Value.Single()).Expr.Value;
+        var factory = (BirCallInstance)((BirVariable)fresh.Body.Value[0]).Init.Value;
+        var advance = (BirCallInstance)loop.Cond.Value;
+        var core = typeof(object).Assembly.GetName().Name;
         Require(store.Elem.Value is TypeNode.Fqn { Args: [TypeNode.Tv { I: 1 }] }
-            && current.OwnerType.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IEnumerator", Args: [TypeNode.Fqn { Args: [TypeNode.Tv { I: 1 }] }] }
+            && current.OwnerType.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IEnumerator`1", Args: [TypeNode.Fqn { Args: [TypeNode.Tv { I: 1 }] }] }
             && current.Method.Value == "get_Current" && current.Sig.HasValue && current.Sig.Value.Length == 0
+            && current.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
+            && new[] { factory, advance, current, cleanup }.All(call => call.MemberRef.Value.Assembly.Value == core)
             && current.Args.HasValue && current.Args.Value.Length == 0
             && cleanup.OwnerType.Value is TypeNode.Fqn { Name: "System.IDisposable" } && cleanup.Method.Value == "Dispose"
             && attempt.Catches.HasValue && attempt.Catches.Value.Length == 0
-            && loop.Cond.Value is BirCallInstance { Method.HasValue: true, Method.Value: "MoveNext" },
+            && advance.Method.Value == "MoveNext",
             "CopyTo lost native enumeration, snapshot isolation or finally-disposal around writes");
         Console.WriteLine("[source native collection slots] self-test OK (captured contracts, exact slots, publication, collisions and native disposal)");
     }

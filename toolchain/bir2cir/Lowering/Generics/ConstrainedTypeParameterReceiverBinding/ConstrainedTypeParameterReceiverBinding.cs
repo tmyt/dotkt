@@ -16,9 +16,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
     static TypeNode.Fqn ProjectedForeignConstraint(TypeNode.Fqn source, ReferenceMetadataIndex refs)
     {
         if (source?.Args is not { Length: > 0 } args || !args.Any(ContainsProjection) || refs == null) return null;
-        var physical = refs.TryResolveClrOwner(source.Name, out var alias, out _) ? alias : source.Name;
-        var candidate = new TypeNode.Fqn(physical, args);
-        return ForeignStarProjectionBinding.IsForeignStarType(candidate, refs) ? candidate : null;
+        return ForeignStarProjectionBinding.IsForeignStarType(source, refs) ? source : null;
     }
 
     static bool ContainsProjection(TypeNode type) => type switch
@@ -39,18 +37,15 @@ static partial class ConstrainedTypeParameterReceiverBinding
     // A bare current local generic owner remains open. A bare nongeneric or
     // referenced owner has no missing construction for this pass to recover.
     static TypeNode.Fqn ClosedOwner(TypeNode.Fqn owner, Dictionary<string, int> arity)
-        => owner.Args != null ? owner : arity.TryGetValue(owner.Name, out var count) && count > 0 ? null : owner;
+        => owner.Args == null && owner.DeclarationAssembly == null
+            && arity.TryGetValue(owner.Name, out var count) && count > 0 ? null : owner;
 
-    // Constraint routes retain provenance through TV edges. Uniqueness, not
-    // first/last encounter, decides whether one source proof selects the owner.
-    static TypeNode.Fqn ConstraintAt(TypeNode.Tv variable, string ownerName,
-        IReadOnlyList<ConstraintSlot> owner, IReadOnlyList<ConstraintSlot> method, out bool erased)
+    static TypeNode.Fqn ConstraintAt(TypeNode.Tv variable, TypeNode.Fqn selectedOwner,
+        IReadOnlyList<ConstraintSlot> owner, IReadOnlyList<ConstraintSlot> method, out bool erased,
+        ReferenceMetadataIndex refs = null)
     {
-        erased = false;
-        var matches = ConstraintDeclarations(variable, owner, method)
-            .Where(candidate => candidate.Constraint.Name == ownerName).ToList();
-        if (matches.Count != 1) return null;
-        erased = matches[0].Erased;
-        return matches[0].Constraint;
+        var route = ConstrainedReceiverPolicy.SelectOwner(ConstraintDeclarations(variable, owner, method), selectedOwner, refs);
+        erased = route.Erased;
+        return route.Bound;
     }
 }

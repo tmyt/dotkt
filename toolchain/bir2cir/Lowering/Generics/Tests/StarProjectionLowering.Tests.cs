@@ -1,12 +1,36 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using System.Reflection;
+using System.Reflection.Emit;
 
 static partial class StarProjectionLowering
 {
     internal static void SourceSelfTest()
     {
-        var refs = ReferenceMetadataIndex.StarProjectionTestIndex();
+        var directory = Directory.CreateTempSubdirectory("dotkt-star-helper-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "DotKt.Stdlib.dll");
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName("DotKt.Stdlib"), typeof(object).Assembly);
+            var module = assembly.DefineDynamicModule("DotKt.Stdlib");
+            module.DefineType("CompilerRecipe", TypeAttributes.Public).CreateType();
+            foreach (var name in new[] { "Collection", "List", "Iterable", "MutableIterable", "Set" })
+            {
+                var classifier = module.DefineType($"kotlin.collections.{name}`1",
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                classifier.DefineGenericParameters("T");
+                classifier.CreateType();
+            }
+            assembly.Save(path);
+            using var refs = ReferenceMetadataIndex.StarProjectionTestIndex(path);
+            CheckSelectedProtocols(refs);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    static void CheckSelectedProtocols(ReferenceMetadataIndex refs)
+    {
         var stars = new TypeNode[] { new TypeNode.Star() };
         var list = new TypeNode.Fqn("kotlin.collections.List", stars);
         var iterable = new TypeNode.Fqn("kotlin.collections.Iterable", stars);
@@ -23,11 +47,17 @@ static partial class StarProjectionLowering
             Recv = new BirCast { Type = mutableIterable, E = new BirCallStatic { Method = "iteratorEffect" } } };
         var nonNullableTest = new BirIsInstance { Type = list, E = new BirCallStatic {
             Method = "nonNullableEffect", Ret = AnyN, Args = Array.Empty<IBirExpression>() } };
+        var namesake = new TypeNode.Fqn("kotlin.collections.Set", stars);
+        refs.SetLocalEmittedTypes(new HashSet<string> { namesake.Name });
+        var localCall = new BirCallInstance { OwnerType = namesake, Method = "isEmpty", Args = Array.Empty<IBirExpression>(),
+            Recv = new BirLocal { Name = "local" } };
+        var localTest = new BirIsInstance { Type = namesake, E = new BirLocal { Name = "local" } };
         var body = new IBirStatement[] {
             new BirExpressionStatement { Expr = count }, new BirExpressionStatement { Expr = test },
             new BirExpressionStatement { Expr = cast }, new BirExpressionStatement { Expr = concrete },
             new BirExpressionStatement { Expr = iterableCast }, new BirExpressionStatement { Expr = rawIterator },
             new BirExpressionStatement { Expr = nonNullableTest },
+            new BirExpressionStatement { Expr = localCall }, new BirExpressionStatement { Expr = localTest },
         };
         var method = new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(), Body = body };
         var methods = new[] { method };
@@ -51,7 +81,8 @@ static partial class StarProjectionLowering
             && ReferenceEquals(At(4), iterableCast) && iterableCast.DotktProjectedCollection.Value
             && iterableCast.Type.Value is TypeNode.Fqn { Name: "System.Collections.IEnumerable", Args: null },
             "nullable classifiers, concrete Any applications and raw Iterable facade provenance must remain distinct");
-        Check(iterator.Method.Value == "clrMutableIteratorErased" && iterator.Args.Value[0] is BirCast rawCast
+        Check(iterator.Method.Value == "clrMutableIteratorErased" && iterator.DeclarationId.OrDefault() == "selected-mutable-iterator"
+            && iterator.Args.Value[0] is BirCast rawCast
             && rawCast.Type.Value is TypeNode.Fqn { Name: "System.Collections.IEnumerable" }
             && rawCast.E.Value is BirCallStatic { Method.Value: "iteratorEffect" }
             && !rawCast.DotktProjectedCollection.IsPresent && UsedRuntimeFallback,
@@ -59,6 +90,8 @@ static partial class StarProjectionLowering
         Check(At(6) is BirCallStatic { Method.Value: "starProjectionKotlinCollectionIsInstance" } nonNullable
             && nonNullable.Args.Value[0] is BirCallStatic { Method.Value: "nonNullableEffect" },
             "an absent optional null-match flag must retain the nonnullable classifier contract");
+        Check(ReferenceEquals(At(7), localCall) && ReferenceEquals(At(8), localTest),
+            "a local namesake must not select collection operations or classifiers from the stdlib");
         var nodes = new List<BirGraphValue>(); file.Visit(nodes.Add);
         Check(nodes.OfType<BirCallStatic>().Count(call => call.Method.OrDefault() == "castEffect") == 1
             && nodes.OfType<BirCallStatic>().Count(call => call.Method.OrDefault() == "iteratorEffect") == 1,
@@ -110,15 +143,17 @@ static partial class StarProjectionLowering
 
 sealed partial class ReferenceMetadataIndex
 {
-    internal static ReferenceMetadataIndex StarProjectionTestIndex()
+    internal static ReferenceMetadataIndex StarProjectionTestIndex(string stdlibPath)
     {
-        var index = Build(new[] { typeof(object).Assembly.Location });
+        var index = Build(new[] { typeof(object).Assembly.Location, stdlibPath });
+        var compiler = DeclaringReference.Of(index.ResolveRefTypeIn("CompilerRecipe", index.CompileStdlibName));
         var any = new TypeNode.Fqn("kotlin.Any");
         var preference = new TypeNode.Nullable(new TypeNode.Fqn("object"));
         var integer = new TypeNode.Fqn("kotlin.Int");
         index._membersByOwner["DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"] = new List<MemberBinding> {
             new("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", "projectedViewCountErased", 3, null, false, true,
-                ParamTypeNodes: new TypeNode[] { any, preference, integer }, DeclarationId: "selected-count"),
+                ParamTypeNodes: new TypeNode[] { any, preference, integer }, DeclarationId: "selected-count")
+                { DeclaringReference = compiler with { MetadataName = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" } },
         };
         var plan = MemberCallSubstitution.SelectStaticCollectionOperation("contains", null, 1, true,
             new TypeNode.Fqn("kotlin.collections.Collection"), new TypeNode.Fqn("object"), null);
@@ -126,7 +161,14 @@ sealed partial class ReferenceMetadataIndex
         index._membersByOwner["kotlin.collections.ClrCollectionDefaultsKt"] = new List<MemberBinding> {
             new("kotlin.collections.ClrCollectionDefaultsKt", "clrProjectedViewContains", signature.Length, null, false, true,
                 ParamTypeNodes: signature, DeclarationId: "selected-contains", MethodArity: 2,
-                NullableFrame: new NullableRepresentationFrame(1, new[] { 0 })),
+                NullableFrame: new NullableRepresentationFrame(1, new[] { 0 }))
+                { DeclaringReference = compiler with { MetadataName = "kotlin.collections.ClrCollectionDefaultsKt" } },
+            new("kotlin.collections.ClrCollectionDefaultsKt", "clrMutableIteratorErased", 1, null, false, true,
+                ParamTypeNodes: new[] { any }, DeclarationId: "selected-mutable-iterator")
+                { DeclaringReference = compiler with { MetadataName = "kotlin.collections.ClrCollectionDefaultsKt" } },
+            new("kotlin.collections.ClrCollectionDefaultsKt", "clrMutableIteratorErased", 1, null, false, true,
+                ParamTypeNodes: new[] { any }, DeclarationId: "namesake-mutable-iterator")
+                { DeclaringReference = new("Application", "kotlin.collections.ClrCollectionDefaultsKt", Guid.Empty) },
         };
         return index;
     }

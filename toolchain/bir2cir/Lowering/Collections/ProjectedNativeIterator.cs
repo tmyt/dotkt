@@ -215,7 +215,7 @@ static class ProjectedNativeIterator
         var key = new AdapterKey(owner with { Args = null }, descriptor);
         if (!adapters.TryGetValue(key, out var adapter))
         {
-            var parameters = refs.SelectedOwnerTypeParametersInPhysicalFrame(owner, nativeNames: true, scopedConstraints: true);
+            var parameters = refs.SelectedOwnerTypeParametersInPhysicalFrame(owner);
             var openArgs = Enumerable.Range(0, parameters.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
             var open = Protocol.Bind(refs, descriptor, openArgs);
             // Current returns through an object slot. The generated body

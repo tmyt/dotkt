@@ -376,7 +376,9 @@ sealed class Pipeline
         foreach (var input in inputs)
         {
             var path = Path.GetFullPath(input);
-            var source = DefaultBirCarrier.FreezeSourceDefaults(BirFileCodec.Read(path));
+            var inputSource = BirFileCodec.Read(path);
+            DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
+            var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())
                     RoundtripMetadata.PublishTypeDefinitionIdentity(declaration, declaration.Name.Value, "stdlib-classifier");
@@ -409,12 +411,15 @@ sealed class Pipeline
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
         }
+        refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
+            .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal));
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs);
         var declarationParameters = new ReflectedDeclarationParameters(captured);
-        captured = ComparableRepresentationLowering.Apply(captured, referenceBuild);
+        refs.CaptureCompilerRuntimeDeclarations(captured);
+        captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
@@ -450,23 +455,21 @@ sealed class Pipeline
         // Snapshot source collection-selection facts before helper producers
         // change expressions; consume them before their source lifetime ends.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
-        FaithfulHints.WithHelperBinding(collectionInputs.Helpers.Bind, () => {
-            for (var index = 0; index < captured.Length; index++)
-            {
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
-                    captured[index], collectionInputs.Helpers.Bind);
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
-                    captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
-                captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
-                // Representation-independent failure intrinsics must also be resolved in
-                // the body frozen for local splicing and DLL consumers.
-                captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                    FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index],
-                    selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
-            }
-        });
+        for (var index = 0; index < captured.Length; index++)
+        {
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
+                captured[index], collectionInputs.Helpers.Bind);
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
+                captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
+            captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
+            // Representation-independent failure intrinsics must also be resolved in
+            // the body frozen for local splicing and DLL consumers.
+            captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
+                FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
+                selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
+        }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
@@ -474,7 +477,7 @@ sealed class Pipeline
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
             edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
-            && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner.Name)
+            && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
             && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null);
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
@@ -598,13 +601,14 @@ sealed class Pipeline
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
         var localProgression = new Lazy<LocalRangeAccessors>(() => RangeForLowering.SelectLocalAccessors(captured));
+        var rangeConstructors = RangeConstructionLowering.SelectConstructors(captured, refs, local: !appBuild);
         foreach (var source in captured)
         {
             ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
             RangeForLowering.Apply(source, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null),
                 appBuild ? null : () => localProgression.Value);
             RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
-            RangeConstructionLowering.Apply(source, name => appBuild ? refs.SelectedStdlibKotlinType(name, null) : new TypeNode.Fqn(name));
+            RangeConstructionLowering.Apply(source, rangeConstructors);
         }
         var enumRuntimeLookup = false;
         foreach (var source in captured)
@@ -624,16 +628,13 @@ sealed class Pipeline
         var numericText = new NumericTextOperands(collectionInputs.Helpers);
         foreach (var source in captured)
         {
-            // This late recognition deliberately runs outside helper binding:
-            // its calls retain the existing subsequent exact-resolution path.
-            FaithfulHintRecognition.Apply(source, numericText,
+            FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint);
             CharCodeInvokeLowering.Apply(source);
         }
-        // Native binding consumes the same owning operations. Reference builds
-        // retain Kotlin declarations.
-        if (!referenceBuild)
-            foreach (var source in captured) NetInteropBinding.Apply(source, refs);
+        // Projected FieldDefs are already selected in both builds. Bind them
+        // even when retaining the Kotlin ABI in the reference assembly.
+        foreach (var source in captured) NetInteropBinding.Apply(source, refs, preserveKotlinAbi: referenceBuild);
         // Property-reference adaptation appends declarations. Capture the
         // consumers' original module clock before any file creates an adapter.
         // Function-typed field stores may target a sibling file's declaration.
@@ -832,7 +833,7 @@ sealed class Pipeline
         // Close bound-owned receivers and normalize repeated variance before
         // FBound snapshots declarations and exact native proof requirements.
         genericRepresentations.RefreshPhysicalNativeLocations(captured);
-        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured);
+        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
         FBoundStarProjectionErasure.NormalizeRedundantProjections(captured, refs);
         var currentDeclarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(captured, genericRepresentations,
             out var currentDeclarationPreparation);
@@ -871,8 +872,8 @@ sealed class Pipeline
             .ToDictionary(owner => owner.Name, owner => owner.ErasedName, StringComparer.Ordinal);
         refs.SetLocalCarrierBindings(localExistentialOwners);
         ExistentialCaptureAlignment.ApplyAll(captured, localExistentialOwners, refs, isValueFqn, genericRepresentations,
-            (owner, field, position, arity, storage) => NullableTvErasureCallRealign.RebindGeneratedCapture(
-                nullableDeclarations, owner, field, position, arity, storage));
+            (owner, field, position, constructorSlot, storage) => NullableTvErasureCallRealign.RebindGeneratedCapture(
+                nullableDeclarations, owner, field, position, constructorSlot, storage));
         void BindBridgeMethods(IBirTypeDeclaration owner, IReadOnlyList<BirFunctionDeclaration> appended)
         {
             foreach (var method in appended)
@@ -992,7 +993,7 @@ sealed class Pipeline
 
         if (!referenceBuild)
         {
-            ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured);
+            ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
             InheritedMemberOwnerBinding.ApplyAll(captured, refs);
             foreach (var source in captured)
             {
@@ -1039,7 +1040,7 @@ sealed class Pipeline
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
         // UnsafeAccessor can rebuild the private storage read as a byref load.
         // Only then author its ordinary failure construction, without new types.
-        LateinitGetLowering.ApplyAll(captured);
+        LateinitGetLowering.ApplyAll(captured, refs);
 
         // Resolve the current local declaration descriptors before taking the
         // module-wide inventories. These are physical snapshots at this clock,
@@ -1200,7 +1201,7 @@ sealed class Pipeline
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
             if (nativeCursorHost != null)
             {
-                var adapter = ReverseEnumeratorBridgeSynthesis.NativeCursorType();
+                var adapter = ReverseEnumeratorBridgeSynthesis.NativeCursorType(refs);
                 nativeCursorHost.Types = nativeCursorHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
                 suspendTransitions.PublishTypes(nativeCursorHost, new IBirTypeDeclaration[] { adapter });
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
@@ -1366,7 +1367,7 @@ sealed class Pipeline
         // Consume their receiver-dispatch facts on the same owning typed graph;
         // retain each exact MemberRef and each resolved file's own arity snapshot.
         foreach (var root in physicalDocuments)
-            ConstrainedTypeParameterReceiverBinding.ApplyResolvedProperties(root);
+            ConstrainedTypeParameterReceiverBinding.ApplyResolvedProperties(root, refs);
         // Fixed BCL operands depend only on the reference universe. Author their
         // complete physical role table directly on the continuing typed roots.
         foreach (var root in physicalDocuments) ClrMemberResolution.ResolveWellKnown(emittedLocalTypes, root, refs);

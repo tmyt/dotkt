@@ -4,6 +4,77 @@ using DotKt.Cir;
 
 static partial class DeclarationIdentityBinding
 {
+    internal static void ValidateImportedCallSelections(BirGraphValue root, string path)
+    {
+        Action<BirGraphValue> visit = null;
+        visit = Visit;
+        Visit(root);
+        void Visit(BirGraphValue node)
+        {
+            // Inspect input before lowering can create physical calls that do not
+            // correspond to a Kotlin frontend selection. Neither spelling nor the
+            // projected receiver type can stand in for that selection.
+            switch (node)
+            {
+                case BirCallStatic call when !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                    && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                    && !call.LocalMethodDefinitionSlot.HasValue:
+                    if ((call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault()) is TypeNode.Fqn staticOwner
+                        && NeedsSelectedDeclaration(staticOwner, call.Prop.HasValue || call.PropertyAccessor.HasValue))
+                        MissingSelection(staticOwner, call.Method.OrDefault());
+                    break;
+                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn owner
+                    && NeedsSelectedDeclaration(owner, call.Prop.HasValue || call.PropertyAccessor.HasValue)
+                    && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                    && !call.ExternalMember.HasValue
+                    && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                    && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue):
+                    MissingSelection(owner, call.Method.OrDefault());
+                    break;
+                case BirNativeStatic call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirNativeInstance call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirGenericStatic call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirGenericInstance call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue:
+                    RequireSelectedNativeOwner(call.Type.OrDefault(), call.Method.OrDefault()); break;
+                case BirConstrainedCall call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
+                    && !call.DeclarationId.HasValue && !call.LocalMethodDefinitionSlot.HasValue:
+                    RequireSelectedNativeOwner(call.Iface.OrDefault(), call.Method.OrDefault()); break;
+                case BirEventGet read:
+                    RequireEventSelection(read.Type.OrDefault(), read.Name.OrDefault(), read.EventDeclarationId, read.NativeEvent.HasValue);
+                    break;
+                case BirClrEventForwarder forwarder:
+                    RequireEventSelection(forwarder.OwnerType.OrDefault(), forwarder.Name.OrDefault(),
+                        forwarder.TargetEventDeclarationId, forwarder.NativeEvent.HasValue);
+                    break;
+            }
+            node.VisitChildren(visit);
+
+            // Kotlin properties have their own storage/accessor contract;
+            // a projected CLR property selects one MethodDef per access.
+            static bool NeedsSelectedDeclaration(TypeNode.Fqn owner, bool property) =>
+                owner.DeclarationAssembly != null && (!property || owner.Assembly != null);
+
+            void RequireSelectedNativeOwner(TypeNode type, string method)
+            {
+                if (type is TypeNode.Fqn { DeclarationAssembly: not null } owner)
+                    MissingSelection(owner, method);
+            }
+
+            void RequireEventSelection(TypeNode type, string name, OptionalField<string> local, bool native)
+            {
+                if (type is not TypeNode.Fqn owner || local.HasValue == native
+                    || local.HasValue && (owner.DeclarationAssembly != null || string.IsNullOrEmpty(local.Value)))
+                    throw new InvalidOperationException($"bir2cir: {path}: event '{(type as TypeNode.Fqn)?.Name}.{name}' must have exactly one selected declaration");
+            }
+
+            void MissingSelection(TypeNode.Fqn owner, string method) => throw new InvalidOperationException(
+                $"bir2cir: {path}: imported call '{owner.Name}.{method}' has no selected declaration");
+        }
+    }
+
     enum ReferencedAction { Skip, StaticIntrinsicDelegate, MarkIntrinsic, MarkFactory, Bind }
     readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null, string Intrinsic = null);
 

@@ -79,6 +79,18 @@ relative = dict(class_ref, type=dict(owner, producerRelative=True))
 assert errors(relative, "bir"), "relative scope must remain inside executable carrier bytes"
 assert errors(relative, "cir"), "physical links must state an absolute owner"
 
+quoted_call = {"owner": owner, "name": "Selected", "arguments": [],
+               "methodKey": "selected-method", "externalMember": call["externalMember"]}
+def upcast_quote(call):
+    return {"k": "expressionQuote", "parameterName": "x",
+            "tree": {"type": owner, "upcast": {"type": owner, "call": call}}}
+
+assert not errors(upcast_quote(quoted_call)), errors(upcast_quote(quoted_call))
+for malformed in (dict(quoted_call, declarationId="also-selected"),
+                  {key: value for key, value in quoted_call.items() if key != "methodKey"}):
+    assert any("exactly one selected method declaration" in str(error)
+               for error in errors(upcast_quote(malformed))), malformed
+
 namesake = {"t": "fqn", "name": "demo.Probe"}
 scoped_namesake = dict(namesake, assembly="Foreign")
 derived = dict(namesake, name="demo.Derived")

@@ -737,7 +737,7 @@ static partial class FBoundStarProjectionErasure
                 visited[i] = true;
                 if (!context.NeedsClassWitness(application.Args[i], physical[i]))
                     return physical[i];
-                witnessFrame ??= context.SelectPhysicalClassApplication(application, nativeNames: nativeArguments);
+                witnessFrame ??= context.SelectPhysicalClassApplication(application);
                 return physical[i] = context.ClassConstrainedArgument(witnessFrame.Value.Slot(i), physical[i], Close,
                     nativeArguments ? physical : null);
             }

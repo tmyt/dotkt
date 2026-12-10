@@ -48,7 +48,7 @@ static partial class SuspendColdLowering
         internal IReadOnlyDictionary<string, TypeNode> FieldTypes { get; }
         TypeNode continuationStar;
         internal TypeNode ContinuationStar => continuationStar ??= ResolveContinuationStar();
-        internal bool ContinuationBaseIsLocal => EmittedTypeNames.Contains(ContinuationImplFqn);
+        internal bool ContinuationBaseIsLocal => References.OwnsStdlibRuntimeDeclaration(ContinuationImplFqn);
         internal HashSet<IBirTypeDeclaration> ConsumedIntrinsicClosures { get; } = new(ReferenceEqualityComparer.Instance);
         internal IReadOnlyDictionary<string, BirTypeParameter[]> LambdaOwnerParameters { get; private set; }
         internal bool Stage0Complete { get; private set; }

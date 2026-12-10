@@ -23,13 +23,13 @@ static partial class KotlinPropertyAccessors
         var genericProperty = new BirPropertyDeclaration { Name = "generic", Type = logical, PropertyAssociation = "gp", KotlinAccessors = new[] { "get" } };
         var generic = new BirFunctionDeclaration { Name = "generic", PropertyName = "generic", PropertyAssociation = "gp", PropertyAccessor = "get",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Params = Array.Empty<BirParameter>(), Ret = logical,
-            KotlinPropertyAccessorCarrier = new EventPropertySourceFacts { SourceAssociation = "source", Event = "native-event", Inherited = true } };
+            KotlinPropertyAccessorCarrier = new EventPropertySourceFacts { SourceAssociation = "source", EventAdderId = "adder-id", Inherited = true } };
         var nested = new BirClassDefinition { Name = "Nested", Kind = "class", Methods = new[] { generic }, Properties = new[] { genericProperty } };
         root.Types = new IBirTypeDeclaration[] { nested };
         AllocateDeclarationsAndProperties(new[] { root });
         var carrier = generic.KotlinPropertyAccessorCarrier.Value;
         if (carrier.Name.Value != "generic" || carrier.Kind.Value != "get" || carrier.Association.Value != "gp"
-            || carrier.SourceAssociation.Value != "source" || carrier.Event.Value != "native-event" || !carrier.Inherited.Value
+            || carrier.SourceAssociation.Value != "source" || carrier.EventAdderId.Value != "adder-id" || !carrier.Inherited.Value
             || genericProperty.IndexParameters.Value.Length != 0 || genericProperty.KotlinAccessors.Value.Single() != "get"
             || nested.Properties.Value.Length != 1)
             throw new InvalidOperationException("Initial property placement lost its generic or bridge carrier before late allocation");

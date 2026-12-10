@@ -72,6 +72,16 @@ static partial class InheritedMemberOwnerBinding
             || ProjectUseOwner(new TypeNode.Fqn("probe.Contract"), new TypeNode.Fqn("probe.Inner", new TypeNode[] { text, variable }),
                 false, false, null, shape, references, true) != new TypeNode.Fqn("probe.Contract", new TypeNode[] { text }))
             throw new InvalidOperationException("Source owner projection guessed an ambiguous owner or permuted own-first source arguments");
+        var nativeReceiver = new TypeNode.Fqn("probe.Receiver`2", [variable, text]) { Assembly = "Native" };
+        var openAncestor = new TypeNode.Fqn("probe.Contract`1", [new TypeNode.Tv("type", 1)]) { Assembly = "Contract" };
+        var ancestor = new BirOverride { Owner = openAncestor, Member = "unusedEdgeLabel", Kind = "method", NativeMethodKey = "exact" };
+        var nativeUse = new BirCallInstance { OwnerType = nativeReceiver, Method = "unusedCallLabel", Recv = Receiver(),
+            Overrides = new[] { ancestor, ancestor }, Sig = signature };
+        var originalReceiver = nativeUse.Recv.Value;
+        if (!ApplySelectedNativeAncestor(nativeUse) || nativeUse.NativeMethodKey.Value != "exact"
+            || nativeUse.OwnerType.Value != openAncestor with { Args = [text] }
+            || !ReferenceEquals(nativeUse.Recv.Value, originalReceiver) || !ReferenceEquals(nativeUse.Sig.Value, signature))
+            throw new InvalidOperationException("Inherited CLR method selection did not preserve its edge, receiver, or source signature");
         ScopedInheritedOwnerSelfTest();
         Console.WriteLine("[source owner projection] self-test OK (flat module, unique hierarchy, own-first frames, exact slots, no late binding)");
     }

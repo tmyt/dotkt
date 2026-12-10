@@ -34,6 +34,15 @@ static partial class CompanionExtensionBinding
             _ => null,
         };
         if (receiver == null) return node;
+        // A native MethodDef already includes the exact physical container;
+        // the companion surface was only needed to select it in FIR.
+        if (node is BirCallStatic { NativeMethodKey.HasValue: true } nativeCall
+            && (nativeCall.CalleeOwner.OrDefault() ?? nativeCall.Owner.OrDefault() ?? nativeCall.OwnerType.OrDefault())
+                is TypeNode.Fqn { Assembly: not null })
+        {
+            nativeCall.CompanionReceiver = default;
+            return nativeCall;
+        }
         var kind = ((BirGraphNode)node).Tag;
         static string Owner(TypeNode type) => (type as TypeNode.Fqn)?.Name;
         var owner = node switch {

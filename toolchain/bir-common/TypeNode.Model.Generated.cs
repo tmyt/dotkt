@@ -28,7 +28,11 @@ public abstract partial record TypeNode
 
     public sealed partial record Oblivious(TypeNode Of) : TypeNode;
 
-    public sealed partial record Array(TypeNode Elem, int Rank = 1, bool SzArray = true) : TypeNode;
+    public sealed partial record Array(TypeNode Elem, int Rank = 1, bool SzArray = true) : TypeNode
+    {
+        public int[]? Sizes { get; init; }
+        public int[]? LowerBounds { get; init; }
+    }
 
     public sealed partial record ByRef(TypeNode Of) : TypeNode;
 
@@ -53,7 +57,7 @@ internal static class TypeNodeWireContract
         ("fn", ["t", "suspend", "ret", "params", "recv", "reflective", "ctx", "clr"]),
         ("nullable", ["t", "of"]),
         ("oblivious", ["t", "of"]),
-        ("array", ["t", "elem", "rank"]),
+        ("array", ["t", "elem", "rank", "sizes", "lowerBounds"]),
         ("byRef", ["t", "of"]),
         ("ptr", ["t", "of"]),
         ("fnPtr", ["t", "cc", "genericArity", "requiredParams", "ret", "params"]),
@@ -74,7 +78,7 @@ internal static class TypeNodeDataEquality
             (TypeNode.Fn a, TypeNode.Fn b) => a.Suspend == b.Suspend && Equal(a.Ret, b.Ret) && Items(a.Params, b.Params, (left0, right0) => Equal(left0, right0)) && Equal(a.Recv, b.Recv) && a.Reflective == b.Reflective && Items(a.Ctx, b.Ctx, (left0, right0) => Equal(left0, right0)) && a.Clr == b.Clr,
             (TypeNode.Nullable a, TypeNode.Nullable b) => Equal(a.Of, b.Of),
             (TypeNode.Oblivious a, TypeNode.Oblivious b) => Equal(a.Of, b.Of),
-            (TypeNode.Array a, TypeNode.Array b) => Equal(a.Elem, b.Elem) && a.Rank == b.Rank && a.SzArray == b.SzArray,
+            (TypeNode.Array a, TypeNode.Array b) => Equal(a.Elem, b.Elem) && a.Rank == b.Rank && Items(a.Sizes, b.Sizes, (left0, right0) => left0 == right0) && Items(a.LowerBounds, b.LowerBounds, (left0, right0) => left0 == right0) && a.SzArray == b.SzArray,
             (TypeNode.ByRef a, TypeNode.ByRef b) => Equal(a.Of, b.Of),
             (TypeNode.Ptr a, TypeNode.Ptr b) => Equal(a.Of, b.Of),
             (TypeNode.FnPtr a, TypeNode.FnPtr b) => a.CallingConvention == b.CallingConvention && a.GenericArity == b.GenericArity && a.RequiredParams == b.RequiredParams && Equal(a.Ret, b.Ret) && Items(a.Params, b.Params, (left0, right0) => Equal(left0, right0)),

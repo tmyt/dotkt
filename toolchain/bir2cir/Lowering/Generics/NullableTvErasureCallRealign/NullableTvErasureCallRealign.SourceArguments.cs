@@ -92,15 +92,14 @@ static partial class NullableTvErasureCallRealign
         => target is TypeNode.Fn to && function is TypeNode.Fn from
             && !(IsVoidish(from.Ret) && !IsVoidish(to.Ret)) && !from.Equals(to) && IsObjectErasureOf(to, from);
 
-    static void SourceDelegation(IBirExpression[] arguments, Dictionary<int, TypeNode[]> constructors,
+    static void SourceDelegation(IBirExpression[] arguments, TypeNode[] parameters,
         TypeNode[] ownerArguments, Ctx context)
     {
         if (arguments == null) return;
         var types = new TypeNode[arguments.Length];
         for (var index = 0; index < arguments.Length; index++)
             arguments[index] = (IBirExpression)SourceUseEval((BirGraphValue)arguments[index], context, out types[index]);
-        if (constructors == null || !constructors.TryGetValue(arguments.Length, out var parameters)
-            || parameters?.Length != arguments.Length) return;
+        if (parameters?.Length != arguments.Length) return;
         for (var index = 0; index < arguments.Length; index++)
             if (parameters[index] != null && Subst(NullableGenericErasure.EraseNullableTv(parameters[index], _isValue),
                     ownerArguments, null) is { } target && SourceCoerce(arguments[index], types[index], target) is { } wrapped)

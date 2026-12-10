@@ -34,6 +34,10 @@ static partial class NullableGenericErasure
         var signature = new BirCallStatic { Owner = SourceType("Target"), Method = "Use",
             Sig = new TypeNode[] { nullableInteger, nullableVariable }, TypeArgs = new TypeNode[] { nullableInteger },
             Args = Array.Empty<IBirExpression>(), Ret = list };
+        var physicalArray = TypeNode.ArrayFromWire(SourceType("System.Int32"), 2, [], [0, 0]);
+        signature.MemberRef = new BirMemberReference { Kind = "method", Name = "Use", Assembly = "Native",
+            DeclaringType = SourceType("Target", nullableInteger), GenericArity = 0, CallingConvention = "static",
+            ParameterTypes = new TypeNode[] { physicalArray }, ReturnType = physicalArray };
         var foreign = new BirNativeStatic { Type = SourceType("Foreign"), Method = "Use",
             ArgTypes = new TypeNode[] { list, nullableVariable }, ResolvedMemberParams = new TypeNode[] { list },
             Sig = new TypeNode[] { list }, Args = Array.Empty<IBirExpression>() };
@@ -77,6 +81,10 @@ static partial class NullableGenericErasure
             && SourceSame(foreign.ArgTypes.Value[0], list) && SourceSame(foreign.ArgTypes.Value[1], SourceType("object"))
             && SourceSame(foreign.ResolvedMemberParams.Value[0], list) && SourceSame(foreign.Sig.Value[0], erasedList),
             "Call arguments, Kotlin signature slots, and bound CLR argument signatures were conflated");
+        SourceRequire(ReferenceEquals(signature.MemberRef.Value.ReturnType.Value, physicalArray)
+            && ReferenceEquals(signature.MemberRef.Value.ParameterTypes.Value[0], physicalArray)
+            && SourceSame(signature.MemberRef.Value.DeclaringType.Value, SourceType("Target", SourceType("object"))),
+            "Nullable erasure changed a selected open CLR signature or skipped its use-site arguments");
         SourceRequire(SourceSame(pointer.Type.Value, pointerType)
             && functionSlot.Type.Value is TypeNode.Fn { Clr: "Example.Delegate" } physicalFunction
             && SourceSame(physicalFunction.Ret, SourceType("object")) && SourceSame(physicalFunction.Params[0], nullableInteger)

@@ -81,6 +81,7 @@ internal sealed partial class AssemblyScanner
                     var binding = ClrExternalAnnotation(names, owner);
                     AddTarget("memberOwner", TypeNode.ToJson(physicalType));
                     AddTarget("memberName", target.Reader.GetString(target.Reader.GetMethodDefinition(declaration).Name));
+                    AddTarget("methodKey", RawSignatureTypeProvider.MethodKey(target.Reader, declaration));
                     view.FunctionAnnotation.Add(binding);
                     view.Flags |= 1; // Kotlin HAS_ANNOTATIONS makes the selected target visible to the frontend.
                     result.Function.Add(view);

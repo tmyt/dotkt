@@ -126,6 +126,10 @@ static partial class DeclarationRename
             slotReturn = SupertypeGraph.SubstOwnerTvs(result, owner.Args ?? []);
             return true;
         }
+        // A scoped Kotlin edge without an accessor identity is an inherited
+        // view, not a declaration. The closure also carries the real accessor;
+        // do not build a CLR descriptor from this edge's projected signature.
+        if (owner.KotlinAssembly != null) return false;
         if (!refs.TryExternalPropertyAccessor(owner.Name, member,
             overrideKind == "setter" ? "set" : "get", signature.Length, methodArity, signature,
             owner.Args ?? Array.Empty<TypeNode>(), out physicalOwner, out physicalProperty, out physicalMethod)

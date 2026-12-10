@@ -77,8 +77,8 @@ class TypeNodeTest {
         assertEquals("""{"attr":{"t":"fqn","name":"demo.Tag"},"argTypes":[{"t":"fqn","name":"kotlin.String"}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"tag"}]}""",
             buildString { annotation.writeJson(this) })
         assertEquals("""{"f":"Source.kt"}""", buildString { declaration.pos!!.writeJson(this) })
-        val event = BirClrEventBacking("Changed", false, "property-slot", frame, "open")
-        assertEquals("""{"k":"clrEventBacking","name":"Changed","static":false,"propertyAssociation":"property-slot","handlerType":{"t":"tv","scope":"method","i":0},"modality":"open"}""",
+        val event = BirClrEventBacking("Changed", false, "property-slot", "event-id", frame, "open")
+        assertEquals("""{"k":"clrEventBacking","name":"Changed","static":false,"propertyAssociation":"property-slot","eventDeclarationId":"event-id","handlerType":{"t":"tv","scope":"method","i":0},"modality":"open"}""",
             buildString { event.writeJson(this) })
         val property = BirPropertyDeclaration("value", frame, listOf("get"), "property-slot")
         val owner = BirClassDefinition("demo.Owner", null, emptyList(), emptyList(), emptyList(), listOf(declaration),
@@ -186,7 +186,7 @@ class TypeNodeTest {
         assertEquals(value, reference.thenValue)
         assertEquals(failure, reference.elseValue)
         assertEquals(
-            """{"k":"cond","cond":{"k":"unaryOp","op":"!","e":{"k":"objEq","lhs":{"k":"local","name":"bound"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}}},"then":{"k":"local","name":"bound"},"else":{"k":"throwExpr","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException"},"argTypes":[],"args":[]}}}""",
+            """{"k":"cond","cond":{"k":"unaryOp","op":"!","e":{"k":"objEq","lhs":{"k":"local","name":"bound"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}}},"then":{"k":"local","name":"bound"},"else":{"k":"throwExpr","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[],"args":[]}}}""",
             reference.toJson(),
         )
         val elem = TypeNode.Tv("method", 1)
@@ -218,17 +218,17 @@ class TypeNodeTest {
 
     @Test
     fun actualParameterGuardConstructsATypedGraph() {
-        val guard = parameterNullCheck("input", "message")
+        val guard = BirEmitter().parameterNullCheck("input", "message")
         val branch = guard.branches.single() as BirConditionalBranch
         val condition = branch.cond as BirObjectEquals
         assertEquals(BirLocal("input"), condition.lhs)
         assertEquals(BirLiteral.NullLiteral, (condition.rhs as BirConstant).value)
         val exception = (branch.body.single() as BirThrow).value as BirNew
-        assertEquals(TypeNode.Fqn("kotlin.NullPointerException"), exception.type)
+        assertEquals(TypeNode.Fqn("kotlin.NullPointerException", kotlinAssembly = "DotKt.Stdlib"), exception.type)
         assertEquals(listOf(TypeNode.Nullable(TypeNode.Fqn("kotlin.String"))), exception.argTypes)
         assertEquals(BirLiteral.TextLiteral("message"), (exception.args.single() as BirConstant).value)
         assertEquals(
-            """{"k":"if","branches":[{"cond":{"k":"objEq","lhs":{"k":"local","name":"input"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}},"body":[{"k":"throw","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException"},"argTypes":[{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"message"}]}}]}]}""",
+            """{"k":"if","branches":[{"cond":{"k":"objEq","lhs":{"k":"local","name":"input"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}},"body":[{"k":"throw","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"message"}]}}]}]}""",
             guard.toJson(),
         )
     }

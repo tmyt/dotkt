@@ -30,7 +30,7 @@ static partial class NullableTvErasureCallRealign
             Methods = new[] { Method("array", "array-id", new TypeNode.Array(new TypeNode.Nullable(ownerVariable))) } };
         box.Methods.Value[0].Static = false;
         var holder = new BirClassDefinition { Name = "Holder", Kind = "class", TypeParams = settleDeclaration.TypeParams,
-            Ctors = new[] { new BirConstructor { Params = new[] { Parameter("value", ownerVariable) } } } };
+            Ctors = new[] { new BirConstructor { DeclarationId = "holder-ctor", Params = new[] { Parameter("value", ownerVariable) } } } };
         var sourceArray = new TypeNode.Array(nullable);
         var settle = new BirCallStatic { Method = "settle", DeclarationId = "settle-id", OwnerType = new TypeNode.Fqn("Facade"),
             TypeArgs = new TypeNode[] { nullable }, Ret = nullable, Sty = nullable,
@@ -38,6 +38,7 @@ static partial class NullableTvErasureCallRealign
             Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable },
                 new BirLocal { Name = "values", Sty = new TypeNode.Array(erased) } } };
         var construction = new BirNew { Type = new TypeNode.Fqn("Holder", new TypeNode[] { nullable }),
+            ConstructorDeclarationId = "holder-ctor",
             ArgTypes = new TypeNode[] { nullable }, Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
         var acceptCall = new BirCallStatic { OwnerType = new TypeNode.Fqn("Facade"), Method = "accept", DeclarationId = "accept-id",
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { construction } };
@@ -266,11 +267,19 @@ static partial class NullableTvErasureCallRealign
                 new BirVariable { Name = "native", Type = text, Init = native }, new BirVariable { Name = "join", Type = nullable, Init = join },
                 new BirVariable { Name = "present", Type = new TypeNode.Fqn("kotlin.Boolean"), Init = hasValue }, sharedReturn } };
         var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = nullable } },
-            BaseArgs = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } }, Body = Array.Empty<IBirStatement>() };
+            BaseArgs = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } },
+            DelegationDeclarationId = "erased-base", Body = Array.Empty<IBirStatement>() };
         var baseType = new BirClassDefinition { Kind = "class", Name = "Base", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter {
-                Name = "value", Type = new TypeNode.Nullable(new TypeNode.Tv("type", 0)) } } } } };
-        var derived = new BirClassDefinition { Kind = "class", Name = "Derived", Base = new TypeNode.Fqn("Base", new TypeNode[] { integer }),
+            Ctors = new[] {
+                new BirConstructor { DeclarationId = "plain-base", Params = new[] { new BirParameter { Name = "value", Type = text } } },
+                new BirConstructor { DeclarationId = "erased-base", Params = new[] { new BirParameter {
+                    Name = "value", Type = new TypeNode.Nullable(new TypeNode.Tv("type", 0)) } } },
+            } };
+        var baseApplication = new TypeNode.Fqn("Base", new TypeNode[] { integer });
+        var construction = new BirNew { Type = baseApplication, ConstructorDeclarationId = "erased-base", ArgTypes = new TypeNode[] { nullable },
+            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
+        caller.Body = caller.Body.Value.Append(new BirExpressionStatement { Expr = construction }).ToArray();
+        var derived = new BirClassDefinition { Kind = "class", Name = "Derived", Base = baseApplication,
             Ctors = new[] { constructor } };
         var file = new BirFileDeclaration { Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { baseType, derived } };
         var index = CollectDeclaredMemberRets(new[] { file });
@@ -279,9 +288,11 @@ static partial class NullableTvErasureCallRealign
             || native.Recv.Value is not BirNullableValue || native.Args.Value[0] is not BirCast { Type.Value: var nativeArgument }
             || nativeArgument != text || join.Then.Value is not BirCast { Type.Value: var joined } || joined != nullable
             || hasValue.E.Value is not BirCast { Type.Value: var tested } || tested != nullable
-            || sharedReturn.Value.Value is not BirCast { Type.Value: var returned } || returned != nullable
+            || sharedReturn.Value.Value is not BirCast { Type.Value: var returned } || returned != nullable)
+            throw new InvalidOperationException("Typed source-use flow lost a native/delegate/join/nullable/return fixed slot");
+        if (construction.Args.Value[0] is not BirCast { Type.Value: var allocated } || allocated != erased
             || constructor.BaseArgs.Value[0] is not BirCast { Type.Value: var delegated } || delegated != erased)
-            throw new InvalidOperationException("Typed source-use flow lost a native/delegate/join/nullable/return/constructor fixed slot");
+            throw new InvalidOperationException("Nullable construction and delegation must use the selected row among equal-arity constructors");
         var once = file.DeepClone();
         ApplySourceUses(file, index, type => type.Name == "kotlin.Int", null);
         if (!file.StructurallyEquals(once)) throw new InvalidOperationException("Typed fixed consumer flow is not idempotent");
@@ -356,7 +367,8 @@ static partial class NullableTvErasureCallRealign
             Params = Array.Empty<BirParameter>(), PropertyName = "value", PropertyAccessor = "get" };
         var owner = new BirClassDefinition { Name = "Future", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Methods = new[] { declaration }, Fields = new[] { new BirFieldDeclaration { Name = "value", Type = new TypeNode.Nullable(variable) } },
-            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(variable) } } } } };
+            Ctors = new[] { new BirConstructor { DeclarationId = "future-ctor",
+                Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(variable) } } } } };
         var canonical = CollectDeclaredMemberRets(Array.Empty<BirFileDeclaration>());
         var before = canonical.BindSourceVisibility();
         var snapshot = CaptureNewSyntheticTypes(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } }, canonical);
@@ -378,7 +390,7 @@ static partial class NullableTvErasureCallRealign
             var property = (BirCallInstance)read.DeepClone();
             property.PropertyName = "value"; property.PropertyAccessor = "get";
             var field = new BirFieldGet { OwnerType = application, Name = "value", Type = nullable };
-            var construction = new BirNew { Type = application, ArgTypes = new TypeNode[] { nullable },
+            var construction = new BirNew { Type = application, ConstructorDeclarationId = "future-ctor", ArgTypes = new TypeNode[] { nullable },
                 Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
             var method = new BirFunctionDeclaration { Name = "caller", Ret = new TypeNode.Fqn("void"),
                 Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
@@ -392,6 +404,7 @@ static partial class NullableTvErasureCallRealign
             // does not claim a producer for a hidden owner's this-delegation.
             var delegated = new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = nullable } },
                 BaseArgs = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } },
+                DelegationDeclarationId = "future-ctor",
                 Body = Array.Empty<IBirStatement>() };
             var derived = new BirClassDefinition { Name = "Derived", Kind = "class", Base = application,
                 Ctors = new[] { delegated } };

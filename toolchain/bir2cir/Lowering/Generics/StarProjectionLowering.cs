@@ -32,14 +32,14 @@ static partial class StarProjectionLowering
     internal static bool IsNonGenericCollectionFacade(TypeNode type) =>
         type is TypeNode.Fqn { Args: null } named && NonGenericIface.Values.Contains(named.Name);
 
-    static bool IsStarCollection(TypeNode type, out string physical)
+    static bool IsStarCollection(TypeNode type, ReferenceMetadataIndex refs, out string physical)
     {
         physical = null;
         while (type is TypeNode.Nullable nullable) type = nullable.Of;
         return type is TypeNode.Fqn named && NonGenericIface.TryGetValue(named.Name, out physical)
-            && (named.Args == null || named.Args.All(IsObjectArg));
+            && (named.Args == null || named.Args.All(IsObjectArg)) && refs.TrySelectStdlibType(named) != null;
     }
-    static bool IsIdentityCollection(TypeNode type, out int kind, out bool nullable)
+    static bool IsIdentityCollection(TypeNode type, ReferenceMetadataIndex refs, out int kind, out bool nullable)
     {
         kind = -1; nullable = false;
         while (true)
@@ -49,7 +49,7 @@ static partial class StarProjectionLowering
             break;
         }
         return type is TypeNode.Fqn named && IdentityKind.TryGetValue(named.Name, out kind)
-            && (named.Args == null || named.Args.All(IsObjectArg));
+            && (named.Args == null || named.Args.All(IsObjectArg)) && refs.TrySelectStdlibType(named) != null;
     }
     static bool IsObjectArg(TypeNode type) => type switch {
         TypeNode.Star => true, TypeNode.Nullable n => IsObjectArg(n.Of), TypeNode.Oblivious o => IsObjectArg(o.Of),
@@ -84,7 +84,7 @@ static partial class StarProjectionLowering
             context = context.Extend(node);
             if (node is BirCallInstance call)
             {
-                if (call.OwnerType.OrDefault() is TypeNode.Fqn owner)
+                if (call.OwnerType.OrDefault() is TypeNode.Fqn owner && refs.TrySelectStdlibType(owner) != null)
                 {
                     var element = MemberCallSubstitution.CollectionElement(owner, context.Receiver(call.Recv.OrDefault()), context.Constraints, refs);
                     var plan = MemberCallSubstitution.SelectStaticCollectionOperation(call.Method.OrDefault(), call.Prop.OrDefault(),
@@ -96,20 +96,20 @@ static partial class StarProjectionLowering
                         slot.Replace(operation); Children(operation, context); return;
                     }
                 }
-                if (IsIdentityCollection(call.OwnerType.OrDefault(), out var kind, out _))
+                if (IsIdentityCollection(call.OwnerType.OrDefault(), refs, out var kind, out _))
                 {
                     if (kind is 0 or 1 or 2 or 5 && call.Method.OrDefault() == "size" && call.Prop.OrDefault() == "get"
                         && LowerCollectionCount(call, kind, views) is { } count)
                     { UsedRuntimeFallback = true; slot.Replace(count); Children(count, context); return; }
-                    if (kind is 3 or 4 && LowerListMember(call, kind, views) is { } member)
+                    if (kind is 3 or 4 && LowerListMember(call, kind, views, refs) is { } member)
                     { UsedRuntimeFallback = true; slot.Replace(member); Children(member, context); return; }
-                    if (call.Recv.OrDefault() is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), out var castKind, out _)
+                    if (call.Recv.OrDefault() is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var castKind, out _)
                         && !HasConcreteTypeArguments(cast.Type.OrDefault()) && LowerIdentityMember(call, cast, castKind, refs, context) is { } identity)
                     { UsedRuntimeFallback = true; slot.Replace(identity); Children(identity, context); return; }
                 }
-                if (IsStarCollection(call.OwnerType.OrDefault(), out _) && call.Recv.OrDefault() is BirCast receiver
-                    && IsStarCollection(receiver.Type.OrDefault(), out var physical)
-                    && LowerIterableMember(call, receiver, physical, IsMutableStarCollection(call.OwnerType.OrDefault())) is { } iterable)
+                if (IsStarCollection(call.OwnerType.OrDefault(), refs, out _) && call.Recv.OrDefault() is BirCast receiver
+                    && IsStarCollection(receiver.Type.OrDefault(), refs, out var physical)
+                    && LowerIterableMember(call, receiver, physical, IsMutableStarCollection(call.OwnerType.OrDefault()), refs, context) is { } iterable)
                 {
                     slot.Replace(iterable);
                     // This branch's authored operands are final, as on the DOM path.
@@ -120,16 +120,16 @@ static partial class StarProjectionLowering
             if (ClassifierOperation.Admits(node))
             {
                 var operation = new ClassifierOperation(node);
-                if (IsStarCollection(operation.Type.OrDefault(), out var physical) && (operation.IsTest || node is BirInstanceOrNull && physical == "System.Collections.IEnumerable"))
+                if (IsStarCollection(operation.Type.OrDefault(), refs, out var physical) && (operation.IsTest || node is BirInstanceOrNull && physical == "System.Collections.IEnumerable"))
                     operation.Type = new TypeNode.Fqn(physical);
-                if (node is BirCast cast && IsStarCollection(cast.Type.OrDefault(), out var castPhysical))
+                if (node is BirCast cast && IsStarCollection(cast.Type.OrDefault(), refs, out var castPhysical))
                 {
                     cast.Type = new TypeNode.Fqn(castPhysical);
                     // Preserve semantic provenance after the raw facade loses
                     // its element closure; the later member context consumes it.
                     cast.DotktProjectedCollection = true;
                 }
-                if (operation.Operand.HasValue && IsIdentityCollection(operation.Type.OrDefault(), out var kind, out var nullable))
+                if (operation.Operand.HasValue && IsIdentityCollection(operation.Type.OrDefault(), refs, out var kind, out var nullable))
                 {
                     UsedRuntimeFallback = true;
                     node = LowerIdentityClassifier(operation.IsTest ? "isInst" : operation.IsCast ? "cast" : "isInstRef",
@@ -183,8 +183,8 @@ static partial class StarProjectionLowering
                 _ => throw new InvalidOperationException("Unknown collection classifier"),
             }, new[] { Any }, Int, CopyExpression(receiver)),
             "isEmpty" => CollectionHelper(MemberCallSubstitution.ProjectedIsEmptyHelper(IdentityKind.Single(pair => pair.Value == kind).Key), Bool, refs, context, receiver),
-            "iterator" when kind is 2 or 4 or 5 => IteratorCall(true, receiver),
-            "iterator" => IteratorCall(false, Cast("System.Collections.IEnumerable", receiver)), _ => null,
+            "iterator" when kind is 2 or 4 or 5 => IteratorCall(true, receiver, refs, context),
+            "iterator" => IteratorCall(false, Cast("System.Collections.IEnumerable", receiver), refs, context), _ => null,
         };
     }
     static BirCallStatic LowerCollectionCount(BirCallInstance call, int kind, IReadOnlyDictionary<string, TypeNode.Fqn> views)
@@ -199,27 +199,37 @@ static partial class StarProjectionLowering
         => call.Recv.HasValue && !HasConcreteTypeArguments(call.OwnerType.OrDefault())
             && !(call.Recv.Value is BirCast cast && HasConcreteTypeArguments(cast.Type.OrDefault()))
             && !(call.Recv.Value is BirLocal { Name.HasValue: true } local && views.ContainsKey(local.Name.Value));
-    static BirCallStatic LowerListMember(BirCallInstance call, int kind, IReadOnlyDictionary<string, TypeNode.Fqn> views)
+    static BirCallStatic LowerListMember(BirCallInstance call, int kind, IReadOnlyDictionary<string, TypeNode.Fqn> views,
+        ReferenceMetadataIndex refs)
     {
         var count = call.Method.OrDefault() == "size" && call.Prop.OrDefault() == "get";
         if (!count && !(call.Method.OrDefault() is "get" or "get_Item" && call.Args.OrEmpty().Length == 1) || !CanUseErasedReceiver(call, views)) return null;
-        var receiver = call.Recv.Value is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), out var receiverKind, out _)
+        var receiver = call.Recv.Value is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var receiverKind, out _)
             ? (IBirExpression)LowerIdentityClassifier("cast", cast.E.Value, receiverKind, false, cast.Type.Value) : CopyExpression(call.Recv.Value);
         return count ? Call(kind == 4 ? "projectedMutableListCountErased" : "projectedListCountErased", new[] { Any }, Int, receiver)
             : kind == 4 ? Call("mutableListGetErased", new[] { Any, Int, AnyN }, AnyN, receiver, CopyExpression(call.Args.Value[0]), Null())
             : Call("projectedListGetErased", new[] { Any, Int }, AnyN, receiver, CopyExpression(call.Args.Value[0]));
     }
-    static BirCallStatic LowerIterableMember(BirCallInstance call, BirCast cast, string physical, bool mutable)
+    static BirCallStatic LowerIterableMember(BirCallInstance call, BirCast cast, string physical, bool mutable,
+        ReferenceMetadataIndex refs, CollectionHelperBinding.CollectionSourceContext context)
         // Preserve the observable cast: enumerable storage alone must not make
         // a rejected mutable collection cast succeed.
-        => call.Method.OrDefault() == "iterator" ? IteratorCall(mutable, Cast(mutable ? physical : "System.Collections.IEnumerable", CopyExpression(cast.E.Value))) : null;
-    static BirCallStatic IteratorCall(bool mutable, IBirExpression receiver) => new() {
+        => call.Method.OrDefault() == "iterator"
+            ? IteratorCall(mutable, Cast(mutable ? physical : "System.Collections.IEnumerable", CopyExpression(cast.E.Value)), refs, context) : null;
+    static BirCallStatic IteratorCall(bool mutable, IBirExpression receiver, ReferenceMetadataIndex refs,
+        CollectionHelperBinding.CollectionSourceContext context)
+    {
         // Kotlin hasNext is idempotent; CLR MoveNext is not. The immutable raw
         // enumerator therefore needs the bridge implementing Kotlin Iterator.
-        Owner = new TypeNode.Fqn(mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt"),
-        Method = mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable", Sig = new[] { Any }, Args = new[] { receiver },
-        Ret = new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { AnyN }),
-    };
+        var call = new BirCallStatic {
+            Owner = new TypeNode.Fqn(mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt"),
+            Method = mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable",
+            Sig = new[] { Any }, Args = new[] { receiver }, TypeArgs = Array.Empty<TypeNode>(),
+            Ret = new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { AnyN }),
+        };
+        MemberCallSubstitution.BindAuthoredHelper(call, refs, context, refs.IsValueType);
+        return call;
+    }
     static BirCallStatic CollectionHelper(string method, TypeNode result, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, params IBirExpression[] arguments)
     {

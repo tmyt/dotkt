@@ -1,3 +1,5 @@
+import ScopedComparison.OrderValue
+import ScopedComparison.compareTo
 import kotlin.clr.clrEvent
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -64,6 +66,10 @@ fun main() {
     check(DefaultChoice(1).label == "selected:1")
     check(DefaultChoice(2, "explicit").label == "explicit")
     check(DerivedChoice().label == "selected:3")
+
+    val operand = OrderValue.EmptyOperand()
+    check(OrderValue(-1) < operand)
+    check(OrderValue(1) > operand)
 
     val publisher: EventBase<Int, String> = EventImplementation()
     var received = ""

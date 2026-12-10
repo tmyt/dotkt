@@ -65,5 +65,14 @@ for path in sys.argv[1:]:
     fields = [node for node in objects(root)
               if node.get("k") == "field" and node.get("name") in ("__name", "__ordinal")]
     assert fields and all(node["ownerType"].get("name") != "State" for node in fields), path
+    if semantic:
+        declarations = {node["name"]: node for node in root["types"]}
+        enum = declarations["privateenumprobe.NestedEnumOwner.State"]
+        entry = next(field["init"] for field in enum["fields"] if field["name"] == "ONE")
+        subclass = declarations[entry["type"]["name"]]
+        assert subclass is not enum and entry["k"] == "new", entry
+        ctor, = subclass["ctors"]
+        assert ctor.get("declarationId") and entry.get("constructorDeclarationId") == ctor["declarationId"], entry
+        assert ctor.get("delegationDeclarationId") in {base["declarationId"] for base in enum["ctors"]}, ctor
 
 print("Semantic BIR enum reads/comparison lower to exact qualified private, public and nested storage owners")

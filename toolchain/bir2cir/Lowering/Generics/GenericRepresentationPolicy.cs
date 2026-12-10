@@ -38,7 +38,8 @@ sealed partial class GenericRepresentationPolicy
     // eligibility. Source preparation and its owning continuation share this set.
     internal void RegisterCurrentPhysicalOwners(IEnumerable<string> names, IReadOnlyDictionary<string, string> aliases)
     {
-        foreach (var name in names) _localOwners.Add(name);
+        foreach (var name in names)
+            if (_localOwners.Add(name)) _aliases.Remove(ReferenceMetadataIndex.BareOwnerFqn(name));
         foreach (var (name, target) in aliases) _aliases[name] = target;
     }
 
@@ -124,7 +125,7 @@ sealed partial class GenericRepresentationPolicy
     {
         var localOwner = _localOwners.Contains(name);
         var physical = BindingAlias(name);
-        if (physical == null && _references?.TryResolveClrOwner(name, out var target, out _) == true)
+        if (physical == null && _references?.TryResolveClrOwner(new TypeNode.Fqn(name), out var target, out _) == true)
             physical = target;
         var nativeSlots = UsesLocalNativeSlots(name) || physical != null;
         return new(!nativeSlots && (localOwner || _references?.HasDotKtOwner(name) == true), nativeSlots,

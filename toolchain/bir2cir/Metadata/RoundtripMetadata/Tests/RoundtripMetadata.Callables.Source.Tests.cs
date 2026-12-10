@@ -149,7 +149,7 @@ static partial class RoundtripMetadata
             Lateinit = true, RoundtripMethodBounds = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> { [0] = new[] { sourceType } }),
             ExistentialInnerConstructorFactory = new BirInnerConstructorFactory { Inner = "Probe.Inner", Declaration = "ctor-id", TypeArgs = new[] { -1, 0 } },
             KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
-                Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", Event = "native-event", Inherited = true,
+                Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", EventAdderId = "adder-id", Inherited = true,
             },
             RetKotlinType = sourceType, RetNullableFlags = new[] { 2 }, RetSuspendFnType = sourceType,
             RetCtxFnType = 1, NullableGenericRet = sourceType,
@@ -170,7 +170,7 @@ static partial class RoundtripMetadata
                 Fields = new[] { field, initOnlyField, literalField } } },
             Properties = new[] { property } };
         StampPropertyStorage(method, "Probe", "storage");
-        StampLateinitState(method, "Probe", "isInitialized", false);
+        StampLateinitState(method, "Probe", "state-declaration-id");
         StampExtensionCore(late, "core");
         var encoded = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(encoded)) file.WriteJson(writer);
@@ -227,11 +227,11 @@ static partial class RoundtripMetadata
             || member.Bounds?[0].SingleOrDefault() != sourceType)
             throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
         if (member.Storage != new MemberPropertyStorage("Probe", "storage")
-            || member.LateinitState != new MemberLateinitState("Probe", "isInitialized", false)
+            || member.LateinitState != new MemberLateinitState("Probe", "state-declaration-id")
             || MemberPayload(late.Attrs.Value.Single()) != new MemberMetadata(ExtensionCore: "core")
             || method.RoundtripPropertyPlacement.IsPresent || late.RoundtripPropertyPlacement.IsPresent)
             throw new InvalidOperationException("Property placement lost an edge or crossed the CIR boundary");
-        if (member.Accessor != new MemberPropertyAccessor("value", "get", "property", "source", "native-event", true))
+        if (member.Accessor != new MemberPropertyAccessor("value", "get", "property", "source", "adder-id", true))
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");
         PreparationClockSelfTest(sourceType);
         NativePropertyDeltaSelfTest();

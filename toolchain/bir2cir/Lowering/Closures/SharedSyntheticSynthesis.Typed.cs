@@ -42,17 +42,16 @@ static partial class SharedSyntheticSynthesis
                 file.Types = file.Types.Value.Append(cell).ToArray();
                 sharedCells?.Add(new CellStorage(spec.Name, "v", 0));
             }
-            // The selected constructor is the declaration authored here, not a
-            // use-site approximation of its physical storage parameter.
+            // The registry owns the local cell declaration and its single constructor.
             BindConstructions(file);
             file.RefTypes = default;
 
             void BindConstructions(BirGraphValue node)
             {
                 if (node is BirRefTypeDeclaration) return;
-                if (node is BirNew { Type.Value: TypeNode.Fqn owner } construction
-                    && specs.TryGetValue(owner.Name, out var spec))
-                    construction.MemberSignature = new[] { spec.ElementInFrame() };
+                if (node is BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null } owner } construction
+                    && specs.ContainsKey(owner.Name))
+                    construction.LocalCtorIndex = 0;
                 node.VisitChildren(BindConstructions);
             }
         }

@@ -14,7 +14,9 @@ static partial class DefaultArgSplice
         BirCallStatic call => new(call.OwnerType.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault(),
             call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length, true,
             call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(), call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault(), call.DefaultNativeMethodKey.OrDefault()),
-        BirCallInstance call => new(call.OwnerType.OrDefault(), call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(),
+        BirCallInstance call => new(call.NativeMethodKey.HasValue && call.ExternalMember.HasValue
+                ? NetInteropBinding.SelectedProjectedInstanceOwner(call.OwnerType.OrDefault(), call.ExternalMember.Value)
+                : call.OwnerType.OrDefault(), call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(),
             call.TypeArgs.OrEmpty().Length, false, call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(),
             call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault(), call.DefaultNativeMethodKey.OrDefault()), _ => default,
     };

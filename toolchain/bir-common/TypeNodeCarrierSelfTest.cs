@@ -20,6 +20,8 @@ public static class TypeNodeCarrierSelfTest
             new TypeNode.Nullable(integer), new TypeNode.Oblivious(integer),
             new TypeNode.Fn(true, integer, [integer], integer, "System.Func", [integer]),
             new TypeNode.Array(integer), TypeNode.Array.General(integer, 1), TypeNode.Array.General(integer, 3),
+            TypeNode.Array.General(integer, 2) with { Sizes = [4], LowerBounds = [-1, 0] },
+            TypeNode.Array.General(integer, 2) with { Sizes = [], LowerBounds = [] },
             new TypeNode.ByRef(integer), new TypeNode.Ptr(integer),
             new TypeNode.FnPtr(5, 1, 1, integer, [integer, integer]), new TypeNode.Mod(true, integer, integer),
         };
@@ -28,7 +30,7 @@ public static class TypeNodeCarrierSelfTest
         {
             var bytes = TypeNodeCarrier.Encode(codec, shape);
             var copy = TypeNodeCarrier.Decode(codec, bytes);
-            if (!TypeNodeDataEquality.Equal(copy, shape))
+            if (copy != shape || !TypeNodeDataEquality.Equal(copy, shape))
                 throw new Exception("TypeNode carrier changed a structural type, classifier, frame or optional vector");
             if (codec == BirCarrier.JsonV1 && !bytes.AsSpan().SequenceEqual(BirCarrier.EncodeBody(codec, shape, TypeNode.WriteJson)))
                 throw new Exception("Explicit JSON type codec changed its current encoding");

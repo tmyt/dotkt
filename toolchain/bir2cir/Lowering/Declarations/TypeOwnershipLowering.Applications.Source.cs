@@ -86,9 +86,10 @@ static partial class TypeOwnershipLowering
         void Rewrite(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
-            // Frozen string-carried facts and the declaration semantic
-            // signature are not structured own-type slots in this model.
-            node.RewriteOwnTypeFieldsInPlace((_, _, type) => ProjectInnerApplication(type, order));
+            // This boundary explicitly normalizes Kotlin inner applications,
+            // including those in selected descriptors. CLR applications
+            // already have metadata order; frozen source facts are not slots.
+            node.RewriteTypeFieldsInPlace(type => ProjectInnerApplication(type, order));
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.OverrideDeclaration) Rewrite(slot.Value);
             });
@@ -105,7 +106,7 @@ static partial class TypeOwnershipLowering
         TypeNode.Nullable nullable => new TypeNode.Nullable(ProjectInnerApplication(nullable.Of, order)),
         TypeNode.Oblivious oblivious => new TypeNode.Oblivious(ProjectInnerApplication(oblivious.Of, order)),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance, ProjectInnerApplication(projection.Of, order)),
-        TypeNode.Array array => new TypeNode.Array(ProjectInnerApplication(array.Elem, order)),
+        TypeNode.Array array => array with { Elem = ProjectInnerApplication(array.Elem, order) },
         TypeNode.ByRef byRef => new TypeNode.ByRef(ProjectInnerApplication(byRef.Of, order)),
         TypeNode.Fn function => new TypeNode.Fn(function.Suspend, ProjectInnerApplication(function.Ret, order),
             function.Params.Select(type => ProjectInnerApplication(type, order)).ToArray(),

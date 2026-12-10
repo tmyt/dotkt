@@ -7,6 +7,8 @@ import MaterializedEvents.ExplicitSource
 import MaterializedEvents.ISource
 import MaterializedEvents.Concurrency
 import MaterializedEvents.ProtectedIntEventSource
+import MaterializedEvents.DualSignal
+import MaterializedEvents.ISignal
 import Eventext.Beacon
 import dotkt.support.events.EventBox
 import dotkt.support.events.LocalSource
@@ -14,20 +16,59 @@ import dotkt.support.events.InferredHandlerSource
 import dotkt.support.events.NullableHandlerSource
 import dotkt.support.events.localInferredHandler
 import dotkt.support.events.NominalLocalSource
+import dotkt.support.events.inlineFire
+import dotkt.support.events.nominalHandle
+import dotkt.support.events.withInlineHandle
+import dotkt.support.events.withProjectedHandle
 import dotkt.support.events.StoredEvent
 import dotkt.support.events.ForwardedEvent
 import dotkt.support.events.InheritedForwardedEvent
 import dotkt.support.events.GenericSource
+import dotkt.support.events.ProtectedGenericSource
 import dotkt.support.events.ReorderedSource
 import dotkt.support.events.passEvent
 import dotkt.support.events.subscribeLater
 import kotlin.clr.ClrEvent
+import kotlin.clr.ClrName
+import kotlin.clr.clrEvent
 
 private class ProtectedEventClient : ProtectedIntEventSource() {
     fun bind(handler: (Int) -> Unit) = Changed.subscribe { handler(it) }
 }
 
+private class ProtectedGenericEventClient<A, B> : ProtectedGenericSource<A, B>() {
+    fun bind(other: ProtectedGenericEventClient<*, B>, handler: (B) -> Unit) = other.Changed.subscribe(handler)
+}
+
+private open class RenamedEventBase {
+    open val Changed: ClrEvent<System.Action1<Int>> by clrEvent()
+    @ClrName("add_Changed")
+    fun unrelated(handler: System.Action1<Int>) { handler(99) }
+}
+
+private class RenamedEventOverride : RenamedEventBase() {
+    override val Changed: ClrEvent<System.Action1<Int>> by clrEvent()
+}
+
+private class DelegatingSignal(delegate: ISignal<String>) : ISignal<String> by delegate
+
 class MaterializedEventTests {
+    @TestAttribute
+    fun directAndDelegatedHandlesKeepTheSelectedConstructedEventSlot() {
+        val source = DualSignal()
+        val direct: ClrEvent<System.Action1<String>> = source.Pulse
+        val delegated = DelegatingSignal(source.StringFace()).Pulse
+        for (handle in listOf(direct, delegated)) {
+            var observed = ""
+            val token = handle.subscribe { observed += it }
+            source.FireInt(7)
+            source.FireString("selected")
+            token.close()
+            source.FireString("ignored")
+            assertEquals("selected", observed)
+        }
+    }
+
     @TestAttribute
     fun retainedReceiverIsEvaluatedOnceAndCanOutliveTheRead() {
         val source = Source()
@@ -165,6 +206,27 @@ class MaterializedEventTests {
         direct.close()
         source.Changed(99)
         assertEquals(43, value)
+
+        val projected: GenericSource<*, Int> = source
+        val projectedSubscription = projected.Changed.subscribe(handler)
+        source.Changed(44)
+        projectedSubscription.close()
+        source.Changed(99)
+        assertEquals(44, value)
+
+        val projectedInline = projected.withProjectedHandle { it.subscribe(handler) }
+        source.Changed(45)
+        projectedInline.close()
+        source.Changed(99)
+        assertEquals(45, value)
+
+        val protectedSource = ProtectedGenericEventClient<String, Int>()
+        val protectedObserver = ProtectedGenericEventClient<String, Int>()
+        val protectedSubscription = protectedObserver.bind(protectedSource, handler)
+        protectedSource.fire(46)
+        protectedSubscription.close()
+        protectedSource.fire(99)
+        assertEquals(46, value)
     }
 
     @TestAttribute
@@ -213,5 +275,30 @@ class MaterializedEventTests {
         subscription.close()
         source.fire(99)
         assertEquals(42, value)
+
+        var sum = 0
+        val fromInline = source.withInlineHandle { handle -> handle.subscribe { sum += it } }
+        val fromDefault = nominalHandle(source).subscribe { sum += 2 * it }
+        source.inlineFire { 7 }
+        assertEquals(21, sum)
+        fromInline.close()
+        source.inlineFire { 11 }
+        fromDefault.close()
+        source.inlineFire { 13 }
+        assertEquals(43, sum)
+
+        val actual = RenamedEventOverride()
+        val base: RenamedEventBase = actual
+        var throughBase = 0
+        var throughOverride = 0
+        val baseSubscription = base.Changed.subscribe { throughBase += it }
+        val overrideSubscription = actual.Changed.subscribe { throughOverride += it }
+        base.Changed(7)
+        baseSubscription.close()
+        base.Changed(11)
+        overrideSubscription.close()
+        base.Changed(13)
+        assertEquals(7, throughBase)
+        assertEquals(18, throughOverride)
     }
 }

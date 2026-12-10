@@ -52,7 +52,7 @@ static partial class MemberCallSubstitution
         {
             foreach (var bound in bounds)
                 if (bound is TypeNode.Fqn { Args: { Length: >= 1 } arguments } named
-                    && refs.TryResolveClrOwner(named.Name, out _, out var kind) && kind == "interface" && arguments[0] != null)
+                    && refs.TryResolveClrOwner(named, out _, out var kind) && kind == "interface" && arguments[0] != null)
                     return arguments[0];
         }
         else if (receiver is TypeNode.Fqn named)
@@ -72,7 +72,7 @@ static partial class MemberCallSubstitution
             foreach (var bound in bounds)
             {
                 if (bound is not TypeNode.Fqn { Args: { Length: >= 2 } arguments } named
-                    || !refs.TryResolveClrOwner(named.Name, out _, out var kind) || kind != "interface") continue;
+                    || !refs.TryResolveClrOwner(named, out _, out var kind) || kind != "interface") continue;
                 if (IsObjType(key) && arguments[0] != null) key = arguments[0];
                 if (IsObjType(value) && arguments[1] != null) value = arguments[1];
                 break;
