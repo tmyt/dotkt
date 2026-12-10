@@ -97,14 +97,21 @@ sealed partial class GenericRepresentationPolicy
 
     bool IsReferencedStorageAddress(BirGraphValue expression)
     {
-        if (expression.LocalFieldDefinition != null) return false;
-        var (owner, name, isStatic) = expression switch {
-            BirFieldGet field => (field.OwnerType.OrDefault() as TypeNode.Fqn, field.Name.OrDefault(), false),
-            BirStaticFieldGet field => (field.OwnerType.OrDefault() as TypeNode.Fqn, field.Name.OrDefault(), true),
-            _ => (null, null, false),
+        if (expression.LocalFieldDefinition != null || _references == null) return false;
+        var (owner, nativeKey, reference, isStatic) = expression switch {
+            BirFieldGet field => (field.OwnerType.OrDefault(), field.NativeFieldKey.OrDefault(), field.MemberRef.OrDefault(), false),
+            BirStaticFieldGet field => (field.OwnerType.OrDefault(), field.NativeFieldKey.OrDefault(), field.FieldRef.OrDefault(), true),
+            _ => (null, null, null, false),
         };
-        return owner != null && !_localOwners.Contains(owner.Name)
-            && _references?.HasReferencedFieldLocation(owner, name, isStatic) == true;
+        // The source clock sees the portable key; the physical clock can see
+        // an authored FieldRef instead. Query the same selection at either
+        // clock, without admitting a namesake or a literal as live storage.
+        var selected = reference != null ? _references.ResolveSelectedField(reference, isStatic)
+            : nativeKey != null ? NetInteropBinding.SelectedProjectedField(_references, owner, nativeKey, isStatic, out _, out _)
+            : owner is TypeNode.Fqn scope && LocalFieldDefinitions.PublishedFieldId(expression, scope) is { } id
+            ? _references.ReadPublishedField(_references.ResolveSelectedType(scope), id, isStatic)
+            : null;
+        return selected is { IsLiteral: false };
     }
 
     static void MarkNativeAddress(BirGraphValue expression)

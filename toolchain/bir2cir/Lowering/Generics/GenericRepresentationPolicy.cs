@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Toolchain;
 
 // One binding-owned policy for both demand analysis and type materialization. Compiler-owned generic
 // applications use their declared frame; readonly aliases retain the same face in ordinary and nested slots.
@@ -381,10 +385,17 @@ sealed partial class GenericRepresentationPolicy
             {"k":"exprStmt","expr":{"k":"field","ownerType":{"t":"fqn","name":"System.Runtime.CompilerServices.StrongBox`1","args":[{"t":"tv","scope":"method","i":0}]},
              "name":"Value","recv":{"k":"local","name":"box"},"ret":{"t":"tv","scope":"method","i":0}}}]}]}
           """));
-        var importedPolicy = CreateSource(new[] { importedAddressRoot }, new Dictionary<string, string>(),
-            ReferenceMetadataIndex.Build(new[] { typeof(System.Runtime.CompilerServices.StrongBox<>).Assembly.Location }));
         var importedBody = importedAddressRoot.Methods.Value[0].Body.Value;
         var addressedImport = (BirFieldGet)((BirCallStatic)((BirExpressionStatement)importedBody[0]).Expr.Value).Args.Value[0];
+        var strongBox = typeof(System.Runtime.CompilerServices.StrongBox<>);
+        var strongBoxAssembly = strongBox.Assembly;
+        using var fieldReferences = ReferenceMetadataIndex.Build([strongBoxAssembly.Location]);
+        using var fieldImage = new PEReader(System.IO.File.OpenRead(strongBoxAssembly.Location));
+        addressedImport.OwnerType = ((TypeNode.Fqn)addressedImport.OwnerType.Value) with { Assembly = strongBoxAssembly.GetName().Name };
+        addressedImport.NativeFieldKey = RawSignatureTypeProvider<object>.FieldKey(fieldImage.GetMetadataReader(),
+            (FieldDefinitionHandle)MetadataTokens.Handle(strongBox.GetField("Value").MetadataToken));
+        addressedImport.Name = "display-only";
+        var importedPolicy = CreateSource(new[] { importedAddressRoot }, new Dictionary<string, string>(), fieldReferences);
         if (!importedPolicy.IsNativeField(addressedImport) || !addressedImport._nativeFieldAddress.OrDefault()
             || importedPolicy.IsNativeField((BirGraphValue)((BirExpressionStatement)importedBody[1]).Expr.Value))
             throw new InvalidOperationException("A selected referenced FieldDef address was lost or changed an ordinary value read");

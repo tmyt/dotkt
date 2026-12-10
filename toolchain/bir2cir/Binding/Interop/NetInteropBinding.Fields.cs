@@ -15,21 +15,8 @@ static partial class NetInteropBinding
             _ => default,
         };
         if (key == null) return false;
-        if (UnwrapFqn(owner) is not { DeclarationAssembly: not null } receiver
-            || ClrMemberResolution.ResolveOwnerType(receiver, refs) is not { } definition)
-            throw new InvalidOperationException("The selected CLR field has no resolved declaring owner");
+        var selected = SelectedProjectedField(refs, owner, key, isStatic, out var receiver, out var definition);
         if (isStatic) receiver = (TypeNode.Fqn)CloseStaticOwner(receiver, definition);
-
-        var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
-            | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        FieldInfo selected = null;
-        // The receiver can be the derived view on a projected inherited field.
-        // Search its base edges for this key, never for a spelling or storage kind.
-        for (var view = definition; view != null && selected == null; view = view.BaseType)
-            selected = ClrDeclarationMatching.SafeDef(view).GetFields(flags).SingleOrDefault(field =>
-                (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly) && refs.MatchesNativeField(field, key));
-        if (selected == null)
-            throw new InvalidOperationException($"The selected CLR field is absent from '{receiver.Name}'");
         var reference = BirMemberReference.FromPhysical(
             ClrMemberReferences.FieldRefOf(refs, null, selected, definition, receiver.Args));
         ClrMemberResolution.StampSelectedField(node, ClrMemberResolution.ExactDeclaringOwner(reference), reference);
@@ -42,5 +29,24 @@ static partial class NetInteropBinding
             case BirStaticFieldSet field: field.NativeFieldKey = default; field.CompanionCall = default; break;
         }
         return true;
+    }
+
+    internal static FieldInfo SelectedProjectedField(ReferenceMetadataIndex refs, TypeNode owner, string key, bool isStatic,
+        out TypeNode.Fqn receiver, out Type definition)
+    {
+        if (UnwrapFqn(owner) is not { DeclarationAssembly: not null } scoped
+            || ClrMemberResolution.ResolveOwnerType(scoped, refs) is not { } open)
+            throw new InvalidOperationException("The selected CLR field has no resolved declaring owner");
+        receiver = scoped;
+        definition = open;
+        var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
+            | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+        // An inherited use may carry the derived receiver. Its raw key, not
+        // the receiver's display name or a hiding FieldDef, selects the row.
+        for (var view = open; view != null; view = view.BaseType)
+            if (ClrDeclarationMatching.SafeDef(view).GetFields(flags).SingleOrDefault(field =>
+                    (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly) && refs.MatchesNativeField(field, key)) is { } selected)
+                return selected;
+        throw new InvalidOperationException($"The selected CLR field is absent from '{scoped.Name}'");
     }
 }
