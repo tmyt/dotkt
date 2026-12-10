@@ -6,7 +6,7 @@ using DotKt.Bir;
 // interfaces or methods. Keep the native declaration's own vocabulary and transport the extra source view separately.
 internal sealed class SourceInterfaceViews
 {
-    private sealed record Binding(string Source, string DeclarationPath);
+    private sealed record Binding(string Source, string Assembly, string DeclarationPath);
     private readonly Dictionary<(string Path, string Native), Binding> _views = new();
 
     public static SourceInterfaceViews Discover(IEnumerable<ReferenceMetadataSnapshot> references)
@@ -31,8 +31,12 @@ internal sealed class SourceInterfaceViews
                 var semantic = attributes.TypeFacts(handle)?.Representation;
                 if (semantic is not null && semantic is not TypeNode.Fqn { Args: null or { Length: 0 } }) continue;
                 var source = (semantic as TypeNode.Fqn)?.Name ?? Name(input.Reader, definition);
+                // The view names the binding declaration itself, scoped by the assembly that declares it.
+                var scope = semantic is TypeNode.Fqn { ProducerRelative: not true } carrier ? carrier.DeclarationAssembly : null;
+                var assembly = scope ?? attributes.ClassifierAssembly
+                    ?? throw new InvalidDataException($"source view '{source}' has no declaring assembly");
                 if (source != target)
-                    declarations.Add((target, new Binding(source, input.Path)));
+                    declarations.Add((target, new Binding(source, assembly, input.Path)));
             }
         }
         var result = new SourceInterfaceViews();
@@ -48,7 +52,8 @@ internal sealed class SourceInterfaceViews
         return result;
     }
 
-    public string? View(string path, string native) => _views.GetValueOrDefault((path, native))?.Source;
+    public (string Name, string Assembly)? View(string path, string native) =>
+        _views.GetValueOrDefault((path, native)) is { } binding ? (binding.Source, binding.Assembly) : null;
 
     public IEnumerable<string> Dependencies(string path) => _views
         .Where(view => view.Key.Path == path).Select(view => view.Value.DeclarationPath).Distinct(StringComparer.Ordinal);

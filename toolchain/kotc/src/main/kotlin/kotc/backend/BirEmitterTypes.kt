@@ -676,7 +676,7 @@ internal fun BirEmitter.clrExternalMember(
 	}
 	fun argument(name: String) = constant(name) as? String
 	// Optional annotation arguments retain their constructor positions even
-	// when sourceView was not supplied; compacting them would change the target.
+	// when an earlier one was not supplied; compacting them would change the target.
 	val owner = argument("memberOwner") ?: return null
 	val member = argument("memberName") ?: return null
 	return if (owner.isEmpty() && member.isEmpty()) null else kotc.bir.BirExternalMemberBinding(
