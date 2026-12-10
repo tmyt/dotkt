@@ -852,6 +852,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         _localEmittedTypes = fqns.Select(fqn => DottedFqn(BareOwnerFqn(fqn)))
             .ToHashSet(StringComparer.Ordinal);
+        // Unscoped spellings of local declarations stop naming reference namesakes.
+        _unscoped = null;
         _physicalTypeNamesSnapshot = null;
     }
     internal void SetLocalCarrierBindings(IReadOnlyDictionary<string, string> localCarriers)
@@ -860,8 +862,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _physicalTypeNamesSnapshot = null;
     }
 
+    // Compiler-synthesized types every module emits for itself (the String-as-CharSequence adapter, the suspend
+    // root continuations). Each synthesizer declares its names; their spelling in this module's IR names this
+    // module's own copy even before it is synthesized, never another reference's copy of the same helper.
+    IReadOnlySet<string> _modulePrivateTypes = new HashSet<string>(StringComparer.Ordinal);
+    internal void SetModulePrivateTypes(IEnumerable<string> fqns)
+    {
+        _modulePrivateTypes = fqns.Select(fqn => DottedFqn(BareOwnerFqn(fqn))).ToHashSet(StringComparer.Ordinal);
+        _unscoped = null;
+        _physicalTypeNamesSnapshot = null;
+    }
+
     bool IsLocalEmittedType(string fqn) =>
-        _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
+        _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn))) || _modulePrivateTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
 
     // A same-named application file class is not the compiler runtime.
     internal bool CompilesStdlib => _runtimeStdlibBuild || _metadataBuild;
@@ -2147,11 +2160,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return ResolveRefType(name, HasExactOwnerPunctuation(name) ? 0 : arity) is { IsVisible: false };
     }
 
+    // A local declaration's namesakes are not consulted (source wins), except the stdlib's own reference twin,
+    // which describes the same declaration while the stdlib compiles.
     public bool IsInterfaceType(TypeNode.Fqn type)
     {
         var kind = ReferencedTypeKind(type);
         return kind != null ? kind == "interface"
-            : type != null && ProbeNetType(type.Name, type.Args?.Length ?? 0)?.IsInterface == true;
+            : type != null && (CompilesStdlib || !IsLocalEmittedType(type.Name))
+                && ProbeNetType(type.Name, type.Args?.Length ?? 0)?.IsInterface == true;
     }
 
     string ReferencedTypeKind(TypeNode.Fqn type)
@@ -2581,6 +2597,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // through NullableRepresentationFrame.SourcePosition before indexing this list.
     internal IReadOnlyList<BirTypeParameter> OwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner)
         => OwnerTypeParameterRows(owner.Name, StatedArity(owner));
+
+    // A companion receiver names its classifier without type arguments, so its spelling states no arity.
+    internal IReadOnlyList<BirTypeParameter> CompanionClassifierTypeParameters(string classifier)
+        => OwnerTypeParameterRows(classifier);
 
     // Proof obligations come from the shipped declaration, not the Kotlin reference surface. In particular,
     // stdlib reference/runtime twins need not carry the same physical GenericParamConstraint rows.
@@ -4479,7 +4499,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaredMethod = null;
         var lookupOwner = HasExactOwnerPunctuation(ownerFqn) ? ownerFqn : BareOwnerFqn(ownerFqn);
         if (selectedOwner != null ? TryMembersByBirOwner(selectedOwner, out var list)
-            : TryMembersByBirOwner(lookupOwner, out list))
+            : TryMembersByBirOwner(lookupOwner, ownerTypeArguments?.Length, out list))
         {
             var declaredHere = list.Where(m =>
                     (propertyName == null
@@ -5251,10 +5271,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Members of the one referenced TypeDef an unscoped spelling names. An exact metadata spelling reads the members
     // that TypeDef declares; a Kotlin spelling reads its semantic members (a generic owner's static-carrier rows
     // included). A spelling that names several TypeDefs fails instead of merging their member lists.
-    bool TryMembersByBirOwner(string ownerFqn, out List<MemberBinding> members)
+    bool TryMembersByBirOwner(string ownerFqn, out List<MemberBinding> members) =>
+        TryMembersByBirOwner(ownerFqn, null, out members);
+
+    // `arity` is the owner's stated type-argument count when the consumer knows it; it separates arity siblings
+    // (Task and Task`1) that one Kotlin-free spelling names.
+    bool TryMembersByBirOwner(string ownerFqn, int? arity, out List<MemberBinding> members)
     {
         var exact = HasExactOwnerPunctuation(ownerFqn);
-        members = Unscoped.Fact(ownerFqn, null, key => exact ? DeclaredMembersOf(key) : SemanticMembersOf(key));
+        members = Unscoped.Fact(ownerFqn, exact ? null : arity, key => exact ? DeclaredMembersOf(key) : SemanticMembersOf(key));
         return members != null;
     }
 

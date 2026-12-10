@@ -184,6 +184,10 @@ sealed partial class ReferenceMetadataIndex
                     ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))
                 return Array.Empty<ReferenceTypeKey>();
             IEnumerable<ReferenceTypeKey> rows = keys;
+            // Source wins: a spelling this module emits names its local declaration. Only the module's own
+            // reference twin (the compile stdlib, while compiling the stdlib) describes that same declaration.
+            if (index.IsLocalEmittedType(spelling))
+                rows = rows.Where(key => index.CompilesStdlib && key.Assembly == index.ScopedReference(index.CompileStdlibName)?.Name);
             if (ReferenceDotKtMetadata.HasMetadataPunctuation(spelling))
             {
                 var exact = keys.Where(key => key.MetadataName == spelling).ToArray();
@@ -191,6 +195,15 @@ sealed partial class ReferenceMetadataIndex
             }
             if (arity is { } count)
                 rows = rows.Where(key => index.Catalog(key).ArityMatches(key.MetadataName, count));
+            else if (!ReferenceDotKtMetadata.HasMetadataPunctuation(spelling))
+            {
+                // A CLR arity family's generic members are spelled with their exact metadata name (`Task`1`,
+                // docs/dotkt-semantics.md 8d), so an arity-free spelling of a family with a non-generic member
+                // denotes that member. A family without one (Func`1..`17) stays ambiguous.
+                var all = rows.Distinct().ToArray();
+                var nonGeneric = all.Where(key => index.TypeArity(key) == 0).ToArray();
+                return nonGeneric.Length != 0 && nonGeneric.Length != all.Length ? nonGeneric : all;
+            }
             return rows.Distinct();
         }
 
@@ -238,6 +251,7 @@ sealed partial class ReferenceMetadataIndex
                         if (spells != null && !spells(reference.DotKt, spelling, exact)) continue;
                         if (unique.ContainsKey(spelling) || ambiguous.ContainsKey(spelling)) continue;
                         var rows = Candidates(spelling, null).ToArray();
+                        if (rows.Length == 0 && index.IsLocalEmittedType(spelling)) continue;
                         if (rows.Length == 0)
                             throw new InvalidOperationException($"bir2cir: reference '{reference.Name}' records a fact for undeclared TypeDef '{exact}'");
                         var answers = rows.Select(row => factOf(index.Catalog(row), row.MetadataName)).ToArray();

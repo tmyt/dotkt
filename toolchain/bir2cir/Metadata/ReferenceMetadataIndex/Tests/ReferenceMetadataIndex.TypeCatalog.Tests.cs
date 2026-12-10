@@ -53,21 +53,44 @@ sealed partial class ReferenceMetadataIndex
                 && index.IsKotlinAbiType(new ReferenceTypeKey("Second", "N.Shared")), "Kotlin ownership crossed references");
         }
 
-        // Foo and Foo`1 are different TypeDefs; arity selects, and an arity-free spelling names both.
+        // A local declaration, or a helper each module synthesizes for itself, is the authority for its spelling:
+        // two references' namesakes are neither ambiguous with it nor consulted for it.
+        var producerA = new ReferenceDotKtMetadata().Declare("N.Local", kind: "interface").Declare("dotkt$Helper", kind: "class");
+        var producerB = new ReferenceDotKtMetadata().Declare("N.Local", kind: "class").Declare("dotkt$Helper", kind: "class");
+        using (var index = CatalogTestIndex(("ProducerA", producerA), ("ProducerB", producerB)))
+        {
+            Require(Fails(() => index.Unscoped.Type("N.Local")) && Fails(() => index.Unscoped.Type("dotkt$Helper")),
+                "reference namesakes were not ambiguous before shadowing");
+            index.SetLocalEmittedTypes(new HashSet<string>(["N.Local"], StringComparer.Ordinal));
+            index.SetModulePrivateTypes(["dotkt$Helper"]);
+            Require(index.Unscoped.Type("N.Local") == null && index.Unscoped.Type("dotkt$Helper") == null
+                && !index.IsInterfaceType(new TypeNode.Fqn("N.Local")),
+                "a local or module-private spelling named a reference namesake");
+            Require(index.TypeKindOf(new ReferenceTypeKey("ProducerA", "N.Local")) == "interface",
+                "shadowing hid the scoped reference TypeDef");
+        }
+
+        // Foo and Foo`1 are different TypeDefs; arity selects. An arity-free spelling denotes the family's
+        // non-generic member (generic members are spelled Foo`1); a family without one stays ambiguous.
         var arity = new ReferenceDotKtMetadata()
             .Declare("N.Box", kind: "class")
-            .Declare("N.Box`1", kind: "interface", arity: 1, typeParameters: [new BirTypeParameter { Name = "T" }]);
+            .Declare("N.Box`1", kind: "interface", arity: 1, typeParameters: [new BirTypeParameter { Name = "T" }])
+            .Declare("N.Pair`1", arity: 1)
+            .Declare("N.Pair`2", arity: 2);
         using (var index = CatalogTestIndex(("Arity", arity)))
         {
             Require(index.Unscoped.Type("N.Box", 0) == new ReferenceTypeKey("Arity", "N.Box")
                 && index.Unscoped.Type("N.Box", 1) == new ReferenceTypeKey("Arity", "N.Box`1")
-                && index.Unscoped.Type("N.Box`1") == new ReferenceTypeKey("Arity", "N.Box`1"),
+                && index.Unscoped.Type("N.Box`1") == new ReferenceTypeKey("Arity", "N.Box`1")
+                && index.Unscoped.Type("N.Box") == new ReferenceTypeKey("Arity", "N.Box")
+                && index.OwnerArity("N.Box") == 0 && index.OwnerArity("N.Box`1") == 1,
                 "arity did not select between arity siblings");
             Require(!index.IsInterfaceType(new TypeNode.Fqn("N.Box"))
                 && index.IsInterfaceType(new TypeNode.Fqn("N.Box", [new TypeNode.Fqn("System.String")])),
                 "an arity-stripped kind leaked between arity siblings");
-            Require(Fails(() => index.OwnerArity("N.Box")) && Fails(() => index.Unscoped.Type("N.Box")),
-                "an arity-free spelling chose one arity sibling");
+            Require(Fails(() => index.OwnerArity("N.Pair")) && Fails(() => index.Unscoped.Type("N.Pair"))
+                && index.Unscoped.Type("N.Pair", 2) == new ReferenceTypeKey("Arity", "N.Pair`2"),
+                "an arity-free spelling chose one generic arity sibling");
             Require(index.OwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("N.Box`1"))?.Single().Name.Value == "T",
                 "exact type parameter rows were lost");
         }
@@ -77,9 +100,10 @@ sealed partial class ReferenceMetadataIndex
         {
             var core = typeof(object).Assembly.GetName().Name;
             Require(framework.Unscoped.Type("System.Action", 0) == new ReferenceTypeKey(core, "System.Action")
-                && framework.Unscoped.Type("System.Action", 1) == new ReferenceTypeKey(core, "System.Action`1"),
+                && framework.Unscoped.Type("System.Action", 1) == new ReferenceTypeKey(core, "System.Action`1")
+                && framework.OwnerArity("System.Action") == 0,
                 "System.Action and System.Action`1 were not distinct");
-            Require(Fails(() => framework.OwnerArity("System.Action")), "an arity-free System.Action chose a sibling");
+            Require(Fails(() => framework.OwnerArity("System.Func")), "an arity-free System.Func chose a generic sibling");
         }
         var plain = ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Action"));
         var generic = ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Action`1"));

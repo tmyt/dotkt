@@ -413,6 +413,8 @@ sealed class Pipeline
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
         }
+        if (!referenceBuild)
+            refs.SetModulePrivateTypes(StringCharSequenceBridge.ModulePrivateTypes.Concat(SuspendColdLowering.ModulePrivateTypes));
         refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
             .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal));
         // Alias edges are source declarations. Once nullable representation has expanded

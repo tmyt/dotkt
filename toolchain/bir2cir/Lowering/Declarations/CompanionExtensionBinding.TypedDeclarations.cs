@@ -4,13 +4,13 @@ using DotKt.Cir;
 
 static partial class CompanionExtensionBinding
 {
-    static BirTypeParameter[] ReceiverTypeParameters(TypeNode.Fqn receiver,
+    static BirTypeParameter[] ReceiverTypeParameters(string receiver,
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs)
     {
-        var local = localTypes.GetValueOrDefault(receiver.Name);
-        var source = local == null ? refs.OwnerTypeParametersInPhysicalFrame(receiver)?.ToArray()
+        var local = localTypes.GetValueOrDefault(receiver);
+        var source = local == null ? refs.CompanionClassifierTypeParameters(receiver)?.ToArray()
             : local.CapturedTypeParams.OrEmpty().Concat(local.TypeParams.OrEmpty()).ToArray();
-        var expected = local == null ? refs.OwnerArity(receiver.Name, ReferenceMetadataIndex.StatedArity(receiver))
+        var expected = local == null ? refs.OwnerArity(receiver)
             : local.CapturedTypeParams.OrEmpty().Length + local.TypeParams.OrEmpty().Length;
         if (expected == 0) return Array.Empty<BirTypeParameter>();
         if (source == null || source.Length != expected)
