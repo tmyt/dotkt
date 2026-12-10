@@ -25,19 +25,7 @@ static partial class InheritedClassInterfaceBridge
         var defs = SupertypeGraph.CollectSource(roots);
         var declarations = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
-            if (Name(declaration) is { } name) declarations[name] = declaration;
-        static string Name(IBirTypeDeclaration declaration) => declaration switch {
-            BirClassDefinition owner => owner.Name.OrDefault(),
-            BirInterfaceDefinition owner => owner.Name.OrDefault(),
-            BirEnumDefinition owner => owner.Name.OrDefault(),
-            _ => throw new InvalidOperationException("Unaccounted inherited source owner"),
-        };
-        static BirFunctionDeclaration[] Methods(IBirTypeDeclaration declaration) => declaration switch {
-            BirClassDefinition owner => owner.Methods.OrEmpty(),
-            BirInterfaceDefinition owner => owner.Methods.OrEmpty(),
-            BirEnumDefinition owner => owner.Methods.OrEmpty(),
-            _ => throw new InvalidOperationException("Unaccounted inherited source methods"),
-        };
+            if (declaration.Name.OrDefault() is { } name) declarations[name] = declaration;
         foreach (var cls in defs.Values.Where(d => d.Kind == "class"))
         {
             if (declarations[cls.Name] is not BirClassDefinition { InheritedClassMethods.HasValue: true } owner) continue;
@@ -49,29 +37,47 @@ static partial class InheritedClassInterfaceBridge
                     || selected.Owner.OrDefault() is not TypeNode.Fqn selectedOwner
                     || selected.Member.OrDefault() is not { } member
                     || !fact.Params.HasValue || !fact.Overrides.HasValue) continue;
-                var ownerName = selectedOwner.Name;
-                if (!suspend && (cls.Interfaces.Length == 0 || selected.TypeParams.OrEmpty().Length == 0 ||
-                    !selected.DeclarationId.HasValue)) continue;
+                if (!suspend && (cls.Interfaces.Length == 0 || selected.TypeParams.OrEmpty().Length == 0)) continue;
+                if (selected.DeclarationId.OrDefault() is not string declarationId)
+                {
+                    if (suspend)
+                        throw new InvalidOperationException($"Selected inherited suspend declaration '{selectedOwner.Name}.{member}' has no identity");
+                    continue;
+                }
                 var parameters = fact.Params.Value;
                 var overrides = fact.Overrides.Value;
+                IBirTypeDeclaration localOwner = null;
+                if (selectedOwner.DeclarationAssembly == null)
+                    declarations.TryGetValue(selectedOwner.Name, out localOwner);
+                bool ReachesSelectedOwner(TypeNode.Fqn reached)
+                {
+                    if (localOwner != null)
+                        return reached.DeclarationAssembly == null && reached.Name == selectedOwner.Name;
+                    // The implementation fact names a declaration, not its
+                    // construction. Reachability supplies that declaring frame.
+                    return selectedOwner.DeclarationAssembly != null && reached.DeclarationAssembly != null
+                        && refs?.FindSelectedType(selectedOwner with { Args = reached.Args }) is { } definition
+                        && refs.FindSelectedType(reached) == definition;
+                }
                 var owners = SupertypeGraph.Reachable(cls, defs, refs)
-                    .Where(edge => !edge.isInterface && edge.spec.Name == ownerName)
+                    .Where(edge => !edge.isInterface && ReachesSelectedOwner(edge.spec))
                     .Select(edge => edge.spec).Distinct().ToList();
                 if (owners.Count != 1) continue;
                 var interfaceEdges = overrides.Where(edge =>
                     edge.Owner.OrDefault() is TypeNode.Fqn type
-                    && (defs.TryGetValue(type.Name, out var definition) ? definition.Kind == "interface"
-                        : refs.IsInterfaceType(new TypeNode.Fqn(type.Name))))
+                    && (type.DeclarationAssembly == null
+                        ? defs.TryGetValue(type.Name, out var definition) && definition.Kind == "interface"
+                        : refs?.IsInterfaceType(type) == true))
                     .ToList();
                 if (interfaceEdges.Count == 0) continue;
-                var declarationId = selected.DeclarationId.OrDefault();
                 bool NeedsProjectedEntry(BirOverride edge)
                 {
                     if (edge.DeclarationId.OrDefault() is not string id || edge.Owner.OrDefault() is not TypeNode.Fqn type)
                         return false;
-                    return declarations.TryGetValue(type.Name, out var local)
-                        ? Methods(local).Any(m => m.DeclarationId.OrDefault() == id && m.OwnerDependentSourceSlots is { Count: > 0 })
-                        : refs.ProjectedMethod(ProjectedCallableEntries.EntryId(id)) != null;
+                    return type.DeclarationAssembly == null
+                        ? declarations.TryGetValue(type.Name, out var local)
+                            && local.Methods.OrEmpty().Any(m => m.DeclarationId.OrDefault() == id && m.OwnerDependentSourceSlots is { Count: > 0 })
+                        : refs?.HasPublishedMethodDefinition(type, ProjectedCallableEntries.EntryId(id)) == true;
                 }
                 if (!suspend)
                 {
@@ -81,37 +87,35 @@ static partial class InheritedClassInterfaceBridge
                     if (interfaceEdges.Count == 0) continue;
                 }
                 var selectedSignature = selected.Sig.OrDefault()
-                    ?? throw new InvalidOperationException("selected inherited suspend implementation has no signature");
-                var methodArity = selected.TypeParams.OrEmpty().Length;
-                var inheritsSuspendSlot = suspend && (declarations.TryGetValue(ownerName, out var localOwner)
-                    ? Methods(localOwner).Where(method =>
-                            !method.Static.OrDefault() && method.Name.OrDefault() == member
-                            && method.TypeParams.OrEmpty().Length == methodArity
-                            && KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(method.TypeParams.OrDefault(),
-                                selected.TypeParams.OrDefault(), owners[0].Args ?? Array.Empty<TypeNode>(),
-                                owners[0].Args ?? Array.Empty<TypeNode>())
-                            && method.Params.HasValue
-                            && method.Params.Value.Select(p => p.Type.OrDefault()).SequenceEqual(selectedSignature))
-                        .Select(method => method.Virtual.OrDefault() || method.Override.OrDefault()).Single()
-                    : refs.TrySelectedSourceOverrideDeclaration(owners[0], member, methodArity,
-                        parameters.Select(p => p.Type.OrDefault()).ToArray(),
-                        owners[0].Args ?? Array.Empty<TypeNode>(), selected.TypeParams.OrDefault(),
-                        owners[0].Args ?? Array.Empty<TypeNode>(), true, out var target,
-                        selectedDeclarationId: declarationId)
-                        ? target.IsVirtual
-                        : throw new InvalidOperationException($"selected inherited suspend declaration '{ownerName}.{member}' is unresolved"));
-                if (inheritsSuspendSlot) continue;
+                    ?? throw new InvalidOperationException("Selected inherited implementation has no signature");
+                if (suspend)
+                {
+                    if (localOwner != null)
+                    {
+                        var target = localOwner.Methods.OrEmpty().SingleOrDefault(method =>
+                            method.DeclarationId.OrDefault() == declarationId && !method.Static.OrDefault());
+                        if (target?.Name.OrDefault() is not { } targetName)
+                            throw new InvalidOperationException($"Selected local suspend declaration '{declarationId}' is unresolved");
+                        if (target.Virtual.OrDefault() || target.Override.OrDefault()) continue;
+                        member = targetName;
+                    }
+                    else
+                    {
+                        if (!refs.TrySelectedInheritedSuspendVirtual(owners[0], declarationId, out var virtualSlot))
+                            throw new InvalidOperationException($"Selected referenced suspend declaration '{declarationId}' is unresolved");
+                        if (virtualSlot) continue;
+                    }
+                }
                 var call = new BirCallInstance
                 {
                     OwnerType = owners[0], Virtual = true, ClrOwnerResolved = true,
-                    Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(),
+                    Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(), DeclarationId = declarationId,
                     Args = parameters.Select(p => (IBirExpression)new BirLocal {
                         Name = p.Name.HasValue ? p.Name : OptionalField<string>.Null,
                     }).ToArray(),
                     Ret = fact.Ret, DynRet = fact.Ret, Sty = fact.Ret,
                 };
                 if (suspend) call.SuspendCall = true;
-                if (declarationId != null) call.DeclarationId = declarationId;
                 if (fact.TypeParams.OrEmpty().Length > 0)
                     call.TypeArgs = Enumerable.Range(0, fact.TypeParams.Value.Length)
                         .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
@@ -134,17 +138,14 @@ static partial class InheritedClassInterfaceBridge
                     } },
                 };
                 if (suspend) bridge.SuspendRet = copy.Ret;
-                if (declarationId != null)
+                bridge.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(cls.Name, new[] { declarationId });
+                bridge.DeclarationSourceName = bridge.Name;
+                bridge.Generated = true;
+                if (!suspend)
                 {
-                    bridge.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(cls.Name, new[] { declarationId });
-                    bridge.DeclarationSourceName = bridge.Name;
-                    bridge.Generated = true;
-                    if (!suspend)
-                    {
-                        bridge.MaterialFrameOrigin = declarationId;
-                        bridge.LocalBodyEntry = (bridge.DeclarationId.Value, null);
-                        bridge.SignatureOverrideDeclarations = interfaceEdges.Select(edge => edge.DeclarationId.Value).Distinct().ToArray();
-                    }
+                    bridge.MaterialFrameOrigin = declarationId;
+                    bridge.LocalBodyEntry = (bridge.DeclarationId.Value, null);
+                    bridge.SignatureOverrideDeclarations = interfaceEdges.Select(edge => edge.DeclarationId.Value).Distinct().ToArray();
                 }
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
             }

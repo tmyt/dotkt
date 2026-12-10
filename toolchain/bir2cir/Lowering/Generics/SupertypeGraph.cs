@@ -111,6 +111,20 @@ static class SupertypeGraph
         foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions)) yield return edge;
     }
 
+    internal static bool SameLocalApplication(TypeNode selected, TypeNode.Fqn application) =>
+        application.DeclarationAssembly == null && selected is TypeNode.Fqn { DeclarationAssembly: null } local
+        && local.Name == application.Name && (local.Args ?? []).SequenceEqual(application.Args ?? []);
+
+    internal static bool SelectsLocalMethodSlot(BirOverride edge, string identity, TypeNode.Fqn application,
+        Func<TypeNode, TypeNode, bool> projectedApplication = null)
+    {
+        if (identity == null || (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.OrDefault()) != identity
+            || edge.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selected
+            || application.DeclarationAssembly != null || selected.Name != application.Name) return false;
+        return SameLocalApplication(selected, application)
+            || projectedApplication?.Invoke(selected, application) == true;
+    }
+
     // The establishing lowering records the actual projection of each changed
     // direct edge. Consumers must not reapply erasure to a closed ancestor.
     internal sealed class NullableEdgeProjections
@@ -119,6 +133,20 @@ static class SupertypeGraph
         internal bool IsEmpty => edges.Count == 0;
         internal void Record(string owner, TypeNode.Fqn source, TypeNode.Fqn physical) => edges.Add((owner, source), physical);
         internal TypeNode.Fqn Physical(string owner, TypeNode.Fqn source) => edges.GetValueOrDefault((owner, source), source);
+    }
+
+    internal static Func<TypeNode, TypeNode, bool> SelectedNullableInterfaceProjection(string name,
+        IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex references, NullableEdgeProjections projections,
+        Func<TypeNode, TypeNode> key)
+    {
+        if (projections is not { IsEmpty: false } || hierarchy?.GetValueOrDefault(name) is not { } authored) return null;
+        HashSet<(TypeNode Source, TypeNode Physical)> projected = null;
+        return (source, physical) =>
+        {
+            projected ??= NullableProjectedInterfaces(authored, hierarchy, references, projections)
+                .Select(pair => (key(pair.Source), key(pair.Physical))).ToHashSet();
+            return projected.Contains((key(source), key(physical)));
+        };
     }
 
     // The two closures follow the same path. A referenced CLR edge can itself
@@ -145,6 +173,7 @@ static class SupertypeGraph
         {
             var (source, physical, isInterface) = entry;
             if (!seen.Add(entry)) continue;
+            if (isInterface && source != physical) yield return (source, physical);
             if (source.DeclarationAssembly == null && authored.TryGetValue(source.Name, out var local))
             {
                 var fromSource = EffectiveArgs(source, local.Arity);
@@ -152,7 +181,6 @@ static class SupertypeGraph
                 if (fromSource != null && fromPhysical != null) Local(local, fromSource, fromPhysical);
                 continue;
             }
-            if (isInterface && source != physical) yield return (source, physical);
             foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(source))
                 Follow(parent, parentIsInterface, source.Args ?? [], physical.Args ?? []);
         }

@@ -19,7 +19,7 @@ static partial class CovariantInterfaceReturnBridge
             Constraints = new TypeNode[] { new TypeNode.Fqn("System.IComparable", new TypeNode[] { ownerVariable }) } } };
         var slot = new BirFunctionDeclaration { Name = "map", DeclarationId = "generic-slot", Ret = Box(broad),
             Params = new[] { new BirParameter { Name = "value", Type = methodVariable } }, TypeParams = MethodFrame(), Abstract = true };
-        var implementation = new BirFunctionDeclaration { Name = "map", DeclarationId = "generic-body", Ret = Box(narrow),
+        var implementation = new BirFunctionDeclaration { Name = "placedMap", DeclarationId = "generic-body", Ret = Box(narrow),
             Params = new[] { new BirParameter { Name = "input", Type = methodVariable } }, TypeParams = MethodFrame(),
             Body = Array.Empty<IBirStatement>(), Overrides = new[] { new BirOverride {
                 Owner = new TypeNode.Fqn("GenericContract", new TypeNode[] { ownerVariable }),
@@ -61,7 +61,8 @@ static partial class CovariantInterfaceReturnBridge
             && !ReferenceEquals(generated.TypeParams.Value, originalFrame) && !ReferenceEquals(generated.TypeParams.Value[0], originalFrame[0]),
             "exact private bridge shape or independent generic declaration frame changed");
         Require(call.Virtual.Value && call.ClrOwnerResolved.Value && call.OwnerType.Value == new TypeNode.Fqn("GenericOwner", new TypeNode[] { ownerVariable })
-            && call.Method.Value == "map" && call.Recv.Value is BirThis && call.Sig.Value.Single() == methodVariable
+            && call.Method.Value == "placedMap" && call.DeclarationId.Value == "generic-body"
+            && call.Recv.Value is BirThis && call.Sig.Value.Single() == methodVariable
             && call.TypeArgs.Value.Single() == methodVariable && call.Args.Value.Single() is BirLocal { Name.Value: "input" }
             && call.Ret.Value == Box(narrow) && call.DynRet.Value == Box(narrow) && !call.Sty.IsPresent,
             "forwarder lost narrow virtual dispatch, open signature or explicit method arguments");
@@ -90,6 +91,20 @@ static partial class CovariantInterfaceReturnBridge
             "custody retained its source capability or changed the actual bridged-slot handle");
         ledger.Release();
 
+        var wrongApplication = (BirFunctionDeclaration)originalSnapshot.DeepClone();
+        wrongApplication.Name = slot.Name;
+        wrongApplication.Overrides.Value[0].Owner = new TypeNode.Fqn("GenericContract", new[] { broad });
+        var wrongPhysicalSlot = (BirFunctionDeclaration)originalSnapshot.DeepClone();
+        wrongPhysicalSlot.Name = slot.Name;
+        wrongPhysicalSlot.Overrides.Value[0].PhysicalDeclarationId = "other-slot";
+        foreach (var unselected in new[] { wrongApplication, wrongPhysicalSlot })
+        {
+            owner.Methods = new[] { unselected };
+            ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs),
+                new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
+            Require(owner.Methods.Value.Length == 1, "a sibling TypeSpec or a different physical slot supplied an override");
+        }
+
         PropertyAndInterfaceSourceSelfTest(refs, isValue, broad, narrow);
         ReferencedAndSuspendSourceSelfTest(refs, isValue, broad, narrow);
         ListGetSourceSelfTest(refs);
@@ -102,14 +117,14 @@ static partial class CovariantInterfaceReturnBridge
         { if (!value) throw new InvalidOperationException("Owning covariant property bridge: " + message); }
         TypeNode Box(TypeNode value) => new TypeNode.Fqn("CovariantBox", new[] { value });
         BirFunctionDeclaration Getter(string name, TypeNode result, bool abstractMember = false) => new() {
-            Name = name, Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(), Ret = result,
+            Name = name, DeclarationId = name, Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(), Ret = result,
             Abstract = abstractMember, PropertyName = "value", PropertyAccessor = "get", PropertyAssociation = "source-value",
         };
-        BirOverride Edge(string owner) => new() { Owner = new TypeNode.Fqn(owner), Member = "value", Kind = "getter" };
+        BirOverride Edge(string owner, string id) => new() { Owner = new TypeNode.Fqn(owner), Member = "value", Kind = "getter", DeclarationId = id };
         var first = new BirInterfaceDefinition { Kind = "interface", Name = "FirstContract", Methods = new[] { Getter("first-read", Box(broad), true) } };
         var second = new BirInterfaceDefinition { Kind = "interface", Name = "SecondContract", Methods = new[] { Getter("second-read", Box(broad), true) } };
         var implementation = Getter("narrow-read", Box(narrow));
-        implementation.Overrides = new[] { Edge("FirstContract"), Edge("SecondContract") };
+        implementation.Overrides = new[] { Edge("FirstContract", "first-read"), Edge("SecondContract", "second-read") };
         var owner = new BirClassDefinition { Kind = "class", Name = "PropertyOwner", Methods = new[] { implementation },
             Interfaces = new TypeNode[] { new TypeNode.Fqn("FirstContract"), new TypeNode.Fqn("SecondContract") } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { first, second, owner } };
@@ -131,12 +146,12 @@ static partial class CovariantInterfaceReturnBridge
 
         var baseGetter = Getter("base-read", Box(broad), true);
         var dimGetter = Getter("dim-read", Box(narrow));
-        dimGetter.Overrides = new[] { Edge("BaseProperty") };
+        dimGetter.Overrides = new[] { Edge("BaseProperty", "base-read") };
         var baseInterface = new BirInterfaceDefinition { Kind = "interface", Name = "BaseProperty", Methods = new[] { baseGetter } };
         var derivedInterface = new BirInterfaceDefinition { Kind = "interface", Name = "DerivedProperty", Methods = new[] { dimGetter },
             Interfaces = new TypeNode[] { new TypeNode.Fqn("BaseProperty") } };
         var body = Getter("class-read", Box(narrow));
-        body.Overrides = new[] { Edge("DerivedProperty"), Edge("BaseProperty") };
+        body.Overrides = new[] { Edge("DerivedProperty", "dim-read"), Edge("BaseProperty", "base-read") };
         var implementing = new BirClassDefinition { Kind = "class", Name = "DimOwner", Methods = new[] { body },
             Interfaces = new TypeNode[] { new TypeNode.Fqn("DerivedProperty") } };
         var dimFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derivedInterface, baseInterface, implementing } };
@@ -153,9 +168,11 @@ static partial class CovariantInterfaceReturnBridge
         // Ambiguity and object-erasure are deliberately owned elsewhere.
         var ambiguous = new BirClassDefinition { Kind = "class", Name = "AmbiguousProperty", Interfaces = owner.Interfaces,
             Methods = new[] { (BirFunctionDeclaration)implementation.DeepClone(), (BirFunctionDeclaration)implementation.DeepClone() } };
-        var erasedSlot = new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("object") };
-        var erasedBody = new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Ret = narrow,
-            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("ErasedContract"), Member = "read", Kind = "method" } } };
+        var erasedSlot = new BirFunctionDeclaration { Name = "read", DeclarationId = "erased-slot",
+            Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("object") };
+        var erasedBody = new BirFunctionDeclaration { Name = "read", DeclarationId = "erased-body", Params = Array.Empty<BirParameter>(), Ret = narrow,
+            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("ErasedContract"), Member = "read", Kind = "method",
+                DeclarationId = "erased-slot" } } };
         var erased = new BirClassDefinition { Kind = "class", Name = "ErasedOwner", Interfaces = new TypeNode[] { new TypeNode.Fqn("ErasedContract") }, Methods = new[] { erasedBody } };
         var excludedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { first, second, ambiguous,
             new BirInterfaceDefinition { Kind = "interface", Name = "ErasedContract", Methods = new[] { erasedSlot } }, erased } };
@@ -191,11 +208,12 @@ static partial class CovariantInterfaceReturnBridge
             "referenced exact MethodDef selection or constructed physical descriptor changed");
 
         TypeNode Box(TypeNode value) => new TypeNode.Fqn("CovariantBox", new[] { value });
-        var slot = new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Ret = Box(broad),
+        var slot = new BirFunctionDeclaration { Name = "read", DeclarationId = "suspend-slot", Params = Array.Empty<BirParameter>(), Ret = Box(broad),
             Mods = new BirModifiers { Suspend = true }, SuspendRet = Box(broad), SuspendResult = new TypeNode.Nullable(broad) };
-        var body = new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Ret = Box(narrow),
+        var body = new BirFunctionDeclaration { Name = "read", DeclarationId = "suspend-body", Params = Array.Empty<BirParameter>(), Ret = Box(narrow),
             Mods = new BirModifiers { Suspend = true }, SuspendRet = Box(narrow), SuspendResult = narrow,
-            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("SuspendContract"), Member = "read", Kind = "method" } } };
+            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("SuspendContract"), Member = "read", Kind = "method",
+                DeclarationId = "suspend-slot" } } };
         var suspended = new BirClassDefinition { Kind = "class", Name = "SuspendOwner", Methods = new[] { body },
             Interfaces = new TypeNode[] { new TypeNode.Fqn("SuspendContract") } };
         var suspendedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { suspended,
