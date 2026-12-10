@@ -185,7 +185,8 @@ static partial class KotlinOverrideSlotBridge
     // The actual source and physical readers share this one selected-declaration algorithm.
     static List<SelectedInheritedSourceMethod> SelectInheritedMethods(OverrideOwner cls,
         IReadOnlyDictionary<string, Def> definitions, OverrideViews views, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
-        IEnumerable<InheritedFact> facts, bool suspendValues, bool defaults, bool collectionQueries)
+        IEnumerable<InheritedFact> facts, bool suspendValues, bool defaults, bool collectionQueries,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
         var result = new List<SelectedInheritedSourceMethod>();
         var bases = SupertypeGraph.Reachable(cls.Definition, definitions, refs)
@@ -250,8 +251,10 @@ static partial class KotlinOverrideSlotBridge
                     {
                         if (arity != 0) continue;
                         var selected = defaults
-                            ? refs.SelectedNativeDefaultAccessor(spec, member, accessor, fact.NativeMethodKey, fact.Header.Overrides.OrEmpty())?.Contract
-                            : refs.SelectedInheritedNativeClassAccessor(spec, member, accessor, fact.NativeMethodKey, fact.Header.Overrides.OrEmpty());
+                            ? refs.SelectedNativeDefaultAccessor(spec, member, accessor, fact.NativeMethodKey,
+                                fact.Header.Overrides.OrEmpty(), selectedInterfaceApplication)?.Contract
+                            : refs.SelectedInheritedNativeClassAccessor(spec, member, accessor, fact.NativeMethodKey,
+                                fact.Header.Overrides.OrEmpty(), selectedInterfaceApplication);
                         if (selected is not { } target) continue;
                         source = refs.DescribeSelectedNativeAccessor(target);
                         callOwner = target.Owner.Owner;

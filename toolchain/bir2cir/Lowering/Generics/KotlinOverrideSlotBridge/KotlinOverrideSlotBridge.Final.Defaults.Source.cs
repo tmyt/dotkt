@@ -12,6 +12,7 @@ static partial class KotlinOverrideSlotBridge
         var ordinal = 0;
         var reachable = SupertypeGraph.Reachable(definition,context.Index.Definitions,context.References)
             .Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
+        var selectedInterfaceApplication = context.SelectedInterfaceProjection(definition);
         foreach (var fact in declaration.InheritedDefaultAccessors.OrEmpty())
             RepairProperty(fact);
         foreach (var fact in declaration.InheritedDefaultMethods.OrEmpty())
@@ -153,7 +154,8 @@ static partial class KotlinOverrideSlotBridge
                     // The frontend's selected declaration owns the native/Kotlin distinction.
                     if (arity != 0) continue;
                     if (refs.SelectedNativeDefaultAccessor(spec,implementation.Member.Value,accessor,
-                            implementation.NativeMethodKey.OrDefault(),fact.Overrides.OrEmpty()) is not { } selection) continue;
+                            implementation.NativeMethodKey.OrDefault(),fact.Overrides.OrEmpty(),selectedInterfaceApplication)
+                        is not { } selection) continue;
                     var (contract, body) = selection;
                     var slotArgs = contract.Owner.Owner.Args ?? [];
                     var signature = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,contract.Method,

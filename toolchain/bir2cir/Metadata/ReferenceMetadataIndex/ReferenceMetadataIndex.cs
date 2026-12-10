@@ -3780,20 +3780,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The implementation fact selects a provider. Its override edge selects
     // the contract MethodDef and closed interface application separately.
     internal (MetadataMethodSlot Contract, MetadataMethodSlot Body)? SelectedNativeDefaultAccessor(
-        TypeNode.Fqn providerType, string member, string role, string key, IEnumerable<BirOverride> overrides)
+        TypeNode.Fqn providerType, string member, string role, string key, IEnumerable<BirOverride> overrides,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
         if (key == null)
             throw new InvalidOperationException($"bir2cir: inherited CLR default accessor '{providerType.Name}.{member}' has no selected MethodDef");
         var provider = MetadataInterfaceRoot(ResolveSelectedType(providerType), providerType.Args ?? []);
         var reached = MetadataInterfaceAncestors([provider]).Append(provider).ToHashSet();
-        if (SelectedNativeInterfaceAccessor(providerType, member, role, key, overrides, reached) is not { } contract)
+        if (SelectedNativeInterfaceAccessor(providerType, member, role, key, overrides, reached,
+                selectedInterfaceApplication) is not { } contract)
             return null;
-        var body = DeclaredNativeSlotBody(provider, contract) ?? contract;
-        return body.Method.IsAbstract || body.Method.IsStatic ? null : (contract, body);
+        return NativeDefaultSlotBody(contract, reached) is { Method: { IsAbstract: false, IsStatic: false } } body
+            ? (contract, body) : null;
     }
 
     internal MetadataMethodSlot? SelectedInheritedNativeClassAccessor(
-        TypeNode.Fqn providerType, string member, string role, string key, IEnumerable<BirOverride> overrides)
+        TypeNode.Fqn providerType, string member, string role, string key, IEnumerable<BirOverride> overrides,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
         if (key == null)
             throw new InvalidOperationException($"bir2cir: inherited CLR accessor '{providerType.Name}.{member}' has no selected MethodDef");
@@ -3808,7 +3811,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? new(frame, method) : null;
         }
         var reached = MetadataInterfaceAncestors(frames).ToHashSet();
-        if (SelectedNativeInterfaceAccessor(providerType, member, role, key, overrides, reached) is not { } contract)
+        if (SelectedNativeInterfaceAccessor(providerType, member, role, key, overrides, reached,
+                selectedInterfaceApplication) is not { } contract)
             throw new InvalidOperationException($"bir2cir: inherited CLR accessor '{providerType.Name}.{member}' has no matching selected MethodDef");
         // A private explicit implementation still satisfies the interface map,
         // but cannot be used as the target of a synthetic forwarding call.
@@ -3816,7 +3820,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     MetadataMethodSlot? SelectedNativeInterfaceAccessor(TypeNode.Fqn providerType, string member,
-        string role, string key, IEnumerable<BirOverride> overrides, IReadOnlySet<MetadataInterfaceOwner> reached)
+        string role, string key, IEnumerable<BirOverride> overrides, IReadOnlySet<MetadataInterfaceOwner> reached,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication)
     {
         var slots = new HashSet<MetadataMethodSlot>();
         var kind = role == "get" ? "getter" : "setter";
@@ -3827,8 +3832,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var definition = ResolveSelectedType(owner);
             if (!definition.IsInterface) continue;
             var method = SelectedNativePropertyOverride(definition, role, key, out _);
-            if (BindNativeInterfaceSlot(owner, method) is { } slot && reached.Contains(slot.Owner))
-                slots.Add(slot);
+            if (BindNativeInterfaceSlot(owner, method) is not { } slot) continue;
+            // The same MethodDef can occur on unrelated constructed sibling interfaces.
+            // A physical application may substitute for the selected one only with an owning edge fact.
+            foreach (var application in reached)
+                if (application.Equals(slot.Owner) || application.Definition == slot.Owner.Definition
+                    && selectedInterfaceApplication?.Invoke(owner, application.Owner) == true)
+                    slots.Add(new(application, slot.Method));
         }
         if (slots.Count > 1)
             throw new InvalidOperationException($"bir2cir: inherited CLR accessor '{providerType.Name}.{member}' has multiple selected applications");
@@ -4577,8 +4587,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             }
             else if (!TrySelectedNullableDeclaration(owner, selectedDeclarationId, null, isStatic, argCount, methodArity,
                 out selected)) return false;
+            // A native MethodDef key already selected the declaration and its scope.
+            // Comparing a source-shaped bound vector would discard its exact physical constraints.
             if (!semanticConstraints && (!selected.IsVirtual || selected.IsFinal)
-                || selectedShape != null && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                || selectedNativeSlot == null && selectedShape != null && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                     semanticConstraints ? selected.SemanticMethodTypeParams ?? selected.MethodTypeParams : selected.MethodTypeParams,
                     ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) != selectedShape) return false;
             (ret, parameters) = ReadNullableSlots(selected, property: false, null, includeClosedPropertyReturn: false,

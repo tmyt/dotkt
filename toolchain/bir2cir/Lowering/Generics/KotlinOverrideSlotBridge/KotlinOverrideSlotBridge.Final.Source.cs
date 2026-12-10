@@ -64,6 +64,19 @@ static partial class KotlinOverrideSlotBridge
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
             new BirTypeLowering.PhysicalTypeContext(References, isValue: IsValue, localTypes: LocalNames),
             typeArg: false);
+        internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition)
+        {
+            if (NullableEdges is not { IsEmpty: false }
+                || AuthoredHierarchy?.GetValueOrDefault(definition.Name) is not { } authored) return null;
+            HashSet<(TypeNode Source, TypeNode Physical)> projected = null;
+            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
+            return (source, physical) =>
+            {
+                projected ??= SupertypeGraph.NullableProjectedInterfaces(authored, AuthoredHierarchy, References, NullableEdges)
+                    .Select(pair => (Key(pair.Source), Key(pair.Physical))).ToHashSet();
+                return projected.Contains((Key(source), Key(physical)));
+            };
+        }
         internal TypeNode[] Annotation(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
             new BirTypeLowering.PhysicalTypeContext(References,
             refBuild: ReferenceBuild,
@@ -133,9 +146,10 @@ static partial class KotlinOverrideSlotBridge
         var ownArguments = ClassOwnArgs(definition);
         var mapping = context.Mapping(definition);
         var refs = context.References; var isValue = context.IsValue; var defs = context.Index.Definitions;
+        var selectedInterfaceApplication = context.SelectedInterfaceProjection(definition);
         var inherited = new Dictionary<OverrideMethod, SelectedInheritedSourceMethod>();
         foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,
-                     SourceInheritedFacts(declaration, false), false, false, false))
+                     SourceInheritedFacts(declaration, false), false, false, false, selectedInterfaceApplication))
             inherited.Add(context.Views.Method(selected.Method), selected);
         if (definition.Kind == "class")
             foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,
@@ -144,7 +158,7 @@ static partial class KotlinOverrideSlotBridge
                                  edge.Owner.OrDefault() is TypeNode.Fqn target
                                  && !SupertypeGraph.ReachesDeclaration(body, target, defs, refs)
                                  && !SupertypeGraph.ReachesDeclaration(target, body, defs, refs))),
-                         false, true, false))
+                         false, true, false, selectedInterfaceApplication))
                 inherited.Add(context.Views.Method(selected.Method), selected);
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
@@ -202,23 +216,11 @@ static partial class KotlinOverrideSlotBridge
             }
             return Prove(source);
         }
-        HashSet<(TypeNode Source, TypeNode Physical)> projectedInterfaces = null;
-        bool SelectedInterfaceApplication(TypeNode source, TypeNode physical)
-        {
-            if (context.NullableEdges is not { IsEmpty: false }
-                || source is not TypeNode.Fqn sourceHead || physical is not TypeNode.Fqn physicalHead
-                || (sourceHead with { Args = null }) != (physicalHead with { Args = null })
-                || context.AuthoredHierarchy?.GetValueOrDefault(definition.Name) is not { } authored) return false;
-            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(context.Physical(type), refs);
-            projectedInterfaces ??= SupertypeGraph.NullableProjectedInterfaces(authored, context.AuthoredHierarchy, refs, context.NullableEdges)
-                .Select(pair => (Key(pair.Source), Key(pair.Physical))).ToHashSet();
-            return projectedInterfaces.Contains((source, physical));
-        }
         SelectSlots(owner, defs, context.Views, candidates, ownArguments, isValue, refs,
             Phase.PhysicalBridges, context.ReferenceBuild, context.LocalNames, mapping, context.Representations,
             context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
             physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner,
-            selectedInterfaceApplication: SelectedInterfaceApplication);
+            selectedInterfaceApplication: selectedInterfaceApplication);
 
         // A fake override may name a descendant as the slot owner although its selected MethodDef
         // belongs to the constructed provider. That path is not another abstract sibling obligation.

@@ -190,14 +190,17 @@ static partial class KotlinOverrideSlotBridge
             SelectSlots(owner, definitions, views, owner.Methods.ToArray(), ownArguments, isValue, references,
                 Phase.DeclarationMoves, refBuild, null, mapping, representations, (_, _) => false, slot => {
                     var nativeSlot = slot.NativeInterfaceMethod ?? slot.NativeBaseMethod;
-                    var declaringParameters = nativeSlot != null
-                        ? nativeSlot.DeclaringType.GetGenericArguments().Select(references.SelectedNativeTypeParameter).ToArray()
-                        : definitions.TryGetValue(slot.SemanticSpec.Name, out var declarationOwner)
+                    // A native MethodDef already fixes its CLR constraint. NativeProofPlan
+                    // reads that selected row; it is not a Kotlin bound to erase.
+                    if (nativeSlot == null)
+                    {
+                        var declaringParameters = definitions.TryGetValue(slot.SemanticSpec.Name, out var declarationOwner)
                             ? views.Owner(declarationOwner).DeclaredParameters
                             : references.OwnerTypeParamDeclarations(slot.SemanticSpec.Name);
-                    OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters,
-                        slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(), declaringParameters,
-                        owner.DeclaredParameters, representations, slot.Referenced);
+                        OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters,
+                            slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(), declaringParameters,
+                            owner.DeclaredParameters, representations, slot.Referenced);
+                    }
                     var reimplements = slot.IsInterface && definition.Kind == "class"
                         && (ReachesFromDeclaredInterface(definition, slot.SemanticSpec, definitions, references)
                             || slot.Referenced && ReachesFromDeclaredPhysicalInterface(definition, slot.DescriptorSpec, definitions, references, isValue, null));

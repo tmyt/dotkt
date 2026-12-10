@@ -13,8 +13,10 @@ sealed partial class ReferenceMetadataIndex
         const string mapBase = "ScopedAccessor.BaseMap", mapDerived = "ScopedAccessor.DerivedMap";
         const string reintroducedMap = "ScopedAccessor.ReintroducedMap";
         const string defaultRead = "ScopedAccessor.IDefaultRead", defaultNamesake = "ScopedAccessor.DefaultNamesake";
+        const string facadeDefault = "ScopedAccessor.IFacade", hiddenDefault = "ScopedAccessor.IHidden";
         const string newFaceBase = "ScopedAccessor.NewFaceBase";
         const string genericMap = "ScopedAccessor.GenericMap`2";
+        const string constrainedFace = "ScopedAccessor.IConstrained`1";
         const string leftScope = "ScopedAccessorLeft", rightScope = "ScopedAccessorRight";
         const string rootScope = "ScopedAccessorRoot", providerScope = "ScopedAccessorProvider";
         const TypeAttributes face = TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract;
@@ -64,8 +66,16 @@ sealed partial class ReferenceMetadataIndex
             redeclared.CreateType();
             var dim = module.DefineType(defaultRead, face);
             var dimSlot = PublicAccessor(dim, left.Type);
+            dim.DefineProperty("Item", PropertyAttributes.None, typeof(int), [left.Type]).SetGetMethod(dimSlot);
+            var dimType = dim.CreateType();
+            var hiddenDefaultType = module.DefineType(hiddenDefault, face & ~TypeAttributes.Public);
+            hiddenDefaultType.AddInterfaceImplementation(dimType);
+            var selectedHiddenBody = DefaultAccessor(hiddenDefaultType, dimSlot, typeof(int), [left.Type]);
+            var facade = module.DefineType(facadeDefault, face);
+            facade.AddInterfaceImplementation(hiddenDefaultType.CreateType());
+            facade.CreateType();
             var defaultOnly = module.DefineType("ScopedAccessor.DefaultOnly", TypeAttributes.Public);
-            defaultOnly.AddInterfaceImplementation(dim.CreateType());
+            defaultOnly.AddInterfaceImplementation(dimType);
             var shadow = module.DefineType(defaultNamesake, TypeAttributes.Public, defaultOnly.CreateType());
             var shadowBody = PublicAccessor(shadow, left.Type);
             shadow.CreateType();
@@ -79,6 +89,15 @@ sealed partial class ReferenceMetadataIndex
             var genericBody = DefaultAccessor(generic, TypeBuilder.GetMethod(appliedFrame, contract.FrameGetter),
                 typeof(int), [mapArgument]);
             generic.CreateType();
+            var constrained = module.DefineType(constrainedFace, face);
+            var ownerParameter = constrained.DefineGenericParameters("T")[0];
+            var constrainedMethod = constrained.DefineMethod("Describe",
+                MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract | MethodAttributes.NewSlot,
+                typeof(int), []);
+            var methodParameter = constrainedMethod.DefineGenericParameters("U")[0];
+            methodParameter.SetBaseTypeConstraint(ownerParameter);
+            methodParameter.SetInterfaceConstraints(typeof(IDisposable));
+            constrained.CreateType();
             var providerPath = Path.Combine(directory.FullName, providerScope + ".dll");
             assembly.Save(providerPath);
             foreach (var roots in new[] { new[] { contract.Path, decoy.Path }, new[] { decoy.Path, contract.Path } })
@@ -115,6 +134,23 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("Native default accessor lost the selected declaring type arguments");
                 VerifyBridge(rightArgument);
                 VerifyClassMaps();
+                var dimEdge = Edge(new TypeNode.Fqn(defaultRead) { Assembly = providerScope }, dimSlot.MetadataToken);
+                if (Select(new TypeNode.Fqn(facadeDefault) { Assembly = providerScope }, dimEdge)
+                        is not { Contract: var dimContract, Body: var dimBody }
+                    || dimContract.Method.MetadataToken != dimSlot.MetadataToken
+                    || dimBody.Method.MetadataToken != selectedHiddenBody.MetadataToken || dimBody.Owner.Owner.Name != hiddenDefault)
+                    throw new InvalidOperationException("A public inherited default lost its most specific implementation");
+                var constraintOwner = new TypeNode.Fqn(constrainedFace, [rightArgument]) { Assembly = providerScope };
+                var constraintMethod = index.CallerDefinition(constraintOwner).GetMethod("Describe");
+                var disposable = ClrDefinitionType(typeof(IDisposable));
+                var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
+                if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, "Describe", false, 0, 1, [], result,
+                        [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
+                        out _, out _, out _, out _, out var selectedBounds, out _, out _, out _,
+                        semanticConstraints: true, selectedNativeSlot: constraintMethod)
+                    || selectedBounds is not [var selectedParameter]
+                    || !selectedParameter.Constraints.Value.SequenceEqual(new TypeNode[] { new TypeNode.Tv("type", 0), disposable }))
+                    throw new InvalidOperationException("The selected native MethodDef lost its scoped or owner-dependent constraint");
                 var write = new TypeNode.Fqn(setterProvider) { Assembly = providerScope };
                 var writeEdge = Edge(new TypeNode.Fqn(setterRoot) { Assembly = providerScope }, setter.MetadataToken, "Stored", "setter");
                 if (!index.DeclaredMethodImpls(index.CallerDefinition(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)

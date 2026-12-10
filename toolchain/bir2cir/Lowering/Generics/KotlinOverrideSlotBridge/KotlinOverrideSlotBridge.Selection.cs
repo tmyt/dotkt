@@ -328,9 +328,9 @@ static partial class KotlinOverrideSlotBridge
                     // Some inherited views own a physical MethodDef without
                     // declaring a new Kotlin member. Its producer records the
                     // ID for the selected lineage on precisely this TypeDef.
-                    var app = ApplicationKey(sourceMapping.Slot(owner));
-                    var reached = ApplicationKey(spec);
-                    if (app != reached && selectedInterfaceApplication?.Invoke(app, reached) != true) continue;
+                    var app = sourceMapping.Slot(owner);
+                    if (ApplicationKey(app) != ApplicationKey(spec)
+                        && selectedInterfaceApplication?.Invoke(app, spec) != true) continue;
                 }
                 // A scoped view without a physical declaration does not
                 // select anything; its real ancestors are visited separately.
@@ -343,10 +343,9 @@ static partial class KotlinOverrideSlotBridge
                 {
                     // A MethodDef key is open: I<string>.M and I<object>.M use the same key,
                     // but only the selected application can authorize its interface slot.
-                    var selectedApplication = ApplicationKey(sourceMapping.Slot(owner));
-                    var reachedApplication = ApplicationKey(spec);
-                    if (selectedApplication != reachedApplication
-                        && selectedInterfaceApplication?.Invoke(selectedApplication, reachedApplication) != true) continue;
+                    var selectedApplication = sourceMapping.Slot(owner);
+                    if (ApplicationKey(selectedApplication) != ApplicationKey(spec)
+                        && selectedInterfaceApplication?.Invoke(selectedApplication, spec) != true) continue;
                 }
                 // Resolve the declaration before two distinct Kotlin applications can become
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.
@@ -615,7 +614,8 @@ static partial class KotlinOverrideSlotBridge
                         : refs.TrySelectedNullableGenericSlotByShape(sourceSlotOwner, member, isStatic: false, ps.Length, methodArity,
                             implementationSignature, bindingReturn,
                             inheritedAliasTarget == null ? lookupArgs : sourceSlotArgs,
-                            MethodTypeParameterShapeKey(phase == Phase.DeclarationMoves ? AuthoredParameters(impl) : impl.TypeParameters, ownArgs,
+                            nativeKeySlot != null ? null : MethodTypeParameterShapeKey(
+                                phase == Phase.DeclarationMoves ? AuthoredParameters(impl) : impl.TypeParameters, ownArgs,
                                 phase == Phase.DeclarationMoves ? null : refs.PhysicalConstraintType),
                             out slotRet0, out slotParams0, out refused,
                             out selectedPhysicalMember, out selectedSlotTypeParams, out slotReturnsValue,
