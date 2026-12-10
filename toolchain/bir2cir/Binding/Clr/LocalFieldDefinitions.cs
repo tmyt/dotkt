@@ -5,6 +5,7 @@ using DotKt.Cir;
 internal sealed class FieldDefinitionIdentity
 {
     internal string PublishedExecutableId { get; set; }
+    internal MethodDefinitionIdentity CanonicalGetter { get; set; }
 }
 
 static class LocalFieldDefinitions

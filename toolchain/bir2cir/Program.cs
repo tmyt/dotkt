@@ -407,6 +407,7 @@ sealed class Pipeline
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
         var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured, out var publishExecutableField);
+        FBoundStarProjectionErasure.CaptureCanonicalSourceFieldGetters(captured);
         for (var index = 0; index < captured.Length; index++)
         {
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
