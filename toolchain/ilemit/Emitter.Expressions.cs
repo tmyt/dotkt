@@ -136,6 +136,10 @@ sealed partial class Emitter
                 if (e.Type is not TypeNode.Fqn { Assembly: null, KotlinAssembly: null } local
                     || !_types.TryGetValue(local.Name, out var ti))
                     throw new InvalidOperationException("External construction has no selected constructor reference");
+                if ((local.Args?.Length ?? 0) != ti.TypeParams.Count)
+                    throw new InvalidOperationException(
+                        $"ilemit: construction of '{local.Name}' carries {local.Args?.Length ?? 0} type argument(s), "
+                        + $"but its emitted TypeDef declares {ti.TypeParams.Count}");
                 var (_, constructed) = ParseOwnerT(local);
                 var ctor = LinkLocalCtor(ti, e.LocalCtorIndex);
                 EmitNewArgs(e.ArgTypes, nargs);
@@ -579,9 +583,7 @@ sealed partial class Emitter
                 // A GENERIC lifted lambda (e.g. the comparator inside a generic `sort<T>`) MUST be instantiated with its
                 // typeArgs before Ldftn -- loading the open generic-method-DEFINITION's ftn throws "the method itself or
                 // the containing type is not fully instantiated" at runtime.
-                MethodInfo target = (e.TypeArgs.IsPresent && e.TypeArgs.Value.Length > 0 && mb.IsGenericMethodDefinition)
-                    ? ConstructedMethod(mb, e.TypeArgs.Value.Select(MapType).ToArray())
-                    : mb;
+                var target = InstantiateSelected(mb, MethodTypeArguments(e.TypeArgs), "newDelegate");
                 _il.Emit(OpCodes.Ldnull);
                 EmitMethod(_il, OpCodes.Ldftn, target);
                 EmitDelegateCtor(_il, e.FuncType, ft, e.DelegateCtorRef, e.LocalDelegateCtorIndex);
@@ -599,10 +601,7 @@ sealed partial class Emitter
                     ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
                     : LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, callee,
                         MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "newBoundDelegate");
-                MethodInfo boundTarget = e.TypeArgs.IsPresent
-                    && e.TypeArgs.Value.Length > 0 && mb.IsGenericMethodDefinition
-                        ? ConstructedMethod(mb, e.TypeArgs.Value.Select(MapType).ToArray())
-                        : mb;
+                var boundTarget = InstantiateSelected(mb, MethodTypeArguments(e.TypeArgs), "newBoundDelegate");
                 var recvT = EmitExpr(e.Recv);
                 // A value-type (or `gp:T`) receiver must be BOXED before it can back the delegate: the delegate ctor's
                 // first arg is `object` and `ldvirtftn` dispatches on an object reference, but EmitExpr pushed the raw
@@ -621,11 +620,8 @@ sealed partial class Emitter
                 // the UNIQUE instance target (0 = hard ABI error, >1 = malformed), never a name-only first-pick.
                 var ft = MapType(e.FuncType);
                 var type = ClrRef(e.ClrType);
-                var mi = LinkClrMethod(type, e.Method, e.MemberRef.OrDefault(), instance: true);
-                if (e.TypeArgs.IsPresent &&
-                    e.TypeArgs.Value.Length > 0 && mi.IsGenericMethodDefinition)
-                    mi = ConstructedMethod(mi,
-                        e.TypeArgs.Value.Select(MapType).ToArray());
+                var mi = InstantiateSelected(LinkClrMethod(type, e.Method, e.MemberRef.OrDefault(), instance: true),
+                    MethodTypeArguments(e.TypeArgs), "newBoundClrDelegate");
                 var recvTc = EmitExpr(e.Recv);
                 // Same value-type-receiver rule as newBoundDelegate: a struct .NET receiver (e.g. `kvp::method`) must be
                 // boxed so the delegate ctor's `object` target and `ldvirtftn` see an object reference, not a raw struct.
@@ -639,11 +635,8 @@ sealed partial class Emitter
             {
                 var ft = MapType(e.FuncType);
                 var type = ClrRef(e.ClrType);
-                var mi = LinkClrMethod(type, e.Method, e.MemberRef.OrDefault(), instance: false);
-                if (e.TypeArgs.IsPresent &&
-                    e.TypeArgs.Value.Length > 0 && mi.IsGenericMethodDefinition)
-                    mi = ConstructedMethod(mi,
-                        e.TypeArgs.Value.Select(MapType).ToArray());
+                var mi = InstantiateSelected(LinkClrMethod(type, e.Method, e.MemberRef.OrDefault(), instance: false),
+                    MethodTypeArguments(e.TypeArgs), "newClrStaticDelegate");
                 _il.Emit(OpCodes.Ldnull);
                 EmitMethod(_il, OpCodes.Ldftn, mi);
                 EmitDelegateCtor(_il, e.FuncType, ft, e.DelegateCtorRef, e.LocalDelegateCtorIndex);

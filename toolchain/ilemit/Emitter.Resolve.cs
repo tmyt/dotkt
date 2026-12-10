@@ -230,17 +230,51 @@ sealed partial class Emitter
         => parameter.SpecialConstraints.OrEmpty().ToHashSet(StringComparer.Ordinal);
 
 
+    // The generic arity of the method DEFINITION a CIR operand selected. A local MethodBuilder answers from the
+    // parameters it was declared with (its own IsGenericMethodDefinition is not answerable before bake); a member
+    // anchored on a constructed owner answers from the open definition it was anchored from. An operand that is
+    // already a constructed MethodSpec is not a definition: CIR states the instantiation, so arriving instantiated
+    // means some earlier step applied arguments this node does not carry.
+    int SelectedMethodArity(MethodInfo method, string operation)
+    {
+        var definition = _anchoredMethodDefinitions.GetValueOrDefault(method, method);
+        if (definition is MethodBuilder builder)
+            return _methodTypeParams.TryGetValue(builder, out var parameters) ? parameters.Length : 0;
+        if (definition.IsGenericMethod && !definition.IsGenericMethodDefinition)
+            throw new InvalidOperationException(
+                $"ilemit: {operation} selects the already-instantiated method {definition.DeclaringType}.{definition.Name}; "
+                + "a CIR operand names a method definition and carries its own type arguments");
+        return definition.IsGenericMethodDefinition ? definition.GetGenericArguments().Length : 0;
+    }
+
+    // A CIR operand's method type-argument count is the selected definition's generic arity — exactly, in both
+    // directions. Extra arguments on a non-generic definition and a generic definition without its arguments are
+    // the same defect: the operand does not describe the declaration it names.
+    void RequireMethodArity(MethodInfo method, int typeArgumentCount, string operation)
+    {
+        var arity = SelectedMethodArity(method, operation);
+        if (arity != typeArgumentCount)
+            throw new InvalidOperationException(
+                $"ilemit: {operation} carries {typeArgumentCount} method type argument(s) for "
+                + $"{method.DeclaringType}.{method.Name}, whose definition declares {arity}");
+    }
+
+    // The selected definition instantiated with exactly the operand's own method type arguments.
+    MethodInfo InstantiateSelected(MethodInfo method, IReadOnlyList<DotKt.Bir.TypeNode> typeArguments, string operation)
+    {
+        RequireMethodArity(method, typeArguments.Count, operation);
+        return typeArguments.Count == 0 ? method : ConstructedMethod(method, typeArguments.Select(MapType).ToArray());
+    }
+
     MethodInfo ApplyTypeArgs(MethodInfo m, DotKt.Bir.TypeNode[] typeArguments, out Type retType, out Type[] paramTypes)
     {
-        // Defense: an unresolved call (FindMethod/FindStatic returned null — e.g. a bad owner the CIR should never carry)
-        // must fail with a legible message naming the call, not a cryptic Dictionary ArgumentNullException(key) below.
         if (m == null) throw new NotSupportedException("unresolved method");
+        RequireMethodArity(m, typeArguments.Length, "a call");
         var ps = _mparams.TryGetValue(m, out var p) ? p : null;
         if (typeArguments.Length > 0)
         {
             var targs = typeArguments.Select(MapType).ToArray();
-            if (m is SignatureMethod signature && signature.IsGenericMethodDefinition
-                && signature.GetGenericArguments().Length == targs.Length)
+            if (m is SignatureMethod signature && signature.IsGenericMethodDefinition)
             {
                 // The signature view retains open declaration types for metadata serialization.
                 // Stack typing uses that same CIR-selected member with both owner and method arguments applied.
@@ -256,7 +290,7 @@ sealed partial class Emitter
             if (m is MethodBuilder mbk && _methodTypeParams.TryGetValue(mbk, out var gps))
             {
                 int k = 0;
-                foreach (var gp in gps) { if (k < targs.Length) sub[gp] = targs[k]; k++; }
+                foreach (var gp in gps) sub[gp] = targs[k++];
             }
             // A generic method on a CONSTRUCTED-generic TypeBuilder owner must keep BOTH instantiations from CIR:
             // owner `Base<X>` and method `<Y>`. TypeBuilder.GetMethod has already anchored `m` to that owner; applying
@@ -272,11 +306,10 @@ sealed partial class Emitter
                 // AnchorMethod recorded the exact open declaration selected from CIR's complete local signature.
                 // Keep using that MethodDef here: looking it up again by name + generic arity can select a sibling
                 // overload and substitute the wrong parameter/return types even though `m` itself is the right token.
-                if (_methodTypeParams.TryGetValue(openMb, out var ogps)
-                    && ogps.Length == targs.Length)
+                if (_methodTypeParams.TryGetValue(openMb, out var ogps))
                 {
                     int k = 0;
-                    foreach (var gp in ogps) { if (k < targs.Length) sub[gp] = targs[k]; k++; }
+                    foreach (var gp in ogps) sub[gp] = targs[k++];
                     var cpars = openTb.GetGenericArguments();
                     var cargs = constructedOwner.GetGenericArguments();
                     for (int i = 0; i < cpars.Length && i < cargs.Length; i++) sub[cpars[i]] = cargs[i];
@@ -288,14 +321,6 @@ sealed partial class Emitter
             }
             retType = sub.TryGetValue(m.ReturnType, out var r) ? r : m.ReturnType;
             paramTypes = ps?.Select(x => sub.TryGetValue(x, out var s) ? s : x).ToArray();
-            // A specialized NON-generic overload can still carry the generic call's typeArgs: Kotlin specializes
-            // `maxOrNull`/`sum`/`min` for Double/Float as a non-generic `Iterable<Double>.maxOrNull(): Double?`, but the
-            // call site keeps `typeArgs=[Double]` from the generic `<T>` form. MakeGenericMethod throws on a non-generic
-            // method ("not a GenericMethodDefinition"). When the resolved REFERENCED method is not a generic definition,
-            // FindMethod already picked the right specialization — use it as-is. (A MethodBuilder reports
-            // IsGenericMethodDefinition unreliably pre-bake, so this guards only reflected referenced methods.)
-            if ((m is not MethodBuilder && !m.IsGenericMethodDefinition)
-                || m.GetGenericArguments().Length != targs.Length) { retType = m.ReturnType; paramTypes = ps; return m; }
             var inst = ConstructedMethod(m, targs);
             // A pure-reflection generic method carries no `_mparams`/`_methodTypeParams` record, so `sub` is empty and
             // `ps` is null — read the concrete signature straight off the instantiation instead, so the
@@ -503,7 +528,11 @@ sealed partial class Emitter
     /// </remarks>
     MethodInfo ResolveGenericMethod(Type type, string name, Type[] typeArgs, DotKt.Bir.MemberRefNode reference, bool instance = false)
     {
-        if (PrimaryFromRef(reference) is MethodInfo definition) return ConstructedMethod(definition, typeArgs);
+        if (PrimaryFromRef(reference) is MethodInfo definition)
+        {
+            RequireMethodArity(definition, typeArgs.Length, $"generic call to {type?.FullName}.{name}");
+            return ConstructedMethod(definition, typeArgs);
+        }
         throw new InvalidOperationException(
             $"ilemit: generic call to {type?.FullName}.{name}<{typeArgs.Length}> carries no resolved member "
             + "reference. Every external member arrives named; a node without one is an earlier-layer drop");

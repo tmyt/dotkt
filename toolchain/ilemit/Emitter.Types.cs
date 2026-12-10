@@ -129,7 +129,7 @@ sealed partial class Emitter
 
     Type GenericDefinition(string name, int arity)
     {
-        if (EmittedDefinition(name, arity) is { } local) return local.AsType;
+        if (UnscopedLocalDefinition(name, arity) is { } local) return local.AsType;
         // A NESTED generic whose arity backtick rides an OUTER type already carries a backtick in `name` (e.g. the #3
         // generic ConfigureAwait(false) awaiter `System...ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter` — arity `1 is
         // on the OUTER ConfiguredTaskAwaitable, the nested awaiter has none). Appending a SECOND arity suffix here yields
@@ -140,6 +140,35 @@ sealed partial class Emitter
     TypeInfo EmittedDefinition(string name, int arity) =>
         _types.TryGetValue(name, out var local) && local.TypeParams.Count == arity ? local : null;
 
+    // An UNSCOPED nominal CIR type names one definition: the TypeDef of that name and arity this assembly emits, or
+    // the one the reference universe declares. When both exist the name does not say which declaration was
+    // selected, and preferring the local namesake would silently retarget a reference the producer meant (or the
+    // reverse). Only an assembly scope can make that choice, so such a name fails here instead of being resolved.
+    TypeInfo UnscopedLocalDefinition(string name, int arity)
+    {
+        var local = EmittedDefinition(name, arity);
+        if (local != null && UnscopedReferencedDefinition(name, arity) is { } referenced)
+            throw new InvalidOperationException(
+                $"ilemit: unscoped CIR type '{name}' (generic arity {arity}) names both a TypeDef emitted in "
+                + $"'{_asmName}' and '{referenced.FullName}' in '{referenced.Assembly.GetName().Name}'; the selected "
+                + "declaration must arrive scoped to its assembly");
+        return local;
+    }
+
+    readonly Dictionary<(string, int), Type> _unscopedReferenced = new();
+
+    // The referenced definition an unscoped name and arity would denote, or null when the reference universe declares
+    // none. Ambiguity across references is the universe's own failure and propagates.
+    Type UnscopedReferencedDefinition(string name, int arity)
+    {
+        if (_unscopedReferenced.TryGetValue((name, arity), out var known)) return known;
+        Type found;
+        try { found = _target.ResolveType(arity > 0 && !name.Contains('`') ? name + "`" + arity : name); }
+        catch (NotSupportedException) { found = null; }
+        _unscopedReferenced[(name, arity)] = found;
+        return found;
+    }
+
     // Interface rows contain a nominal TypeDef, never an IL primitive shorthand.
     Type InterfaceOwnerType(DotKt.Bir.TypeNode.Fqn spec, out TypeInfo local)
     {
@@ -148,13 +177,14 @@ sealed partial class Emitter
             local = SelfScopedDefinition(spec);
             return MapType(spec);
         }
-        local = EmittedDefinition(spec.Name, spec.Args?.Length ?? 0);
+        local = UnscopedLocalDefinition(spec.Name, spec.Args?.Length ?? 0);
         return spec.Args is { Length: > 0 } args ? ConstructGeneric(spec.Name, args) : local?.AsType ?? ResolveType(spec.Name);
     }
 
     // A System.Type token, unlike a value signature, may denote an open generic TypeDef.
     Type MapTypeToken(DotKt.Bir.TypeNode type) =>
-        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f && _types.TryGetValue(f.Name, out var local)
+        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f && _types.TryGetValue(f.Name, out var open)
+            && UnscopedLocalDefinition(f.Name, open.TypeParams.Count) is { } local
             ? local.AsType : MapType(type);
 
     // A `tv` (scope + flattened index) -> the CLR generic-parameter builder: scope "method" -> the method's own params
@@ -185,14 +215,14 @@ sealed partial class Emitter
             // .NET-aligned 8-bit tokens (#54): token "sbyte" is SIGNED (kotlin.Byte, -128..127); token "byte" is
             // UNSIGNED (kotlin.UByte, System.Byte, 0..255) — matching int/short/long naming.
             "short" => Bcl("System.Int16"), "sbyte" => Bcl("System.SByte"),
-            // A bare FQN identity (kotc's pure-FQN output — NO `@`/`clr:` marker): an in-assembly emitted type wins;
-            // every other identity must resolve exactly from the declared reference universe.
+            // A bare FQN identity (kotc's pure-FQN output — NO `@`/`clr:` marker): an in-assembly emitted type, or else
+            // the exact definition in the declared reference universe — never a choice between the two.
             // A dot-LESS name not emitted in THIS assembly but present in a REFERENCED (--ref, LoadFrom'd) assembly is a
             // real external type — a `dotkt$*` canonical synthetic (`dotkt$CharSequence`) OR a root-package library
             // class (`Vec`/`Lib`/`Pt`, no namespace). Resolve it by reflection, don't fall to object. Before the TYPE flip
             // these rode the `@dotkt$X`/`@Name` emitted-type-hint branch; kotc/bir2cir now emit the bare FQN, so a
             // dot-less name that resolves externally must route to ResolveType here.
-            _ => EmittedDefinition(t, 0)?.AsType ?? ResolveType(t),
+            _ => UnscopedLocalDefinition(t, 0)?.AsType ?? ResolveType(t),
         };
     }
 

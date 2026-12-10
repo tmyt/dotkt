@@ -832,9 +832,15 @@ sealed partial class Emitter
         if (f.Assembly != null && SelfScopedDefinition(f) is { } self)
             return (self.TypeDeclaration?.Name ?? self.TB.FullName, f.Args is { Length: > 0 } ? MapType(f) : null);
         if (f.DeclarationAssembly != null) return (f.Name, MapType(f));
+        // Every caller links a member through its selected local definition slot, so an unscoped owner here is that
+        // local declaration's application and must state exactly its arity.
+        var local = _types.GetValueOrDefault(f.Name);
+        if (local != null && (f.Args?.Length ?? 0) != local.TypeParams.Count)
+            throw new InvalidOperationException(
+                $"ilemit: owner '{f.Name}' carries {f.Args?.Length ?? 0} type argument(s), but its emitted TypeDef declares {local.TypeParams.Count}");
         if (f.Args == null) return (f.Name, null);
         var args = f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray();
-        if (_types.TryGetValue(f.Name, out var ti)) return (f.Name, ConstructedType(ti.TB, args));
+        if (local != null) return (f.Name, ConstructedType(local.TB, args));
         // bir2cir may carry an exact nested generic TypeDef token whose outer segment already owns the CLR arity
         // (`Outer`1+Nested`). Appending another suffix would name a different, absent TypeDef.
         var reflectedName = f.Name.Contains('`') ? f.Name : f.Name + "`" + args.Length;
