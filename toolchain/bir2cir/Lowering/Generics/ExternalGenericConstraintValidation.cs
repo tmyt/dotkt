@@ -36,9 +36,9 @@ static partial class ExternalGenericConstraintValidation
         readonly ValueTypeOracle _isValueFqn;
         readonly IReadOnlySet<string> _localEnums;
         readonly IReadOnlyDictionary<string, LocalTypeFacts> _localTypes;
-        // ReferenceMetadataIndex stores declarations as immutable serialized metadata. Parse each owner once for the
-        // whole module instead of once for every occurrence of a constructed type.
-        readonly Dictionary<string, ConstraintFacts[]> _declarationCache = new(StringComparer.Ordinal);
+        // Cache by the selected open declaration, not by its spelling or one
+        // of its constructions. A local head cannot consult a reference namesake.
+        readonly Dictionary<TypeNode.Fqn, ConstraintFacts[]> _declarationCache = new();
 
         internal Prepared(ReferenceMetadataIndex refs, ValueTypeOracle isValueFqn,
             IReadOnlySet<string> localEnums, IReadOnlyDictionary<string, LocalTypeFacts> localTypes)
@@ -53,7 +53,7 @@ static partial class ExternalGenericConstraintValidation
 
     static void ValidateType(TypeNode type, ParameterFacts[] typeParameters, ParameterFacts[] methodParameters,
         ReferenceMetadataIndex refs, ValueTypeOracle isValueFqn, IReadOnlySet<string> localEnums,
-        IReadOnlyDictionary<string, LocalTypeFacts> localTypes, IDictionary<string, ConstraintFacts[]> declarationCache)
+        IReadOnlyDictionary<string, LocalTypeFacts> localTypes, IDictionary<TypeNode.Fqn, ConstraintFacts[]> declarationCache)
     {
         switch (type)
         {
@@ -61,10 +61,12 @@ static partial class ExternalGenericConstraintValidation
                 foreach (var argument in args)
                     ValidateType(argument, typeParameters, methodParameters, refs, isValueFqn, localEnums, localTypes,
                         declarationCache);
-                if (!declarationCache.TryGetValue(application.Name, out var declarations))
+                if (application.DeclarationAssembly == null) return;
+                var owner = application with { Args = null };
+                if (!declarationCache.TryGetValue(owner, out var declarations))
                 {
-                    declarations = ReadConstraintDeclarations(refs.OwnerTypeParamDeclarations(application.Name));
-                    declarationCache[application.Name] = declarations;
+                    declarations = ReadConstraintDeclarations(refs.SourceOwnerParameters(application).Rows);
+                    declarationCache[owner] = declarations;
                 }
                 if (declarations is null ||
                     declarations.Length != args.Length)
@@ -121,23 +123,26 @@ static partial class ExternalGenericConstraintValidation
         ValueTypeOracle isValueFqn, IReadOnlySet<string> localEnums,
         IReadOnlyDictionary<string, LocalTypeFacts> localTypes)
     {
-        var actual = Facts(argument, typeParameters, methodParameters, refs, isValueFqn, localEnums, localTypes);
         var specials = declaration.Specials;
         var requiresValue = specials.Contains("struct");
+        var requiresReference = specials.Contains("class");
+        var requiresConstructor = specials.Contains("new");
         var requiresEnum = false;
         foreach (var constraint in declaration.Bounds)
             if (constraint is TypeNode.Fqn bound)
             {
-                requiresValue |= bound.Name == "System.ValueType";
-                requiresEnum |= bound.Name == "System.Enum";
+                requiresValue |= CoreBound(bound, "System.ValueType", refs);
+                requiresEnum |= CoreBound(bound, "System.Enum", refs);
             }
+        if (!requiresValue && !requiresReference && !requiresConstructor && !requiresEnum) return;
+        var actual = Facts(argument, typeParameters, methodParameters, refs, isValueFqn, localEnums, localTypes);
         if (requiresValue && !actual.NonNullableValue)
             Fail(owner, index, argument, "a non-nullable CLR value type");
         if (requiresEnum && !actual.Enum)
             Fail(owner, index, argument, "a CLR enum type");
-        if (specials.Contains("class") && !actual.Reference)
+        if (requiresReference && !actual.Reference)
             Fail(owner, index, argument, "a CLR reference type");
-        if (specials.Contains("new") && !actual.PublicDefaultConstructor)
+        if (requiresConstructor && !actual.PublicDefaultConstructor)
             Fail(owner, index, argument, "a public parameterless constructor");
     }
 
@@ -166,31 +171,40 @@ static partial class ExternalGenericConstraintValidation
                 return new ParameterFacts(true, false, false, false);
             case TypeNode.Fqn fqn:
             {
+                if (fqn.DeclarationAssembly != null) return SelectedArgumentFacts(fqn, refs, isValueFqn);
                 var name = fqn.Name;
-                string kind;
-                if (localTypes.TryGetValue(name, out var localFact))
-                    kind = localFact.Kind;
-                else if (refs.TryResolveClrOwner(name, out var physicalName, out var aliasKind))
+                // An unscoped local declaration already owns its physical kind;
+                // the value oracle can otherwise see a referenced namesake.
+                if (localTypes.TryGetValue(name, out var local))
                 {
-                    name = physicalName;
-                    kind = aliasKind;
+                    var value = local.Kind is "struct" or "enum";
+                    return new(!value, value, local.Kind == "enum",
+                        local.Kind != "interface" && !local.Abstract && local.PublicDefaultConstructor);
                 }
-                else
-                    kind = LocalOrReferencedKind(fqn, refs, localTypes);
+                // Scalar vocabulary is intrinsic, not a lookup for a source declaration.
+                var intrinsic = ReferenceMetadataIndex.FoundationalReferenceAlias(name);
+                if (intrinsic != null) return new(true, false, false, intrinsic == "System.Object");
                 if (isValueFqn(fqn))
-                    return new ParameterFacts(false, true, localEnums.Contains(name) || kind == "enum", true);
-                var isInterface = kind == "interface";
-                var isAbstract = localTypes.TryGetValue(name, out var local) && local.Abstract;
-                var referencedOwner = new TypeNode.Fqn(name, fqn.Args);
-                var hasDefault = name == "System.Object" ||
-                    localTypes.GetValueOrDefault(name)?.PublicDefaultConstructor == true ||
-                    refs.HasPublicParameterlessConstructor(referencedOwner);
-                return new ParameterFacts(true, false, kind == "enum",
-                    !isInterface && !isAbstract && hasDefault);
+                    return new(false, true, localEnums.Contains(name), true);
+                return new(true, false, false, name == "System.Object");
             }
             default:
                 return new ParameterFacts(false, false, false, false);
         }
+    }
+
+    static ParameterFacts SelectedArgumentFacts(TypeNode.Fqn source, ReferenceMetadataIndex refs, ValueTypeOracle isValueFqn)
+    {
+        // Only an explicit alias can change the declaration that owns CLR
+        // proofs. In particular, a local type or constructor with the same
+        // name is never evidence about a selected external argument.
+        var definition = refs.ResolveSelectedType(source);
+        if (refs.TryResolveClrOwner(source, out var target, out _) &&
+            refs.ResolveDeclaredAliasTarget(target, source.Args?.Length ?? 0) is { } alias)
+            definition = alias;
+        var value = isValueFqn(source) || definition.IsValueType;
+        return new(!value, value, definition.IsEnum, value ||
+            !definition.IsInterface && !definition.IsAbstract && MetadataDeclaredMembers.HasPublicParameterlessConstructor(definition));
     }
 
     static ConstraintFacts[] ReadConstraintDeclarations(IReadOnlyList<BirTypeParameter> parameters) => parameters?.Select(parameter =>
@@ -217,10 +231,12 @@ static partial class ExternalGenericConstraintValidation
             foreach (var constraint in parameter.Bounds)
                 if (constraint is TypeNode.Fqn bound)
                 {
-                    value |= bound.Name == "System.ValueType";
-                    isEnum |= bound.Name is "System.Enum" or "kotlin.Enum";
+                    value |= CoreBound(bound, "System.ValueType", refs);
+                    isEnum |= CoreBound(bound, "System.Enum", refs) || bound is { Name: "kotlin.Enum", Assembly: null };
                     var kind = LocalOrReferencedKind(bound, refs, localTypes);
-                    reference |= kind == "class" && !isValueFqn(bound);
+                    // An unscoped bound is a local class only when present in
+                    // the local table; a reference namesake cannot change it.
+                    reference |= kind == "class" && (bound.DeclarationAssembly == null || !isValueFqn(bound));
                 }
             result[i] = new ParameterFacts(reference, value, isEnum, specials.Contains("new") || value);
         }
@@ -229,11 +245,16 @@ static partial class ExternalGenericConstraintValidation
 
     static bool IsTypeKind(string kind) => kind is "class" or "interface" or "enum" or "struct" or "value";
 
+    static bool CoreBound(TypeNode.Fqn bound, string name, ReferenceMetadataIndex refs) =>
+        bound.Name == name && (bound.DeclarationAssembly == null || refs.ResolvesToCoreType(name, bound.DeclarationAssembly));
+
     static string LocalOrReferencedKind(TypeNode.Fqn type, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, LocalTypeFacts> localTypes)
     {
-        if (localTypes.TryGetValue(type.Name, out var local)) return local.Kind;
-        return refs.TryReferenceTypeShape(type, out _, out var kind, out _, out _) ? kind : null;
+        if (type.DeclarationAssembly == null)
+            return localTypes.GetValueOrDefault(type.Name)?.Kind;
+        if (refs.TryResolveClrOwner(type, out _, out var aliasKind)) return aliasKind;
+        return ReferenceMetadataReader.TypeKind(refs.ResolveSelectedType(type));
     }
 
     static void Fail(string owner, int index, TypeNode actual, string requirement) =>
