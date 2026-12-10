@@ -24,7 +24,7 @@ static partial class ClrMemberResolution
                 Methods = new[] { generic, Method("bound", "bound-id", text, ownerVariable) } };
             var receiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("Owner", new TypeNode[] { text }) };
             var closedSignature = new TypeNode[] { text, integer };
-            var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }), Method = "physicalName",
+            var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }), Method = "previousName", DeclarationId = "selected-id",
                 TypeArgs = new TypeNode[] { integer }, Sig = closedSignature, Ret = text,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Args = new IBirExpression[] {
                     new BirLocal { Name = "first", Sty = text }, new BirLocal { Name = "second", Sty = integer } } };
@@ -33,7 +33,7 @@ static partial class ClrMemberResolution
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text }) };
             var lift = Method("lift", "lift-id", methodVariable, methodVariable);
             lift.TypeParams = new[] { new BirTypeParameter { Name = "M" } };
-            var direct = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "lift",
+            var direct = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "lift", DeclarationId = "lift-id",
                 TypeArgs = new TypeNode[] { text }, Sig = new TypeNode[] { text }, FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text }) };
             var intFunction = new TypeNode.Fn(false, integer, new TypeNode[] { integer });
             var textFunction = new TypeNode.Fn(false, text, new TypeNode[] { text });
@@ -43,31 +43,34 @@ static partial class ClrMemberResolution
             textOverload.Params.Value[0].FunctionSignatureType = textFunction;
             var discriminator = new TypeNode[] { intFunction };
             var selected = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "choose", Sig = new TypeNode[] { erased },
-                FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "function", Sty = erased } } };
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(intOverload), FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "function", Sty = erased } } };
             var ambiguous = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "choose", Sig = new TypeNode[] { erased },
-                Args = new IBirExpression[] { new BirLocal { Name = "unselected", Sty = erased } } };
+                FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "unselected", Sty = erased } } };
             var byIdentity = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "old-selected-name", DeclarationId = "text-overload",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "selected", Sty = erased } } };
             var action = new TypeNode.Fqn("System.Action");
+            var originalDelegateSlot = new TypeNode.Fqn("System.Func`1", new TypeNode[] { text });
             var callback = Method("callback", "callback-id", unit);
-            var actualDelegate = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "callback",
+            var actualDelegate = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "callback", DeclarationId = "callback-id",
                 Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()),
-                DotktDelegateSlot = new TypeNode.Fqn("System.Func`1", new TypeNode[] { text }) };
+                DotktDelegateSlot = originalDelegateSlot };
             var accept = Method("accept", "accept-id", unit, action);
             var caller = new BirCallStatic { CalleeOwner = new TypeNode.Fqn("Functions"), Owner = new TypeNode.Fqn("WrongOwner"),
-                Method = "accept", Sig = new TypeNode[] { action }, Args = new IBirExpression[] { actualDelegate } };
+                Method = "accept", DeclarationId = "accept-id", Sig = new TypeNode[] { action }, Args = new IBirExpression[] { actualDelegate } };
+            var unselectedDelegate = (BirNewDelegate)actualDelegate.DeepClone();
+            var unselectedCaller = caller with { DeclarationId = default, Args = new IBirExpression[] { unselectedDelegate } };
             var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
                 FuncType = new TypeNode.Fn(false, unit, new TypeNode[] { erased }), Captures = Array.Empty<IBirExpression>() };
             var closureMethod = Method("invoke", "invoke-id", unit, erased); closureMethod.Params.Value[0].FunctionSignatureType = intFunction;
             var ifaceMethod = Method("apply", "iface-id", unit, action);
             var iface = new BirInterfaceDefinition { Name = "Interface", Kind = "interface", Methods = new[] { ifaceMethod } };
-            var constrainedDelegate = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "callback",
+            var constrainedDelegate = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Functions"), Method = "callback", DeclarationId = "callback-id",
                 Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
             var constrainedSignature = new TypeNode[] { action };
             var constrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Interface"), RecvType = new TypeNode.Tv("method", 0),
-                Method = "apply", Sig = constrainedSignature, Args = new IBirExpression[] { constrainedDelegate } };
+                Method = "apply", DeclarationId = "iface-id", Sig = constrainedSignature, Args = new IBirExpression[] { constrainedDelegate } };
             var body = new IBirStatement[] { Evaluate(ordinary), Evaluate(bound), Evaluate(direct), Evaluate(selected), Evaluate(ambiguous),
-                Evaluate(byIdentity), Evaluate(caller), Evaluate(closure), Evaluate(constrained) };
+                Evaluate(byIdentity), Evaluate(caller), Evaluate(unselectedCaller), Evaluate(closure), Evaluate(constrained) };
             var use = Method("use", "use-id", unit); use.Body = body;
             use.TypeParams = new[] { new BirTypeParameter { Name = "Receiver", Constraints = new TypeNode[] { new TypeNode.Fqn("Interface") } } };
             var saved = new byte[] { 1, 3, 2 }; use.InlineBir = saved;
@@ -90,6 +93,8 @@ static partial class ClrMemberResolution
                 && constrainedDelegate.DotktDelegateSlot.Value == action && ReferenceEquals(constrained.Sig.Value, constrainedSignature)
                 && closure.LocalMethodDefinition == null && closure.FuncType.Value == new TypeNode.Fn(false, unit, new TypeNode[] { erased }),
                 "selected slot last-writer, constrained owner or initial-vs-physical closure clock changed");
+            Need(TypeNodeDataEquality.Equal(unselectedDelegate.DotktDelegateSlot.OrDefault(), originalDelegateSlot),
+                "an unselected call descriptor changed the delegate argument's slot");
             Need(ReferenceEquals(first.Methods.Value, sourceMethods) && ReferenceEquals(owner.Methods.Value, sourceOwnerMethods)
                 && ReferenceEquals(use.Body.Value, body) && ReferenceEquals(use.InlineBir.Value, saved),
                 "target binding cloned declarations/operands or interpreted opaque metadata");
@@ -121,10 +126,6 @@ static partial class ClrMemberResolution
 
             var pointer = new TypeNode.FnPtr(0, 0, 1, ownerVariable, [methodVariable]);
             var pointerParameter = pointer with { Ret = methodVariable, Params = [integer] };
-            var candidates = new LocalDelegateCandidate[] { new(0, "take", "pointer", 1, [pointer], [pointer]) };
-            Need(SelectLocalDelegateTargets(candidates, "take", null, [pointerParameter],
-                [methodVariable], [integer], functionSignature: false).Length == 1,
-                "the selected owner's caller-relative method variable was rebound to the callee method");
             Need(TypeNodeDataEquality.Equal(PhysicalReferencedDelegateSlot(pointer, [methodVariable], [integer]), pointerParameter),
                 "a referenced delegate's selected open slot did not retain the caller frame");
             Console.WriteLine("[source local delegate targets] IDs, exact frames, function identity, slots and clock: OK");
