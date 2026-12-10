@@ -38736,13 +38736,13 @@ internal sealed record BirMemberReference : BirGraphValue
     public override void RewriteOwnTypeFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
-        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(rewrite("declaringType", BirGenericFrameRole.Lexical, DeclaringType.Value));
+        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), rewrite));
     }
     public override void RewriteOwnFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
-        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(rewrite("declaringType", BirGenericFrameRole.Lexical, DeclaringType.Value));
+        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), rewrite));
     }
     public override void RewritePhysicalFieldsInPlace(
         Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,

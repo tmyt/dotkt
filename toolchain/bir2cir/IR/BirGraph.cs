@@ -15,6 +15,18 @@ internal enum ExistentialCallableRole { None, Slot, Forwarder }
 // while passes establish/remove facts; no missing declaration fact is inferred.
 internal abstract record BirGraphValue
 {
+    protected static TypeNode RewriteSelectedMemberOwner(TypeNode type, string? assembly,
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
+    {
+        if (type is not TypeNode.Fqn { Args.Length: > 0 } declaring)
+            return type;
+        // The wire descriptor keeps the assembly beside the open TypeDef.
+        // Source rewrites see the scoped application but own only its arguments.
+        var scoped = declaring with { Assembly = assembly, KotlinAssembly = null };
+        var projected = (TypeNode.Fqn)rewrite("declaringType", BirGenericFrameRole.Lexical, scoped);
+        return declaring with { Args = projected.Args };
+    }
+
     // The binding owner already selected this declaration. A physical clone
     // of a generic caller may need its joint-constraint entry after binding.
     internal virtual string? SelectedGenericCallable {

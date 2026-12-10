@@ -22,6 +22,10 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '[.. | objects | .fieldRef? | select(.assembly? == "ScopeLibrary")
+                | select(.declaringType.name | startswith("ScopeCase.Authored")) | .name] | sort
+                | index("Companion") != null and index("$INSTANCE") != null' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '.methods | any(.[]; .name == "selectedStdlibRange"
                 and .ret.name == "kotlin.ranges.IntRange" and .ret.kotlinAssembly == "DotKt.Stdlib")' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
