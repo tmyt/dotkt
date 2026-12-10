@@ -90,6 +90,16 @@ static partial class ErasedElementValues
             && constructor.Params.Value[0].Type.Value == new TypeNode.Array(ownerVariable),
             "constructor delegation lost its owner frame, array witness or prologue presence");
 
+        using var iteratorRefs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+        iteratorRefs.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            Capability("KotlinIteratorValueSlot", "dotktNextValue"),
+            Capability("KotlinListIteratorValueSlot", "dotktPreviousValue"),
+        } }]);
+        BirClassDefinition Capability(string type, string member) => new() {
+            Name = "DotKt.Runtime.CompilerServices." + type, Kind = "interface",
+            Methods = new[] { new BirFunctionDeclaration { Name = member, DeclarationId = "runtime-" + member,
+                Params = Array.Empty<BirParameter>(), Ret = ObjectType } },
+        };
         foreach (var direction in new[] { "next", "previous" })
         {
             var receiver = new BirCallStatic { Method = "receiverOnce", Args = Array.Empty<IBirExpression>(),
@@ -97,7 +107,7 @@ static partial class ErasedElementValues
             var iterator = new BirCallInstance { Method = direction, OwnerType = receiver.Ret, Recv = receiver,
                 DeclarationId = "iterator-" + direction, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                 Sty = variable, Super = false, ClrOwnerResolved = false };
-            var binding = new KotlinIteratorValueBinding();
+            var binding = new KotlinIteratorValueBinding(iteratorRefs);
             Require(binding.Element(iterator) == variable && binding.Element(iterator with { Super = true }) == null
                 && binding.Element(iterator with { ClrOwnerResolved = true }) == null
                 && binding.Element(iterator with { OwnerType = new TypeNode.Fqn("Unrelated") }) == null,
@@ -117,7 +127,7 @@ static partial class ErasedElementValues
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Body = new IBirStatement[] { local, iteratorAlias, new BirExpressionStatement { Expr = capture } } };
             var file = new BirFileDeclaration { Methods = new[] { caller } };
-            ApplyAll(new[] { file }, null);
+            ApplyAll(new[] { file }, iteratorRefs);
             var block = local.Init.Value as BirValueBlock;
             Require(block?.Stmts.Value is [BirVariable temporary] && ReferenceEquals(temporary.Init.Value, receiver)
                 && local.Type.Value == ObjectType && iteratorAlias.Type.Value == ObjectType
@@ -125,7 +135,9 @@ static partial class ErasedElementValues
                 && direct.DeclarationId.Value == "iterator-" + direction && direct.Sty.Value == ObjectType
                 && direct.ErasedValueVariableFact.Value == variable && !block.ErasedValueVariableFact.IsPresent
                 && direct.Recv.Value is BirLocal use && use.Name.Value == temporary.Name.Value
-                && erased.Method.Value == (direction == "previous" ? "dotktPreviousValue" : "dotktNextValue"),
+                && erased.Method.Value == (direction == "previous" ? "dotktPreviousValue" : "dotktNextValue")
+                && erased.DeclarationId.Value == "runtime-" + erased.Method.Value
+                && ((BirIsInstance)((BirConditional)block.Result.Value).Cond.Value).Type.Value == erased.OwnerType.Value,
                 "iterator receiver was cloned/evaluated twice or exact fallback/origin facts were lost");
             Require(capture.Captures.Value[0] is BirCast { Type.Value: TypeNode.Fqn { Name: "object" },
                     E.Value: BirValueBlock capturedBlock }
