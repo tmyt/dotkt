@@ -67,6 +67,7 @@ static partial class KotlinOverrideSlotBridge
             {
                 var implementation = slot.Implementation;
                 var selectedReference = slot.NativeInterfaceMethod ?? slot.NativeBaseMethod
+                    ?? slot.ReferencedMethod
                     ?? (slot.Referenced ? refs.SelectedReferenceMethod(slot.SelectedReferencedDeclarationId) : null);
                 inherited.TryGetValue(implementation, out var selectedBody);
                 if (selectedBody != null && !slot.IsInterface) return;

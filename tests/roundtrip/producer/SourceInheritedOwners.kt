@@ -26,6 +26,15 @@ class LeafImpl(value: Int?) : Leaf<Int?> {
 }
 fun <T> echoLeaf(leaf: Leaf<T>, value: T): T = leaf.echo(value)
 
+interface MapperBase<T> { fun map(value: T): T }
+fun interface InheritedMapper<T> : MapperBase<T>
+fun <T> mapInherited(mapper: InheritedMapper<T>, value: T): T = mapper.map(value)
+
+interface SuspendRoot<T> { suspend fun echo(value: T): T }
+interface SuspendMid<T> : SuspendRoot<T> { override suspend fun echo(value: T): T }
+interface SuspendLeaf<T> : SuspendMid<T>
+suspend fun <T> echoSuspendLeaf(leaf: SuspendLeaf<T>, value: T): T = leaf.echo(value)
+
 interface DefaultRoot<T> { val answer: Int get() = 47 }
 interface DefaultMid<T> : DefaultRoot<T>
 interface DefaultLeaf : DefaultMid<Int?>

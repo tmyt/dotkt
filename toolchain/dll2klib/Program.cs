@@ -1854,9 +1854,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             // Compiler implementation methods (local functions, state-machine helpers, bridges) are executable CLR
             // details, not Kotlin declarations. Their MethodDefs stay in the assembly but never re-enter the source
             // API on round-trip.
-            if (_attrs.IsDotKtAssembly && _attrs.Has(methodHandle,
-                    "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
-                    requireTrust: false))
+            if (_attrs.IsDotKtAssembly && (_attrs.DeclarationIdentity(methodHandle) is { PhysicalOnly: true }
+                || _attrs.Has(methodHandle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false)))
                 continue;
             if (!IsPublicOrProtected(method.Attributes)) continue;
             var declarationIdentity = KotlinDeclarationIdentityCarrier(methodHandle);

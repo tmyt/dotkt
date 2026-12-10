@@ -577,9 +577,9 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 		else ownerSpec(ifaceClass, funIface) ?: birType(funIface)
 	// A SAM body implements the selected Kotlin declaration just like an authored override. Preserve that
 	// relation independently of its substituted signature; bir2cir owns any physical slot adaptation.
-	val samOverride = methodOverrideEdge(sam, ifaceSpec, funIface)
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
-		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend }, overrides = listOf(samOverride), body = body)
+		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend },
+		overrides = liftedOverrideDeclarations(sam, funIface, ifaceSpec), body = body)
 	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
 	val ctorBody = fields.map { field ->
 		BirSetField(captureOwner, BirThis(), field.name, BirLocal(field.name, outer = field.outer), outer = field.outer,
@@ -1572,19 +1572,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	fun propertySlotOverrides(member: String): List<BirOverride> {
 		val slot = propertyInterface.declarations.filterIsInstance<IrSimpleFunction>()
 			.single { it.name.asString() == member }
-		val declarations = LinkedHashSet<IrSimpleFunction>()
-		fun collect(declaration: IrSimpleFunction) {
-			if (declarations.add(declaration)) declaration.overriddenSymbols.forEach { collect(it.owner) }
-		}
-		collect(slot)
-		val edges = declarations.map { declaration ->
-			val owner = declaration.parent as IrClass
-			val application = if (owner === propertyInterface) node.type else
-				correspondingSupertypeInstantiation(node.type, owner)
-					?: error("property reference slot '$member' has no resolved supertype instantiation")
-			methodOverrideEdge(declaration, birType(application), application)
-		}
-		return edges
+		return liftedOverrideDeclarations(slot, node.type, ifaceSpec)
 	}
 	val arity0 = ifaceSpec.name == "kotlin.reflect.KProperty0" || ifaceSpec.name == "kotlin.reflect.KMutableProperty0"
 	val vType = ifaceArgs.lastOrNull() ?: OBJ

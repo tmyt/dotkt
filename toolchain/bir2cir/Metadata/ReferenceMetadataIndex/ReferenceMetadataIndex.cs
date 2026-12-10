@@ -134,6 +134,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
             && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
 
+    internal string PublishedInheritedProjection(TypeNode.Fqn owner, BirOverride edge, bool cold = false)
+    {
+        if (owner.KotlinAssembly == null || edge?.InheritedTargets.OrDefault() is not { Length: > 0 } targets
+            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || IsAliasedOwner(owner))
+            return null;
+        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
+            targets.Select(target => target.DeclarationId.Value));
+        if (cold) id += "|cold";
+        return HasPublishedMethodDefinition(owner, id) ? id : null;
+    }
+
     internal MethodInfo ReadPublishedMethodDefinition(TypeNode.Fqn owner, string id)
     {
         if (owner.DeclarationAssembly != null && TryPublishedMethodDefinition(CallerDefinition(owner), id, out var binding)

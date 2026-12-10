@@ -1623,7 +1623,7 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 	fun walk(fn: IrSimpleFunction, application: IrType, indirect: Boolean) {
 		if (!seen.add(Triple(fn, application, indirect))) return
 		val declared = !isInheritedSynthetic(fn)
-		if (fn !== declaration) {
+		if (fn !== declaration && (declared || ownsInheritedAbstractDeclaration(fn))) {
 			declarationIdForPhysicalAllocation(fn)?.let { id ->
 				val target = birType(application)
 				val key = target to id
@@ -1658,6 +1658,23 @@ private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeN
 
 internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode, ownerApplication: IrType?): BirOverride =
 	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration), ownerApplication)
+
+internal fun BirEmitter.liftedOverrideDeclarations(slot: IrSimpleFunction, receiver: IrType, receiverType: TypeNode): List<BirOverride> {
+	val declarations = LinkedHashSet<IrSimpleFunction>()
+	fun collect(declaration: IrSimpleFunction) {
+		if (declarations.add(declaration)) declaration.overriddenSymbols.forEach { collect(it.owner) }
+	}
+	collect(slot)
+	return declarations.map { declaration ->
+		val owner = declaration.parent as IrClass
+		if (owner.symbol == receiver.classifierOrNull) methodOverrideEdge(declaration, receiverType, receiver)
+		else {
+			val application = correspondingSupertypeInstantiation(receiver, owner)
+				?: error("slot '${declaration.name}' has no resolved supertype instantiation")
+			methodOverrideEdge(declaration, birType(application), application)
+		}
+	}
+}
 
 internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPropertySlots: Boolean = false): List<kotc.bir.BirOverride>? {
 	val prop = fn.correspondingPropertySymbol?.owner
