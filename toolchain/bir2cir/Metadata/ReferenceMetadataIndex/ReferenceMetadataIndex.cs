@@ -136,10 +136,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal string PublishedInheritedProjection(TypeNode.Fqn owner, BirOverride edge, bool cold = false)
     {
         if (owner.KotlinAssembly == null || edge?.InheritedTargets.OrDefault() is not { Length: > 0 } targets
-            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || IsAliasedOwner(owner))
+            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue)
             return null;
+        return PublishedInheritedProjection(owner, targets.Select(target => target.DeclarationId.Value).ToArray(), cold);
+    }
+
+    internal string PublishedInheritedProjection(TypeNode.Fqn owner, string[] selectedSourceIds, bool cold = false)
+    {
+        if (owner.KotlinAssembly == null || selectedSourceIds.Length == 0 || IsAliasedOwner(owner)) return null;
         var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
-            targets.Select(target => target.DeclarationId.Value));
+            selectedSourceIds);
         if (cold) id += "|cold";
         return HasPublishedMethodDefinition(owner, id) ? id : null;
     }
@@ -3752,7 +3758,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return false;
         // The recorded implementation is the authority for its constraints
         // and CLR frame. The reached edge supplies only its construction.
-        declaration = DescribeSelectedMethod(selected, owner.Name);
+        declaration = DescribeSelectedMethod(selected, owner.Name) with {
+            PhysicalDeclaration = SelectedReferenceMethod(selected),
+        };
         return true;
     }
 
