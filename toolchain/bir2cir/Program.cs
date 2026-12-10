@@ -891,7 +891,10 @@ sealed class Pipeline
             BindBridgeMethods(owner, appended);
             pendingOverrideParameters.AdmitMaterializedMethods(owner, appended, currentDeclarations);
         }
-        InheritedClassInterfaceBridge.ApplyAll(captured, AdmitBridgeMethods);
+        Func<TypeNode, TypeNode, bool> LocalInterfaceProjection(string owner) =>
+            SupertypeGraph.SelectedNullableInterfaceProjection(owner, sourceHierarchy, refs, nullableHierarchyProjections,
+                type => type is TypeNode.Fqn application ? application with { Classifier = null } : type);
+        InheritedClassInterfaceBridge.ApplyAll(captured, AdmitBridgeMethods, LocalInterfaceProjection);
         var sourceCovariantSlots = CovariantInterfaceReturnBridge.ApplyAll(captured, refs, isValueFqn,
             genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
                 AdmitBridgeMethods(owner, new[] { method });
@@ -905,7 +908,7 @@ sealed class Pipeline
                 }
                 aliasTransitions.AdmitMaterializedTypes(file, appended);
                 genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
-            }, metadataBuild: referenceBuild, localCarriers: localExistentialOwners);
+            }, metadataBuild: referenceBuild, localCarriers: localExistentialOwners, localInterfaceProjection: LocalInterfaceProjection);
         // Keep the original slot-owner clock on the owning graph. Covariant
         // slots suppress duplicate suspend bridges using the same actual handles.
         KotlinOverrideSlotBridge.PrepareSuspendValueBridges(captured, isValueFqn, refs,

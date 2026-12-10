@@ -64,27 +64,16 @@ static partial class KotlinOverrideSlotBridge
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
             new BirTypeLowering.PhysicalTypeContext(References, isValue: IsValue, localTypes: LocalNames),
             typeArg: false);
-        internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition)
-        {
-            if (NullableEdges is not { IsEmpty: false }
-                || AuthoredHierarchy?.GetValueOrDefault(definition.Name) is not { } authored) return null;
-            HashSet<(TypeNode Source, TypeNode Physical)> projected = null;
-            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
-            return (source, physical) =>
-            {
-                projected ??= SupertypeGraph.NullableProjectedInterfaces(authored, AuthoredHierarchy, References, NullableEdges)
-                    .Select(pair => (Key(pair.Source), Key(pair.Physical))).ToHashSet();
-                return projected.Contains((Key(source), Key(physical)));
-            };
-        }
+        TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
+        internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition) =>
+            SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, AuthoredHierarchy, References, NullableEdges, InterfaceApplicationKey);
         internal Func<TypeNode, TypeNode, bool> SelectedInheritedInterfaceApplication(Def definition)
         {
             var mapping = Mapping(definition);
             var projected = SelectedInterfaceProjection(definition);
-            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
             // Inherited facts keep their source frame. Map it into the current
             // owner's slots before testing the reached interface application.
-            return (source, physical) => Key(mapping.Slot(source)) == Key(physical)
+            return (source, physical) => InterfaceApplicationKey(mapping.Slot(source)) == InterfaceApplicationKey(physical)
                 || projected?.Invoke(source, physical) == true;
         }
         internal TypeNode[] Annotation(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,

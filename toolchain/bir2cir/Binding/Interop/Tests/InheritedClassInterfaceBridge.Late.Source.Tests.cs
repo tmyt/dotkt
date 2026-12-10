@@ -24,7 +24,7 @@ static partial class InheritedClassInterfaceBridge
                 Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = text,
                 InheritedImplementation = new BirInheritedImplementation { Owner = new TypeNode.Fqn("Base"), Member = "read",
                     DeclarationId = "base-read", TypeParams = Array.Empty<BirTypeParameter>() },
-                Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Contract"), Member = "read",
+                Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Contract", new TypeNode[] { text }), Member = "read",
                     Kind = "method", DeclarationId = "interface-read" } } };
             var owner = new BirClassDefinition { Kind = "class", Name = "Derived",
                 Base = new TypeNode.Fqn("Base", new TypeNode[] { text }),
@@ -91,11 +91,43 @@ static partial class InheritedClassInterfaceBridge
         // before any inherited selection can see its still-nonvirtual method.
         var normalized = Fixture();
         normalized.Base.Interfaces = new TypeNode[] { new TypeNode.Fqn("Contract", new TypeNode[] { variable }) };
+        normalized.Target.Name = "projectedRead";
+        normalized.Target.Overrides = new[] { new BirOverride { Owner = normalized.Base.Interfaces.Value.Single(),
+            Kind = "method", Member = "read", DeclarationId = "interface-read" } };
         var targetMethods = normalized.Base.Methods.Value;
         ApplyAll(new[] { normalized.File });
         Require(normalized.Target.Virtual.Value && normalized.Owner.Methods.Value.Length == 0
             && ReferenceEquals(normalized.Base.Methods.Value, targetMethods)
             && ReferenceEquals(normalized.Base.Methods.Value[0], normalized.Target), "module-wide normalization order changed virtual dispatch");
+
+        var unrelated = Fixture();
+        unrelated.Base.Interfaces = new TypeNode[] { new TypeNode.Fqn("Contract", new TypeNode[] { variable }) };
+        ApplyAll(new[] { unrelated.File });
+        Require(!unrelated.Target.Virtual.OrDefault(), "an unrelated same-shaped declaration was made virtual");
+
+        var renamedContract = Fixture();
+        renamedContract.Slot.Name = "projectedRead";
+        var unrelatedBody = (BirFunctionDeclaration)renamedContract.Target.DeepClone();
+        unrelatedBody.Name = renamedContract.Slot.Name;
+        unrelatedBody.DeclarationId = "unrelated-body";
+        unrelatedBody.Params.Value[0].Type = text;
+        unrelatedBody.Ret = text;
+        renamedContract.Owner.Methods = new[] { unrelatedBody };
+        ApplyAll(new[] { renamedContract.File });
+        Require(renamedContract.Owner.Methods.Value.Length == 2
+            && !unrelatedBody.Virtual.OrDefault()
+            && renamedContract.Owner.Methods.Value.Last().ClrInterfaceImpls.Value.Single().LocalOverrideTarget == "interface-read",
+            "an unrelated method or the CLR name masked the selected inherited slot");
+
+        var siblingApplication = Fixture();
+        siblingApplication.Fact.Overrides.Value.Single().Owner = new TypeNode.Fqn("Contract", [new TypeNode.Fqn("kotlin.Any")]);
+        ApplyAll(new[] { siblingApplication.File });
+        Require(siblingApplication.Owner.Methods.Value.Length == 0, "an override edge authorized a sibling TypeSpec");
+
+        var foreignNamesake = Fixture();
+        foreignNamesake.Owner.Interfaces = new TypeNode[] { new TypeNode.Fqn("Contract", [text]) { Assembly = "Foreign" } };
+        ApplyAll(new[] { foreignNamesake.File });
+        Require(foreignNamesake.Owner.Methods.Value.Length == 0, "a foreign TypeDef was traversed as its local namesake");
 
         var ambiguous = Fixture();
         ambiguous.Base.Methods = new[] { ambiguous.Target, (BirFunctionDeclaration)ambiguous.Target.DeepClone() };
