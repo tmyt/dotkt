@@ -87,47 +87,60 @@ sealed partial class ReferenceMetadataIndex
                 var result = new TypeNode.Fqn("kotlin.Int");
                 var leftArgument = new TypeNode.Fqn(payload) { Assembly = leftScope };
                 var rightArgument = new TypeNode.Fqn(payload) { Assembly = rightScope };
+                var contractOwner = new TypeNode.Fqn(root) { Assembly = rootScope };
+                BirOverride Edge(TypeNode.Fqn declaring, int token, string property = "Item", string role = "getter")
+                {
+                    var method = index.CallerDefinition(declaring).GetMethods(DeclaredInstanceSlots).Single(m => m.MetadataToken == token);
+                    return new() { Owner = declaring, Member = property, Kind = role, NativeMethodKey = index.NativeMethodKeyOf(method) };
+                }
+                (MetadataMethodSlot Contract, MetadataMethodSlot Body)? Select(TypeNode.Fqn selectedProvider, BirOverride edge) =>
+                    index.SelectedNativeDefaultAccessor(selectedProvider, edge.Member.Value, edge.Kind.Value == "getter" ? "get" : "set",
+                        edge.NativeMethodKey.Value, [edge]);
                 Verify(leftArgument, 0);
                 Verify(rightArgument, 1);
                 Verify(new TypeNode.Array(leftArgument), 2);
                 Verify(TypeNode.Array.General(leftArgument, 2), 3);
                 Verify(new TypeNode.Fqn("kotlin.IntArray"), 4, new TypeNode.Array(new TypeNode.Fqn("System.Int32")));
-                if (index.TryNativeDefaultAccessor(owner, "Item", "get", [new TypeNode.Fqn(payload)], result, out _, out _))
-                    throw new InvalidOperationException("An ambiguous default accessor acquired a namesake parameter TypeDef");
+                var namesake = contractOwner with { Assembly = "ScopedAccessorNamesake" };
+                if (Select(owner, Edge(namesake, decoy.Getters[1].Method.MetadataToken)) != null)
+                    throw new InvalidOperationException("The default accessor acquired a contract from the namesake assembly");
                 var applied = new TypeNode.Fqn(frameProvider, [rightArgument, leftArgument]) { Assembly = providerScope };
-                if (!index.TryNativeDefaultAccessor(applied, "Item", "get", [leftArgument], result, out var frameOwner, out var frameMethod)
-                    || frameOwner.Name != frameRoot || frameOwner.Assembly != rootScope || frameOwner.Args is not [var argument]
-                    || argument != leftArgument || frameMethod.MetadataToken != contract.FrameGetter.MetadataToken
-                    || index.TryNativeDefaultAccessor(applied, "Item", "get", [rightArgument], result, out _, out _))
+                var frameOwner = new TypeNode.Fqn(frameRoot, [leftArgument]) { Assembly = rootScope };
+                var frameEdge = Edge(frameOwner, contract.FrameGetter.MetadataToken);
+                if (Select(applied, frameEdge) is not { Contract: var frameSlot }
+                    || frameSlot.Owner.Owner.Args is not [var argument]
+                    || argument != leftArgument || frameSlot.Method.MetadataToken != contract.FrameGetter.MetadataToken
+                    || Select(applied, frameEdge with { Owner = frameOwner with { Args = [rightArgument] } }) != null)
                     throw new InvalidOperationException("Native default accessor lost the selected declaring type arguments");
-                var unresolved = new TypeNode.Fqn(payload);
-                if (index.TryNativeDefaultAccessor(applied with { Args = [rightArgument, unresolved] },
-                        "Item", "get", [unresolved], result, out _, out _))
-                    throw new InvalidOperationException("An ambiguous provider argument acquired an unscoped default accessor");
                 VerifyBridge(rightArgument);
                 VerifyClassMaps();
                 var write = new TypeNode.Fqn(setterProvider) { Assembly = providerScope };
+                var writeEdge = Edge(new TypeNode.Fqn(setterRoot) { Assembly = providerScope }, setter.MetadataToken, "Stored", "setter");
                 if (!index.DeclaredMethodImpls(index.CallerDefinition(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
-                    || !index.TryNativeDefaultAccessor(write, "Stored", "set", [result], new TypeNode.Fqn("kotlin.Unit"),
-                        out var writeOwner, out var writeMethod)
-                    || writeOwner.Name != setterRoot || writeOwner.Assembly != providerScope
-                    || writeMethod.ReturnsValue || writeMethod.MetadataToken != setter.MetadataToken)
+                    || Select(write, writeEdge) is not { Contract: var writeSlot }
+                    || writeSlot.Owner.Owner.Name != setterRoot || writeSlot.Owner.Owner.Assembly != providerScope
+                    || index.DescribeNativeDefaultAccessorContract(writeSlot).ReturnsValue || writeSlot.Method.MetadataToken != setter.MetadataToken)
                     throw new InvalidOperationException("Native default setter did not retain its same-module MethodDef");
 
                 void Verify(TypeNode argumentType, int slot, TypeNode physicalParameter = null)
                 {
-                    if (!index.TryNativeDefaultAccessor(owner, "Item", "get", [argumentType], result, out var selected, out var method)
-                        || selected.Name != root || selected.Assembly != rootScope
-                        || method.MetadataToken != contract.Getters[slot].Method.MetadataToken
+                    var token = contract.Getters[slot].Method.MetadataToken;
+                    if (Select(owner, Edge(contractOwner, token)) is not { Contract: var target, Body: var body }
+                        || target.Owner.Owner.Name != root || target.Owner.Owner.Assembly != rootScope
+                        || target.Method.MetadataToken != token || body.Method.IsPublic || body.Method.IsAbstract
+                        || index.DescribeNativeDefaultAccessorContract(target) is not { } method
                         || method.NativeReference?.ParameterTypes is not [var parameter] || parameter != (physicalParameter ?? argumentType))
                         throw new InvalidOperationException("Native default accessor lost the selected MethodImpl declaration");
                 }
 
                 void VerifyBridge(TypeNode argumentType)
                 {
+                    var edge = Edge(contractOwner, contract.Getters[1].Method.MetadataToken);
                     var defaultAccessor = new BirInheritedDefaultAccessor {
                         PropertyName = "Item", PropertyAccessor = "get", Params = new[] { argumentType }, Ret = result,
-                        Implementation = new BirInheritedImplementation { Owner = owner, Member = "Item", Kind = "getter", Arity = 0 },
+                        Overrides = new[] { edge },
+                        Implementation = new BirInheritedImplementation { Owner = owner, Member = "projectedItem", Kind = "getter", Arity = 0,
+                            NativeMethodKey = edge.NativeMethodKey },
                     };
                     var source = new BirClassDefinition {
                         Kind = "class", Name = "AccessorConsumer", Interfaces = new TypeNode[] { owner },

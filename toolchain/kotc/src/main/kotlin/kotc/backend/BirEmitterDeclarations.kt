@@ -395,7 +395,7 @@ private fun BirEmitter.sourceInheritedDefaultAccessor(property: IrProperty, acce
 	val ret = if (kind == "get") birType(accessor.returnType) else TypeNode.Fqn("kotlin.Unit")
 	val implementation = BirInheritedImplementation(selected.owner, targetProperty.name.asString(), targetKind,
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = selected.declarationId)
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
 	return BirInheritedDefaultAccessor(property.name.asString(), kind, parameterTypes, ret, implementation,
 		overrides = overrideDeclarations(accessor))
 }

@@ -246,6 +246,14 @@ static partial class KotlinOverrideSlotBridge
                             true, out source, false, fact.DeclarationId)) continue;
                         logical = SupertypeGraph.SubstOwnerTvs(source.Return, args);
                     }
+                    else if (defaults && accessor != null && implementationOwner.Assembly != null)
+                    {
+                        if (arity != 0 || refs.SelectedNativeDefaultAccessor(spec, member, accessor,
+                                fact.NativeMethodKey, fact.Header.Overrides.OrEmpty()) is not { } selection) continue;
+                        source = refs.DescribeNativeDefaultAccessorContract(selection.Contract);
+                        callOwner = selection.Contract.Owner.Owner;
+                        args = callOwner.Args ?? [];
+                    }
                     else
                     {
                         var declarationParams = parameters.Select((parameter, index) => parameter.KotlinType.OrDefault() ?? factParams[index]).ToArray();
@@ -269,13 +277,7 @@ static partial class KotlinOverrideSlotBridge
                             : refs.TrySelectedSourceMethodDeclaration(spec.Name, member, selectedArity,
                                 declarationParams, factReturn, args, semanticParameters, selectedArgs, out source,
                                 selectedDeclarationId: fact.DeclarationId);
-                        if (!found)
-                        {
-                            if (!defaults || accessor == null || selectedArity != 0 || fact.DeclarationId != null ||
-                                !refs.TryNativeDefaultAccessor(spec, member, accessor, declarationParams, factReturn,
-                                    out callOwner, out source)) continue;
-                            args = callOwner.Args ?? [];
-                        }
+                        if (!found) continue;
                     }
                     Publish(null, source.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
                         SupertypeGraph.SubstOwnerTvs(logical != null ? source.Return : source.PhysicalReturn, args),

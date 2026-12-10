@@ -151,53 +151,38 @@ static partial class KotlinOverrideSlotBridge
                 {
                     // A reached CLR edge has a physical assembly even when it names a Kotlin declaration.
                     // The frontend's selected declaration owns the native/Kotlin distinction.
-                    var native = refs.ResolveSelectedType(implementationOwner);
                     if (arity != 0) continue;
-                    var method = refs.SelectNativePropertyOverride(native,spec,implementation.Member.Value,accessor,fact.Params.Value);
-                    if (method is not { IsPublic: true, IsAbstract: false })
+                    if (refs.SelectedNativeDefaultAccessor(spec,implementation.Member.Value,accessor,
+                            implementation.NativeMethodKey.OrDefault(),fact.Overrides.OrEmpty()) is not { } selection) continue;
+                    var (contract, body) = selection;
+                    var slotArgs = contract.Owner.Owner.Args ?? [];
+                    var signature = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,contract.Method,
+                        MemberRefNode.Kinds.Method,contract.Owner.Definition,slotArgs);
+                    var slotParameters = signature.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,slotArgs)).ToArray();
+                    var slotReturn = SupertypeGraph.SubstOwnerTvs(signature.ReturnType,slotArgs);
+                    if (!body.Method.IsPublic)
                     {
-                        // The provider need not declare a public accessor of its own. The selected
-                        // override edge names the contract; its MethodImpl on the provider names
-                        // the body. Checking either by the body's physical spelling loses this slot.
-                        var provider = refs.MetadataInterfaceRoot(native,spec.Args ?? []);
-                        foreach (var edge in fact.Overrides.OrEmpty())
-                        {
-                            if (edge.Owner.OrDefault() is not TypeNode.Fqn { Assembly: not null } edgeOwner
-                                || !edge.Member.HasValue || edge.Kind.OrDefault() != implementation.Kind.OrDefault()) continue;
-                            var edgeDefinition = refs.ResolveSelectedType(edgeOwner);
-                            foreach (var slotOwner in refs.MetadataInterfaceAncestors([provider])
-                                         .Where(owner => owner.Definition == edgeDefinition))
-                            {
-                                var slotArgs = slotOwner.Owner.Args ?? [];
-                                var constructedSlot = ReferenceMetadataIndex.ClrDefinitionType(edgeDefinition) with { Args = slotOwner.Owner.Args };
-                                var slot = refs.SelectNativePropertyOverride(edgeDefinition,constructedSlot,
-                                    edge.Member.Value,accessor,fact.Params.Value);
-                                if (slot == null || refs.DeclaredNativeSlotBody(provider,new(slotOwner,slot))
-                                    is not { Method: { IsPublic: false, IsAbstract: false } body }) continue;
-                                var signature = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,slot,
-                                    MemberRefNode.Kinds.Method,edgeDefinition,slotArgs);
-                                if (HasFinalSourceCollision(definition,declaration,slot.Name,arity,
-                                    signature.ParameterTypes.Select(type=>SupertypeGraph.SubstOwnerTvs(type,slotArgs)).ToArray(),
-                                    SupertypeGraph.SubstOwnerTvs(signature.ReturnType,slotArgs),context,includeNonVirtual:false))
-                                    throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,implementation.Member.Value,
-                                        accessor,$"the selected external body is not a public concrete MethodDef ({spec.Name}.{body.Name})");
-                            }
-                        }
+                        if (HasFinalSourceCollision(definition,declaration,contract.Method.Name,arity,slotParameters,slotReturn,
+                                context,includeNonVirtual:false))
+                            throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,implementation.Member.Value,
+                                accessor,$"the selected external body is not a public concrete MethodDef ({spec.Name}.{body.Method.Name})");
                         continue;
                     }
-                    var arguments = spec.Args ?? [];
-                    var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,method,MemberRefNode.Kinds.Method,
-                        native,arguments);
-                    var slotParameters = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,arguments)).ToArray();
-                    var slotReturn = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,arguments);
-                    var exactDescriptor = SourceImplDescriptor(spec,method.Name,arity,slotParameters,slotReturn,null,false);
-                    exactDescriptor.MemberRef = BirMemberReference.FromPhysical(exact);
-                    Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,spec,FinalMethodHeader(method.Name,slotParameters,slotReturn,arity),
-                        "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,new[] { exactDescriptor },[],[],false,exact);
+                    var bodyArgs = body.Owner.Owner.Args ?? [];
+                    var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,body.Method,MemberRefNode.Kinds.Method,
+                        body.Owner.Definition,bodyArgs);
+                    var bodyParameters = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,bodyArgs)).ToArray();
+                    var bodyReturn = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,bodyArgs);
+                    var exactDescriptor = SourceImplDescriptor(contract.Owner.Owner,contract.Method.Name,arity,slotParameters,slotReturn,null,false);
+                    exactDescriptor.MemberRef = BirMemberReference.FromPhysical(signature);
+                    Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,(TypeNode.Fqn)exact.DeclaringType,
+                        FinalMethodHeader(body.Method.Name,bodyParameters,bodyReturn,arity),
+                        "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,[exactDescriptor],[],[],false,exact);
                     continue;
                 }
-                var referenced = refs.ReferencedPropertyMethodImpls(spec,implementation.Member.Value,accessor,
-                    fact.Params.Value.Length,arity,fact.Params.Value,spec.Args ?? [],selectedAccessorId);
+                if (selectedAccessorId == null)
+                    throw new InvalidOperationException($"bir2cir: inherited Kotlin default accessor '{implementationOwner.Name}.{implementation.Member.Value}' has no selected declaration");
+                var referenced = refs.ReferencedPropertyMethodImpls(spec,selectedAccessorId,accessor,fact.Params.Value.Length,arity);
                 if (referenced.Count != 0)
                 {
                     foreach (var selected in referenced)
@@ -215,58 +200,29 @@ static partial class KotlinOverrideSlotBridge
                     }
                     continue;
                 }
-                if (selectedAccessorId != null)
-                {
-                    if (!refs.TrySelectedNullableDeclaration(spec,selectedAccessorId,accessor,false,
-                            fact.Params.Value.Length,arity,out var selectedAccessor)) continue;
-                    var selectedMethod = refs.IsAliasedOwner(spec)
-                        ? refs.SelectAliasedPropertyOverride(spec,spec,selectedAccessor,out _,out _)
-                        : refs.SelectedReferenceMethod(selectedAccessor);
-                    if (selectedMethod == null) continue;
-                    var arguments = spec.Args ?? [];
-                    var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,selectedMethod,MemberRefNode.Kinds.Method,
-                        selectedMethod.DeclaringType,arguments);
-                    var parameterTypes = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,arguments)).ToArray();
-                    var returnType = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,arguments);
-                    var callOwner = (TypeNode.Fqn)exact.DeclaringType;
-                    var isCallable = selectedMethod.IsPublic && !selectedMethod.IsAbstract;
-                    if (!HasFinalSourceCollision(definition,declaration,selectedMethod.Name,arity,parameterTypes,returnType,
-                            context,isCallable)) continue;
-                    if (!isCallable) throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,
-                        implementation.Member.Value,accessor,$"the selected external body is not a public concrete MethodDef ({callOwner.Name}.{selectedMethod.Name})");
-                    var exactDescriptor = SourceImplDescriptor(callOwner,selectedMethod.Name,arity,parameterTypes,returnType,null,false);
-                    exactDescriptor.MemberRef = BirMemberReference.FromPhysical(exact);
-                    Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,callOwner,
-                        FinalMethodHeader(selectedMethod.Name,parameterTypes,returnType,arity),
-                        selectedAccessor.PropertyAssociation ?? selectedAccessorId,
-                        [exactDescriptor],[],[],false,exact);
-                    continue;
-                }
-                if (!refs.TryExternalPropertyAccessor(spec.Name,implementation.Member.Value,accessor,fact.Params.Value.Length,
-                        arity,fact.Params.Value,spec.Args ?? [],out var physicalOwner,out _,out var physicalMember)) continue;
-                var provisional = HasFinalSourceCollision(definition,declaration,physicalMember,arity,fact.Params.Value,fact.Ret.Value,
-                    context,includeNonVirtual:false);
-                if (!refs.TryNullableGenericPropertySlot(spec.Name,implementation.Member.Value,accessor,false,fact.Params.Value.Length,
-                        arity,fact.Params.Value,spec.Args ?? [],out var result0,out var parameters0,out var refused,includeUnchanged:true)
-                    || parameters0 == null || parameters0.Any(type => type == null) || refused?.Any(value => value) == true)
-                {
-                    if (provisional) throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,implementation.Member.Value,
-                        accessor,"its exact CLR slot signature could not be resolved");
-                    continue;
-                }
-                var arguments0 = spec.Args ?? [];
-                var slotParameters0 = parameters0.Select(type => SupertypeGraph.SubstOwnerTvs(
-                    NullableGenericErasure.EraseNullableTv(type,context.IsValue),arguments0)).ToArray();
-                var slotReturn0 = result0 == null ? fact.Ret.Value : SupertypeGraph.SubstOwnerTvs(
-                    NullableGenericErasure.EraseNullableTv(result0,context.IsValue),arguments0);
-                var callable = refs.IsPublicConcreteInstanceMethod(physicalOwner,physicalMember,arity,slotParameters0,slotReturn0);
-                if (!HasFinalSourceCollision(definition,declaration,physicalMember,arity,slotParameters0,slotReturn0,context,callable)) continue;
-                if (!callable) throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,implementation.Member.Value,
-                    accessor,$"the selected external body is not a public concrete MethodDef ({physicalOwner}.{physicalMember})");
-                var descriptor = new TypeNode.Fqn(physicalOwner,spec.Args);
-                Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,descriptor,FinalMethodHeader(physicalMember,slotParameters0,slotReturn0,arity),
-                    "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,
-                    new[] { SourceImplDescriptor(descriptor,physicalMember,arity,slotParameters0,slotReturn0,null,false) },[],[],false);
+                if (!refs.TrySelectedNullableDeclaration(spec,selectedAccessorId,accessor,false,
+                        fact.Params.Value.Length,arity,out var selectedAccessor)) continue;
+                var selectedMethod = refs.IsAliasedOwner(spec)
+                    ? refs.SelectAliasedPropertyOverride(spec,spec,selectedAccessor,out _,out _)
+                    : refs.SelectedReferenceMethod(selectedAccessor);
+                if (selectedMethod == null) continue;
+                var kotlinArguments = spec.Args ?? [];
+                var target = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,selectedMethod,MemberRefNode.Kinds.Method,
+                    selectedMethod.DeclaringType,kotlinArguments);
+                var parameterTypes = target.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,kotlinArguments)).ToArray();
+                var returnType = SupertypeGraph.SubstOwnerTvs(target.ReturnType,kotlinArguments);
+                var callOwner = (TypeNode.Fqn)target.DeclaringType;
+                var isCallable = selectedMethod.IsPublic && !selectedMethod.IsAbstract;
+                if (!HasFinalSourceCollision(definition,declaration,selectedMethod.Name,arity,parameterTypes,returnType,
+                        context,isCallable)) continue;
+                if (!isCallable) throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,
+                    implementation.Member.Value,accessor,$"the selected external body is not a public concrete MethodDef ({callOwner.Name}.{selectedMethod.Name})");
+                var descriptor = SourceImplDescriptor(callOwner,selectedMethod.Name,arity,parameterTypes,returnType,null,false);
+                descriptor.MemberRef = BirMemberReference.FromPhysical(target);
+                Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,callOwner,
+                    FinalMethodHeader(selectedMethod.Name,parameterTypes,returnType,arity),
+                    selectedAccessor.PropertyAssociation ?? selectedAccessorId,
+                    [descriptor],[],[],false,target);
             }
         }
     }
