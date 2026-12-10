@@ -407,6 +407,7 @@ sealed class Pipeline
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
         var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured, out var publishExecutableField);
+        FBoundStarProjectionErasure.CaptureCanonicalSourceFieldGetters(captured);
         for (var index = 0; index < captured.Length; index++)
         {
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
@@ -1025,9 +1026,7 @@ sealed class Pipeline
         // Allocate the complete property surface before storage naming and
         // lexical access select their exact declaration descriptors.
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
-        var backingRenames = BackingFieldRename.ApplyAll(captured);
-        genericRepresentations.ApplyFieldRenames(backingRenames);
-        NullableTvErasureCallRealign.ApplyFieldRenames(nullableDeclarations, backingRenames);
+        BackingFieldRename.ApplyAll(captured);
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
         {

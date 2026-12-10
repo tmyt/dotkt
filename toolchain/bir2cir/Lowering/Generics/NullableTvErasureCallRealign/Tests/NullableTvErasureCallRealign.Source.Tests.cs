@@ -41,6 +41,8 @@ static partial class NullableTvErasureCallRealign
             new BirParameter { Type = Fqn("Other") }) }, Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Owner", Kind = "class", Methods = new[] { Method("ignored", "ignored", Fqn("Other")) } },
         } } };
+        var namedSlot = LocalFieldDefinitions.IdentityOf(owner.Fields.Value[0]);
+        var facadeSlot = LocalFieldDefinitions.IdentityOf(files[0].Fields.Value[0]);
         var before = files.Select(file => file.DeepClone()).ToArray();
         var index = CollectDeclaredMemberRets(files);
         var signature = index.ByDeclarationOwner["Facade"]["property-id"];
@@ -55,8 +57,8 @@ static partial class NullableTvErasureCallRealign
                 { Identity: "second-ctor", Parameters: [TypeNode.Fqn { Name: "Second" }] },
                 { Parameters: null }],
             "first-owner or whole-vector constructor/parameter policy changed");
-        Assert(index.FileClasses.SetEquals(new[] { "Facade", "Other" }) && index.Slots["Owner"]["slot"] == null
-            && index.Slots["Facade"]["storage"].Equals(returnType), "facade storage or field/property poisoning changed");
+        Assert(index.FileClasses.SetEquals(new[] { "Facade", "Other" }) && index.FieldStorage(namedSlot) == Fqn("First")
+            && index.FieldStorage(facadeSlot).Equals(returnType), "property spelling changed selected field storage");
         var transported = index.ByDeclarationOwner["Owner"]["transport-id"];
         Assert(transported.NullableErasureOwnershipKnown && transported.Ret.Equals(scalarNullable)
             && transported.Params[0].Equals(scalarNullable) && transported.ParamsRefused == null,
@@ -67,7 +69,7 @@ static partial class NullableTvErasureCallRealign
         returnType.Classifier.OwnerPath[0] = "Changed";
         Assert(((TypeNode.Fqn)signature.Ret).Args[0] == new TypeNode.Tv("type", 1)
             && ((TypeNode.Fqn)signature.Params[0]).Classifier.OwnerPath[0] == "Owner"
-            && ((TypeNode.Fqn)index.Slots["Facade"]["storage"]).Args[0] == new TypeNode.Tv("type", 1),
+            && ((TypeNode.Fqn)index.FieldStorage(facadeSlot)).Args[0] == new TypeNode.Tv("type", 1),
             "snapshot retained source-owned type vectors");
 
         // Real late synthetic admission keeps the same slot and ownership
@@ -122,6 +124,8 @@ static partial class NullableTvErasureCallRealign
         } };
         var file = new BirFileDeclaration { FileClass = "Delayed", Methods = new[] { make },
             Types = new IBirTypeDeclaration[] { (BirClassDefinition)existing.DeepClone(), inner } };
+        var innerField = LocalFieldDefinitions.IdentityOf(inner.Fields.Value[0]);
+        var before = first.BindSourceVisibility();
         var pending = CaptureNewSyntheticTypes(file, first);
         Check(first.ByOwner.Count == 1 && first.ByDeclarationOwner.Count == 0,
             "capture must not admit any owner or exact method identity");
@@ -138,7 +142,8 @@ static partial class NullableTvErasureCallRealign
         Check(ReferenceEquals(saved, first.ByDeclarationOwner["Outer.Inner"]["synthetic-read"])
             && ((TypeNode.Fqn)saved.Ret).Args[0] == new TypeNode.Tv("type", 1)
             && ((TypeNode.Fqn)first.Ctors["Outer.Inner"][0].Parameters[0]).Args[0] == new TypeNode.Tv("type", 1)
-            && ((TypeNode.Fqn)first.Slots["Outer.Inner"]["storage"]).Args[0] == new TypeNode.Tv("type", 1),
+            && ((TypeNode.Fqn)first.FieldStorage(innerField)).Args[0] == new TypeNode.Tv("type", 1)
+            && before.FieldStorage(innerField) == null,
             "delayed signatures, constructors and slots own their pre-adaptation type vectors");
         var ownFirst = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { Fqn("Own"), Fqn("Enclosing") });
         Check(first.SourceApplicationOrder.DeclarationArguments(ownFirst).SequenceEqual(new[] { Fqn("Enclosing"), Fqn("Own") }),

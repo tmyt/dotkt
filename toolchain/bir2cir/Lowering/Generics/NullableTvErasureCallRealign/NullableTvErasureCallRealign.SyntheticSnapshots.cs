@@ -14,7 +14,7 @@ static partial class NullableTvErasureCallRealign
 
     internal sealed record ConstructorSnapshot(string Identity, TypeNode[] Parameters);
     internal sealed record SyntheticTypeRecipe(string Name, MethodSnapshot[] Methods,
-        ConstructorSnapshot[] Constructors, KeyValuePair<string, TypeNode>[] Slots);
+        ConstructorSnapshot[] Constructors, KeyValuePair<FieldDefinitionIdentity, TypeNode>[] Fields);
 
     // Capture the exact pre-adaptation declaration clock, without touching the
     // continuing index or retaining any mutable declaration. Admission happens
@@ -33,12 +33,10 @@ static partial class NullableTvErasureCallRealign
 
     static SyntheticTypeRecipe CaptureRecipe(IBirTypeDeclaration type)
     {
-        var slots = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        CollectSlots(type.Fields.OrEmpty(), type.Properties.OrEmpty(), slots);
         return new(type.Name.Value,
             type.Methods.OrEmpty().Select(method => ReadMethodSnapshot(method)).Where(method => method != null).ToArray(),
             type.Ctors.OrEmpty().Select(ctor => new ConstructorSnapshot(ctor.DeclarationId.OrDefault(),
-                ReadParams(ctor.Params.OrEmpty(), preferCarrier: false))).ToArray(), slots.ToArray());
+                ReadParams(ctor.Params.OrEmpty(), preferCarrier: false))).ToArray(), CaptureFieldSlots(type.Fields.OrEmpty()).ToArray());
     }
 
 
@@ -57,7 +55,7 @@ static partial class NullableTvErasureCallRealign
             recipe.Constructors.Select(ctor => ctor with {
                 Parameters = ctor.Parameters?.Select(BirGraphValue.CopyType).ToArray(),
             }).ToArray(),
-            recipe.Slots.Select(slot => new KeyValuePair<string, TypeNode>(slot.Key, BirGraphValue.CopyType(slot.Value))).ToArray());
+            recipe.Fields.Select(slot => new KeyValuePair<FieldDefinitionIdentity, TypeNode>(slot.Key, BirGraphValue.CopyType(slot.Value))).ToArray());
     }
 
     // Both current owning readers use this add-only transition. The factory
@@ -74,8 +72,6 @@ static partial class NullableTvErasureCallRealign
         index.ByOwner[owner] = signatures;
         index.PropertiesByOwner[owner] = properties;
         index.Ctors[owner] = recipe.Constructors;
-        var slots = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        foreach (var (name, type) in recipe.Slots) AddSlotSnapshot(slots, name, type);
-        index.Slots[owner] = slots;
+        foreach (var (identity, type) in recipe.Fields) index.AdmitField(identity, type);
     }
 }
