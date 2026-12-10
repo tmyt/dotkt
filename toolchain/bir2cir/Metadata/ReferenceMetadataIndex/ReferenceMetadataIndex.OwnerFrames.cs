@@ -37,9 +37,17 @@ sealed partial class ReferenceMetadataIndex
         if (_selectedSourceOwnerParameters.TryGetValue(key, out var found)) return found;
         var metadata = kotlin ? ScopedOwnerMetadata(definition.Assembly.GetName().Name) : null;
         var exact = ReferenceMetadataReader.ExactPhysicalMetadataName(definition);
-        var rows = kotlin
-            ? metadata?.TypeParamDeclarationsByTypeDef.GetValueOrDefault(exact) ?? []
-            : definition.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray();
+        var parameters = definition.GetGenericArguments();
+        var sourceRows = metadata?.TypeParamDeclarationsByTypeDef.GetValueOrDefault(exact);
+        // Kotlin variance comes from the source declaration. The constraint
+        // on its emitted GenericParam still names a real CLR TypeDef: read it
+        // from that row without stripping its own scope (or nested identity).
+        var rows = kotlin ? parameters.Select((parameter, index) => {
+            var row = ReferenceMetadataReader.GenericParamDeclaration(parameter, native: false,
+                projectConstraint: type => ReferenceMetadataReader.SelectedDeclarationTypeNode(type, this));
+            if (sourceRows != null) row.Variance = sourceRows[index].Variance;
+            return row;
+        }).ToArray() : parameters.Select(SelectedNativeTypeParameter).ToArray();
         return _selectedSourceOwnerParameters[key] = new(Array.AsReadOnly(rows), metadata?.NullableFrames.GetValueOrDefault(exact));
     }
 

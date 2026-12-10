@@ -130,9 +130,6 @@ sealed partial class ReferenceMetadataIndex
 
     internal bool IsByRefLike(ReferenceTypeKey key) => Catalog(key).ByRefLikePhysicalOwners.Contains(key.MetadataName);
 
-    internal bool HasPublicParameterlessConstructor(ReferenceTypeKey key) =>
-        Catalog(key).PublicParameterlessConstructiblePhysicalOwners.Contains(key.MetadataName);
-
     internal ReferenceTypeShape SemanticShapeOf(ReferenceTypeKey key) => Catalog(key).TypeShapes.GetValueOrDefault(key.MetadataName);
 
     internal ReferenceTypeShape PhysicalShapeOf(ReferenceTypeKey key) =>

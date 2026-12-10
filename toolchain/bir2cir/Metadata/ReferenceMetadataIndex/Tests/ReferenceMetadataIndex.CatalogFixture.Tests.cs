@@ -11,7 +11,7 @@ static class ReferenceCatalogFixture
         string kind = "class", int arity = 0, bool kotlin = false, string sourceName = null, string alias = null,
         NullableRepresentationFrame frame = null, NullableRepresentationFrame constructorFrame = null,
         ReferenceTypeShape shape = null, ReferenceTypeShape physicalShape = null,
-        BirTypeParameter[] typeParameters = null, bool byRefLike = false, bool parameterless = false)
+        BirTypeParameter[] typeParameters = null, bool byRefLike = false)
     {
         shape ??= new ReferenceTypeShape(arity, kind, null, Array.Empty<TypeNode.Fqn>());
         metadata.PhysicalTypeKinds[exact] = shape.Kind;
@@ -28,7 +28,6 @@ static class ReferenceCatalogFixture
         if (constructorFrame != null) metadata.KotlinConstructorOwnerFrames[exact] = constructorFrame;
         if (typeParameters != null) metadata.TypeParamDeclarationsByTypeDef[exact] = typeParameters;
         if (byRefLike) metadata.ByRefLikePhysicalOwners.Add(exact);
-        if (parameterless) metadata.PublicParameterlessConstructiblePhysicalOwners.Add(exact);
         return metadata;
     }
 

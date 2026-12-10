@@ -95,16 +95,14 @@ static partial class TypedPhysicalValueCoercion
         BirMemberReference asReference;
         internal BirGenericStatic ReferenceView(TypeNode from, TypeNode to, IBirExpression address)
         {
-            const string owner = "System.Runtime.CompilerServices.Unsafe";
             if (asReference == null)
             {
-                TypeNode[] signature = [new TypeNode.ByRef(new TypeNode.Tv("method", 0))];
-                if (!References.TryResolveStaticMemberSignature(new TypeNode.Fqn(owner), "As", 2, true, signature,
-                        out var method, out var declaring))
-                    throw new InvalidOperationException("Missing CLR managed-reference identity conversion");
-                asReference = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, References, method, "method", declaring, null));
+                var owner = References.CoreType("System.Runtime.CompilerServices.Unsafe")
+                    ?? throw new InvalidOperationException("The selected CLR core library has no Unsafe type");
+                asReference = ClrMemberResolution.BindGeneratedStatic(References, ReferenceMetadataIndex.ClrDefinitionType(owner),
+                    "As", 2, [new TypeNode.ByRef(new TypeNode.Tv("method", 0))]);
             }
-            return new() { Type = new TypeNode.Fqn(owner), Method = "As", TypeArgs = new[] { from, to },
+            return new() { Type = ClrMemberResolution.ExactDeclaringOwner(asReference), Method = asReference.Name, TypeArgs = new[] { from, to },
                 MemberRef = asReference, Args = new[] { address } };
         }
         internal IReadOnlyDictionary<string, string> LocalCarriers;

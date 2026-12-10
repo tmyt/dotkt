@@ -11,4 +11,8 @@ jq -es 'map([.methods[] | select(.generated == true)]) | (.[0]|length) == 1 and 
     "$OUT/obj/a/Release/net10.0/bir/Lifted.bir.json" "$OUT/obj/b/Release/net10.0/bir/Lifted.bir.json" > /dev/null
 dotnet build "$HERE/app/Consumer.ktproj" -c Release -o "$OUT/app" -v:q \
     -p:BaseIntermediateOutputPath="$OUT/obj/app/" -p:CallableScopeFixture="$OUT"
+jq -es 'any(.[] | .. | objects | .memberRef?;
+    .name == "dotktCreateFunctionView" and .assembly == "DotKt.Stdlib"
+    and .declaringType.name == "DotKt.Runtime.CompilerServices.KotlinFunctionSource")' \
+    "$OUT/obj/app/Release/net10.0/cir/"*.cir.json >/dev/null
 dotnet "$OUT/app/Consumer.dll"

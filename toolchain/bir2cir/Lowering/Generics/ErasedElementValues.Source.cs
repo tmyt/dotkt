@@ -59,7 +59,7 @@ static partial class ErasedElementValues
         }
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
             && (interfaces.TryGetValue(named.Name, out var local) ? local : references?.IsInterfaceType(named) == true);
-        var iterators = new KotlinIteratorValueBinding();
+        var iterators = new KotlinIteratorValueBinding(references);
         foreach (var file in files)
         {
             foreach (var method in file.Methods.OrEmpty())

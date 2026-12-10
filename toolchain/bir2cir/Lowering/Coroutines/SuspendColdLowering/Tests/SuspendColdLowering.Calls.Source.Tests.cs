@@ -4,13 +4,24 @@ using DotKt.Cir;
 
 static partial class SuspendColdLowering
 {
+    internal static BirInterfaceDefinition TestContinuationDeclaration() => new() {
+        Name = ContinuationFqn,
+        TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+        Methods = new[] { new BirFunctionDeclaration {
+            Name = "resumeWith", DeclarationId = "test-continuation-resume", Static = false,
+            Params = new[] { new BirParameter {
+                Name = "result", Type = new TypeNode.Fqn("kotlin.Result", [new TypeNode.Tv("type", 0)]),
+            } }, Ret = new TypeNode.Fqn("kotlin.Unit"),
+        } },
+    };
+
     internal static void CallsSourceSelfTest()
     {
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
-        var runtimeTypes = new HashSet<string> { ContinuationImplFqn, "kotlin.Result" };
+        var runtimeTypes = new HashSet<string> { ContinuationFqn, ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
-            Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+            Types = new IBirTypeDeclaration[] { TestContinuationDeclaration(), new BirClassDefinition {
                 Name = ContinuationImplFqn,
                 Methods = new[] {
                     new BirFunctionDeclaration {
@@ -142,13 +153,15 @@ static partial class SuspendColdLowering
             && ReferenceEquals(boundCallback.LocalMethodDefinition, callback.LocalMethodDefinition),
             "await registration did not keep the generated callback declaration");
         BirCallStatic success = null;
-        BirCallInstance intercepted = null;
+        BirCallInstance intercepted = null, resume = null;
         callback.Visit(node => {
             if (node is BirCallStatic call && call.Method.OrDefault() == "success") success = call;
             if (node is BirCallInstance instance && instance.Method.OrDefault() == "intercepted") intercepted = instance;
+            if (node is BirCallInstance resumeCall && resumeCall.Method.OrDefault() == "resumeWith") resume = resumeCall;
         });
         Require(success?.DeclarationId.OrDefault() == "result-success" && success.TypeArgs.Value.Length == 1
-            && intercepted?.DeclarationId.OrDefault() == "continuation-intercepted",
+            && intercepted?.DeclarationId.OrDefault() == "continuation-intercepted"
+            && resume?.DeclarationId.OrDefault() == "test-continuation-resume",
             "await callback bypassed the shared selected authored-helper authority");
 
         var captured = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(9) };

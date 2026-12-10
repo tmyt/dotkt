@@ -102,14 +102,14 @@ static partial class MemberCallSubstitution
             var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Name = "integers" } }, new TypeNode[] { integer });
             forwarded.Sty = new TypeNode.Array(any);
             var spread = (BirSpreadConcat)TryFactorySubst(forwarded, refs, context);
-            BindSpreadOperands(spread, context, _isValue);
+            BindSpreadOperands(spread, context, _isValue, refs);
             Require(spread.Elem.Value == any && spread.LogicalSpreadOperands && spread.Parts.Value.Single().E.Value is BirLocal,
                 "widened array spread discarded its original vector before logical element access");
             var mixed = new BirSpreadConcat { Elem = any, Parts = new[] {
                 new BirSpreadPart { E = Number(1) },
                 new BirSpreadPart { Spread = true, E = new BirLocal { Name = "integers" } },
             } };
-            BindSpreadOperands(TransformSpread(mixed), context, _isValue);
+            BindSpreadOperands(TransformSpread(mixed), context, _isValue, refs);
             Require(mixed.LogicalSpreadOperands && mixed.Parts.Value[0].E.Value is BirConstant
                 && mixed.Parts.Value[1].E.Value is BirLocal, "mixed spread adapted its operands before their ordered evaluation");
             Require(CompilerMetadataIntrinsicValue("dotkt.equalityStorage.Set", refs) is BirNewArray {

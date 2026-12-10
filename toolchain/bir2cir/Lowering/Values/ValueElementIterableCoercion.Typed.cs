@@ -25,8 +25,11 @@ static partial class ValueElementIterableCoercion
                         var argument = call.Args.Value[index];
                         if (BirNodeType.Of(argument as BirGraphNode) is not TypeNode.Fqn source) continue;
                         var target = CastTarget(signature[index], call.TypeArgs.OrDefault(), source, definitions, refs, isValue);
-                        if (target == null || argument is BirGenericStatic { Method.HasValue: true, Method.Value: "Cast" }) continue;
-                        call.Args.Value[index] = CastElements(argument, target);
+                        if (target == null) continue;
+                        var selected = BindEnumerableCast(refs);
+                        if (argument is BirGenericStatic previous && previous.MemberRef.OrDefault()?.StructurallyEquals(selected.Reference) == true)
+                            continue;
+                        call.Args.Value[index] = CastElements(argument, target, selected);
                     }
             }
             // Preserve the original pre-order: newly selected Cast nodes are traversed once, too.
@@ -34,10 +37,22 @@ static partial class ValueElementIterableCoercion
         }
     }
 
-    internal static BirGenericStatic CastElements(IBirExpression source, TypeNode target) => new() {
-        Type = new TypeNode.Fqn("System.Linq.Enumerable"), Method = "Cast",
+    internal static (BirMemberReference Reference, BirTypeParameter[] Parameters) BindEnumerableCast(ReferenceMetadataIndex refs)
+    {
+        var input = refs.CoreType("System.Collections.IEnumerable")
+            ?? throw new InvalidOperationException("The selected CLR core library has no IEnumerable type");
+        var reference = ClrMemberResolution.BindGeneratedStatic(refs,
+            new TypeNode.Fqn("System.Linq.Enumerable") { Assembly = "System.Linq" }, "Cast", 1,
+            [ReferenceMetadataIndex.ClrDefinitionType(input)], out var declaration);
+        return (reference, declaration.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray());
+    }
+
+    internal static BirGenericStatic CastElements(IBirExpression source, TypeNode target,
+        (BirMemberReference Reference, BirTypeParameter[] Parameters) selected) => new() {
+        Type = ClrMemberResolution.ExactDeclaringOwner(selected.Reference), Method = selected.Reference.Name,
         TypeArgs = new[] { target },
-        ResolvedMemberParams = new TypeNode[] { new TypeNode.Fqn("System.Collections.IEnumerable") },
+        MemberRef = selected.Reference, ResolvedMemberReturn = selected.Reference.ReturnType,
+        _resolvedMethodTypeParams = selected.Parameters,
         Args = new[] { source }, Sty = CastResultType(target),
     };
 }

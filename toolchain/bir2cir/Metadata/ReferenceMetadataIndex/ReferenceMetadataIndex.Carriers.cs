@@ -59,12 +59,12 @@ sealed partial class ReferenceMetadataIndex
     HashSet<string> _compilerRuntimeSourceTypes;
     Dictionary<string, (string Target, string Kind)> _compilerSourceAliases;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
-    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters);
+    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters, bool Getter);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
     internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, MethodInfo Reference = null);
-    readonly Dictionary<(string Owner, string Member, int Parameters, bool Getter), RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
+    readonly Dictionary<(string Owner, int OwnerArity, string Member, int Parameters, bool Getter), RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
 
     internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
     {
@@ -94,10 +94,14 @@ sealed partial class ReferenceMetadataIndex
         _compilerRuntimeSourceInstanceMethods = types
             .SelectMany(owner => owner.Methods.OrEmpty().Where(method =>
                     method.DeclarationId.HasValue && !method.Static.OrDefault()
-                    && !method.PropertyAccessor.HasValue && method.TypeParams.OrEmpty().Length == 0)
-                .Select(method => (Owner: owner.Name.Value, Method: new RuntimeSourceInstanceMethod(
-                    method.DeclarationId.Value, method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault(),
-                    method.Params.OrEmpty().Length))))
+                    && method.TypeParams.OrEmpty().Length == 0)
+                .Select(method => {
+                    var property = KotlinPropertyAccessors.TryIdentity(method, out var name, out var role);
+                    var recipeName = property ? role == "get" ? name : null
+                        : method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault();
+                    return (Owner: owner.Name.Value, Method: new RuntimeSourceInstanceMethod(
+                        method.DeclarationId.Value, recipeName, method.Params.OrEmpty().Length, property));
+                }).Where(row => row.Method.Name != null))
             .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
     }
 
@@ -131,20 +135,22 @@ sealed partial class ReferenceMetadataIndex
 
     // Choose a fixed generated operation on the owning compiler stdlib.
     // The recipe's name is not a substitute for a MethodDef at any use site.
-    internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, int parameters, bool getter = false)
+    internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, int parameters,
+        bool getter = false, int ownerArity = 0)
     {
-        var key = (name, member, parameters, getter);
+        var key = (name, ownerArity, member, parameters, getter);
         if (_compilerRuntimeInstanceSlots.TryGetValue(key, out var selected)) return selected;
         var owner = CompilerRuntimeDeclaration(name);
         if (owner.DeclarationAssembly == null)
         {
-            // Local range getters already link to their owned method occurrences.
-            if (getter || _compilerRuntimeSourceInstanceMethods?[name].Where(method =>
-                method.Parameters == parameters && method.Name == member).ToArray() is not [var source])
+            if (_compilerRuntimeSourceInstanceMethods?[name].Where(method =>
+                method.Getter == getter && method.Parameters == parameters && method.Name == member).ToArray() is not [var source])
                 throw NoRuntimeSlot();
             return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity);
         }
-        var definition = ResolveSelectedType(owner);
+        var definition = ResolveSelectedType(ownerArity == 0 ? owner : owner with {
+            Args = Enumerable.Range(0, ownerArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
+        });
         var properties = MetadataDeclaredMembers.Properties(definition).ToArray();
         var accessors = getter ? null : properties.SelectMany(property => property.GetAccessors(nonPublic: true))
             .Select(method => method.MetadataToken).ToHashSet();

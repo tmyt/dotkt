@@ -25,8 +25,8 @@ static partial class ExternalGenericConstraintValidation
             var integer = new TypeNode.Fqn("System.Int32"); var text = new TypeNode.Fqn("System.String");
             var ownerVariable = new TypeNode.Tv("type", 0); var ownVariable = new TypeNode.Tv("type", 1);
             var methodVariable = new TypeNode.Tv("method", 0);
-            var nullable = typeof(Nullable<>).FullName;
-            TypeNode.Fqn Application(TypeNode argument) => new(nullable, new[] { argument });
+            var nullable = ReferenceMetadataIndex.ClrDefinitionType(typeof(Nullable<>));
+            TypeNode.Fqn Application(TypeNode argument) => nullable with { Args = [argument] };
             BirTypeParameter Parameter(string name) => new() { Name = name, SpecialConstraints = new[] { "struct" } };
             var reflected = typeof(ExternalGenericConstraintValidation).GetMethod(nameof(WholeSourceConstraintSignature),
                 BindingFlags.Static | BindingFlags.NonPublic);
@@ -64,7 +64,7 @@ static partial class ExternalGenericConstraintValidation
             var methods = root.Methods.Value; var body = method.Body.Value;
             var shape = selectedCall.ShapeTypes.Value; var arguments = selectedCall.Args.Value;
             prepared.Apply(root);
-            Need(cache.ContainsKey((nullable, 1)) && ReferenceEquals(prepared._declarationCache, cache)
+            Need(cache.ContainsKey(nullable) && ReferenceEquals(prepared._declarationCache, cache)
                 && ReferenceEquals(prepared._localTypes, locals) && ReferenceEquals(root.Methods.Value, methods)
                 && ReferenceEquals(method.Body.Value, body) && ReferenceEquals(selectedCall.ShapeTypes.Value, shape)
                 && ReferenceEquals(selectedCall.Args.Value, arguments) && ReferenceEquals(selectedCall.MemberRef.Value, member)
@@ -90,7 +90,7 @@ static partial class ExternalGenericConstraintValidation
             var forConstruction = Prepare(roots, references, references.IsValueType, new HashSet<string>(StringComparer.Ordinal));
             Need(forConstruction._declarationCache.Count == 0, "new preparation was not initially empty");
             forConstruction.Apply(construction);
-            Need(forConstruction._declarationCache.ContainsKey((nullable, 1)), "new.argTypes was mistaken for an excluded foreign declaration vector");
+            Need(forConstruction._declarationCache.ContainsKey(nullable), "new.argTypes was mistaken for an excluded foreign declaration vector");
 
             // These typed facts serialize as frozen strings/bytes. Their types
             // were not traversed by the old whole-tree validator either.
