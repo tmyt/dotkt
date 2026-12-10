@@ -18,6 +18,7 @@ static partial class SuspendColdLowering
     internal static void CallsSourceSelfTest()
     {
         var localCompletion = new TypeNode.Fqn(ContinuationFqn, [AnyTn]);
+        var localCarrier = new TypeNode.Fqn("ContinuationCarrier");
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
         var runtimeTypes = new HashSet<string> { ContinuationFqn, ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
@@ -53,7 +54,7 @@ static partial class SuspendColdLowering
         };
         SuspendModuleContext Context(BirFileDeclaration file, SourceDeclarationSignatures signatures = null) => new(
             new[] { file }, references, runtimeTypes, false,
-            new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
+            new Dictionary<string, string> { [ContinuationFqn] = localCarrier.Name },
             _ => false, signatures, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall);
 
         var methodParameter = new BirTypeParameter { Name = "M" };
@@ -78,7 +79,7 @@ static partial class SuspendColdLowering
         Require(cold.DeclarationId.Value == "selected-work|cold" && cold.Super.Value && !cold.Virtual.Value
             && cold.ClrOwnerResolved.Value && cold._exactExistentialBridgeOwnerCall.Value,
             "selected declaration/nonvirtual exact bridge dispatch was not carried to its cold call");
-        TypeNode[] coldSignature = [text, KotlinRuntimeTypeWitness.Type, localCompletion];
+        TypeNode[] coldSignature = [text, KotlinRuntimeTypeWitness.Type, localCarrier];
         Require(cold.Args.Value.Length == coldSignature.Length
             && cold.Sig.Value.SequenceEqual(coldSignature) && cold.CalleeParams.Value.SequenceEqual(coldSignature)
             && !ReferenceEquals(cold.Sig.Value, cold.CalleeParams.Value)
@@ -135,8 +136,8 @@ static partial class SuspendColdLowering
             if (node is BirCallStatic call && call.Method.OrDefault() == "captureContext$dotkt_suspend") configuredCold = call;
         });
         Require(configuredCold != null && callSignatures.Read(configuredCold) is [var completion]
-            && TypeNodeDataEquality.Equal(completion, localCompletion),
-            "cold call synthesis bypassed the module's pre-erasure signature projection capability");
+            && TypeNodeDataEquality.Equal(completion, localCarrier),
+            "the cold call snapshot did not append the selected physical completion slot");
         Require(TypeNodeDataEquality.Equal(machine.Fields.Value.Single(field => field.Name.Value == "__awaitable$1").Type.Value, task)
             && machine.Fields.Value.Single(field => field.Name.Value == "__awval$2").Type.Value == integer,
             "captureContext suspension lost the earlier awaitable or closed result type");

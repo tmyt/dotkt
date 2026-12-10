@@ -142,7 +142,7 @@ static partial class SuspendColdLowering
                         Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
                     if (call.CalleeOwner.HasValue) plain.CalleeOwner = call.CalleeOwner;
                     if (identity != null) plain.DeclarationId = identity;
-                    _module.ProjectCallSignature(call, plain, ContAny());
+                    _module.ProjectCallSignature(call, plain, ContStar());
                     var staticSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
                         arguments.Length - 1, call.NullableWitnessCount.OrDefault());
                     plain.Sig = staticSignature;
@@ -174,7 +174,9 @@ static partial class SuspendColdLowering
         static OptionalField<TypeNode> ExplicitCallType(OptionalField<TypeNode> type) => type.HasValue
             ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(type.Value)) : OptionalField<TypeNode>.Null;
         static TypeNode[] CopyCallTypes(IEnumerable<TypeNode> types) => types.Select(BirGraphValue.CopyType).ToArray();
-        TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContAny()).ToArray();
+        // Preserve the source slots of the selected callable. The appended slot,
+        // unlike those operands, belongs to the compiler's physical cold ABI.
+        TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContStar()).ToArray();
         TypeNode[] SelectedColdSignature(OptionalField<TypeNode[]> selected, OptionalField<TypeNode[]> signature,
             OptionalField<TypeNode[]> arguments, OptionalField<TypeNode[]> shape, int argumentCount, int witnessCount)
         {
