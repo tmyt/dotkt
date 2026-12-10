@@ -3967,8 +3967,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // + parameter count restrict the search. The descriptor must match in the declaration frame or the constructed
     // owner frame, and repeated views of one MethodDef do not create additional candidates.
     public bool TryResolveStaticMemberSignature(TypeNode.Fqn ownerToken, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, out MethodInfo declaration, out Type declaringOwner,
-        bool requireExactDeclaration = false)
+        IReadOnlyList<TypeNode> callSignature, out MethodInfo declaration, out Type declaringOwner)
     {
         declaration = null;
         declaringOwner = null;
@@ -4078,16 +4077,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         var physical = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method))).ToArray();
         var source = physical.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();
-        if (source.Count == 0 && !requireExactDeclaration)
+        if (source.Count == 0)
             source = candidates.Where(c => c.ps.SequenceEqual(callSignature)).ToList();
         if (source.Count == 0 && ownerTypeArguments != null)
             source = physical.Where(c => c.Parameters != null && HasPhysicalSignature(ConstructedParameters(c.Parameters)))
                 .Select(c => c.Candidate).ToList();
-        if (source.Count == 0 && !requireExactDeclaration)
+        if (source.Count == 0)
             source = candidates.Where(c => ConstructedParameters(c.ps).SequenceEqual(callSignature)).ToList();
-        if (source.Count == 0 && !requireExactDeclaration)
+        if (source.Count == 0)
             source = candidates.Where(c => DescribesCall(c.ps)).ToList();
-        if (source.Count == 0 && !requireExactDeclaration)
+        if (source.Count == 0)
             source = candidates.Where(c => DescribesCall(ConstructedParameters(c.ps))).ToList();
         if (source.Count == 0 && !_metadataBuild)
         {

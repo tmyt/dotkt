@@ -18,19 +18,9 @@ static partial class ForeignStarProjectionBinding
         if (arguments == null || typeArguments == null || signature == null || owner == null
             || receiverIndex < 0 || receiverIndex >= arguments.Length)
             throw new InvalidOperationException("Projected alias helper has no exact static declaration");
-        BirMethodDefinition definition;
-        if (call.MemberRef.HasValue)
-            definition = RuntimeMethodDefinitions.SelectExternal(TypedCirProjection.ProjectMemberReference(call.MemberRef.Value), refs);
-        else
-        {
-            // An authored alias helper may not yet have reached CLR binding.
-            // The binding here owns the one selection; the runtime only closes it.
-            if (!refs.TryResolveStaticMemberSignature(owner, call.Method.OrDefault(), typeArguments.Length, true,
-                    call.CalleeParams.OrDefault() ?? signature, out var declaration, out _,
-                    requireExactDeclaration: true))
-                throw new InvalidOperationException("Projected alias helper has no exact static declaration");
-            definition = RuntimeMethodDefinitions.SelectExternal(declaration, refs);
-        }
+        if (!call.MemberRef.HasValue)
+            throw new InvalidOperationException($"Projected alias helper '{owner.Name}.{call.Method.OrDefault()}' has no selected MethodDef");
+        var definition = RuntimeMethodDefinitions.SelectExternal(TypedCirProjection.ProjectMemberReference(call.MemberRef.Value), refs);
         var result = call.Ret.OrDefault()
             ?? throw new InvalidOperationException("Projected alias helper has no declared result");
         var selected = definition.MemberRef.Value;

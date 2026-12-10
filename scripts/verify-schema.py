@@ -804,8 +804,9 @@ class V:
     def walk_external_base_ctor_refs(self, f, o, path, local):
         """Every direct constructor delegation to a non-local base carries its selected constructor.
 
-        If the lowered base is absent from the emitted types, this can be checked independently of baseCtorRef.
-        A namesake needs the actual output assembly to resolve.
+        A scoped base can name an emitted TypeDef by its physical metadata name, even
+        when that name differs from its entry in the CIR declarations. The emitter,
+        which knows the output assembly, verifies whether the selected link is local.
         """
         if isinstance(o, dict):
             base = o.get("base")
@@ -814,7 +815,8 @@ class V:
                     and base["name"] not in local and isinstance(ctors, list)):
                 for i, ctor in enumerate(ctors):
                     if (isinstance(ctor, dict) and not isinstance(ctor.get("thisArgs"), list)
-                            and not isinstance(ctor.get("baseCtorRef"), dict)):
+                            and not isinstance(ctor.get("baseCtorRef"), dict)
+                            and not (base.get("assembly") and type(ctor.get("localCtorIndex")) is int)):
                         self.err(
                             f, f"{path}/ctors[{i}]",
                             f"constructor delegating to external base {base['name']!r} must carry baseCtorRef"
