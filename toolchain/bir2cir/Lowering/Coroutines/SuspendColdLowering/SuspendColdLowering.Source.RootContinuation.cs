@@ -40,6 +40,7 @@ static partial class SuspendColdLowering
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };
         var cancellation = new TypeNode.Fqn("System.OperationCanceledException");
         var token = new TypeNode.Fqn("System.Threading.CancellationToken");
+        var kotlinCancellationType = module.References.CompilerRuntimeDeclaration("kotlin.coroutines.cancellation.CancellationException");
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,
                 Init = new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
@@ -56,7 +57,7 @@ static partial class SuspendColdLowering
                     Type = cancellation, Name = "CancellationToken", Static = false,
                     Recv = new BirCast { Type = cancellation, E = Local(exceptionName) }, Ret = token })),
                 new BirGoto { Id = done }, new BirLabel { Id = kotlinCancellation },
-                Branch(new BirIsInstance { Type = new TypeNode.Fqn("kotlin.coroutines.cancellation.CancellationException"),
+                Branch(new BirIsInstance { Type = kotlinCancellationType,
                     E = Local(exceptionName) }, fault),
                 Expr(SinkCall("TrySetCanceled", Array.Empty<TypeNode>())),
                 new BirGoto { Id = done }, new BirLabel { Id = fault },

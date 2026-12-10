@@ -60,7 +60,8 @@ static partial class SuspendColdLowering
             return new BirCallInstance { OwnerType = target.Owner, DeclarationId = target.Identity, Method = "context",
                 PropertyName = "context", PropertyAccessor = "get", Virtual = true,
                 Recv = OptionalField<IBirExpression>.Of(smPath ? new BirThis() : Local(CompletionParameter)),
-                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn(CoroutineContextFqn) };
+                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+                Ret = _refs.CompilerRuntimeDeclaration(CoroutineContextFqn) };
         }
 
         // This is the no-SM owning path: it changes the selected read, not the
