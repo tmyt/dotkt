@@ -1038,7 +1038,7 @@ sealed class Pipeline
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
         // UnsafeAccessor can rebuild the private storage read as a byref load.
         // Only then author its ordinary failure construction, without new types.
-        LateinitGetLowering.ApplyAll(captured);
+        LateinitGetLowering.ApplyAll(captured, refs);
 
         // Resolve the current local declaration descriptors before taking the
         // module-wide inventories. These are physical snapshots at this clock,
