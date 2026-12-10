@@ -145,13 +145,24 @@ static partial class ClrMemberResolution
                 "constructor binding replaced declarations, parameter vectors or their semantic identities");
 
             // A complete signature must not repair a missing selection on this current node.
+            bool Refused(string message)
+            {
+                try { ResolveLocalConstructors(localTypes, references, roots); }
+                catch (InvalidOperationException failure) when (failure.Message == message) { return true; }
+                return false;
+            }
             byIdentity.LocalCtorIndex = default;
             byIdentity.MemberSignature = new TypeNode[] { ownerT };
-            var rejected = false;
-            try { ResolveLocalConstructors(localTypes, references, roots); }
-            catch (InvalidOperationException failure) when (failure.Message ==
-                "bir2cir: new Box has no selected local constructor on 'Box'") { rejected = true; }
-            Need(rejected, "missing constructor selection was repaired by matching a signature");
+            Need(Refused("bir2cir: new Box has no selected local constructor on 'Box'"),
+                "missing constructor selection was repaired by matching a signature");
+            byIdentity.LocalCtorIndex = 1;
+            delegated.LocalCtorIndex = default;
+            Need(Refused("bir2cir: base-delegation in Derived has no selected local constructor on 'Base'"),
+                "missing base delegation selection was repaired by matching a signature");
+            delegated.LocalCtorIndex = 0;
+            throughThis.LocalCtorIndex = default;
+            Need(Refused("bir2cir: this-delegation in Derived has no selected local constructor on 'Derived'"),
+                "missing this delegation selection was repaired by matching a signature");
 
             using var stdlib = ReferenceMetadataIndex.Build([], metadataBuild: true);
             stdlib.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
@@ -169,6 +180,11 @@ static partial class ClrMemberResolution
             Need(failureIntrinsic is BirThrowExpression { Value.Value: BirNew failureConstruction }
                 && failureConstruction.ConstructorDeclarationId.Value == "message",
                 "generated failure did not select the message declaration over the same-arity cause");
+            Need(FailureIntrinsicLowering.Rewrite(new BirCallStatic {
+                Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "noWhenBranchMatchedException",
+            }, references) is BirThrowExpression { Value.Value: BirNew {
+                Type.Value: TypeNode.Fqn { KotlinAssembly: "DotKt.Stdlib" }, ConstructorDeclarationId.IsPresent: false,
+            } }, "application failure did not retain the stdlib's authority");
             Console.WriteLine("[source local constructors] exact IDs, ordinals, frames, presence, owned views and delegate slots: OK");
         }
     }

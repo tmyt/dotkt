@@ -136,6 +136,14 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal fun compilerStdlibType(name: String, args: List<TypeNode>? = null): TypeNode.Fqn =
 		TypeNode.Fqn(name, args,
 			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)
+	internal fun localStdlibConstructorId(name: String, parameters: List<TypeNode>): String? {
+		if (!compilerStdlibSource) return null
+		val owner = checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }
+		val selected = owner.declarations.filterIsInstance<IrConstructor>().single { constructor ->
+			regularParams(constructor).map(::birValueParameterType) == parameters
+		}
+		return checkNotNull(declarationIdForPhysicalAllocation(selected)) { "Missing compiler stdlib constructor identity for '$name'" }
+	}
 
 	/** Frontend-authoritative callable identity. The JVM-oriented FIR2IR pipeline does not populate IdSignature for
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration
@@ -1370,18 +1378,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun newExc(type: String, message: String?): BirNew {
 		val stringType = TypeNode.Fqn("kotlin.String")
 		val parameterTypes = if (message == null) emptyList() else listOf(TypeNode.Nullable(stringType))
-		val constructorId = if (!compilerStdlibSource) null else {
-			val owner = checkNotNull(sourceClassifiers[type]) { "Missing compiler stdlib classifier '$type'" }
-			val selected = owner.declarations.filterIsInstance<IrConstructor>().single { constructor ->
-				regularParams(constructor).map(::birValueParameterType) == parameterTypes
-			}
-			checkNotNull(declarationIdForPhysicalAllocation(selected)) { "Missing compiler stdlib constructor identity for '$type'" }
-		}
 		return BirNew(
 			type = compilerStdlibType(type),
 			argTypes = parameterTypes,
 			args = if (message == null) emptyList() else listOf(BirConstant(stringType, BirLiteral.TextLiteral(message))),
-			constructorDeclarationId = constructorId,
+			constructorDeclarationId = localStdlibConstructorId(type, parameterTypes),
 		)
 	}
 

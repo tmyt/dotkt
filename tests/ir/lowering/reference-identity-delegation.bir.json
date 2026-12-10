@@ -8,7 +8,7 @@
       "ctors": [{
         "params": [{"name":"same","type":{"t":"fqn","name":"kotlin.Boolean"}}],
         "baseArgs": null, "thisArgs": null, "delegationSig": [],
-        "vis": "public", "body": [], "attrs": []
+        "vis": "public", "body": [], "attrs": [], "declarationId": "reference-identity-base-ctor"
       }]
     },
     {
@@ -25,6 +25,7 @@
           "method":"EQEQEQ", "args":[{"k":"local","name":"a"},{"k":"local","name":"b"}]
         }],
         "thisArgs": null, "delegationSig": [{"t":"fqn","name":"kotlin.Boolean"}],
+        "delegationDeclarationId": "reference-identity-base-ctor",
         "vis": "public", "body": [], "attrs": []
       }]
     }

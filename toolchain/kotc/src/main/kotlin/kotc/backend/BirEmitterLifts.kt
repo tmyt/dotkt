@@ -1451,9 +1451,14 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
  * off this argument in ordinary bodies — never get()/set()/invoke() — so this cheap stub (not the full
  * `propertyRef` lift below) is always correct for it. Replaces the retired `dotkt$KPropertyImpl` synthetic.
  */
-internal fun BirEmitter.kPropertyStub(name: String): BirNew =
-	BirNew(type = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(OBJ)), argTypes = listOf(TypeNode.Fqn("kotlin.String")),
-		args = listOf(BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))))
+internal fun BirEmitter.kPropertyStub(name: String): BirNew {
+	val owner = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(OBJ))
+	val text = TypeNode.Fqn("kotlin.String")
+	val signature = listOf(text)
+	return BirNew(type = owner, argTypes = signature,
+		args = listOf(BirConstant(type = text, value = BirLiteral.TextLiteral(name))),
+		constructorDeclarationId = localStdlibConstructorId(owner.name, signature))
+}
 
 /**
  * A genuine callable reference to a property (`::x`, `obj::p`, `Type::p`) -> a lifted class implementing the
@@ -1828,7 +1833,8 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass,
 		base = stubBase, interfaces = listOf(ifaceSpec), fields = fields,
 		ctors = listOf(BirConstructor(ctorParams, listOf(stubBaseArg), ctorBody, declarationId = constructorId,
-			delegationSig = stubDelegationSig)), methods = methods)
+			delegationSig = stubDelegationSig,
+			delegationDeclarationId = localStdlibConstructorId(stubBase.name, stubDelegationSig))), methods = methods)
 	liftedTypes.add(definition)
 
 	val classType = if (freeTps.isEmpty()) TypeNode.Fqn(cname) else TypeNode.Fqn(cname, constructionTypeArgs)
