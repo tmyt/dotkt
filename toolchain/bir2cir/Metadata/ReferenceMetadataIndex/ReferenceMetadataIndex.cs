@@ -3578,10 +3578,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => TryExactMemberClrBinding(ownerFqn, memberName, methodArity, signature, null, out binding);
 
     internal bool TryDeclarationClrBinding(string id, out ExactClrMemberBinding binding)
+        => TryDeclarationClrBinding(id, null, out binding);
+
+    internal bool TryDeclarationClrBinding(string id, TypeNode.Fqn declaringFrame, out ExactClrMemberBinding binding)
     {
         binding = null;
         if (id == null || !_declarationById.TryGetValue(id, out var declaration)
-            || declaration.Intrinsic == null && declaration.PropertyName == null && !declaration.Conv)
+            || declaration.Intrinsic == null && declaration.PropertyName == null && !declaration.Conv
+            || declaringFrame != null && !SuppliesDeclaringFrame(declaringFrame, declaration))
             return false;
         binding = new ExactClrMemberBinding(declaration.Intrinsic, declaration.PropertyAccess,
             declaration.PropertyName, declaration.Conv, declaration.ConvTo, declaration.ByrefPositions,

@@ -15,16 +15,17 @@ static partial class MemberStrip
                 Type = new TypeNode.Tv("method", 0), E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },
             } } } : Array.Empty<IBirStatement>(),
         };
-        var prefix = Method("dropPrefix");
+        var prefix = Method("dropPrefix", "prefix");
         var captured = Method("dropCaptured", "captured", true);
         var retiredSibling = Method("dropSibling", "shared");
         var survivor = Method("keepCaptured", "survivor", true);
         var liveSibling = Method("keepSibling", "shared");
         var getter = Method("dropGetter", "getter");
         getter.PropertyName = "value"; getter.PropertyAccessor = "get"; getter.PropertyAssociation = "selected";
-        var obligation = Method("obligation"); obligation.Abstract = true;
-        foreach (var stub in new[] { prefix, captured, retiredSibling, getter, obligation })
-            stub.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic") } };
+        var obligation = Method("obligation", "obligation"); obligation.Abstract = true;
+        // Kotlin IR can copy the interface binding into a delegating method.
+        // The new MethodDef still owns its body and its own declaration ID.
+        survivor.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic") } };
         var incomplete = Method("incomplete"); incomplete.Params = new[] { new BirParameter { Name = "untyped" } };
         var methods = new[] { prefix, captured, survivor, liveSibling, getter, obligation, incomplete };
         var native = new BirFieldDeclaration { Name = "native", Type = integer,
@@ -32,13 +33,15 @@ static partial class MemberStrip
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class", Methods = methods, Fields = new[] { native },
             Properties = new[] { new BirPropertyDeclaration { Name = "value", PropertyAssociation = "selected" },
                 new BirPropertyDeclaration { Name = "value", PropertyAssociation = "unrelated" } } };
-        // Repeated source IDs occur on distinct declaration owners, not twice in one owner catalog.
         var siblingOwner = new BirClassDefinition { Name = "SiblingOwner", Kind = "class", Methods = new[] { retiredSibling } };
-        var ifaceMethod = Method("dropInterface");
+        var ifaceMethod = Method("dropInterface", "interface");
         var iface = new BirInterfaceDefinition { Name = "Interface", Kind = "interface", Methods = new[] { ifaceMethod } };
         var source = new BirFileDeclaration { FileClass = "Facade", Types = new IBirTypeDeclaration[] { siblingOwner, owner, iface } };
         var metadata = new ReferenceDotKtMetadata();
-        ifaceMethod.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic") } };
+        foreach (var (declaringOwner, stub) in new[] { ("Owner", prefix), ("Owner", captured), ("SiblingOwner", retiredSibling),
+                ("Owner", getter), ("Owner", obligation), ("Interface", ifaceMethod) })
+            metadata.MemberBindings.Add(new MemberBinding(declaringOwner, stub.Name.Value, 0, "bound", false, true,
+                ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: stub.DeclarationId.Value));
         metadata.MemberBindings.Add(new MemberBinding("Owner", "keepCaptured", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var roots = new[] { source };
@@ -75,6 +78,6 @@ static partial class MemberStrip
             throw new InvalidOperationException("MemberStrip retirement changed exact actual continuation or original body-return facts");
         bindings.CompleteSourceCustody(declarations);
         declarations.Release();
-        Console.WriteLine("[typed member strip] self-test OK (bound selection, exact retirement, ordinal shifts, same-ID sibling, native storage and associations)");
+        Console.WriteLine("[typed member strip] self-test OK (selected binding, exact retirement, inherited attributes, native storage and associations)");
     }
 }

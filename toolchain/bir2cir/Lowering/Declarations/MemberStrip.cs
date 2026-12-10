@@ -9,7 +9,8 @@ using DotKt.Cir;
 // @ClrIntrinsic it can no longer exclude a bound-stub declaration (the `clrName(it)==null` filters in BirEmitter), so
 // those @ClrIntrinsic-bound members/top-level funs get EMITTED (with throwing TODO bodies). This pass DROPS them: the
 // call sites are substituted to the BCL member by MemberCallSubstitution, so the stub itself must not survive.
-// Stubs use the binding on the actual source declaration, not a reference signature with the same spelling. For an alias class,
+// The stub's declaration owns the binding; neither a namesake signature nor an annotation copied by FIR into a
+// delegating implementation is evidence that this declaration is a stub. For an alias class,
 // a member that merely overrides a
 // @ClrIntrinsic member is ALSO a bound stub (its call substitutes to the BCL), so it is dropped too (else it over-hoists
 // into the rule-3 helper). Runs BEFORE AliasHelperHoist. Never in ref.
@@ -40,8 +41,8 @@ static partial class MemberStrip
                 // (A @ClrTypeAlias interface is dropped whole by AliasHelperHoist anyway.)
                 if (declaration.Kind.OrDefault() == "interface") continue;
                 var strippedPropertyAssociations = new HashSet<string>(StringComparer.Ordinal);
-                var owner = declaration.Name.Value;
-                var isAlias = refs.TryResolveClrOwner(new TypeNode.Fqn(owner), out _, out _);
+                var owner = new TypeNode.Fqn(declaration.Name.Value);
+                var isAlias = refs.TryResolveClrOwner(owner, out _, out _);
                 if (declaration.Methods.HasValue)
                     declaration.Methods = StripFrom(declaration.Methods.Value, owner, refs, strippedPropertyAssociations, isAlias, retireActual);
                 if (declaration.Properties.HasValue && strippedPropertyAssociations.Count > 0)
@@ -50,7 +51,7 @@ static partial class MemberStrip
             }
     }
 
-    static BirFunctionDeclaration[] StripFrom(BirFunctionDeclaration[] methods, string owner, ReferenceMetadataIndex refs,
+    static BirFunctionDeclaration[] StripFrom(BirFunctionDeclaration[] methods, TypeNode.Fqn owner, ReferenceMetadataIndex refs,
         HashSet<string> strippedPropertyAssociations, bool alias, Action<BirFunctionDeclaration> retireActual)
     {
         HashSet<BirFunctionDeclaration> removed = null;
@@ -59,8 +60,8 @@ static partial class MemberStrip
             var method = methods[i];
             if (!method.Name.HasValue) continue;
             var name = method.Name.Value;
-            var intrinsic = method.Attrs.OrEmpty().Any(attribute =>
-                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" });
+            var intrinsic = refs.TryDeclarationClrBinding(method.DeclarationId.OrDefault(), owner, out var binding)
+                && binding.Intrinsic != null;
             // An alias-class member that overrides a @ClrIntrinsic ancestor is normally a bound stub (its call
             // substitutes to the BCL), so it is dropped. But a GENUINE rule-3 member — concrete + intrinsic-less in
             // the ref.dll (String.compareTo's ordinal body overriding the culture-sensitive Comparable.compareTo@ClrIntrinsic)
@@ -72,7 +73,7 @@ static partial class MemberStrip
             var drop = !abstractKotlinDeclaration && intrinsic
                 || (alias && method.Overrides.HasValue
                     && DeclarationRename.ResolveSlot(method, refs) != null
-                    && !refs.IsRule3Member(owner, name));
+                    && !refs.IsRule3Member(owner.Name, name));
             if (drop)
             {
                 if (strippedPropertyAssociations != null
