@@ -69,12 +69,13 @@ static partial class ClrMemberResolution
         attr.MemberRef = BirMemberReference.FromPhysical(selected);
         attr.ConstructorDeclarationId = default;
         attr.ConstructorNativeKey = default;
-        BindAnnotationTypeOperands(attr, constructor);
+        BindAnnotationTypeOperands(attr, constructor, bindingReferences);
         var emitted = bindingReferences.PhysicalTwinOf(constructor) ?? constructor;
         bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
     }
 
-    private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor)
+    private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor,
+        ReferenceMetadataIndex references)
     {
         // The Kotlin annotation application view may expose KClass instead of Type. The selected MethodDef
         // and selected named CLR member are authoritative for the CustomAttribute slot types.
@@ -92,7 +93,15 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException(
                     $"bir2cir: named attribute argument '{constructor.DeclaringType}.{name}' has no selected {kind} on its declaring type");
             if (AnnotationTypeOperand(declared) is { } type)
+            {
+                // CLR class-token slots are projected to KClass on the Kotlin side.
                 named.Type = type;
+                continue;
+            }
+            if (!MatchesNamedAttributeSlot(named.Type.OrDefault(), declared, references))
+                throw new InvalidOperationException(
+                    $"bir2cir: named attribute argument '{constructor.DeclaringType}.{name}' does not match its selected slot type");
+            named.Type = ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references);
         }
 
         static TypeNode AnnotationTypeOperand(Type type)
@@ -104,6 +113,27 @@ static partial class ClrMemberResolution
             var operand = new TypeNode.Fqn(element.FullName);
             return array ? new TypeNode.Array(operand) : operand;
         }
+    }
+
+    static bool MatchesNamedAttributeSlot(TypeNode supplied, Type declared, ReferenceMetadataIndex references)
+    {
+        // CLR named arguments carry kind, name, and type. Even with kind/name
+        // fixed, a different type can bind a hidden member in a base TypeDef.
+        if (supplied is TypeNode.Oblivious oblivious)
+            return MatchesNamedAttributeSlot(oblivious.Of, declared, references);
+        if (supplied is TypeNode.Nullable nullable && !declared.IsValueType)
+            return MatchesNamedAttributeSlot(nullable.Of, declared, references);
+        if (declared.IsArray)
+            return declared.IsSZArray && supplied is TypeNode.Array { Rank: 1, SzArray: true } array
+                && MatchesNamedAttributeSlot(array.Elem, declared.GetElementType(), references);
+        if (BirTypeLowering.CanonicalPhysicalSlotType(supplied) is not TypeNode.Fqn { Args: null or { Length: 0 } } actual
+            || BirTypeLowering.CanonicalPhysicalSlotType(ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references))
+                is not TypeNode.Fqn { Args: null or { Length: 0 } } expected)
+            return false;
+        return expected.DeclarationAssembly != null
+            ? actual.DeclarationAssembly != null && references.SameNominalTypeDefinition(expected, actual)
+            : actual.Name == expected.Name
+                && (actual.DeclarationAssembly == null || references.ResolvesToCoreType(actual.Name, actual.DeclarationAssembly));
     }
 
     internal static Type AnnotationNamedMemberType(Type owner, string name, bool field)

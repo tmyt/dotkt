@@ -98,28 +98,34 @@ static partial class TypedAttributeBinding
         var key = DotKt.Toolchain.RawSignatureTypeProvider<object>.ConstructorKey(image.GetMetadataReader(),
             MetadataTokens.MethodDefinitionHandle(constructor.MetadataToken & 0xffffff));
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, declaring.Assembly.Location]);
-        BirAttribute Bind(string name)
+        BirAttribute Bind(string name, TypeNode type, BirLiteral value)
         {
             var attribute = new BirAttribute {
                 Attr = new TypeNode.Fqn(declaring.FullName) { Assembly = declaring.Assembly.GetName().Name },
                 AttrClr = true, ConstructorNativeKey = key, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
                 NamedArgs = new[] { new BirAttributeNamedArgument { Kind = "property", Name = name,
-                    Type = new TypeNode.Fqn("System.Int32"), Value = new BirAttributeLiteral {
-                        Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(42),
-                    } } },
+                    Type = type, Value = new BirAttributeLiteral { Type = type, Value = value } } },
             };
             Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { attribute } }, refs, "named-attribute");
             return attribute;
         }
-        var selected = Bind(nameof(NamedAttribute.Own));
+        var integer = new TypeNode.Fqn("System.Int32");
+        var value = new BirLiteral.IntegerLiteral(42);
+        var selected = Bind(nameof(NamedAttribute.Own), integer, value);
         if (!selected.MemberRef.HasValue || selected.NamedArgs.Value[0].Name.Value != nameof(NamedAttribute.Own))
             throw new InvalidOperationException("Named attribute did not preserve its selected declaration");
-        try { Bind(nameof(BaseNamedAttribute.Inherited)); }
-        catch (InvalidOperationException exception) when (exception.Message.Contains("has no selected property on its declaring type"))
-        { return; }
-        throw new InvalidOperationException("Named attribute reselected an unprojected inherited property");
+        Reject(() => Bind(nameof(BaseNamedAttribute.Inherited), integer, value), "has no selected property on its declaring type");
+        Reject(() => Bind(nameof(NamedAttribute.Own), new TypeNode.Fqn("System.String"), new BirLiteral.TextLiteral("base")),
+            "does not match its selected slot type");
+
+        static void Reject(Action bind, string diagnostic)
+        {
+            try { bind(); }
+            catch (InvalidOperationException exception) when (exception.Message.Contains(diagnostic)) { return; }
+            throw new InvalidOperationException("Named attribute reselected an unprojected inherited property");
+        }
     }
 
-    class BaseNamedAttribute : Attribute { public int Inherited { get; set; } }
-    sealed class NamedAttribute : BaseNamedAttribute { public int Own { get; set; } }
+    class BaseNamedAttribute : Attribute { public int Inherited { get; set; } public string Own { get; set; } }
+    sealed class NamedAttribute : BaseNamedAttribute { public new int Own { get; set; } }
 }
