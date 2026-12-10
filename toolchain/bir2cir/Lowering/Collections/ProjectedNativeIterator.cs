@@ -317,9 +317,7 @@ static class ProjectedNativeIterator
             Name = member, Params = Array.Empty<BirParameter>(), Ret = result, Body = new[] { statement },
             Vis = "public", Virtual = true,
             Generated = true, BodyTerminates = true, SpecialName = member == "get_Current",
-            ClrInterfaceImpls = new[] { new BirMethodImpl {
-                Owner = raw, Member = member, Arity = 0, Params = Array.Empty<TypeNode>(), Ret = result,
-            } },
+            ClrInterfaceImpls = new[] { ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs, raw, member, result) },
         };
         return new BirClassDefinition {
             Name = name, Kind = "class", Generated = true, Final = true, Vis = "internal", BeforeFieldInit = true,

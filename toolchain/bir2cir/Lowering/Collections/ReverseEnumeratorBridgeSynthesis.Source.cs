@@ -73,18 +73,20 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 }
                 if (element == null)
                 {
-                    var raw = RawBridge(result);
+                    var raw = RawBridge(result, refs);
                     type.Methods = type.Methods.Value.Append(raw).ToArray();
                     publishMethods(root, type, [raw]);
                     continue;
                 }
-                var generic = SourceMethod(genericName, nameTaken ? "private" : "public", Constructed(IEnumeratorT, element),
+                var genericSlot = ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs,
+                    Constructed(IEnumerableT, element), GetEnumeratorName);
+                var genericResult = genericSlot.Ret.Value;
+                var generic = SourceMethod(genericName, nameTaken ? "private" : "public", BirGraphValue.CopyType(genericResult),
                     new IBirStatement[] { SourceReturn(result) });
                 if (nameTaken) generic.Generated = true;
-                generic.ClrInterfaceImpls = new[] { SourceDescriptor(Constructed(IEnumerableT, element),
-                    GetEnumeratorName, Constructed(IEnumeratorT, element)) };
+                generic.ClrInterfaceImpls = new[] { genericSlot };
                 var nonGeneric = RawForwarder(SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), genericName,
-                    Constructed(IEnumeratorT, element), RuntimeMethodDefinitions.IdentityOf(generic));
+                    BirGraphValue.CopyType(genericResult), RuntimeMethodDefinitions.IdentityOf(generic), refs);
                 var appended = new[] { generic, nonGeneric };
                 type.Methods = type.Methods.Value.Concat(appended).ToArray();
                 publishMethods(root, type, appended);
@@ -126,15 +128,19 @@ static partial class ReverseEnumeratorBridgeSynthesis
             } } },
             SourceReturn(new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(false) }),
         });
-        moveNext.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "MoveNext", boolean) };
+        BirMethodImpl Slot(TypeNode.Fqn owner, string member, TypeNode result) =>
+            ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs, owner, member, result);
+        var genericFace = ClrMemberResolution.CompilerCoreInterfaceOwner(refs, Constructed(IEnumeratorT, targetElement));
+        var rawFace = ClrMemberResolution.CompilerCoreInterfaceOwner(refs, new TypeNode.Fqn(IEnumerator));
+        moveNext.ClrInterfaceImpls = new[] { Slot(rawFace, "MoveNext", boolean) };
         var current = SourceMethod("get_Current", "public", targetElement, new IBirStatement[] {
             SourceReturn(new BirCast { Type = targetElement, E = E(Read(currentField)) }) });
         current.SpecialName = true;
-        current.ClrInterfaceImpls = new[] { SourceDescriptor(Constructed(IEnumeratorT, targetElement), "get_Current", targetElement) };
+        current.ClrInterfaceImpls = new[] { Slot(genericFace, "get_Current", targetElement) };
         var rawCurrent = SourceMethod(NonGenericCurrentName, "private", rawElement,
             new IBirStatement[] { SourceReturn(Read(currentField)) });
         rawCurrent.SpecialName = true; rawCurrent.Generated = true;
-        rawCurrent.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "get_Current", rawElement) };
+        rawCurrent.ClrInterfaceImpls = new[] { Slot(rawFace, "get_Current", rawElement) };
         // Native Current is a publication boundary, not the Kotlin value slot:
         // its T can differ from the erased element carried by this iterator.
         var erasedCurrent = SourceMethod("dotktCurrentValue", "public", rawElement,
@@ -145,7 +151,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             new BirThrow { Value = E(new BirNew { Type = new TypeNode.Fqn("System.NotSupportedException"),
                 ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) },
         });
-        reset.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "Reset", new TypeNode.Fqn("void")) };
+        reset.ClrInterfaceImpls = new[] { Slot(rawFace, "Reset", new TypeNode.Fqn("void")) };
         // A Kotlin iterator need not own a resource. If it does, CLR foreach must be able
         // to release it through the adapter even when it stops before the last element.
         var disposeCall = ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn(IDisposable),
@@ -158,13 +164,12 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(disposeCall) } },
             } } },
         }, terminates: false);
-        dispose.ClrInterfaceImpls = new[] { SourceDescriptor(disposable, "Dispose", new TypeNode.Fqn("void")) };
+        dispose.ClrInterfaceImpls = new[] { SelectedCallSlot(disposeCall, new TypeNode.Fqn("void")) };
         return new BirClassDefinition {
             Name = name, Kind = "class", Generated = true, Abstract = false, Final = true,
             BeforeFieldInit = true, Vis = "internal", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = OptionalField<TypeNode>.Null,
-            Interfaces = new TypeNode[] { Constructed(IEnumeratorT, targetElement), new TypeNode.Fqn(IEnumerator),
-                disposable, new TypeNode.Fqn(ErasedEnumerator) },
+            Interfaces = new TypeNode[] { genericFace, rawFace, BirGraphValue.CopyType(disposable), new TypeNode.Fqn(ErasedEnumerator) },
             Fields = new[] { iteratorField, currentField },
             Ctors = new[] { new BirConstructor {
                 Params = new[] { new BirParameter { Name = "source", Type = BirGraphValue.CopyType(wrapped) } },
@@ -176,19 +181,20 @@ static partial class ReverseEnumeratorBridgeSynthesis
     }
 
     static BirFunctionDeclaration RawForwarder(TypeNode owner, string member, TypeNode result,
-        MethodDefinitionIdentity local) =>
+        MethodDefinitionIdentity local, ReferenceMetadataIndex refs) =>
         RawBridge(new BirCallInstance {
             OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Recv = E(new BirThis()),
             Method = member, Sig = Array.Empty<TypeNode>(), Ret = BirGraphValue.CopyType(result), Args = Array.Empty<IBirExpression>(),
             LocalMethodDefinition = local,
-        });
+        }, refs);
 
-    static BirFunctionDeclaration RawBridge(IBirExpression result)
+    static BirFunctionDeclaration RawBridge(IBirExpression result, ReferenceMetadataIndex refs)
     {
-        var raw = SourceMethod(NonGenericBridgeName, "private", new TypeNode.Fqn(IEnumerator),
+        var slot = ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs, new TypeNode.Fqn(IEnumerable), GetEnumeratorName);
+        var raw = SourceMethod(NonGenericBridgeName, "private", BirGraphValue.CopyType(slot.Ret.Value),
             [SourceReturn(result)]);
         raw.Generated = true;
-        raw.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerable), GetEnumeratorName, new TypeNode.Fqn(IEnumerator)) };
+        raw.ClrInterfaceImpls = new[] { slot };
         return raw;
     }
 
@@ -218,7 +224,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var definitionType = ClrMemberResolution.ResolveOwnerType(interfaceSlot, refs);
         if (definitionType == null || definitionType != refs.CoreType(IEnumerableT + "`1")) return null;
         return RawBridge(ClrMemberResolution.CompilerCoreInstanceCall(refs,
-            new TypeNode.Fqn(definitionType.FullName, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []));
+            new TypeNode.Fqn(definitionType.FullName, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []), refs);
     }
 
     static OptionalField<IBirExpression> E(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);
@@ -226,6 +232,10 @@ static partial class ReverseEnumeratorBridgeSynthesis
     static BirMethodImpl SourceDescriptor(TypeNode owner, string member, TypeNode result) => new() {
         Owner = BirGraphValue.CopyType(owner), Member = member, Arity = 0, Params = Array.Empty<TypeNode>(), Ret = BirGraphValue.CopyType(result),
     };
+    static BirMethodImpl SelectedCallSlot(BirCallInstance call, TypeNode result) =>
+        SourceDescriptor(call.OwnerType.Value, call.Method.Value, result) with {
+            MemberRef = (BirMemberReference)call.MemberRef.Value.DeepClone(),
+        };
     static BirFunctionDeclaration SourceMethod(string name, string visibility, TypeNode result, IBirStatement[] body, bool terminates = true)
     {
         var method = new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = true,
