@@ -90,6 +90,25 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     if (expectedRuntimeContracts.Count != 0)
         throw new InvalidOperationException($"Missing runtime contract TypeRefs: {string.Join(", ", expectedRuntimeContracts)}");
 
+    var expectedCollectionSlots = new HashSet<(string Owner, string Member)>([
+        ("KotlinListGetSource", "dotktListGetValue"), ("KotlinListGetSource", "dotktListUsesSourceGet"),
+        ("KotlinListReadSlots", "dotktSourceSize")]);
+    foreach (var definition in metadata.TypeDefinitions.Select(metadata.GetTypeDefinition))
+    foreach (var handle in definition.GetMethodImplementations())
+    {
+        var row = metadata.GetMethodImplementation(handle);
+        if (row.MethodDeclaration.Kind != HandleKind.MemberReference)
+            continue;
+        var declaration = metadata.GetMemberReference((MemberReferenceHandle)row.MethodDeclaration);
+        if (declaration.Parent.Kind != HandleKind.TypeReference)
+            continue;
+        var owner = metadata.GetTypeReference((TypeReferenceHandle)declaration.Parent);
+        if (metadata.GetString(owner.Namespace) == "DotKt.Runtime.CompilerServices")
+            expectedCollectionSlots.Remove((metadata.GetString(owner.Name), metadata.GetString(declaration.Name)));
+    }
+    if (expectedCollectionSlots.Count != 0)
+        throw new InvalidOperationException($"Missing compiler-owned MethodImpl declarations: {string.Join(", ", expectedCollectionSlots)}");
+
     var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
         .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"
             && metadata.GetString(type.Name) == "VarianceRelay`1");

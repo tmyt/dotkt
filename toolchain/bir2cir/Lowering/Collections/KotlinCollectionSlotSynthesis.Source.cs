@@ -201,13 +201,12 @@ static partial class KotlinCollectionSlotSynthesis
                 _ => throw new InvalidOperationException($"bir2cir: unknown collection slot carrier {carrier}"),
             });
         }
-        var contract = refs.CompilerRuntimeDeclaration(slot.SlotInterface);
+        var selected = refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity);
+        var contract = selected.Owner;
         var targetReturn = InCaller(target.Method.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Boolean"));
         var slotReturn = slot.EraseReturn ? slot.NullableReturn
             ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) : (TypeNode)new TypeNode.Fqn("kotlin.Any")
-            : (contract.DeclarationAssembly == null && definitions.TryGetValue(contract.Name, out var slotOwner) && slotOwner.Arity == 0
-                ? slotOwner.Methods.Single(method => method.Name.OrDefault() == slot.SlotMember).Ret.OrDefault()
-                : refs.CollectionSlotReturn(contract.Name, slot.SlotMember))
+            : selected.Signature(definitions.GetValueOrDefault(contract.Name)?.Methods ?? []).Return
                 ?? throw new InvalidOperationException($"Missing result for collection slot '{slot.SlotInterface}.{slot.SlotMember}'");
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.Owner), Virtual = true, ClrOwnerResolved = true,
             Recv = new BirThis(), Method = target.Method.ExplicitClrName.OrDefault() ?? target.Method.Name.OrDefault(),
@@ -244,8 +243,8 @@ static partial class KotlinCollectionSlotSynthesis
             Abstract = false, ObjectOverride = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
             Ret = BirGraphValue.CopyType(slotReturn), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(forwarded) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
-            ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = contract, Member = slot.SlotMember,
-                Arity = 0, Params = signature.ToArray(), Ret = BirGraphValue.CopyType(slotReturn) } } };
+            ClrInterfaceImpls = new[] { selected.Bind(new BirMethodImpl { Member = slot.SlotMember,
+                Arity = 0, Params = signature.ToArray(), Ret = BirGraphValue.CopyType(slotReturn) }) } };
         if (owner.Kind == "interface") bridge.ClrInterfaceSlotBridge = true;
         // Match the detached old boundary: no class lexical frame or whole-file
         // replay. The generated method's own frame is the complete input here.

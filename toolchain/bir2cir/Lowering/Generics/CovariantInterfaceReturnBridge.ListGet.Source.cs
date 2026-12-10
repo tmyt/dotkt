@@ -48,10 +48,6 @@ static partial class CovariantInterfaceReturnBridge
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var completions = new List<Action>();
         var localTypes = definitions.Keys.ToHashSet(StringComparer.Ordinal);
-        var contract = refs.CompilerRuntimeDeclaration(ListGetContract);
-        BirFunctionDeclaration Contract(string member) => contract.DeclarationAssembly == null
-            && definitions.TryGetValue(contract.Name, out var definition)
-            ? definition.Methods.Single(method => method.Name.OrDefault() == member) : null;
         foreach (var owner in definitions.Values) Ensure(owner);
         return new(() => { foreach (var completion in completions) completion(); });
 
@@ -77,12 +73,12 @@ static partial class CovariantInterfaceReturnBridge
             if (implementations.Length == 0) return;
             if (implementations.Length != 1)
                 throw new InvalidOperationException("A Kotlin List declaration has multiple selected get implementations");
-            var matchesSignature = Contract(ListGetMatches) is { } matchContract
-                ? (Parameters: SourceParameterTypes(matchContract), Return: matchContract.Ret.OrDefault())
-                : refs.CollectionSlotSignature(ListGetContract, ListGetMatches);
-            var getSignature = Contract(ListGetValue) is { } getContract
-                ? (Parameters: SourceParameterTypes(getContract), Return: getContract.Ret.OrDefault())
-                : refs.CollectionSlotSignature(ListGetContract, ListGetValue);
+            var matchesSlot = refs.CompilerRuntimeInstanceSlot(ListGetContract, ListGetMatches, parameters: 1);
+            var getSlot = refs.CompilerRuntimeInstanceSlot(ListGetContract, ListGetValue, parameters: 1);
+            var contract = matchesSlot.Owner;
+            var declarations = definitions.GetValueOrDefault(contract.Name)?.Methods ?? [];
+            var matchesSignature = matchesSlot.Signature(declarations);
+            var getSignature = getSlot.Signature(declarations);
             var matchesInput = matchesSignature.Parameters?.Single();
             var matchesResult = matchesSignature.Return;
             var getInput = getSignature.Parameters?.Single();
@@ -94,7 +90,7 @@ static partial class CovariantInterfaceReturnBridge
             var baseType = owner.Declaration.Base.OrDefault() as TypeNode.Fqn;
             var parent = Parent(baseType, out var referencedBase);
             var inherited = parent == null && referencedBase != null && refs != null
-                ? refs.CompilerInterfaceBaseTarget(referencedBase, ListGetContract, ListGetMatches) : null;
+                ? refs.CompilerInterfaceBaseTarget(referencedBase, matchesSlot) : null;
             IBirExpression baseCall = parent != null ? new BirCallInstance {
                 OwnerType = parent.Owner, Method = parent.Matches.Name, DeclarationId = parent.Matches.DeclarationId,
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(parent.Matches),
@@ -179,17 +175,18 @@ static partial class CovariantInterfaceReturnBridge
                 "index", getInput, getResult, new IBirStatement[] { new BirReturn { Value = E(value) } });
             if (!owner.Declaration.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(contract, type)))
                 owner.Declaration.Interfaces = owner.Declaration.Interfaces.OrEmpty().Append(contract).ToArray();
-            Publish(matches, ListGetMatches, matchesInput, matchesResult);
-            Publish(get, ListGetValue, getInput, getResult);
+            Publish(matches, matchesSlot, ListGetMatches, matchesInput, matchesResult);
+            Publish(get, getSlot, ListGetValue, getInput, getResult);
             providers.Add(owner.Name, new(sourceSelf, matches));
 
-            void Publish(BirFunctionDeclaration method, string member, TypeNode parameter, TypeNode result)
+            void Publish(BirFunctionDeclaration method, ReferenceMetadataIndex.RuntimeInstanceSlot slot,
+                string member, TypeNode parameter, TypeNode result)
             {
                 RoundtripMetadata.PublishPhysicalDeclaration(method,
                     DeclarationIdentityBinding.PhysicalOnlyId(owner.Name, "list-source-get:" + member));
                 PublishSourceBridge(owner, method, publish);
-                KotlinOverrideSlotBridge.AddSourceImpl(method, SourceDescriptor(contract, member,
-                    0, new[] { parameter }, result, null, false), true);
+                KotlinOverrideSlotBridge.AddSourceImpl(method, slot.Bind(SourceDescriptor(contract, member,
+                    0, new[] { parameter }, result, null, false)), true);
             }
         }
     }

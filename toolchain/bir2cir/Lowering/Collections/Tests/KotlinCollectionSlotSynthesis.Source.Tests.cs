@@ -40,9 +40,18 @@ static partial class KotlinCollectionSlotSynthesis
             TypeParams = new[] { new BirTypeParameter { Name = "Element" } }, Methods = new[] { contains, all, indexed } };
         var originals = queryOwner.Methods.Value;
         var omitted = new BirClassDefinition { Name = "NoMethods", Kind = "class", Methods = OptionalField<BirFunctionDeclaration[]>.Null };
+        static string SlotId(string owner, string member) => owner + ":" + member;
+        BirFunctionDeclaration SlotMethod(string owner, string member, TypeNode result) => new() {
+            Name = member, DeclarationId = SlotId(owner, member), Ret = result, Abstract = true,
+            Params = Enumerable.Range(0, Slots.Single(slot => slot.SlotInterface == owner && slot.SlotMember == member).Arity)
+                .Select(_ => Parameter(any)).ToArray(),
+        };
         BirInterfaceDefinition Carrier(string owner, TypeNode result, params string[] members) => new() {
-            Name = owner, Kind = "interface", Methods = members.Select(member => new BirFunctionDeclaration {
-                Name = member, Ret = result, Abstract = true }).ToArray() };
+            Name = owner, Kind = "interface", Methods = members.Select(member => SlotMethod(owner, member, result)).ToArray() };
+        refs.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
+            Types = Slots.GroupBy(slot => slot.SlotInterface).Select(group => (IBirTypeDeclaration)
+                Carrier(group.Key, any, group.Select(slot => slot.SlotMember).ToArray())).ToArray(),
+        }]);
         var collectionCarrier = Carrier(CollectionDefaultSlots, boolean, "dotktContains", "dotktContainsAll");
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { queryOwner, omitted, collectionCarrier,
             Carrier(ListSlots, boolean, "dotktAddAllAt") } };
@@ -68,7 +77,8 @@ static partial class KotlinCollectionSlotSynthesis
             && target.OwnerType.Value is TypeNode.Fqn { Name: "Queries", Args: [TypeNode.Tv { I: 0 }, TypeNode.Tv { I: 1 }] }
             && target.Virtual.Value && target.ClrOwnerResolved.Value && target.Sig.Value.Single() == integer
             && queryBridge.PhysicalSlotBridge.Value && queryBridge.Params.Value.Single().Type.Value == any
-            && queryBridge.ClrInterfaceImpls.Value.Single().Member.Value == "dotktContains",
+            && queryBridge.ClrInterfaceImpls.Value.Single().Member.Value == "dotktContains"
+            && queryBridge.ClrInterfaceImpls.Value.Single().LocalOverrideTarget == SlotId(CollectionDefaultSlots, "dotktContains"),
             "selected identity, complete captured/own frame or exact descriptor changed");
         var indexedBridge = Bridge(queryOwner, "dotkt$slot$addAllAt");
         Require(Forward(Bridge(queryOwner, "dotkt$slot$containsAll")).Args.Value.Single() is BirLocal { Name.Value: "p0" }
@@ -128,8 +138,8 @@ static partial class KotlinCollectionSlotSynthesis
             new BirFunctionDeclaration { Name = "iterator", Ret = any } } };
         ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sourceReads, sameNames,
             new BirInterfaceDefinition { Name = "DotKt.Runtime.CompilerServices.KotlinListReadSlots", Kind = "interface", Methods = new[] {
-                new BirFunctionDeclaration { Name = "dotktSourceSize", Ret = integer, Abstract = true },
-                new BirFunctionDeclaration { Name = "dotktSourceIterator", Ret = any, Abstract = true } } } } } }, refs, _ => false, null);
+                SlotMethod("DotKt.Runtime.CompilerServices.KotlinListReadSlots", "dotktSourceSize", integer),
+                SlotMethod("DotKt.Runtime.CompilerServices.KotlinListReadSlots", "dotktSourceIterator", any) } } } } }, refs, _ => false, null);
         var sizeCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceSize"));
         var iteratorCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceIterator"));
         Require(sizeCall.PropertyName.Value == "size" && sizeCall.Prop.Value == "get"
