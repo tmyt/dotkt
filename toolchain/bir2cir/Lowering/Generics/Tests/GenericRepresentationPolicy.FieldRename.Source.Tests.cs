@@ -68,9 +68,10 @@ sealed partial class GenericRepresentationPolicy
             Need(properties.All(property => property.IndexParameters.HasValue && property.IndexParameters.Value.Length == 0)
                 && getters.All(getter => getter.Name.Value == KotlinPropertyAccessors.PhysicalName(getter.PropertyName.Value, "get")),
                 "fixture did not pass through actual accessor/property allocation");
-            var reports = BackingFieldRename.ApplyAll(roots);
-            Need(reports.Count == 3 && reports.Select(report => report.Field).SequenceEqual(fields, ReferenceEqualityComparer.Instance)
-                && reports.All(report => ReferenceEquals(report.Owner, owner)), "producer did not report the actual renamed field vector");
+            var expected = fields.Select(field => BackingFieldRename.Mangle(field.Name.Value)).ToArray();
+            BackingFieldRename.ApplyAll(roots);
+            Need(ReferenceEquals(owner.Fields.Value, fields) && fields.Select(field => field.Name.Value).SequenceEqual(expected),
+                "physical rename changed the selected field vector");
             return (policy, file, owner, fields[0], fields[1], fields[2]);
         }
 

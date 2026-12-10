@@ -9,8 +9,15 @@ static partial class NullableTvErasureCallRealign
     internal static void CollectNewSyntheticTypes(BirFileDeclaration file, DeclIndex index)
     {
         index.SourceApplicationOrder?.Add(InnerApplicationOrder.Capture(file));
+        // Some storage is born on an already-known owner after source
+        // capture. Admit its actual FieldDef without recapturing earlier facts.
+        AdmitFields(file.Fields.OrEmpty(), index);
         foreach (var type in file.Types.OrEmpty())
-            if (type.Name.OrDefault() is string owner) AdmitNewType(index, owner, () => CaptureRecipe(type));
+            if (type.Name.OrDefault() is string owner)
+            {
+                if (index.ByOwner.ContainsKey(owner)) AdmitFields(type.Fields.OrEmpty(), index);
+                else AdmitNewType(index, owner, () => CaptureRecipe(type));
+            }
     }
 
     // A generated accessor on an existing host has only the old fallback
@@ -57,27 +64,4 @@ static partial class NullableTvErasureCallRealign
         Walk(file);
     }
 
-    // A backing-field producer changed the physical key, not the logical
-    // property's identity or the original declaration snapshot. Preserve a
-    // poisoned original slot too; current types must not repair ambiguity.
-    internal static void ApplyFieldRenames(DeclIndex index, IReadOnlyList<BackingFieldRename.Rename> renames)
-    {
-        foreach (var rename in renames)
-        {
-            if (rename.Field.Name.OrDefault() != rename.NewName)
-                throw new InvalidOperationException("Nullable field-key transition does not address the actual renamed field");
-            var owner = rename.Owner switch {
-                BirFileDeclaration file => file.FileClass.OrDefault(),
-                IBirTypeDeclaration type => type.Name.OrDefault(),
-                _ => null,
-            };
-            if (owner == null) continue;
-            if (!index.Slots.TryGetValue(owner, out var slots)) index.Slots[owner] = slots = new(StringComparer.Ordinal);
-            var captured = slots.TryGetValue(rename.OldName, out var original);
-            var physical = captured ? original : rename.Field.Type.OrDefault();
-            if (physical == null && !captured) continue;
-            if (physical == null) slots[rename.NewName] = null;
-            else AddSlotSnapshot(slots, rename.NewName, BirGraphValue.CopyType(physical));
-        }
-    }
 }

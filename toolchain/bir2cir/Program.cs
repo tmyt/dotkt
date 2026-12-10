@@ -1025,8 +1025,7 @@ sealed class Pipeline
         // Allocate the complete property surface before storage naming and
         // lexical access select their exact declaration descriptors.
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
-        var backingRenames = BackingFieldRename.ApplyAll(captured);
-        NullableTvErasureCallRealign.ApplyFieldRenames(nullableDeclarations, backingRenames);
+        BackingFieldRename.ApplyAll(captured);
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
         {

@@ -86,10 +86,8 @@ static partial class NullableTvErasureCallRealign
         return (slots, OwnerArguments(owner));
     }
 
-    static TypeNode SelectFieldSlot(TypeNode type, string name, DeclIndex index)
-        => type is TypeNode.Fqn owner && name != null && index.IsVisibleOwner(owner.Name)
-            && index.Slots.TryGetValue(owner.Name, out var slots)
-            && slots.TryGetValue(name, out var declaration) && declaration != null
+    static TypeNode SelectFieldSlot(BirGraphValue operand, TypeNode type, DeclIndex index)
+        => type is TypeNode.Fqn owner && index.FieldStorage(operand.LocalFieldDefinition) is { } declaration
                 ? Subst(NullableGenericErasure.EraseNullableTv(declaration, _isValue), OwnerArguments(owner), null) : null;
 
 

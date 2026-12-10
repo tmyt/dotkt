@@ -16,9 +16,7 @@ static partial class NullableTvErasureCallRealign
             if (facade is { Length: > 0 })
             {
                 index.FileClasses.Add(facade);
-                if (!index.Slots.TryGetValue(facade, out var slots))
-                    index.Slots[facade] = slots = new(StringComparer.Ordinal);
-                CollectSlots(file.Fields.OrEmpty(), file.Properties.OrEmpty(), slots);
+                AdmitFields(file.Fields.OrEmpty(), index);
             }
             // Include every named method, including nongeneric overloads. A
             // same-name/arity conflict poisons the shared fallback key.
@@ -68,16 +66,17 @@ static partial class NullableTvErasureCallRealign
             return type == null ? null : BirGraphValue.CopyType(type);
         });
 
-    static void CollectSlots(IEnumerable<BirFieldDeclaration> fields, IEnumerable<BirPropertyDeclaration> properties,
-        Dictionary<string, TypeNode> slots)
+    static IEnumerable<KeyValuePair<FieldDefinitionIdentity, TypeNode>> CaptureFieldSlots(IEnumerable<BirFieldDeclaration> fields)
     {
         foreach (var field in fields)
-            if (field.Name.HasValue && field.Type.HasValue)
-                AddSlotSnapshot(slots, field.Name.Value, BirGraphValue.CopyType(field.Type.Value));
-        // Field storage precedes property slots and shares the same ambiguity
-        // policy; a conflict remains poisoned rather than becoming last-wins.
-        foreach (var property in properties)
-            if (property.Name.HasValue && property.Type.HasValue)
-                AddSlotSnapshot(slots, property.Name.Value, BirGraphValue.CopyType(property.Type.Value));
+            if (field.LocalFieldDefinition is { } identity && field.Type.HasValue)
+                yield return new(identity, BirGraphValue.CopyType(field.Type.Value));
+    }
+
+    static void AdmitFields(IEnumerable<BirFieldDeclaration> fields, DeclIndex index)
+    {
+        foreach (var (identity, type) in CaptureFieldSlots(fields.Where(field => field.LocalFieldDefinition is { } id
+                     && !index.FieldSlots.ContainsKey(id))))
+            index.AdmitField(identity, type);
     }
 }
