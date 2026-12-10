@@ -25,9 +25,11 @@ def payloads(method, name):
 producer, source, consumer = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
 types = {item["name"]: item for item in producer["types"]}
 identities = {}
+declarations = {}
 slots = {}
 for owner in ("genq.SlotBase", "genq.SlotConsumer"):
     declaration = next(method for method in types[owner]["methods"] if method["name"] == "accept")
+    declarations[owner] = declaration
     identities[owner] = payloads(declaration, "KotlinDeclarationIdentity")[0]["id"]
     carrier = types[owner + "$star"]
     methods = carrier["methods"]
@@ -38,17 +40,21 @@ for owner in ("genq.SlotBase", "genq.SlotConsumer"):
     slots[owner] = candidates[0]
 assert len(set(identities.values())) == 2
 derived = types["genq.SlotDerived"]
-forwarders = [method for method in derived["methods"] if method["name"] == "accept"]
-assert len(forwarders) == 1 and forwarders[0]["generated"] is True
-assert not payloads(forwarders[0], "KotlinDeclarationIdentity")
-implementations = [edge for method in derived["methods"] for edge in method.get("clrInterfaceImpls", [])]
-for owner, slot in slots.items():
-    assert any(edge["owner"] == {"t": "fqn", "name": owner + "$star"}
-               and edge["member"] == slot["name"]
-               and edge["params"] == [parameter["type"] for parameter in slot["params"]]
-               and edge["ret"] == slot["ret"] for edge in implementations)
-assert any(edge["owner"] == {"t": "fqn", "name": "genq.SlotConsumer", "args": [
-    {"t": "tv", "scope": "type", "i": index} for index in range(3)]} for edge in implementations)
+arguments = [{"t": "tv", "scope": "type", "i": index} for index in range(3)]
+applications = [({"t": "fqn", "name": owner + "$star"}, slot) for owner, slot in slots.items()]
+applications.append(({"t": "fqn", "name": "genq.SlotConsumer", "args": arguments}, declarations["genq.SlotConsumer"]))
+implementations = [(method, edge) for method in derived["methods"] for edge in method.get("clrInterfaceImpls", [])]
+base = {"t": "fqn", "name": "genq.SlotBase", "args": arguments}
+base_slot = declarations["genq.SlotBase"]["localMethodDefinitionSlot"]
+for application, slot in applications:
+    matches = [(body, edge) for body, edge in implementations if edge["owner"] == application
+               and edge["localMethodDefinitionSlot"] == slot["localMethodDefinitionSlot"]]
+    assert len(matches) == 1, application
+    [(body, edge)] = matches
+    assert edge["params"] == [parameter["type"] for parameter in slot["params"]] and edge["ret"] == slot["ret"]
+    assert body["generated"] is True and not payloads(body, "KotlinDeclarationIdentity")
+    assert sum(call.get("k") == "callInstance" and call.get("ownerType") == base
+               and call.get("localMethodDefinitionSlot") == base_slot for call in nodes(body["body"])) == 1
 
 
 def test_method(root):
