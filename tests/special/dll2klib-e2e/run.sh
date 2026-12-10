@@ -342,6 +342,8 @@ for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 done
 source "$ROOT/tests/special/dll2klib-e2e/scoped-constructors/run.sh"
 verify_scoped_constructors "$OUT/scoped-constructors" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+source "$ROOT/tests/special/dll2klib-e2e/scoped-indexer-overrides.sh"
+verify_scoped_indexer_overrides
 source "$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier/run.sh"
 verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$OUT/tools/dll2klib.dll" "$metadata_inspector"
 

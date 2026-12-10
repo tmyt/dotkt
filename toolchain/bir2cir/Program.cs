@@ -377,6 +377,7 @@ sealed class Pipeline
         {
             var path = Path.GetFullPath(input);
             var inputSource = BirFileCodec.Read(path);
+            InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
             DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
@@ -550,6 +551,7 @@ sealed class Pipeline
         // companion uses before realizing their final ordered evaluation plans.
         foreach (var source in captured)
         {
+            TypedAttributeBinding.ProjectImportedNamedTypeOperands(source, refs);
             ValueJoinNullWidening.Apply(source, isValueFqn);
             TypeOwnershipLowering.PrepareSplicedOwnershipFacts(source, ownership);
             LocalFunctionLowering.Apply(source, refs, scalarSlots.ProjectMethod);
@@ -643,6 +645,7 @@ sealed class Pipeline
         var localReferenceTypes = AnySlotRebind.CollectLocalTypes(captured);
         var genericDowncastHierarchy = GenericDowncastRealignment.Collect(captured);
         var sourceHierarchy = SupertypeGraph.CollectSource(captured);
+        var nullableHierarchyProjections = new SupertypeGraph.NullableEdgeProjections();
         var syntheticTypes = captured.Select(source =>
             NullableTvErasureCallRealign.CaptureNewSyntheticTypes(source, nullableDeclarations)).ToArray();
         for (var sourceIndexInModule = 0; sourceIndexInModule < captured.Length; sourceIndexInModule++)
@@ -671,7 +674,7 @@ sealed class Pipeline
             // before declaration erasure; function values consume erased slots.
             if (appBuild) callSignatures.Capture(source);
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
-            NullableGenericErasure.Apply(source, isValueFqn);
+            NullableGenericErasure.Apply(source, isValueFqn, nullableHierarchyProjections);
             captured[sourceIndexInModule] = (BirFileDeclaration)FunctionValueRepresentation.Apply(source, refs.IsByRefLikeFqn);
             if (!referenceBuild)
                 ErasedElementValues.ApplyScalarCalls(captured[sourceIndexInModule], refs, isValueFqn,
@@ -957,7 +960,8 @@ sealed class Pipeline
                     suspendTransitions.PublishTypes(file, appended);
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
-            }, referenceBuild ? null : file => nativeCursorHost ??= file, complete => completeSourceInsert = complete);
+            }, referenceBuild ? null : file => nativeCursorHost ??= file, complete => completeSourceInsert = complete,
+            authoredHierarchy: sourceHierarchy, nullableEdges: nullableHierarchyProjections);
         // Project star-bearing slots copied by final bridges through the same ABI.
         var finalCarrierTypes = FBoundStarProjectionErasure.RewriteLateTypesSource(
             captured, carrierRealization, aliasTransitions, selectedSlotOwners);

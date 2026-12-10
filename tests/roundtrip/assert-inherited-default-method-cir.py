@@ -66,19 +66,28 @@ imported_obligation = {**obligations[0], "owner": {**imported_spec, "assembly": 
 exact_owner_spec = {"t": "fqn", "name": owner + "`2", "args": [
     {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}
 exact_owner = {**exact_owner_spec, "assembly": "RoundtripProducer"}
+body_ref = {**native_ref, "assembly": "RoundtripProducer",
+            "declaringType": exact_owner_spec, "name": body["name"], "parameterTypes": [imported_carrier]}
+source_obligation = {**imported_obligation, "owner": exact_owner, "member": body["name"], "memberRef": body_ref}
 assert physical_type["typeParams"] == [{"name": "T"}, {"name": "$storage0"}]
 for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultCollision"):
     implementation = next(item for item in consumer["types"] if item["name"] == name)
     bindings = [(method, slot) for method in implementation["methods"]
                 for slot in method.get("clrInterfaceImpls", []) if slot["member"] == "CompareTo"]
-    assert len(bindings) == 1 and bindings[0][1] == imported_obligation, name
-    calls = [node for node in objects(bindings[0][0]["body"]) if node.get("k") == "callInstance"]
-    assert len(calls) == 1 and calls[0]["ownerType"] == exact_owner, name
-    assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is True, name
-    assert calls[0]["sig"] == [carrier] and calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}, name
-    assert calls[0]["memberRef"]["assembly"] == "RoundtripProducer", name
-    assert calls[0]["memberRef"]["declaringType"] == exact_owner_spec, name
-    assert calls[0]["memberRef"]["parameterTypes"] == [imported_carrier], name
+    # The selected name now also collides on the imported interface's own slot.
+    # That slot calls the default nonvirtually, avoiding the colliding class
+    # member; the independent native slot uses dispatch on the selected slot.
+    assert len(bindings) == 2, name
+    for expected, virtual in ((source_obligation, False), (imported_obligation, True)):
+        matching = [method for method, slot in bindings if slot == expected]
+        assert len(matching) == 1, (name, expected["owner"])
+        bridge = matching[0]
+        calls = [node for node in objects(bridge["body"]) if node.get("k") == "callInstance"]
+        assert len(calls) == 1 and calls[0]["ownerType"] == exact_owner, name
+        assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is virtual, name
+        assert calls[0]["sig"] == [carrier if virtual else imported_carrier], name
+        assert calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}, name
+        assert calls[0]["memberRef"] == body_ref, name
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
 exact_view = {**native, "args": [source_carrier]}
 source_interface = next(item for item in consumer["types"] if item["name"] == "NativeDefaultListSource")
