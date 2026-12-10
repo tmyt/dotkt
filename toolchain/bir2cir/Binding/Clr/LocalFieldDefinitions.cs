@@ -27,13 +27,11 @@ static class LocalFieldDefinitions
         return operand;
     }
 
-    internal static FieldDefinitionIdentity IdentityOf(BirFieldDeclaration declaration) => SourceIdentityOf(declaration);
-
-    static FieldDefinitionIdentity SourceIdentityOf(BirGraphValue declaration)
+    internal static FieldDefinitionIdentity IdentityOf(BirGraphValue declaration)
         => declaration.LocalFieldDefinition ??= new FieldDefinitionIdentity();
 
     static void SelectSource(BirGraphValue operand, BirGraphValue declaration)
-        => operand.LocalFieldDefinition = SourceIdentityOf(declaration);
+        => operand.LocalFieldDefinition = IdentityOf(declaration);
 
     // Read source identity only at the owning module's input boundary, before
     // executable payloads from another assembly can enter the graph.
@@ -79,7 +77,7 @@ static class LocalFieldDefinitions
                     DeclarationIdentityBinding.PhysicalOnlyId(cell.Name.Value, "cell-storage"),
                 _ => null,
             };
-            if (id != null) published.Add(key, (SourceIdentityOf(value), id));
+            if (id != null) published.Add(key, (IdentityOf(value), id));
             if (value is BirFieldDeclaration storage)
                 storage.ExecutableFieldId = default;
         }

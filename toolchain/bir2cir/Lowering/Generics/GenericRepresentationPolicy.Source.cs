@@ -5,8 +5,7 @@ using DotKt.Cir;
 sealed partial class GenericRepresentationPolicy
 {
     readonly HashSet<BirGraphValue> _sourceNativeStorage = new(ReferenceEqualityComparer.Instance);
-    HashSet<(string Owner, string Name, bool Static, string Receiver)> _pendingNativePhysicalBindings;
-    Dictionary<BirGraphValue, (string Owner, string Name, bool Static, string Receiver)> _pendingNativeOrigins;
+    Dictionary<FieldDefinitionIdentity, BirGraphValue> _pendingNativeStorage;
 
     internal static GenericRepresentationPolicy CreateSource(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> aliases, ReferenceMetadataIndex references)
@@ -44,28 +43,26 @@ sealed partial class GenericRepresentationPolicy
 
     void RecordSourceNativeFields(IReadOnlyList<BirFileDeclaration> roots)
     {
-        var fields = new Dictionary<(string Owner, string Name, bool Static, string Receiver), BirGraphValue>();
+        var fields = new Dictionary<FieldDefinitionIdentity, BirGraphValue>();
         void Fields(string owner, IEnumerable<BirFieldDeclaration> declarations)
         {
             foreach (var field in declarations)
             {
                 if (owner == null || !field.Name.HasValue || !field.Type.HasValue) continue;
-                var key = FieldKey(owner, field.Name.Value, field.Static.OrDefault(), field.CompanionReceiver.OrDefault());
-                fields.Add(key, field);
                 if (UsesLocalNativeSlots(owner)
                     || field.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrField" }))
                 {
-                    field._nativeLocation = true;
-                    _nativeFieldNames.Add(key);
+                    MarkNativeStorage(field);
                     _sourceNativeStorage.Add(field);
                 }
+                if (field.LocalFieldDefinition is { } identity) fields.Add(identity, field);
             }
         }
         foreach (var root in roots)
         {
             Fields(root.FileClass.OrDefault(), root.Fields.OrEmpty());
             foreach (var cell in root.RefTypes.OrEmpty())
-                if (cell.Name.HasValue) fields.Add(FieldKey(cell.Name.Value, "v", false, (TypeNode)null), cell);
+                if (cell.LocalFieldDefinition is { } identity) fields.Add(identity, cell);
             foreach (var declaration in root.Types.OrEmpty())
                 Fields(declaration.Name.OrDefault(), declaration.Fields.OrEmpty());
         }
@@ -77,36 +74,46 @@ sealed partial class GenericRepresentationPolicy
                 for (var index = 0; index < parameters.Length; index++)
                 {
                     if (SignatureValueTypes.Of(parameters[index]) is not TypeNode.ByRef) continue;
-                    var expression = arguments[index] is BirByRefOf address ? address.Inner.OrDefault() : arguments[index];
-                    var (owner, name, isStatic, receiver) = expression switch {
-                        BirFieldGet value => (value.OwnerType.OrDefault() as TypeNode.Fqn, value.Name.OrDefault(), false, (TypeNode)null),
-                        BirStaticFieldGet value => (value.OwnerType.OrDefault() as TypeNode.Fqn, value.Name.OrDefault(), true, value.CompanionReceiver.OrDefault()),
-                        _ => (null, null, false, null),
-                    };
-                    if (owner == null || name == null) continue;
-                    var key = FieldKey(owner.Name, name, isStatic, receiver);
-                    if (fields.TryGetValue(key, out var declaration))
+                    if (NativeAddressOperand(arguments[index]) is not { } expression) continue;
+                    if (expression.LocalFieldDefinition is { } identity && fields.TryGetValue(identity, out var declaration))
                     {
-                        switch (declaration)
-                        {
-                            case BirFieldDeclaration field: field._nativeLocation = true; break;
-                            case BirRefTypeDeclaration cell: cell._nativeLocation = true; break;
-                            default: throw new InvalidOperationException("Unaccounted native source storage declaration");
-                        }
-                        _nativeFieldNames.Add(key);
+                        MarkNativeStorage(declaration);
                         _sourceNativeStorage.Add(declaration);
                     }
-                    else if (_localOwners.Contains(owner.Name)
-                        || _references?.HasReferencedFieldLocation(owner, name, isStatic) != true) continue;
-                    switch (expression)
-                    {
-                        case BirFieldGet value: value._nativeFieldAddress = true; value._nativeLocation = true; break;
-                        case BirStaticFieldGet value: value._nativeFieldAddress = true; value._nativeLocation = true; break;
-                    }
+                    else if (!IsReferencedStorageAddress(expression)) continue;
+                    MarkNativeAddress(expression);
                 }
             node.VisitChildren(Walk);
         }
         foreach (var root in roots) Walk(root);
+    }
+
+    static BirGraphValue NativeAddressOperand(IBirExpression value)
+        => (value is BirByRefOf address ? address.Inner.OrDefault() : value) switch {
+            BirFieldGet field => field,
+            BirStaticFieldGet field => field,
+            _ => null,
+        };
+
+    bool IsReferencedStorageAddress(BirGraphValue expression)
+    {
+        if (expression.LocalFieldDefinition != null) return false;
+        var (owner, name, isStatic) = expression switch {
+            BirFieldGet field => (field.OwnerType.OrDefault() as TypeNode.Fqn, field.Name.OrDefault(), false),
+            BirStaticFieldGet field => (field.OwnerType.OrDefault() as TypeNode.Fqn, field.Name.OrDefault(), true),
+            _ => (null, null, false),
+        };
+        return owner != null && !_localOwners.Contains(owner.Name)
+            && _references?.HasReferencedFieldLocation(owner, name, isStatic) == true;
+    }
+
+    static void MarkNativeAddress(BirGraphValue expression)
+    {
+        switch (expression)
+        {
+            case BirFieldGet field: field._nativeFieldAddress = true; field._nativeLocation = true; break;
+            case BirStaticFieldGet field: field._nativeFieldAddress = true; field._nativeLocation = true; break;
+        }
     }
 
     // Only these current operation shapes carry both the old pass's selected
@@ -130,46 +137,24 @@ sealed partial class GenericRepresentationPolicy
     internal void PrepareSourceLocations(IReadOnlyList<BirFileDeclaration> roots)
     {
         if (!_sourceContinuationPending) throw new InvalidOperationException("Source generic policy already completed its owning continuation");
-        if (_pendingNativePhysicalBindings != null) throw new InvalidOperationException("Source native locations are already prepared for their owning continuation");
-        var matched = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
-        var physical = new HashSet<(string Owner, string Name, bool Static, string Receiver)>();
-        var origins = new Dictionary<BirGraphValue, (string Owner, string Name, bool Static, string Receiver)>(ReferenceEqualityComparer.Instance);
-        void Fields(string owner, IEnumerable<BirFieldDeclaration> fields)
+        if (_pendingNativeStorage != null) throw new InvalidOperationException("Source native locations are already prepared for their owning continuation");
+        var storage = new Dictionary<FieldDefinitionIdentity, BirGraphValue>();
+        foreach (var declaration in NativeStorageOccurrences(roots))
         {
-            foreach (var field in fields)
-            {
-                if (!_sourceNativeStorage.Contains(field)) continue;
-                if (owner == null || !field.Name.HasValue || !field._nativeLocation.OrDefault())
-                    throw new InvalidOperationException("Selected native storage lost its physical declaration");
-                var key = FieldKey(owner, field.Name.Value, field.Static.OrDefault(), field.CompanionReceiver.OrDefault());
-                physical.Add(key);
-                origins.Add(field, key);
-                matched.Add(field);
-            }
+            if (!_sourceNativeStorage.Contains(declaration)) continue;
+            if (declaration.LocalFieldDefinition is not { } identity || !IsNativeField(declaration))
+                throw new InvalidOperationException("Selected native storage lost its physical declaration");
+            storage.Add(identity, declaration);
         }
-        foreach (var root in roots)
-        {
-            Fields(root.FileClass.OrDefault(), root.Fields.OrEmpty());
-            foreach (var type in root.Types.OrEmpty()) Fields(type.Name.OrDefault(), type.Fields.OrEmpty());
-            foreach (var cell in root.RefTypes.OrEmpty())
-            {
-                if (!_sourceNativeStorage.Contains(cell)) continue;
-                if (!cell.Name.HasValue || !cell._nativeLocation.OrDefault())
-                    throw new InvalidOperationException("Selected native capture storage lost its physical declaration");
-                var key = FieldKey(cell.Name.Value, "v", false, (TypeNode)null);
-                physical.Add(key);
-                origins.Add(cell, key);
-                matched.Add(cell);
-            }
-        }
-        if (!matched.SetEquals(_sourceNativeStorage))
+        if (storage.Count != _sourceNativeStorage.Count)
             throw new InvalidOperationException("Placement discarded a selected native source declaration");
-        // Some uses still carry their selected source owner until late generic-static binding.
-        // Their native role survives placement independently of the physical declarations we must bind below.
-        _nativeFieldNames.UnionWith(physical);
-        _pendingNativePhysicalBindings = physical;
-        _pendingNativeOrigins = origins;
+        _pendingNativeStorage = storage;
     }
+
+    static IEnumerable<BirGraphValue> NativeStorageOccurrences(IReadOnlyList<BirFileDeclaration> roots)
+        => roots.SelectMany(root => root.Fields.OrEmpty().Cast<BirGraphValue>()
+            .Concat(root.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty()))
+            .Concat(root.RefTypes.OrEmpty()));
 
     // Complete custody on the SAME current/explicitly retired occurrences.
     // Native selection, physical refresh, materialization and renaming already
@@ -180,72 +165,45 @@ sealed partial class GenericRepresentationPolicy
         ArgumentNullException.ThrowIfNull(declarations);
         if (!_sourceContinuationPending)
             throw new InvalidOperationException("Source generic policy already completed its owning continuation");
-        var expected = _pendingNativePhysicalBindings
+        var expected = _pendingNativeStorage
             ?? throw new InvalidOperationException("Source native locations were not prepared for their continuation");
-        if (_pendingNativeOrigins == null)
-            throw new InvalidOperationException("Source native locations lost their selected origins");
         foreach (var root in roots) declarations.RequireOccurrence(root);
         aliases?.ValidateSourceContinuations(roots);
         if (aliases?.HasTransitions == true)
             foreach (var field in _sourceNativeStorage.OfType<BirFieldDeclaration>()) aliases.ValidateNativeField(field);
-        var matched = new HashSet<(string Owner, string Name, bool Static, string Receiver)>();
-        void BindNative((string Owner, string Name, bool Static, string Receiver) key, BirGraphValue actual)
+        var matched = new HashSet<FieldDefinitionIdentity>();
+        void BindNative(BirGraphValue actual)
         {
-            if (!expected.Contains(key)) return;
-            if (!_pendingNativeOrigins.Any(origin => origin.Value == key
-                && ReferenceEquals(_nativeStorageMaterializations.TryGetValue(origin.Key, out var materialized)
-                    ? materialized : origin.Key, actual)))
+            if (actual.LocalFieldDefinition is not { } identity || !expected.TryGetValue(identity, out var selected)) return;
+            if (!ReferenceEquals(selected, actual))
                 throw new InvalidOperationException("Native source storage changed its exact continuing origin");
             declarations.RequireOccurrence(actual);
-            var marked = actual switch {
-                BirFieldDeclaration field => field._nativeLocation.OrDefault(),
-                BirRefTypeDeclaration cell => cell._nativeLocation.OrDefault(),
-                _ => false,
-            };
-            if (!marked) throw new InvalidOperationException("Native storage selection was not carried through its owning continuation");
-            matched.Add(key);
+            if (!IsNativeField(actual) || !matched.Add(identity))
+                throw new InvalidOperationException("Native storage selection was not carried through its owning continuation");
         }
-        void Fields(string owner, IEnumerable<BirFieldDeclaration> fields)
-        {
-            foreach (var field in fields)
-                if (owner != null && field.Name.HasValue && field.Type.HasValue)
-                    BindNative(FieldKey(owner, field.Name.Value, field.Static.OrDefault(), field.CompanionReceiver.OrDefault()), field);
-        }
-        foreach (var root in roots)
-        {
-            Fields(root.FileClass.OrDefault(), root.Fields.OrEmpty());
-            foreach (var type in root.Types.OrEmpty()) Fields(type.Name.OrDefault(), type.Fields.OrEmpty());
-            foreach (var cell in root.RefTypes.OrEmpty())
-                if (cell.Name.HasValue) BindNative(FieldKey(cell.Name.Value, "v", false, (TypeNode)null), cell);
-        }
+        foreach (var actual in NativeStorageOccurrences(roots)) BindNative(actual);
         foreach (var owner in declarations.RetiredTypes)
         {
             var actual = (BirGraphValue)owner;
             declarations.RequireOccurrence(actual);
             if (!declarations.IsRetired(actual))
                 throw new InvalidOperationException("Native owner is not inside its reported retired forest");
-            Fields(owner.Name.OrDefault(), owner.Fields.OrEmpty());
+            foreach (var field in owner.Fields.OrEmpty()) BindNative(field);
         }
         if (aliases != null)
             foreach (var (_, field) in aliases.RetiredFields)
             {
                 if (!_sourceNativeStorage.Contains(field)) continue;
-                if (!_pendingNativeOrigins.TryGetValue(field, out var key)
-                    || !expected.Contains(key) || matched.Contains(key) || !field._nativeLocation.OrDefault()
-                    || FieldKey(key.Owner, field.Name.OrDefault(), field.Static.OrDefault(), field.CompanionReceiver.OrDefault()) != key)
-                    throw new InvalidOperationException("Retired native storage does not match its selected source occurrence");
                 declarations.RequireOccurrence(field);
                 if (!declarations.IsRetired(field))
                     throw new InvalidOperationException("Native field is not inside its reported retired forest");
-                BindNative(key, field);
+                BindNative(field);
             }
-        if (!matched.SetEquals(expected))
+        if (matched.Count != expected.Count)
             throw new InvalidOperationException("A selected native source declaration is absent from its owning continuation");
         CompleteRefreshedNativeLocations(roots, declarations);
-        _nativeStorageMaterializations.Clear();
         _sourceNativeStorage.Clear();
-        _pendingNativePhysicalBindings = null;
-        _pendingNativeOrigins = null;
+        _pendingNativeStorage = null;
         _sourceContinuationPending = false;
     }
 }

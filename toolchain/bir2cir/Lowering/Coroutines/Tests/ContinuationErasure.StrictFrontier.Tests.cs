@@ -25,8 +25,10 @@ static partial class ContinuationErasure
         var physicalContinuation = new TypeNode.Fqn(Cont, new TypeNode[] { any });
         var native = new BirFieldDeclaration { Name = "addressed", Type = ownerContinuation };
         var ordinary = new BirFieldDeclaration { Name = "ordinary", Type = ownerContinuation };
-        var fieldRead = new BirFieldGet { OwnerType = ownerType, Name = native.Name, Ret = ownerContinuation,
-            Recv = E(new BirThis { Sty = ownerType }) };
+        var fieldRead = LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = ownerType, Name = native.Name, Ret = ownerContinuation,
+            Recv = E(new BirThis { Sty = ownerType }),
+        }, native);
         var byrefParameter = new BirParameter { Name = "slot", Type = new TypeNode.ByRef(ownerContinuation) };
         // A supported local ClrRef parameter and direct byref field operand
         // select native storage without an invented foreign MemberRef.

@@ -381,8 +381,7 @@ sealed partial class GenericRepresentationPolicy
         ledger.RequireOccurrence(moved); ledger.RequireOccurrence(retired);
         if (!IsNativeField(moved) || !IsNativeField(retired)
             || ledger.IsRetired(moved) || !ledger.IsRetired(retired)
-            || _sourceNativeStorage.Count != 0 || _pendingNativeOrigins != null
-            || _pendingNativePhysicalBindings != null)
+            || _sourceNativeStorage.Count != 0 || _pendingNativeStorage != null)
             throw new InvalidOperationException("Alias native storage lost its exact continuing/detached occurrences or retained source staging");
     }
 }

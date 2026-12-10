@@ -19,7 +19,7 @@ sealed partial class GenericRepresentationPolicy
     readonly Dictionary<string, (string Visibility, string Enclosing)> _sourceVisibility = new(StringComparer.Ordinal);
     IReadOnlyDictionary<string, SupertypeGraph.Def> _sourceHierarchy = new Dictionary<string, SupertypeGraph.Def>();
     readonly HashSet<string> _existentialOwners = new(StringComparer.Ordinal);
-    readonly HashSet<(string Owner, string Name, bool Static, string Receiver)> _nativeFieldNames = new();
+    readonly HashSet<FieldDefinitionIdentity> _nativeFields = new();
     bool _sourceContinuationPending;
 
     GenericRepresentationPolicy(IReadOnlyDictionary<string, string> aliases,
@@ -59,36 +59,27 @@ sealed partial class GenericRepresentationPolicy
 
     static bool NativeRefreshAddress(TypeNode parameter) => SignatureValueTypes.Of(parameter) is TypeNode.ByRef;
 
-    static bool NativeRefreshLocation(string kind, out bool isStatic)
-    {
-        isStatic = kind == "staticField";
-        return isStatic || kind == "field";
-    }
-    bool IsNativeFieldUse(string kind, TypeNode ownerType, string name, TypeNode companionReceiver) =>
-        kind is "field" or "staticField" or "setField" or "setStaticField" && ownerType is TypeNode.Fqn owner && name != null
-        && _nativeFieldNames.Contains(FieldKey(owner.Name, name, kind is "staticField" or "setStaticField", companionReceiver));
+    bool IsNativeFieldUse(BirGraphValue field) =>
+        field.LocalFieldDefinition is { } identity && _nativeFields.Contains(identity);
 
     internal bool IsNativeField(BirGraphValue node) => node switch {
         BirFieldDeclaration field => field._nativeLocation.OrDefault(),
         BirRefTypeDeclaration cell => cell._nativeLocation.OrDefault(),
-        BirFieldGet field => field._nativeLocation.OrDefault()
-            || IsNativeFieldUse(field.Tag, field.OwnerType.OrDefault(), field.Name.OrDefault(), null),
-        BirStaticFieldGet field => field._nativeLocation.OrDefault()
-            || IsNativeFieldUse(field.Tag, field.OwnerType.OrDefault(), field.Name.OrDefault(), field.CompanionReceiver.OrDefault()),
-        BirSetField field => IsNativeFieldUse(field.Tag, field.OwnerType.OrDefault(), field.Name.OrDefault(), null),
+        BirFieldGet field => field._nativeLocation.OrDefault() || IsNativeFieldUse(field),
+        BirStaticFieldGet field => field._nativeLocation.OrDefault() || IsNativeFieldUse(field),
+        BirSetField field => IsNativeFieldUse(field),
         _ => false,
     };
 
-    // Before companion binding allocates physical storage names, the explicit association is part of a
-    // field's semantic identity. The same declaration object retains its location role after binding.
-
-    static (string Owner, string Name, bool Static, string Receiver) FieldKey(
-        string owner, string name, bool isStatic, TypeNode receiver)
+    void MarkNativeStorage(BirGraphValue declaration)
     {
-        if (receiver == null) return (owner, name, isStatic, null);
-        var classifier = CompanionExtensionBinding.ReceiverClassifier(receiver)
-            ?? throw new InvalidOperationException("companion extension receiver is not a classifier type: " + TypeNode.ToJson(receiver));
-        return (owner, name, isStatic, TypeNode.ToJson(new TypeNode.Fqn(classifier)));
+        switch (declaration)
+        {
+            case BirFieldDeclaration field: field._nativeLocation = true; break;
+            case BirRefTypeDeclaration cell: cell._nativeLocation = true; break;
+            default: throw new InvalidOperationException("Native storage requires a field or capture declaration");
+        }
+        _nativeFields.Add(LocalFieldDefinitions.IdentityOf(declaration));
     }
 
 
@@ -356,22 +347,23 @@ sealed partial class GenericRepresentationPolicy
 
         var fieldRoot = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"fileClass":"FieldFrames","types":[{"kind":"class","name":"FieldFrame","typeParams":[{"name":"T"}],
-          "fields":[{"name":"native","type":{"t":"tv","scope":"type","i":0},
+          "fields":[{"name":"native","sourceFieldId":"native-storage","type":{"t":"tv","scope":"type","i":0},
                      "attrs":[{"attr":{"t":"fqn","name":"kotlin.clr.ClrField"},"args":[]}]},
                     {"name":"ordinary","type":{"t":"tv","scope":"type","i":0}}],
           "methods":[{"name":"pass","params":[],"ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","sig":[{"t":"byRef","of":{"t":"tv","scope":"method","i":0}}],
              "typeArgs":[{"t":"tv","scope":"type","i":0}],"args":[
               {"k":"field","ownerType":{"t":"fqn","name":"FieldFrame","args":[{"t":"tv","scope":"type","i":0}]},
-               "recv":{"k":"this"},"name":"native","memberType":{"t":"tv","scope":"type","i":0},
+               "recv":{"k":"this"},"name":"native","sourceFieldId":"native-storage","memberType":{"t":"tv","scope":"type","i":0},
                "memberOwnerTypeParams":[{"name":"T"}]}]}}]}]}]}
         """));
         fieldRoot.Types = fieldRoot.Types.Value.Append(new BirClassDefinition {
             Kind = "class", Name = "FieldSingleton", Fields = new[] {
-                new BirFieldDeclaration { Name = "INSTANCE", Vis = "private", Type = new TypeNode.Fqn("kotlin.String") },
+                new BirFieldDeclaration { Name = "INSTANCE", Static = true, Vis = "private", Type = new TypeNode.Fqn("kotlin.String") },
                 new BirFieldDeclaration { Name = "INSTANCE", Static = true, Type = new TypeNode.Fqn("FieldSingleton") },
             },
         }).ToArray();
+        LocalFieldDefinitions.BindSource(new[] { fieldRoot }, out _);
         var fieldPolicy = CreateSource(new[] { fieldRoot }, new Dictionary<string, string>(), null);
         NullableRepresentationMaterialization.Apply(new[] { fieldRoot }, _ => false, policy: fieldPolicy);
         var fieldOwner = (BirClassDefinition)fieldRoot.Types.Value[0];
@@ -404,33 +396,35 @@ sealed partial class GenericRepresentationPolicy
           {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"},
            "companionReceiver":"{\"t\":\"fqn\",\"name\":\"First\"}",
            "attrs":[{"attr":{"t":"fqn","name":"kotlin.clr.ClrField"}}]},
-          {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"},
+          {"name":"slot","sourceFieldId":"second-storage","static":true,"type":{"t":"fqn","name":"kotlin.String"},
            "companionReceiver":"{\"t\":\"fqn\",\"name\":\"Second\"}"},
           {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"},
            "companionReceiver":"{\"t\":\"fqn\",\"name\":\"Third\"}"},
           {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"}}],
          "methods":[{"body":[{"k":"exprStmt","expr":{"k":"callStatic","sig":[{"t":"byRef","of":{"t":"fqn","name":"kotlin.String"}}],
           "args":[{"k":"byrefOf","inner":{"k":"staticField","ownerType":{"t":"fqn","name":"CompanionFieldFrames"},
-           "name":"slot","companionReceiver":"{\"t\":\"fqn\",\"name\":\"Second\"}"}}]}}]}]}
+           "name":"slot","sourceFieldId":"second-storage","companionReceiver":"{\"t\":\"fqn\",\"name\":\"Second\"}"}}]}}]}]}
         """));
+        LocalFieldDefinitions.BindSource(new[] { companionFields }, out _);
         var companionPolicy = CreateSource(new[] { companionFields }, new Dictionary<string, string>(), null);
         foreach (var (index, native) in new[] { (0, true), (1, true), (2, false), (3, false) })
         {
             var field = companionFields.Fields.Value[index];
-            var use = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("CompanionFieldFrames"),
-                Name = "slot", CompanionReceiver = field.CompanionReceiver };
+            var use = LocalFieldDefinitions.Select(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("CompanionFieldFrames"),
+                Name = "slot", CompanionReceiver = field.CompanionReceiver }, field);
             if (companionPolicy.IsNativeField(field) != native || companionPolicy.IsNativeField(use) != native)
                 throw new InvalidOperationException("Native companion storage selection leaked into a sibling field");
         }
         var nullableRead = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"types":[{"name":"NativeNullableRead","kind":"class","typeParams":[{"name":"T"}],"fields":[
-          {"name":"value","type":{"t":"nullable","of":{"t":"tv","scope":"type","i":0}},
+          {"name":"value","sourceFieldId":"nullable-storage","type":{"t":"nullable","of":{"t":"tv","scope":"type","i":0}},
            "attrs":[{"attr":{"t":"fqn","name":"kotlin.clr.ClrField"}}]}],"methods":[
           {"name":"read","params":[],"ret":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}},
            "body":[{"k":"return","value":{"k":"field","ownerType":{"t":"fqn","name":"NativeNullableRead","args":[{"t":"tv","scope":"type","i":0}]},
-             "name":"value","recv":{"k":"this"},"ret":{"t":"nullable","of":{"t":"tv","scope":"type","i":0}},
+             "name":"value","sourceFieldId":"nullable-storage","recv":{"k":"this"},"ret":{"t":"nullable","of":{"t":"tv","scope":"type","i":0}},
              "sty":{"t":"nullable","of":{"t":"tv","scope":"type","i":0}}}}]}]}]}
         """));
+        LocalFieldDefinitions.BindSource(new[] { nullableRead }, out _);
         var readPolicy = CreateSource(new[] { nullableRead }, new Dictionary<string, string>(), null);
         NullableRepresentationMaterialization.Apply(new[] { nullableRead }, _ => false, policy: readPolicy);
         var readOwner = (BirClassDefinition)nullableRead.Types.Value[0];

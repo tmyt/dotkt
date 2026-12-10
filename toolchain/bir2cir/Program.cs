@@ -1026,7 +1026,6 @@ sealed class Pipeline
         // lexical access select their exact declaration descriptors.
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
         var backingRenames = BackingFieldRename.ApplyAll(captured);
-        genericRepresentations.ApplyFieldRenames(backingRenames);
         NullableTvErasureCallRealign.ApplyFieldRenames(nullableDeclarations, backingRenames);
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
