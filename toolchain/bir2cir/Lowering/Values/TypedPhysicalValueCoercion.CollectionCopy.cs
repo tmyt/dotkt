@@ -14,14 +14,7 @@ static partial class TypedPhysicalValueCoercion
 
         internal BirValueBlock CollectionElementView(TypeNode.Fqn target, IBirExpression source)
         {
-            if (collectionElementView == null)
-            {
-                var input = References.CoreType(RawEnumerable.Name)
-                    ?? throw new InvalidOperationException("The selected CLR core library has no IEnumerable type");
-                collectionElementView = ClrMemberResolution.BindGeneratedStatic(References,
-                    new TypeNode.Fqn("System.Linq.Enumerable") { Assembly = "System.Linq" }, "Cast", 1,
-                    [ReferenceMetadataIndex.ClrDefinitionType(input)]);
-            }
+            collectionElementView ??= ValueElementIterableCoercion.BindEnumerableCast(References).Reference;
             var inputSlot = collectionElementView.ParameterTypes.Value[0];
             // The source-view selector preserves its exact GetEnumerator and
             // Current. Only a compiler-owned Kotlin cursor exposes an erased
@@ -31,7 +24,7 @@ static partial class TypedPhysicalValueCoercion
             var prepared = LocalRuntimeStaticCalls.Call(CollectionCopyRuntime, "collectionCopySource", Object,
                 [Object, Object], References?.OwnsStdlibRuntimeDeclaration(CollectionCopyRuntime) != true,
                 Read(), new BirClassReference { Type = target });
-            var converted = new BirGenericStatic { Type = collectionElementView.DeclaringType, Method = collectionElementView.Name, TypeArgs = target.Args,
+            var converted = new BirGenericStatic { Type = ClrMemberResolution.ExactDeclaringOwner(collectionElementView), Method = collectionElementView.Name, TypeArgs = target.Args,
                 MemberRef = collectionElementView,
                 Args = new IBirExpression[] { new BirCast { Type = inputSlot, E = prepared } }, Ret = target };
             // Keep the selected constructor's own null and ICollection<E>

@@ -179,7 +179,7 @@ static partial class CapturedGenericInvocation
     {
         var name = unit ? "starProjectionInvokeIntersectionUnit" : "starProjectionInvokeIntersection";
         var runtimeType = RuntimeTypeAlias(refs);
-        var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+        var any = RuntimeNullableAny(refs);
         var lookup = new TypeNode[] { any, runtimeType, RuntimeMethodAlias(refs),
             new TypeNode.Array(runtimeType), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(runtimeType), new TypeNode.Array(any), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),

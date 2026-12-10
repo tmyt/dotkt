@@ -89,7 +89,7 @@ static partial class TypedPhysicalValueCoercion
                 "Box", 0, parameters);
             IBirExpression Location() => saved is BirByRefLoad load ? load.Ptr.OrDefault() ?? new BirLocal { Name = load.Local }
                 : Expression(Graph(saved).DeepClone());
-            var boxed = new BirNativeStatic { Type = box.DeclaringType, Method = box.Name, Ret = Object, MemberRef = box,
+            var boxed = new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(box), Method = box.Name, Ret = Object, MemberRef = box,
                 Args = new IBirExpression[] { index.ReferenceView(tv, byteType, Location()), PhysicalTypeKindTest.Read(tv,
                     PhysicalTypeKindTest.Bind(index.References, nameof(Type.TypeHandle))) } };
             var reference = new BirByRefLoad { Elem = Object, Ptr = index.ReferenceView(tv, Object, Location()) };

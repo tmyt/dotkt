@@ -870,7 +870,7 @@ sealed class Pipeline
 
         if (!referenceBuild)
             foreach (var source in captured)
-                MemberCallSubstitution.BindSpreadOperands(source, new CollectionHelperBinding.CollectionSourceContext(), isValueFqn);
+                MemberCallSubstitution.BindSpreadOperands(source, new CollectionHelperBinding.CollectionSourceContext(), isValueFqn, refs);
         var localExistentialOwners = carrierRealization.Owners.Values.Where(owner => owner.Needed)
             .ToDictionary(owner => owner.Name, owner => owner.ErasedName, StringComparer.Ordinal);
         refs.SetLocalCarrierBindings(localExistentialOwners);

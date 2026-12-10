@@ -10,7 +10,8 @@ static partial class ValueSlotNullableWrite
         var text = new TypeNode.Fqn("kotlin.String");
         var nullable = new TypeNode.Nullable(integer);
         bool IsValue(TypeNode.Fqn type) => type.Name == integer.Name;
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
+            System.Reflection.Assembly.Load("System.Runtime").Location });
         TypeNode Owner(TypeNode argument) => new TypeNode.Fqn("System.Threading.ThreadLocal", new[] { argument });
         var source = new BirLocal { Name = "source" };
         var unwrap = new BirPropertySet { Type = Owner(integer), Name = "Value", Value = source };
@@ -59,7 +60,8 @@ static partial class ValueSlotNullableWrite
             || call.Args.Value[1] is not BirGenericStatic { Method.Value: "Cast" } adapter
             || !ReferenceEquals(adapter.Args.Value[0], operand)
             || adapter.TypeArgs.Value[0] != new TypeNode.Fqn("object")
-            || adapter.ResolvedMemberParams.Value[0] != new TypeNode.Fqn("System.Collections.IEnumerable")
+            || adapter.MemberRef.Value.Assembly.Value != "System.Linq" || adapter.ResolvedMemberParams.IsPresent
+            || adapter.MemberRef.Value.ParameterTypes.Value.Single() != ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.IEnumerable"))
             || !definitions.ContainsKey(numbers.Name))
             throw new InvalidOperationException("Typed iterable coercion lost selected-slot position or the exact boxing adapter");
         ValueElementIterableCoercion.Apply(iterableFile, IsValue, definitions, refs);

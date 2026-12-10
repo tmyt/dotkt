@@ -17,10 +17,14 @@ static partial class ClrMemberResolution
     // the provider and signature; the resulting reference owns later linking.
     internal static BirMemberReference BindGeneratedStatic(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string name, int arity, TypeNode[] signature)
+        => BindGeneratedStatic(refs, owner, name, arity, signature, out _);
+
+    internal static BirMemberReference BindGeneratedStatic(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string name, int arity, TypeNode[] signature, out MethodInfo method)
     {
         if (owner.DeclarationAssembly == null)
             throw new InvalidOperationException($"Generated operation '{owner.Name}.{name}' has no selected provider");
-        if (!refs.TryResolveStaticMemberSignature(owner, name, arity, true, signature, out var method, out var declaring))
+        if (!refs.TryResolveStaticMemberSignature(owner, name, arity, true, signature, out method, out var declaring))
             throw new InvalidOperationException($"Generated operation '{owner.Name}.{name}' has no declaration in '{owner.DeclarationAssembly}'");
         return BirMemberReference.FromPhysical(MemberRefOf(null, refs, method, MemberRefNode.Kinds.Method, declaring, owner.Args));
     }

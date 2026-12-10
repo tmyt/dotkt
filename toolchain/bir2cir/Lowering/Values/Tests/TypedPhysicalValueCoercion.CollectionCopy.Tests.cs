@@ -38,6 +38,7 @@ static partial class TypedPhysicalValueCoercion
             || view.Args.Value.Single() is not BirCast { Type.Value: var raw,
                 E.Value: BirCallStatic { Method.Value: "collectionCopySource", MemberRef.HasValue: true } prepared }
             || view.MemberRef.Value.Assembly.Value != "System.Linq"
+            || view.Type.Value != new TypeNode.Fqn("System.Linq.Enumerable") { Assembly = "System.Linq" }
             || view.MemberRef.Value.ParameterTypes.Value.Single() != selectedInput
             || raw != selectedInput || input.Type.Value != selectedInput
             || prepared.Args.Value is not [BirLocal, BirClassReference { Type.Value: var witness }]

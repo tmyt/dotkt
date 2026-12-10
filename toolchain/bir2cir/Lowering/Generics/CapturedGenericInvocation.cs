@@ -16,6 +16,8 @@ static partial class CapturedGenericInvocation
         refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionType", []) with { Args = null };
     static TypeNode.Fqn RuntimeMethodAlias(ReferenceMetadataIndex refs) =>
         refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionMethod", []) with { Args = null };
+    static TypeNode.Nullable RuntimeNullableAny(ReferenceMetadataIndex refs) =>
+        new(refs.SelectedStdlibKotlinType("kotlin.Any", []) with { Args = null });
 
     static BirMemberReference BindRuntimeHelper(ReferenceMetadataIndex refs, string name, TypeNode[] signature)
     {

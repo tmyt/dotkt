@@ -703,7 +703,7 @@ static partial class CapturedGenericInvocation
             var runtimeType = RuntimeTypeAlias(refs);
             var signature = new TypeNode[] { RuntimeMethodAlias(refs),
                 new TypeNode.Array(runtimeType), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
-                new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))) };
+                new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(RuntimeNullableAny(refs)) };
             var member = BindRuntimeHelper(refs, name, signature);
             return new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(member), Method = member.Name, Args = arguments, Ret = result,
                 MemberRef = member, ResolvedMemberReturn = BirGraphValue.CopyType(member.ReturnType.Value) };

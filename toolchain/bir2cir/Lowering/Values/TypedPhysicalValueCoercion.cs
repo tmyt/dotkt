@@ -102,7 +102,7 @@ static partial class TypedPhysicalValueCoercion
                 asReference = ClrMemberResolution.BindGeneratedStatic(References, ReferenceMetadataIndex.ClrDefinitionType(owner),
                     "As", 2, [new TypeNode.ByRef(new TypeNode.Tv("method", 0))]);
             }
-            return new() { Type = asReference.DeclaringType, Method = asReference.Name, TypeArgs = new[] { from, to },
+            return new() { Type = ClrMemberResolution.ExactDeclaringOwner(asReference), Method = asReference.Name, TypeArgs = new[] { from, to },
                 MemberRef = asReference, Args = new[] { address } };
         }
         internal IReadOnlyDictionary<string, string> LocalCarriers;

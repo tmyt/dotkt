@@ -211,7 +211,7 @@ static partial class CapturedGenericInvocation
         });
         const string helperName = "starProjectionIntersectionAdapter";
         var type = RuntimeTypeAlias(refs);
-        var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+        var any = RuntimeNullableAny(refs);
         TypeNode[] lookup = [type, type, new TypeNode.Nullable(RuntimeMethodAlias(refs)),
             new TypeNode.Array(type), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(type), new TypeNode.Array(any), new TypeNode.Array(new TypeNode.Nullable(type)),
