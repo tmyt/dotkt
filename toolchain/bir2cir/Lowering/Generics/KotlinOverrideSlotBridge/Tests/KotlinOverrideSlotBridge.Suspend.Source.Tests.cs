@@ -88,11 +88,14 @@ static partial class KotlinOverrideSlotBridge
         var source = new BirFunctionDeclaration { Name = "physicalRead", KotlinSourceMember = "read", DeclarationId = "base-read",
             Params = new[] { new BirParameter { Name = "value", Type = variable } }, Ret = variable,
             Body = Array.Empty<IBirStatement>() };
-        var parent = new BirClassDefinition { Kind = "class", Name = "InheritedBase", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { source } };
+        var namesake = new BirFunctionDeclaration { Name = "physicalReadText", KotlinSourceMember = "read", DeclarationId = "base-read-text",
+            Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = text,
+            Body = Array.Empty<IBirStatement>() };
+        var parent = new BirClassDefinition { Kind = "class", Name = "InheritedBase", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { namesake, source } };
         var fact = new BirInheritedClassMethod {
             Member = "read", Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = text,
             Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("InheritedBase", new[] { text }), Member = "read", Kind = "method", DeclarationId = "base-read" } },
-            InheritedImplementation = new BirInheritedImplementation { Owner = new TypeNode.Fqn("InheritedBase", new[] { text }), Member = "read", Kind = "method", Arity = 0 },
+            InheritedImplementation = new BirInheritedImplementation { Owner = new TypeNode.Fqn("InheritedBase", new[] { text }), Member = "read", Kind = "method", Arity = 0, DeclarationId = "base-read" },
         };
         var owner = new BirClassDefinition { Kind = "class", Name = "InheritedDerived", Base = new TypeNode.Fqn("InheritedBase", new[] { text }),
             InheritedClassMethods = new[] { fact }, Methods = Array.Empty<BirFunctionDeclaration>() };
@@ -113,5 +116,19 @@ static partial class KotlinOverrideSlotBridge
             throw new InvalidOperationException("Inherited bridge confused a selected open signature with its closed physical body");
         if (source.Params.Value.Single().Type.Value != variable || fact.Params.Value.Single().Type.Value != text)
             throw new InvalidOperationException("Inherited selection rewrote its source or frontend fact");
+
+        Reject("missing-selected-id", "cannot find a unique selected inherited Kotlin implementation");
+        Reject(null, "has no selected declaration");
+
+        void Reject(string identity, string diagnosis)
+        {
+            fact.InheritedImplementation.Value.DeclarationId = identity;
+            try
+            {
+                SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true);
+                throw new InvalidOperationException("An inherited Kotlin implementation bound without its selected ID");
+            }
+            catch (InvalidOperationException exception) when (exception.Message.Contains(diagnosis, StringComparison.Ordinal)) { }
+        }
     }
 }
