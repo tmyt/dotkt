@@ -2000,11 +2000,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 ApplyPInvokeProjection(method, function, names);
                 AttachMethodKey(function, names, handle, methodHandle);
-                // The public view may be the only way to expose an inherited Kotlin signature.
-                // Bind that view to its published MethodDef, without using it as authored source metadata.
-                var selectedId = declarationIdentity?.Id
-                    ?? (_attrs.DeclarationIdentity(methodHandle) is { PhysicalOnly: true } published ? published.Id : null);
-                if (selectedId is not null)
+                if (KlibCallableIdentity(methodHandle) is { } selectedId)
                 {
                     function.FunctionAnnotation.Add(
                         KotlinDeclarationIdentityAnnotation(names, selectedId, ""));
@@ -2145,8 +2141,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     : null,
             };
             ApplyAccessorFlags(projected, accessors.Getter, accessors.Setter);
-            var getterIdentity = accessors.Getter.IsNil ? null : KotlinDeclarationIdentityCarrier(accessors.Getter)?.Id;
-            var setterIdentity = accessors.Setter.IsNil ? null : KotlinDeclarationIdentityCarrier(accessors.Setter)?.Id;
+            var getterIdentity = KlibCallableIdentity(accessors.Getter);
+            var setterIdentity = KlibCallableIdentity(accessors.Setter);
             if (getterIdentity is not null || setterIdentity is not null)
                 projected.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
                     names, getterIdentity ?? "", setterIdentity ?? ""));
@@ -5818,6 +5814,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                 yield return parameter;
     }
 
+    // A public view may be the only way to expose an inherited Kotlin signature.
+    // Its selected MethodDef is distinct from the ID used for authored source metadata.
+    private string? KlibCallableIdentity(MethodDefinitionHandle method) => _attrs.DeclarationIdentity(method)?.Id;
+
     private DeclarationIdentityCarrier? KotlinDeclarationIdentityCarrier(MethodDefinitionHandle methodHandle)
     {
         // Physical projections are selected by the backend, not by FIR.
@@ -5899,8 +5899,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 eventAccessors, allowRaise: _attrs.IsDotKtAssembly));
         }
         AddEventAssociation(property);
-        var getterIdentity = getterHandle.IsNil ? null : KotlinDeclarationIdentityCarrier(getterHandle)?.Id;
-        var setterIdentity = setterHandle.IsNil ? null : KotlinDeclarationIdentityCarrier(setterHandle)?.Id;
+        var getterIdentity = KlibCallableIdentity(getterHandle);
+        var setterIdentity = KlibCallableIdentity(setterHandle);
         if (getterIdentity is not null || setterIdentity is not null)
             property.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
                 names, getterIdentity ?? "", setterIdentity ?? ""));
