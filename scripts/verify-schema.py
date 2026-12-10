@@ -373,10 +373,10 @@ class V:
             return
         if not isinstance(value["member"], str):
             self.err(f, path + "/member", "externalMember.member must be a string")
-        if "pairedMember" in value and not isinstance(value["pairedMember"], str):
-            self.err(f, path + "/pairedMember", "externalMember.pairedMember must be a string")
+        if "pairedMethodKey" in value and not isinstance(value["pairedMethodKey"], str):
+            self.err(f, path + "/pairedMethodKey", "externalMember.pairedMethodKey must be a string")
         if "readonlyOperands" in value and (type(value["readonlyOperands"]) is not int or
-                not 0 <= value["readonlyOperands"] <= 3 or "pairedMember" not in value):
+                not 0 <= value["readonlyOperands"] <= 3 or "pairedMethodKey" not in value):
             self.err(f, path + "/readonlyOperands", "expected a two-operand mask on a paired comparison")
         self.frozen_declaring_type(f, path + "/owner", value["owner"])
 

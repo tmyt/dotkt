@@ -9,6 +9,8 @@ open class Base : MemoryStream()
 interface Tag
 class Marked<T> : Base(), Tag, ImportedTag<Int>
 
+class ComparisonOperand<A, B>(val first: A?, val second: B)
+
 interface FrameItem { val id: Int }
 
 class MethodFacet {

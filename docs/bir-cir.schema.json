@@ -427,7 +427,7 @@
       "properties": {
         "owner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType", "x-dotkt-json-content": "#/$defs/type", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "$comment": "Canonical TypeNode text from trusted projection metadata, forwarded unchanged by kotc and decoded once by the BIR boundary into an immutable declaration-frame TypeNode." },
         "member": { "type": "string" },
-        "pairedMember": { "type": "string", "description": "Second native operator selected for this comparison view; same declaring frame and operand signature." },
+        "pairedMethodKey": { "type": "string", "description": "Exact open MethodDef key of the second selected comparison predicate, in the same declaring frame as the first." },
         "readonlyOperands": { "type": "integer", "minimum": 0, "maximum": 3, "description": "For a binary comparison view, bit i identifies a Kotlin value operand passed to both selected predicates by readonly managed reference." },
         "conversionTarget": { "type": "boolean", "description": "The selected conversion view has a trailing source-level target selector. bir2cir evaluates it in argument order, then binds only the real source operand using the exact native method key." },
         "iteratorProtocol": { "type": "string", "description": "Opaque compiler metadata for a CLR enumeration view: the selected factory and cursor declarations in the projected declaration's open frame. kotc forwards it and bir2cir consumes it." }
