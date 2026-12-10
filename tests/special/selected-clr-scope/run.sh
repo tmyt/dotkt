@@ -60,6 +60,13 @@ for codec in json msgpack; do
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda"]' \
                 "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
+            jq -e '
+                [.types[] | select(.name | endswith("$sm")) |
+                    (.methods[] | select(.name == "create") | .ret, .params[].type),
+                    .ctors[].params[].type]
+                | map(select(.name == "kotlin.coroutines.Continuation$star"))
+                | length > 0 and all(.[]; .assembly == "DotKt.Stdlib")
+            ' "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
             jq -e '.methods[] | select(.name == "readCapturedWitness")
                 | [.. | objects | select(.k? == "classRef" and .type.name? == "ScopeCase.Witness`1") | .type.assembly]
                 == ["ScopePublic"]' "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null

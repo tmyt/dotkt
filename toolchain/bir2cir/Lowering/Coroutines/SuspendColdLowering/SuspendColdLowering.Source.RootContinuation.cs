@@ -17,12 +17,13 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, string tcsBcl, TypeNode projectedResult)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
         var tcs = new TypeNode.Fqn(tcsBcl, new TypeNode[] { variable });
-        var result = new TypeNode.Fqn("kotlin.Result", new TypeNode[] { variable });
+        var result = module.References.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [variable] };
+        var context = module.References.CompilerRuntimeDeclaration(CoroutineContextFqn);
         var throwable = new TypeNode.Fqn("kotlin.Throwable");
         var nullableThrowable = new TypeNode.Nullable(throwable);
         const string fieldName = "$tcs", exceptionName = "$exception";
@@ -66,7 +67,7 @@ static partial class SuspendColdLowering
         return new BirClassDefinition {
             Name = root.Name, Kind = "class", Abstract = false, Vis = "internal",
             TypeParams = projectedResult != null ? Array.Empty<BirTypeParameter>() : new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
-            Interfaces = new TypeNode[] { new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { variable }) },
+            Interfaces = new TypeNode[] { module.ContinuationOf(variable) },
             Fields = new[] { sink },
             Ctors = new[] { new BirConstructor { DeclarationId = RootConstructorIdentity(root),
                 Params = new[] { new BirParameter { Name = "tcs", Type = tcs } },
@@ -81,12 +82,12 @@ static partial class SuspendColdLowering
                     Ret = VoidTn, Body = resumeBody, Attrs = Array.Empty<BirAttribute>() },
                 new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
                     Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false, Vis = "public",
-                    Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn(CoroutineContextFqn),
+                    Params = Array.Empty<BirParameter>(), Ret = context,
                     Body = new IBirStatement[] { new BirReturn {
                         Value = ClrMemberResolution.RequestStdlibSingleton("kotlin.coroutines.EmptyCoroutineContext") } },
                     Attrs = Array.Empty<BirAttribute>() },
             },
-            Properties = new[] { new BirPropertyDeclaration { Name = "context", Type = new TypeNode.Fqn(CoroutineContextFqn),
+            Properties = new[] { new BirPropertyDeclaration { Name = "context", Type = context,
                 KotlinAccessors = new[] { "get" }, PropertyAssociation = "continuation-context" } },
             Attrs = Array.Empty<BirAttribute>(),
         };

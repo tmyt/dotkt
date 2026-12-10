@@ -174,8 +174,8 @@ static partial class SuspendColdLowering
         static OptionalField<TypeNode> ExplicitCallType(OptionalField<TypeNode> type) => type.HasValue
             ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(type.Value)) : OptionalField<TypeNode>.Null;
         static TypeNode[] CopyCallTypes(IEnumerable<TypeNode> types) => types.Select(BirGraphValue.CopyType).ToArray();
-        static TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContAny()).ToArray();
-        static TypeNode[] SelectedColdSignature(OptionalField<TypeNode[]> selected, OptionalField<TypeNode[]> signature,
+        TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContAny()).ToArray();
+        TypeNode[] SelectedColdSignature(OptionalField<TypeNode[]> selected, OptionalField<TypeNode[]> signature,
             OptionalField<TypeNode[]> arguments, OptionalField<TypeNode[]> shape, int argumentCount, int witnessCount)
         {
             var parameters = selected.OrDefault() ?? signature.OrDefault() ?? arguments.OrDefault() ?? shape.OrEmpty();
@@ -206,10 +206,10 @@ static partial class SuspendColdLowering
                     Owner = new TypeNode.Fqn(StartSuspendOwner), Method = "startSuspendUninterceptedOrReturnN",
                     Args = new IBirExpression[] { receiver, new BirNewArray { Elem = AnyTn, Elems = invokeArguments }, completion }, Ret = AnyTn,
                 }, 1, new TypeNode[] { new TypeNode.Nullable(AnyTn), new TypeNode.Array(new TypeNode.Nullable(AnyTn)),
-                    new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { new TypeNode.Tv("method", 0) }) });
+                    _module.ContinuationOf(new TypeNode.Tv("method", 0)) });
             var parameters = new List<TypeNode> { new TypeNode.Nullable(AnyTn) };
             if (invokeArguments.Length == 1) parameters.Add(new TypeNode.Tv("method", 0));
-            parameters.Add(new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { new TypeNode.Tv("method", invokeArguments.Length) }));
+            parameters.Add(_module.ContinuationOf(new TypeNode.Tv("method", invokeArguments.Length)));
             return BindAuthoredCall(new BirCallStatic {
                 Owner = new TypeNode.Fqn(StartSuspendOwner), Method = "startSuspendUninterceptedOrReturn",
                 Args = new[] { receiver }.Concat(invokeArguments).Append(completion).ToArray(), Ret = AnyTn,

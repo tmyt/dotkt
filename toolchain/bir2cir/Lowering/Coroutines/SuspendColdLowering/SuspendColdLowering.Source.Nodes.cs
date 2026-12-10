@@ -19,9 +19,9 @@ static partial class SuspendColdLowering
         static BirBinaryOperation BinEq(IBirExpression left, IBirExpression right) => new() {
             Op = "==", Lhs = OptionalField<IBirExpression>.Of(left), Rhs = OptionalField<IBirExpression>.Of(right) };
         static BirStaticFieldGet UnitValue() => ClrMemberResolution.RequestUnitSingleton();
-        static TypeNode ContAny() => BirGraphValue.CopyType(ContAnyTn);
-        static TypeNode NullableContAny() => BirGraphValue.CopyType(NullableContAnyTn);
-        static TypeNode ContUnit() => BirGraphValue.CopyType(ContUnitTn);
+        TypeNode ContAny() => _module.ContinuationOf(AnyTn);
+        TypeNode NullableContAny() => new TypeNode.Nullable(_module.ContinuationOf(new TypeNode.Nullable(AnyTn)));
+        TypeNode ContUnit() => _module.ContinuationOf(UnitTn);
         TypeNode ContStar() => BirGraphValue.CopyType(_module.ContinuationStar);
         TypeNode.Fqn ResumeResult() => _refs.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [AnyTn] };
         BirCallInstance ResumeContinuation(IBirExpression receiver, IBirExpression result)
