@@ -18,9 +18,19 @@ static partial class FBoundStarProjectionErasure
             var storage = new BirFieldDeclaration { Name = "value", Type = variable };
             var getterRead = LocalFieldDefinitions.Select(new BirFieldGet {
                 OwnerType = exact, Name = "value", Recv = new BirThis(), MemberType = variable }, storage);
+            var guardedValue = new BirValueBlock {
+                Stmts = new IBirStatement[] { new BirVariable { Name = "value", Type = variable, Init = getterRead } },
+                Result = new BirConditional {
+                    Cond = new BirUnaryOperation { Op = "!", E = new BirObjectEquals {
+                        Lhs = new BirLocal { Name = "value" }, Rhs = new BirConstant { Type = any },
+                    } },
+                    Then = new BirLocal { Name = "value" },
+                    Else = new BirThrowExpression(),
+                },
+            };
             var getter = new BirFunctionDeclaration { Name = "value", DeclarationId = "get-value", Ret = variable,
                 PropertyName = "value", PropertyAccessor = "get", PropertyAssociation = "BodyBox:field:value",
-                Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = getterRead } } };
+                Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = guardedValue } } };
             var setter = new BirFunctionDeclaration { Name = "value", DeclarationId = "set-value", Ret = new TypeNode.Fqn("kotlin.Unit"),
                 PropertyName = "value", PropertyAccessor = "set", PropertyAssociation = "BodyBox:field:value",
                 Params = new[] { new BirParameter { Name = "newValue", Type = variable } }, Body = Array.Empty<IBirStatement>() };

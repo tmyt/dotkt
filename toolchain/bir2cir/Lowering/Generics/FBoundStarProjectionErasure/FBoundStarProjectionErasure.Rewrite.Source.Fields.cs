@@ -111,14 +111,23 @@ static partial class FBoundStarProjectionErasure
             || block.Result.OrDefault() is not BirConditional conditional
             || variable.Name.OrDefault() is not string name || variable.Init.OrDefault() is not BirFieldGet field
             || conditional.Cond.OrDefault() is not BirUnaryOperation not || not.Op.OrDefault() != "!"
-            || not.E.OrDefault() is not BirBinaryOperation equals
-            || equals.Op.OrDefault() != "==="
-            || SourceReferenceGuardOperand(equals.Lhs.OrDefault()) is not BirLocal lhs || lhs.Name.OrDefault() != name
-            || SourceReferenceGuardOperand(equals.Rhs.OrDefault()) is not BirConstant rhs
-            || rhs.Value.OrDefault() is not (null or BirLiteral.NullLiteral)
+            || !IsSourceNullGuard(not.E.OrDefault(), name)
             || conditional.Then.OrDefault() is not BirLocal then || then.Name.OrDefault() != name
             || conditional.Else.OrDefault() is not BirThrowExpression) return null;
         return field;
+    }
+
+    static bool IsSourceNullGuard(IBirExpression test, string local)
+    {
+        // The source guard is still Kotlin object equality when the FieldDef
+        // is captured. Only the comparison against null is referential.
+        var (left, right) = test switch {
+            BirObjectEquals equals => (equals.Lhs.OrDefault(), equals.Rhs.OrDefault()),
+            BirBinaryOperation equals when equals.Op.OrDefault() == "===" => (equals.Lhs.OrDefault(), equals.Rhs.OrDefault()),
+            _ => (null, null),
+        };
+        return SourceReferenceGuardOperand(left) is BirLocal value && value.Name.OrDefault() == local
+            && KotlinEqualityLowering.IsNull(SourceReferenceGuardOperand(right));
     }
 
     static IBirExpression SourceReferenceGuardOperand(IBirExpression operand)
