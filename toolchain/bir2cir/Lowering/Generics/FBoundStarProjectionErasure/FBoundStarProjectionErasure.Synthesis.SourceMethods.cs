@@ -23,9 +23,15 @@ static partial class FBoundStarProjectionErasure
         var sourceIdentity = method.DeclarationId.OrDefault();
         if (sourceIdentity != null)
         {
-            slot.DeclarationId = ExistentialSlotIdentity(sourceIdentity, semanticOwner);
-            slot.DeclarationSourceName = method.DeclarationSourceName.HasValue
-                ? method.DeclarationSourceName : SourceSemanticMemberName(method);
+            var slotIdentity = ExistentialSlotIdentity(sourceIdentity, semanticOwner);
+            if (method.LocalMethodDefinition?.ProjectedField != null)
+                RoundtripMetadata.PublishPhysicalMethodDefinition(slot, slotIdentity);
+            else
+            {
+                slot.DeclarationId = slotIdentity;
+                slot.DeclarationSourceName = method.DeclarationSourceName.HasValue
+                    ? method.DeclarationSourceName : SourceSemanticMemberName(method);
+            }
         }
         else if (RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } selected)
         {

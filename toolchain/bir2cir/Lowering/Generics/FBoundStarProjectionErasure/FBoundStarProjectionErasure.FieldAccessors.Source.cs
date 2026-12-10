@@ -4,6 +4,9 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
+    internal static string FieldProjectionAccessorIdentity(string fieldId, string role) =>
+        DeclarationIdentityBinding.PhysicalOnlyId(fieldId, "existential-field:" + role);
+
     // These declarations expose concrete field storage through the existential
     // surface. They do not replace the field or extend the earlier method index.
     internal static IReadOnlyList<BirFunctionDeclaration> AddFieldAccessorsSource(string ownerName, int arity,
@@ -24,6 +27,7 @@ static partial class FBoundStarProjectionErasure
             var name = field.Name.OrDefault();
             var type = field.Type.OrDefault();
             if (name == null || type == null || HasAccessor(name, "get")) continue;
+            var storage = LocalFieldDefinitions.IdentityOf(field);
             foreach (var kind in new[] { "get", "set" })
             {
                 // readOnly restricts the Kotlin surface, not its actual storage.
@@ -56,6 +60,13 @@ static partial class FBoundStarProjectionErasure
                         new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(access) } },
                     Attrs = Array.Empty<BirAttribute>(),
                 };
+                var occurrence = RuntimeMethodDefinitions.IdentityOf(method);
+                occurrence.ProjectedField = storage;
+                if (kind == "get") storage.ProjectedGetter = occurrence;
+                else storage.ProjectedSetter = occurrence;
+                storage.PublishedExecutableId ??= field.DeclarationId.OrDefault();
+                if (storage.PublishedExecutableId is { } fieldId)
+                    method.DeclarationId = FieldProjectionAccessorIdentity(fieldId, kind);
                 methods.Add(method);
                 appended.Add(method);
                 bindings.GetSource(method);

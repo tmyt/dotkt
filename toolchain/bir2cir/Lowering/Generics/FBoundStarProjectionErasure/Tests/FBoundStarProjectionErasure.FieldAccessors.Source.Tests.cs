@@ -26,6 +26,7 @@ static partial class FBoundStarProjectionErasure
         var originalMethods = originals.Select(method => method.DeepClone()).ToArray();
         BirFieldDeclaration Field(string name) => new() { Name = name, Type = fieldType };
         var mutable = Field("x");
+        mutable.DeclarationId = "selected-field";
         mutable.KotlinType = new TypeNode.Fqn("SourceBox", new TypeNode[] { variable });
         mutable.NullableFlags = new[] { 1, 0 };
         var fields = new[] { mutable, Field("read"), Field("write"),
@@ -71,9 +72,13 @@ static partial class FBoundStarProjectionErasure
             var identity = KotlinPropertyAccessors.TryIdentity(method, out var property, out var role);
             var storage = fields.Single(field => field.Name.Value == property);
             Require(storage.LocalFieldDefinition is { } selected
-                && ReferenceEquals(((BirGraphValue)Access(method)).LocalFieldDefinition, selected),
+                && ReferenceEquals(((BirGraphValue)Access(method)).LocalFieldDefinition, selected)
+                && ReferenceEquals(role == "get" ? selected.ProjectedGetter : selected.ProjectedSetter, method.LocalMethodDefinition)
+                && ReferenceEquals(method.LocalMethodDefinition.ProjectedField, selected),
                 "generated accessor did not retain its declaring field occurrence");
-            Require(!method.DeclarationId.IsPresent && !method.TypeParams.IsPresent
+            Require((storage.DeclarationId.OrDefault() is { } fieldId
+                    ? method.DeclarationId.OrDefault() == FieldProjectionAccessorIdentity(fieldId, role)
+                    : !method.DeclarationId.IsPresent) && !method.TypeParams.IsPresent
                 && method.Static.HasValue && !method.Static.Value
                 && method.Override.HasValue && !method.Override.Value
                 && method.Virtual.HasValue && !method.Virtual.Value
@@ -110,14 +115,14 @@ static partial class FBoundStarProjectionErasure
         Require(AddFieldAccessorsSource("Owner", 1, definition, bindings).Count == 0
             && ReferenceEquals(definition.Methods.Value, methodsAfter), "second preparation appended competing accessors");
 
-        // The appended ID-less records keep their actual captured occurrence.
+        // Generated methods keep their own occurrences, whether or not they can be published.
         var ledger = new SourceDeclarationProjection(new[] { root }, bindings);
         ledger.SealSourceContinuations();
         for (var index = 0; index < appended.Count; index++)
         {
             ledger.RequireOccurrence(appended[index]);
             Require(ReferenceEquals(bindings.GetCapturedSource(appended[index]).Source,
-                definition.Methods.Value[originals.Length + index]), "generated ID-less method lost its actual occurrence");
+                definition.Methods.Value[originals.Length + index]), "generated method lost its actual occurrence");
         }
         bindings.CompleteSourceCustody(ledger);
         ledger.Release();

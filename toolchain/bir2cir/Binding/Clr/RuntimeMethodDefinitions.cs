@@ -5,7 +5,10 @@ using DotKt.Cir;
 
 // Identity of a selected declaration in the lowering graph, not a source ID
 // or an eventual metadata table row number.
-internal sealed class MethodDefinitionIdentity;
+internal sealed class MethodDefinitionIdentity
+{
+    internal FieldDefinitionIdentity ProjectedField { get; set; }
+}
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);
 internal sealed record LocalPropertyAccessors(MethodDefinitionIdentity Get, MethodDefinitionIdentity Set);
 

@@ -57,7 +57,8 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true)
+    static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true,
+        ReferenceMetadataIndex.ReferencedFieldProjection fieldProjection = null)
     {
         if (node is not (BirCallInstance or BirNewBoundDelegate)) return node;
         var call = new SourceMemberUse(node);
@@ -105,6 +106,16 @@ static partial class FBoundStarProjectionErasure
                 && IsExistentialPhysicalCarrier(physical, state.Owners, refs)
                 ? state.AlignExistential((IBirExpression)node, physical, semantic)
                 : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, protectExactCast: true);
+        }
+        if (fieldProjection is { } field)
+        {
+            CloseResult(field.DeclarationResult);
+            call.BindOwner(field.Owner);
+            call.Name = field.Slot.Name;
+            call.Parameters(field.Slot.SignatureParameters ?? field.Slot.ParamTypeNodes);
+            MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, field.Slot.PublishedPhysicalId);
+            return Align(refs.ProjectedInvocationResult(field.Slot) ?? field.Slot.ReturnType,
+                field.DeclarationResult, ownerArguments);
         }
         BirGraphValue BindReference(SourceReferenceContract contract, TypeNode.Fqn application, string sourceId)
         {

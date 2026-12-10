@@ -2968,46 +2968,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    // Resolve the physical member exposed by a referenced generic's compiler-generated existential. A member whose
-    // signature mentions an owner type parameter cannot reuse the Kotlin name: on G<object> the erased bridge would
-    // collide with the real closed-generic slot, so FBoundStarProjectionErasure gives it an unspeakable physical name.
-    //
-    // This is reference metadata, not a spelling guess: the trusted type representation names
-    // the emitted existential owner, then select a unique name+arity slot from its actual
-    // member table.  The caller retains the Kotlin vocabulary until bir2cir asks this index for the
-    // concrete CIR owner/member pair. The index must consume the source-member/property carrier on that MethodDef;
-    // reconstructing a generated spelling would make an unrelated source declaration rename change this binding.
-    // A direct field projection must not select an authored/custom property getter.
-    public bool TryStarProjectionField(TypeNode.Fqn sourceOwner, string sourceName, string accessorKind,
-        out TypeNode.Fqn erasedOwner, out string erasedMember, out TypeNode[] erasedSignature,
-        out TypeNode declarationResult, out TypeNode physicalResult)
+    internal sealed record ReferencedFieldProjection(TypeNode.Fqn Owner, MemberBinding Slot, TypeNode DeclarationResult);
+
+    // The field's producer publishes the identifier of the exact carrier
+    // method for this storage and role. Names belong to the selected rows.
+    internal ReferencedFieldProjection ProjectedFieldSlot(FieldInfo field, bool setter)
     {
-        erasedOwner = null;
-        erasedMember = null;
-        erasedSignature = null;
-        declarationResult = physicalResult = null;
-        if (sourceOwner == null || sourceName == null || accessorKind is not ("get" or "set")
-            || !TryReferenceExistentialCarrier(sourceOwner, out var carrier)
-            || !TryMembersByBirOwner(carrier, out var members)
-            || !TryExistentialSemanticOwner(carrier, out var semanticOwner)) return false;
-        var reflectedOwner = ResolveRefType(sourceOwner);
-        var field = reflectedOwner?.GetField(sourceName,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-        if (field == null || accessorKind == "set" && field.IsInitOnly) return false;
-        var fieldType = SlotFacts(field)?.Exact
-            ?? DeclarationTypeNode(field.FieldType);
-        var slots = members.Where(member => !member.IsStatic && member.MethodArity == 0
-            && member.SourcePropertyName == sourceName && member.AccessorKind == accessorKind
-            && member.PropertyAssociation == semanticOwner + ":field:" + sourceName
-            && member.ParamCount == (accessorKind == "get" ? 0 : 1)).ToList();
-        if (fieldType == null || slots.Count != 1) return false;
-        var selected = slots[0];
-        erasedOwner = BindingOwner(selected) ?? carrier;
-        erasedMember = selected.Name;
-        erasedSignature = selected.ParamTypeNodes;
-        declarationResult = accessorKind == "get" ? fieldType : new TypeNode.Fqn("kotlin.Unit");
-        physicalResult = ProjectedInvocationResult(selected) ?? selected.ReturnType;
-        return true;
+        if (field == null || field.IsStatic || setter && field.IsInitOnly || ReadMemberDefinitionId(field) is not { } identity
+            || !TryReferenceExistentialCarrier(ClrDefinitionType(field.DeclaringType), out var carrier)
+            || !TryExistentialSemanticOwner(carrier, out var semanticOwner)
+            || CallerDefinition(carrier) is not { } declaring) return null;
+        var accessor = FBoundStarProjectionErasure.FieldProjectionAccessorIdentity(identity, setter ? "set" : "get");
+        var slotId = FBoundStarProjectionErasure.ExistentialSlotIdentity(accessor, semanticOwner);
+        if (!TryPublishedMethodDefinition(declaring, slotId, out var slot)) return null;
+        if (!slot.IsPublic || slot.IsStatic || slot.MethodArity != 0 || slot.ParamCount != (setter ? 1 : 0)
+            || slot.ParamTypeNodes == null || slot.ReturnTypeNode == null)
+            throw new InvalidOperationException("The selected existential field accessor has an invalid declaration shape");
+        var result = setter ? new TypeNode.Fqn("kotlin.Unit") : SlotFacts(field)?.Exact ?? DeclarationTypeNode(field.FieldType);
+        return result == null ? null : new(BindingOwner(slot) ?? carrier, slot, result);
     }
 
     IEnumerable<(TypeNode.Fqn Owner, int[] Slots, string Declaration, ManagedReferenceMethods Methods)> SelectedReferenceContracts(TypeNode.Fqn owner)
@@ -3173,10 +3151,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     || ps.Select((p, i) => ForeignStarDeclarationDescribesCall(
                         p, authoredSignature[i], sourceOwner.Args ?? Array.Empty<TypeNode>())).All(x => x))))
             .ToList();
-        if (declarations.Count == 0 && declarationId == null && methodArity == 0
-            && paramCount == (accessorKind == "get" ? 0 : 1))
-            return TryStarProjectionField(sourceOwner, sourceMember, accessorKind,
-                out erasedOwner, out erasedMember, out erasedSignature, out declarationResult, out physicalResult);
         if (declarations.Count != 1) return false;
 
         // Select the actual MethodDef on the trusted existential owner through its explicit source identity. Its Name
