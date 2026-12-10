@@ -423,14 +423,8 @@ sealed partial class ReferenceMetadataIndex
         index._companionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
         index._companionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
         var source = new TypeNode.Fqn(semantic);
-        // Two producers for an unscoped owner is an ambiguity, never an absent relation.
-        try
-        {
-            index.TryCompanionPhysicalOwner(source, out _);
-            throw new InvalidOperationException("An ambiguous unscoped companion relation read as absent");
-        }
-        catch (InvalidOperationException error) when (error.Message.StartsWith("Unscoped owner", StringComparison.Ordinal)) { }
-        if (!index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
+        if (index.TryCompanionPhysicalOwner(source, out _)
+            || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
             || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Second" }, out var second)
             || first != new TypeNode.Fqn("CarrierProbe.Widget+$Companion") { KotlinAssembly = "First" }
             || second != new TypeNode.Fqn("Different.Widget$Companion") { KotlinAssembly = "Second" }

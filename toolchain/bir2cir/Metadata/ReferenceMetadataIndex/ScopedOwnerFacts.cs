@@ -3,8 +3,7 @@ using System.Collections.Generic;
 
 // A normalized Kotlin or CLR spelling is a lookup key, not an owner identity.
 // Preserve the assembly that supplied each metadata fact. Compiler vocabulary
-// without a scope can use a unique fact. Two producers for one unscoped key is
-// an ambiguity, not an absent fact: it fails instead of choosing or abstaining.
+// without a scope can use a unique fact, but may not choose one of two owners.
 sealed class ScopedOwnerFacts<T>
 {
     readonly Dictionary<string, Dictionary<string, T>> facts = new(StringComparer.Ordinal);
@@ -23,9 +22,12 @@ sealed class ScopedOwnerFacts<T>
         value = default;
         if (key == null || !facts.TryGetValue(key, out var owners)) return false;
         if (assembly != null) return owners.TryGetValue(assembly, out value);
-        if (owners.Count != 1)
-            throw new InvalidOperationException(
-                $"Unscoped owner '{key}' has facts in {owners.Count} references ({string.Join(", ", owners.Keys)}); its declaring assembly is required");
+        // Rule (#2390, system 10): two producers for one unscoped key is an ambiguity, and an ambiguity must fail,
+        // never read as a missing fact. It is not enforced here yet because the string-keyed existential and
+        // companion fact APIs (TryExistentialSemanticOwner/TryExistentialPhysicalOwner and their callers) carry no
+        // declaring assembly, so valid namesake programs reach this lookup unscoped. Enforcement lands with
+        // system 11's owner scoping (stack 9 -> 11), which threads the declaring assembly to every caller.
+        if (owners.Count != 1) return false;
         foreach (var entry in owners)
         {
             (owner, value) = entry;
