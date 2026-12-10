@@ -6,7 +6,7 @@ using Def = SupertypeGraph.Def;
 static partial class KotlinOverrideSlotBridge
 {
     // Pass-private live declaration views; metadata-only inherited candidates use explicit headers.
-    sealed class OverrideViews(IReadOnlyDictionary<string, IBirTypeDeclaration> source)
+    sealed class OverrideViews(IReadOnlyDictionary<string, IBirTypeDeclaration> source, AliasDeclarationTransitions aliases = null)
     {
         readonly Dictionary<object, OverrideMethod> methods = new(ReferenceEqualityComparer.Instance);
         internal OverrideMethod Method(BirFunctionDeclaration declaration)
@@ -20,6 +20,9 @@ static partial class KotlinOverrideSlotBridge
             return value;
         }
         internal OverrideOwner Owner(Def definition) => new(definition, source[definition.Name], this);
+        internal OverrideMethod[] InheritedBodies(OverrideOwner owner, TypeNode.Fqn selectedOwner, string member, string identity)
+            => aliases?.DisplacedInstanceMember(owner.Source, identity) == true
+                ? [] : SelectedLocalInheritedBodies(owner.Methods, selectedOwner, member, identity);
     }
 
     sealed class OverrideOwner(Def definition, IBirTypeDeclaration source, OverrideViews views)

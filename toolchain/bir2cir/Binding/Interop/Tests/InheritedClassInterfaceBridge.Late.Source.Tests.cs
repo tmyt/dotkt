@@ -23,7 +23,7 @@ static partial class InheritedClassInterfaceBridge
             var fact = new BirInheritedClassMethod { Member = "read",
                 Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = text,
                 InheritedImplementation = new BirInheritedImplementation { Owner = new TypeNode.Fqn("Base"), Member = "read",
-                    TypeParams = Array.Empty<BirTypeParameter>() },
+                    DeclarationId = "base-read", TypeParams = Array.Empty<BirTypeParameter>() },
                 Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Contract"), Member = "read",
                     Kind = "method", DeclarationId = "interface-read" } } };
             var owner = new BirClassDefinition { Kind = "class", Name = "Derived",
@@ -41,6 +41,9 @@ static partial class InheritedClassInterfaceBridge
         }
 
         var fixture = Fixture();
+        var namesake = (BirFunctionDeclaration)fixture.Target.DeepClone();
+        namesake.DeclarationId = "other-read";
+        fixture.Base.Methods = new[] { namesake, fixture.Target };
         var originalTypes = fixture.File.Types.Value;
         var originalTargetParameters = fixture.Target.Params.Value;
         var originalFacts = fixture.Owner.InheritedClassMethods.Value;
@@ -98,6 +101,14 @@ static partial class InheritedClassInterfaceBridge
         ambiguous.Base.Methods = new[] { ambiguous.Target, (BirFunctionDeclaration)ambiguous.Target.DeepClone() };
         ApplyAll(new[] { ambiguous.File });
         Require(ambiguous.Owner.Methods.Value.Length == 0, "ambiguous selected base implementation was guessed");
+        var decorated = Fixture();
+        decorated.Slot.Params.Value[0].FunctionSignatureType = new TypeNode.Mod(false, text, variable);
+        ApplyAll(new[] { decorated.File });
+        Require(decorated.Owner.Methods.Value.Length == 0, "an early bridge erased the selected slot's separate CLR signature");
+        var adapted = Fixture();
+        adapted.Target.Params.Value[0].Type = new TypeNode.Fqn("kotlin.Any");
+        ApplyAll(new[] { adapted.File });
+        Require(adapted.Owner.Methods.Value.Length == 0, "an early bridge treated its selected body as ABI-identical");
         var abstractOwner = Fixture(); abstractOwner.Owner.Abstract = true;
         ApplyAll(new[] { abstractOwner.File });
         Require(abstractOwner.Owner.Methods.HasValue && abstractOwner.Owner.Methods.Value.Length == 0,

@@ -83,6 +83,12 @@ var loader = AssemblyLoadContext.Default;
 foreach (var dependency in args[1..^1])
     loader.LoadFromAssemblyPath(dependency);
 var consumer = loader.LoadFromAssemblyPath(args[0]);
+var localContract = consumer.GetType("scope.consumer.LocalTextSink", throwOnError: true)!;
+var localBody = consumer.GetType("scope.consumer.LocalInheritedSink", throwOnError: true)!;
+var load = localContract.GetMethod("load", [typeof(string)])!;
+var result = await (Task<string>)load.Invoke(Activator.CreateInstance(localBody, nonPublic: true), ["selected"])!;
+if (result != "selected")
+    throw new InvalidOperationException($"The inherited local slot invoked a different overload: {result}");
 var builder = new System.Text.StringBuilder("selected");
 var alias = loader.LoadFromAssemblyPath(args[^1]);
 var relayBuilder = alias.GetType("System.Text.BuilderNamesakeKt", throwOnError: true)!.GetMethod("selectedBuilder")!;

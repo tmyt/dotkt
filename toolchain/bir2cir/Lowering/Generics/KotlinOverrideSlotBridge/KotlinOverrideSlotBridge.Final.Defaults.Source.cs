@@ -50,17 +50,11 @@ static partial class KotlinOverrideSlotBridge
                     var arguments = SupertypeGraph.EffectiveArgs(spec,parent.Arity);
                     if (arguments == null) continue;
                     var methods = context.Index.Declarations[parent.Name].Methods.OrEmpty();
-                    var sources = methods.Where(method => !method.PhysicalSlotBridge.OrDefault()
-                        && !KotlinPropertyAccessors.TryIdentity(method,out _,out _)
-                        && (method.KotlinSourceMember.OrDefault() ?? method.Name.OrDefault()) == implementation.Member.Value
-                        && method.TypeParams.OrEmpty().Length == arity
-                        && SameSourceMethodTypeParameterShape(method.TypeParams.OrDefault(),parameters,arguments,arguments)
-                        && (selectedId != null ? SourceDeclarationId(method.DeclarationId.OrDefault()) == SourceDeclarationId(selectedId)
-                            : SignatureMatches(context.Views.Method(method),fact.Params.Value,fact.Ret.Value,arguments,context.References,context.IsValue))).ToArray();
-                    if (sources.Length == 0 || sources.Length > 1 && sources.Any(method =>
-                            !method.SuspendSourceParams.HasValue || !method.SuspendSourceRet.HasValue)) continue;
-                    foreach (var source in sources)
+                    var sources = context.Views.InheritedBodies(context.Views.Owner(parent), implementationOwner,
+                        implementation.Member.Value, implementation.DeclarationId.OrDefault());
+                    foreach (var chosen in sources)
                     {
+                        var source = chosen.Source;
                         var slotParameters = source.Params.OrEmpty().Select(parameter =>
                             SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter),arguments)).ToArray();
                         var result = SupertypeGraph.SubstOwnerTvs(source.Ret.OrDefault(),arguments);
@@ -140,14 +134,10 @@ static partial class KotlinOverrideSlotBridge
                     var arguments = SupertypeGraph.EffectiveArgs(spec,parent.Arity);
                     if (arguments == null) continue;
                     var methods = context.Index.Declarations[parent.Name].Methods.OrEmpty();
-                    var sources = methods.Where(method => !method.PhysicalSlotBridge.OrDefault()
-                        && KotlinPropertyAccessors.TryIdentity(method,out var name,out var role)
-                        && name == implementation.Member.Value && role == accessor && method.TypeParams.OrEmpty().Length == arity
-                        && SameSourceMethodTypeParameterShape(method.TypeParams.OrDefault(),parameters,arguments,arguments)
-                        && (selectedAccessorId != null ? method.DeclarationId.OrDefault() == selectedAccessorId
-                            : SignatureMatches(context.Views.Method(method),fact.Params.Value,fact.Ret.Value,arguments,context.References,context.IsValue))).ToArray();
-                    if (sources.Length != 1) continue;
-                    var source = sources[0]; var association = source.PropertyAssociation.OrDefault();
+                    var source = context.Views.InheritedBodies(context.Views.Owner(parent), implementationOwner,
+                        implementation.Member.Value, selectedAccessorId).SingleOrDefault()?.Source;
+                    if (source == null) continue;
+                    var association = source.PropertyAssociation.OrDefault();
                     foreach (var bridge in methods.Where(candidate => candidate.ClrInterfaceSlotBridge.OrDefault()
                                  && candidate.ClrInterfaceImpls.HasValue && KotlinPropertyAccessors.TryIdentity(candidate,out var name,out var role)
                                  && name == implementation.Member.Value && role == accessor

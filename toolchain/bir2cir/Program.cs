@@ -914,14 +914,14 @@ sealed class Pipeline
             (file, owner, method, descriptor) => {
                 if (method != null) AdmitBridgeMethods(owner, new[] { method });
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
-            });
+            }, aliases: aliasTransitions);
         pendingOverrideParameters.Complete();
         if (!referenceBuild)
-            KotlinCollectionSlotSynthesis.ApplyAll(captured, refs, isValueFqn, valueRepresentations, BindBridgeMethods);
+            KotlinCollectionSlotSynthesis.ApplyAll(captured, refs, isValueFqn, valueRepresentations, BindBridgeMethods, aliasTransitions);
         valueRepresentations.SynthesizeSlots(captured, isValueFqn, (owner, methods, properties) => {
             currentDeclarations.RetireSourceMembers(owner, methods, properties);
             foreach (var method in methods) RetireDeclaration(method);
-        }, BindBridgeMethods);
+        }, BindBridgeMethods, aliasTransitions);
         ConstructedMemberReturnSubstitution.ApplyAll(captured);
 
         var suspendTransitions = new SuspendColdLowering.SourcePipelineTransitions(captured,
@@ -961,7 +961,7 @@ sealed class Pipeline
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
             }, referenceBuild ? null : file => nativeCursorHost ??= file, complete => completeSourceInsert = complete,
-            authoredHierarchy: sourceHierarchy, nullableEdges: nullableHierarchyProjections);
+            authoredHierarchy: sourceHierarchy, nullableEdges: nullableHierarchyProjections, aliases: aliasTransitions);
         // Project star-bearing slots copied by final bridges through the same ABI.
         var finalCarrierTypes = FBoundStarProjectionErasure.RewriteLateTypesSource(
             captured, carrierRealization, aliasTransitions, selectedSlotOwners);

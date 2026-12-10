@@ -130,7 +130,7 @@
           "t": "fqn", "name": "Pairish",
           "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 1 }]
         }] }] },
-        "member": "pass", "kind": "method", "arity": 0, "typeParams": []
+        "member": "pass", "kind": "method", "arity": 0, "typeParams": [], "declarationId": "constructed-pass-base"
       }
     }],
     "fields": [], "ctors": [], "methods": [], "properties": [], "attrs": []

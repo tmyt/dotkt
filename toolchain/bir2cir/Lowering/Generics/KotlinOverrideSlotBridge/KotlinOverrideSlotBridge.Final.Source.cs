@@ -35,9 +35,10 @@ static partial class KotlinOverrideSlotBridge
             GenericRepresentationPolicy representations, IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> covariant,
             IReadOnlyDictionary<string, string> carriers, Func<TypeNode, bool> hasClassifier,
             Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized,
-            IReadOnlyDictionary<string, Def> authoredHierarchy, SupertypeGraph.NullableEdgeProjections nullableEdges)
+            IReadOnlyDictionary<string, Def> authoredHierarchy, SupertypeGraph.NullableEdgeProjections nullableEdges,
+            AliasDeclarationTransitions aliases)
         {
-            Index = CreateSourceSelection(roots); Views = new(Index.Declarations);
+            Index = CreateSourceSelection(roots); Views = new(Index.Declarations, aliases);
             References = references; IsValue = isValue; LocalNames = localNames; ReferenceBuild = referenceBuild;
             if (referenceBuild) MetadataProjection = new(references, refBuild: true, isValue: isValue, localTypes: localNames);
             Representations = representations; Covariant = covariant; this.carriers = carriers;
@@ -107,11 +108,12 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlyDictionary<string, string> localCarriers, Func<TypeNode, bool> hasClassifier,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
         Action<BirFileDeclaration> needNativeCursor = null, Action<Action> completeSourceInsert = null,
-        IReadOnlyDictionary<string, Def> authoredHierarchy = null, SupertypeGraph.NullableEdgeProjections nullableEdges = null)
+        IReadOnlyDictionary<string, Def> authoredHierarchy = null, SupertypeGraph.NullableEdgeProjections nullableEdges = null,
+        AliasDeclarationTransitions aliases = null)
     {
         var context = new FinalSourceContext(roots, isValue, refs, localTypeNames, refBuild,
             representations, covariantBridgedSlots, localCarriers, hasClassifier, onMaterialized, authoredHierarchy,
-            nullableEdges) { NeedNativeCursor = needNativeCursor };
+            nullableEdges, aliases) { NeedNativeCursor = needNativeCursor };
         foreach (var definition in context.Index.Definitions.Values.Where(value => value.Kind is "class" or "interface").ToArray())
             ApplyFinalSourceOwner(definition, context);
         // Allocation on every interface must finish before any class consumes an exact DIM relation.

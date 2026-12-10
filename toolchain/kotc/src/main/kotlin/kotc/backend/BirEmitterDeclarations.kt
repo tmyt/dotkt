@@ -256,6 +256,18 @@ private fun BirEmitter.selectedOrdinaryPropertyImplementation(fn: IrSimpleFuncti
 	} ?: selected
 }
 
+/** The class owns a new ordinary getter when the inherited event did not already supply that slot. */
+internal fun BirEmitter.ownsInheritedOrdinaryGetter(fn: IrSimpleFunction): Boolean {
+	if (!isInheritedSynthetic(fn)) return false
+	val property = fn.correspondingPropertySymbol?.owner ?: return false
+	if (property.getter !== fn || !isClrEventProperty(property) || !hasOrdinaryPropertySlot(property)) return false
+	val target = selectedInheritedImplementation(fn)?.correspondingPropertySymbol?.owner ?: return false
+	return !hasOrdinaryPropertySlot(target) && fn.overriddenSymbols.none {
+		(it.owner.parent as? IrClass)?.kind in listOf(ClassKind.CLASS, ClassKind.ENUM_CLASS) &&
+			it.owner.correspondingPropertySymbol?.owner?.let(::hasOrdinaryPropertySlot) == true
+	}
+}
+
 private data class InheritedImplementationSelection(
 	val owner: TypeNode.Fqn,
 	val declarationId: String?,
@@ -2177,14 +2189,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	fun dropFake(a: IrSimpleFunction?): Boolean {
 		if (a?.let(::isInheritedSynthetic) != true || !implementationInherited(a)) return false
-		val property = a.correspondingPropertySymbol?.owner
-		val target = selectedInheritedImplementation(a)?.correspondingPropertySymbol?.owner
-		// An inherited event can acquire a new ordinary interface getter obligation on this subclass.
-		return property == null || !isClrEventProperty(property) || !hasOrdinaryPropertySlot(property) ||
-			target?.let(::hasOrdinaryPropertySlot) != false || a.overriddenSymbols.any {
-				(it.owner.parent as? IrClass)?.kind in listOf(ClassKind.CLASS, ClassKind.ENUM_CLASS) &&
-					it.owner.correspondingPropertySymbol?.owner?.let(::hasOrdinaryPropertySlot) == true
-			}
+		return !ownsInheritedOrdinaryGetter(a)
 	}
 	fun inheritedStatic(p: IrProperty) = isInheritedStaticProperty(p)
 	// A native event needs a getter only when its override closure also contains an ordinary property slot.

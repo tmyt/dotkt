@@ -9,10 +9,11 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> covariantBridgedSlots,
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
         Func<TypeNode, bool> hasClassifier,
-        Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null)
+        Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
+        AliasDeclarationTransitions aliases = null)
     {
         var index = CreateSourceSelection(roots);
-        var views = new OverrideViews(index.Declarations);
+        var views = new OverrideViews(index.Declarations, aliases);
         var files = new Dictionary<IBirTypeDeclaration, BirFileDeclaration>(ReferenceEqualityComparer.Instance);
         foreach (var file in roots)
             foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
