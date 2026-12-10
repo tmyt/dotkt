@@ -2214,7 +2214,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 projected.CompileTimeValue = constant;
             }
             if (hasCustomAccessors)
-                ApplyAccessorFlags(projected, custom.Handles);
+                ApplyCustomAccessors(projected, names, name, custom.Handles);
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
@@ -2528,7 +2528,20 @@ internal sealed partial class AssemblyScanner : IDisposable
                     projectedProperty.SetterFlags = Flags.Accessor(
                         MethodAttributes.Public | (inheritedSetter.IsAbstract ? MethodAttributes.Abstract : 0));
             }
-            if (!_attrs.IsDotKtAssembly)
+            // As for inherited methods, the view carries the identity of each inherited accessor: a Kotlin declaration
+            // on a Kotlin-ABI owner by its declaration identity, every other accessor by its MethodDef.
+            var getterIdentity = _attrs.IsDotKtAssembly && pair.Getter is { } kotlinGetter ? InheritedKotlinIdentity(kotlinGetter) : null;
+            var setterIdentity = _attrs.IsDotKtAssembly && pair.Setter is { } kotlinSetter ? InheritedKotlinIdentity(kotlinSetter) : null;
+            if (getterIdentity is not null || setterIdentity is not null)
+            {
+                if ((pair.Getter is not null && getterIdentity is null) || (pair.Setter is not null && setterIdentity is null))
+                    throw new InvalidDataException(
+                        $"inherited property '{propertyName}' of '{MetadataTypeName(handle)}' mixes Kotlin and CLR accessors");
+                projectedProperty.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
+                    names, getterIdentity ?? "", setterIdentity ?? ""));
+                projectedProperty.Flags |= 1;
+            }
+            else
             {
                 if (pair.Getter is { } selectedGetter)
                     AttachAccessorKey(projectedProperty, names, handle, selectedGetter.Reader, selectedGetter.Declaration,
@@ -5357,7 +5370,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (hasCustomAccessors)
-                ApplyAccessorFlags(projected, custom.Handles);
+                ApplyCustomAccessors(projected, names, name, custom.Handles);
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
@@ -5507,6 +5520,28 @@ internal sealed partial class AssemblyScanner : IDisposable
             property.GetterFlags = CallableVisibility(getter, Flags.Accessor(_md.GetMethodDefinition(getter).Attributes));
         if (!setter.IsNil && IsPublicOrProtected(_md.GetMethodDefinition(setter).Attributes))
             property.SetterFlags = CallableVisibility(setter, Flags.Accessor(_md.GetMethodDefinition(setter).Attributes));
+    }
+
+    // A Kotlin property whose CLR storage shares its name is still one Kotlin property. Its accessors supply both the
+    // accessor flags and the declaration identities that select them.
+    private void ApplyCustomAccessors(Property property, NameTable names, string name,
+        IReadOnlyCollection<MethodDefinitionHandle> accessors)
+    {
+        ApplyAccessorFlags(property, accessors);
+        string? getter = null, setter = null;
+        foreach (var handle in accessors)
+        {
+            var id = KlibCallableIdentity(handle) ?? throw new InvalidDataException(
+                $"Kotlin property '{name}' has a custom accessor without a declaration identity");
+            switch (PropertyAccessorAssociation(handle)?.Kind)
+            {
+                case 1: getter = id; break;
+                case 2: setter = id; break;
+                default: throw new InvalidDataException($"Kotlin property '{name}' has an unassociated custom accessor");
+            }
+        }
+        property.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, getter ?? "", setter ?? ""));
+        property.Flags |= 1;
     }
 
     private void ApplyAccessorFlags(
@@ -6184,8 +6219,10 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         // Projection may hide physical slots anywhere in a CLR signature,
         // including arguments of a nominal type supplied by another assembly.
-        // Preserve the MethodDef independently of its Kotlin surface.
-        if (!_attrs.OwnsKotlinAbi(owner))
+        // Preserve the MethodDef independently of its Kotlin surface. A Kotlin declaration on a Kotlin-ABI owner is
+        // named by its declaration identity instead; a member there without one (a generated CLR forwarder) is a
+        // physical declaration and keeps its MethodDef key.
+        if (!_attrs.OwnsKotlinAbi(owner) || KlibCallableIdentity(method) is null)
             AddStringAnnotationArgument(ExternalMethodBinding(function, names, owner), names,
                 "methodKey", RawSignatureTypeProvider.MethodKey(_md, method));
     }
@@ -6215,10 +6252,20 @@ internal sealed partial class AssemblyScanner : IDisposable
     private void AttachInheritedMethodKey(Function function, NameTable names, TypeDefinitionHandle owner,
         InheritedDefaultImplementation inherited)
     {
-        if (!_attrs.IsDotKtAssembly)
-            RecordProjectedMethod(ExternalMethodBinding(function, names, owner), names,
-                inherited.Reader, inherited.Declaration, inherited.NativeOwner);
+        // An inherited view denotes the inherited declaration itself. On a Kotlin-ABI owner a Kotlin declaration is
+        // named by its declaration identity; every other declaration by its MethodDef on the selected native owner.
+        if (_attrs.IsDotKtAssembly && InheritedKotlinIdentity(inherited) is { } id)
+        {
+            function.FunctionAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, id, ""));
+            function.Flags |= 1;
+            return;
+        }
+        RecordProjectedMethod(ExternalMethodBinding(function, names, owner), names,
+            inherited.Reader, inherited.Declaration, inherited.NativeOwner);
     }
+
+    private static string? InheritedKotlinIdentity(InheritedDefaultImplementation inherited) =>
+        SignatureDecoderSeeds.Attributes(inherited.Reader).DeclarationIdentity(inherited.Declaration)?.Id;
 
     private static void RecordProjectedMethod(Annotation binding, NameTable names, MetadataReader reader,
         MethodDefinitionHandle method, TypeNode.Fqn? selectedOwner)
