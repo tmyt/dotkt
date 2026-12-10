@@ -4,26 +4,6 @@ using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
-    sealed record LocalConstructorCandidate(int Index, TypeNode[] Parameters,
-        TypeNode[] DeclarationParameters);
-
-    // Some generated constructions have not selected a constructor yet.
-    // Once selected, neither open nor applied signatures may change that row.
-    static LocalConstructorCandidate[] SelectLocalConstructors(
-        IReadOnlyList<LocalConstructorCandidate> candidates, int argumentCount, TypeNode[] wanted,
-        TypeNode[] ownerArguments, bool declarationSignature, bool closeOwnerFrame)
-    {
-        if (wanted == null || wanted.Length != argumentCount || wanted.Any(type => type == null)) return [];
-        return candidates.Where(candidate => {
-            if (candidate.Parameters == null || candidate.Parameters.Length != argumentCount) return false;
-            var parameters = declarationSignature ? candidate.DeclarationParameters : candidate.Parameters;
-            if (parameters.Any(type => type == null)) return false;
-            return parameters.Select(type => closeOwnerFrame && ownerArguments.Length != 0
-                    ? SupertypeGraph.SubstOwnerTvs(type, ownerArguments) : type)
-                .Select(SupertypeGraph.TypeKey).SequenceEqual(wanted.Select(SupertypeGraph.TypeKey));
-        }).ToArray();
-    }
-
     static Dictionary<string, IBirTypeDeclaration> LocalConstructorDefinitions(
         IReadOnlyList<BirFileDeclaration> roots)
     {
@@ -67,7 +47,7 @@ static partial class ClrMemberResolution
         var definitions = LocalConstructorDefinitions(roots);
 
         void Bind(BirGraphValue call, TypeNode.Fqn owner, IBirExpression[] arguments,
-            TypeNode[] useSiteSignature, TypeNode[] memberSignature, string identity, bool delegation, string context)
+            TypeNode[] useSiteSignature, string identity, bool delegation, string context)
         {
             if (!definitions.TryGetValue(owner.Name, out var target) || !target.Ctors.HasValue) return;
             if (!delegation)
@@ -80,46 +60,26 @@ static partial class ClrMemberResolution
                     if (useSiteSignature[index] == null)
                         throw new InvalidDataException($"bir2cir: malformed current `new` node for {context}: `argTypes[{index}]` is not a structured Type node");
             }
-            LocalConstructorCandidate Candidate(BirConstructor constructor, int index)
-            {
-                var parameters = constructor.Params.OrDefault();
-                return new LocalConstructorCandidate(index,
-                    parameters?.Select(parameter => parameter?.Type.OrDefault()).ToArray(),
-                    parameters?.Select(parameter => parameter?.FunctionSignatureType.OrDefault()
-                        ?? parameter?.Type.OrDefault()).ToArray());
-            }
             var ownerArguments = owner.Args ?? [];
             var ordinal = call switch {
                 BirNew construction => construction.LocalCtorIndex,
                 BirConstructor constructor => constructor.LocalCtorIndex,
                 _ => default,
             };
-            LocalConstructorCandidate winner;
-            if (SelectedLocalConstructorIndex(target, identity, ordinal) is int selectedIndex)
-            {
-                winner = Candidate(target.Ctors.Value[selectedIndex], selectedIndex);
-                if (winner.Parameters?.Length != arguments.Length)
-                    throw new InvalidOperationException($"bir2cir: {context} disagrees with its selected local constructor on '{owner.Name}'");
-            }
-            else
-            {
-                // A delegation signature uses the target's open frame. Only an unselected
-                // use-site signature can match a constructor after closing that frame.
-                var selected = SelectLocalConstructors(target.Ctors.Value.Select(Candidate).ToArray(),
-                    arguments.Length, memberSignature ?? useSiteSignature, ownerArguments,
-                    declarationSignature: memberSignature != null || delegation, closeOwnerFrame: memberSignature == null && !delegation);
-                if (selected.Length != 1)
-                    throw new InvalidOperationException($"bir2cir: {context} resolves to {selected.Length} exact local constructors on '{owner.Name}'");
-                winner = selected[0];
-            }
+            var selectedIndex = SelectedLocalConstructorIndex(target, identity, ordinal)
+                ?? throw new InvalidOperationException($"bir2cir: {context} has no selected local constructor on '{owner.Name}'");
+            var parameters = target.Ctors.Value[selectedIndex].Params.OrDefault();
+            if (parameters?.Length != arguments.Length)
+                throw new InvalidOperationException($"bir2cir: {context} disagrees with its selected local constructor on '{owner.Name}'");
+            var parameterTypes = parameters.Select(parameter => parameter?.Type.OrDefault()).ToArray();
             switch (call)
             {
-                case BirNew construction: construction.LocalCtorIndex = winner.Index; break;
-                case BirConstructor constructor: constructor.LocalCtorIndex = winner.Index; break;
+                case BirNew construction: construction.LocalCtorIndex = selectedIndex; break;
+                case BirConstructor constructor: constructor.LocalCtorIndex = selectedIndex; break;
             }
-            if (winner.Parameters.Length == arguments.Length && winner.Parameters.All(type => type != null))
+            if (parameterTypes.All(type => type != null))
             {
-                var targets = winner.Parameters.Select(type => BirGraphValue.CopyType(ownerArguments.Length == 0
+                var targets = parameterTypes.Select(type => BirGraphValue.CopyType(ownerArguments.Length == 0
                     ? type : SupertypeGraph.SubstOwnerTvs(type, ownerArguments))).ToArray();
                 if (useSiteSignature != null && useSiteSignature.Length == arguments.Length)
                     for (var index = 0; index < arguments.Length; index++)
@@ -135,7 +95,7 @@ static partial class ClrMemberResolution
                         // constructor declaration's thisArgs/baseArgs vectors.
                         for (var index = 0; index < arguments.Length; index++)
                             MarkDelegateSlot((BirGraphValue)arguments[index], CloseDelegateArgumentSlot(
-                                winner.Parameters[index], ownerArguments, []), bindingReferences, bindingLocalTypes, metadataBuild);
+                                parameterTypes[index], ownerArguments, []), bindingReferences, bindingLocalTypes, metadataBuild);
                         break;
                     case BirConstructor constructor: constructor.DelegationSig = targets; break;
                 }
@@ -159,11 +119,11 @@ static partial class ClrMemberResolution
             {
                 if (constructor.ThisArgs.HasValue)
                     Bind(constructor, own, constructor.ThisArgs.Value, constructor.DelegationSig.OrDefault(),
-                        null, constructor.DelegationDeclarationId.OrDefault(), true, $"this-delegation in {own.Name}");
+                        constructor.DelegationDeclarationId.OrDefault(), true, $"this-delegation in {own.Name}");
                 else if (baseType is { DeclarationAssembly: null }
                     && definitions.ContainsKey(baseType.Name) && constructor.BaseArgs.HasValue)
                     Bind(constructor, baseType, constructor.BaseArgs.Value, constructor.DelegationSig.OrDefault(),
-                        null, constructor.DelegationDeclarationId.OrDefault(), true, $"base-delegation in {own.Name}");
+                        constructor.DelegationDeclarationId.OrDefault(), true, $"base-delegation in {own.Name}");
             }
         }
 
@@ -176,7 +136,7 @@ static partial class ClrMemberResolution
             if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } owner
                 && definitions.ContainsKey(owner.Name) && construction.Args.HasValue)
                 Bind(construction, owner, construction.Args.Value, construction.ArgTypes.OrDefault(),
-                    construction.MemberSignature.OrDefault(), construction.ConstructorDeclarationId.OrDefault(), false,
+                    construction.ConstructorDeclarationId.OrDefault(), false,
                     $"new {owner.Name}");
             if (node is BirAttribute { ConstructorDeclarationId.HasValue: true } attribute
                 && attribute.Attr.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } attributeOwner
