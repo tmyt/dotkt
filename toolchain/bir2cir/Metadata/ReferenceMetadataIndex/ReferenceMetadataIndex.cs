@@ -5032,15 +5032,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A private generated method's explicit source-declaration association is independent of its erased signature.
     // Consume only that exact relation; same-name source overloads are never a bridge-selection fallback.
     // A declaration selected without a Kotlin identity (a CLR MethodDef) has no DotKt bridge. A carried identity
-    // must name a referenced MethodDef declared by the owner it was selected on; anything else is broken linkage.
+    // on a referenced owner must name a MethodDef that owner declares; anything else is broken linkage.
     public IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImpls(TypeNode.Fqn owner, string sourceDeclaration)
     {
         if (sourceDeclaration == null) return [];
         if (!_declarationById.TryGetValue(sourceDeclaration, out var source) || source.DeclaringReference is not { } declaring)
             throw new InvalidOperationException($"bir2cir: selected declaration '{sourceDeclaration}' has no referenced MethodDef");
-        if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } definition || DeclaringReference.Of(definition) != declaring)
+        var definition = ClrMemberResolution.ResolveOwnerType(owner, this);
+        // An owner this module emits (the runtime stdlib compiling against its own reference twin) has its
+        // bridges generated from the local declaration, not imported from a referenced MethodDef.
+        if (definition == null && owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return [];
+        var selected = definition == null ? null : DeclaringReference.Of(definition);
+        if (selected != declaring)
             throw new InvalidOperationException(
-                $"bir2cir: selected declaration '{sourceDeclaration}' is not declared by its selected owner '{owner.Name}'");
+                $"bir2cir: selected declaration '{sourceDeclaration}' ({declaring.AssemblyName}:{declaring.MetadataName}) is not declared by "
+                + $"its selected owner '{owner.Name}' ({(selected == null ? "unresolved" : selected.AssemblyName + ":" + selected.MetadataName)})");
         var members = _membersByPhysicalOwner.GetValueOrDefault(declaring.MetadataName) ?? throw new InvalidOperationException(
             $"bir2cir: selected declaration '{sourceDeclaration}' has no member rows on '{declaring.MetadataName}'");
         return ReferencedMethodImplRows(source, members.Where(member =>
