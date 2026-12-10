@@ -93,11 +93,8 @@ static class ClrMemberReferences
     }
 
     internal static MemberRefNode MemberRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, string kind, Type openOwner, TypeNode[] ownerArgs,
-        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null,
-        bool useSelectedDeclaringView = false)
+        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null)
     {
-        var selectedView = useSelectedDeclaringView && member.DeclaringType is { IsConstructedGenericType: true } view
-            ? view : null;
         member = OpenDeclarationOf(member);
         // The SHIPPED declaration when the member's assembly has a separate one; otherwise the member itself.
         // Both the name and signature belong to that MethodDef. The declaring head, its instantiation and
@@ -110,7 +107,7 @@ static class ClrMemberReferences
         // of its modifier chain. Reflection's two modifier lists do not.
         var exact = references.LinkMethodSignature(shipped, required: true);
         var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs,
-            ownerArgumentsAreMethodSlots, selectedMetadataEdge, selectedView);
+            ownerArgumentsAreMethodSlots, selectedMetadataEdge);
         var node = new MemberRefNode(
             Kind: kind,
             Assembly: PhysicalAssemblyOf(references, shipped),
@@ -264,7 +261,7 @@ static class ClrMemberReferences
     }
 
     internal static TypeNode DeclaringTypeRef(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MemberInfo member, Type openOwner, TypeNode[] ownerArgs,
-        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null, Type selectedView = null)
+        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null)
     {
         var declaring = DeclaringDefOf(member);
         var head = ClrDeclarationMatching.PhysicalTypeName(declaring);
@@ -286,7 +283,7 @@ static class ClrMemberReferences
             return new TypeNode.Fqn(head, selectedMetadataEdge.Args?.Select(a => SupertypeGraph.SubstOwnerTvs(a, args)).ToArray());
         // Otherwise recover HOW the declarer's parameters relate to the receiver's from the receiver's own
         // graph. The member alone identifies WHICH type declares it; only the graph says how it is instantiated.
-        var edge = selectedView ?? DeclarationEdge(openDefinition, declaring);
+        var edge = DeclarationEdge(openDefinition, declaring);
         if (edge != null && edge.IsGenericType)
         {
             var projected = edge.GetGenericArguments().Select(a => SubstOwnerParamsPhysical(references, localTypes, a, args)).ToArray();

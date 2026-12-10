@@ -24,7 +24,7 @@ static partial class ClrMemberResolution
     {
         if (owner.DeclarationAssembly == null)
             throw new InvalidOperationException($"Generated operation '{owner.Name}.{name}' has no selected provider");
-        if (!refs.TryResolveStaticMemberSignature(owner, name, arity, true, signature, out method, out var declaring))
+        if (!refs.TrySelectGeneratedStatic(owner, name, arity, signature, out method, out var declaring))
             throw new InvalidOperationException($"Generated operation '{owner.Name}.{name}' has no declaration in '{owner.DeclarationAssembly}'");
         return BirMemberReference.FromPhysical(MemberRefOf(null, refs, method, MemberRefNode.Kinds.Method, declaring, owner.Args));
     }

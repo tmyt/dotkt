@@ -868,7 +868,9 @@ sealed partial class ReferenceMetadataIndex
                 marked: true, generated: true, subjectName: "ReferenceOnly", fields: [],
                 physicalMethod: ("ReadNamesake", "namesake-callable"), physicalType: "runtime-namesake"));
             using var namesake = Build([typeof(object).Assembly.Location, reference, namesakePath]);
-            if (namesake.TryResolveStaticMemberSignature(new TypeNode.Fqn("ReferenceOnly"), "ReadNamesake", 0, true, [], out _, out _))
+            var referenceProvider = new TypeNode.Fqn("ReferenceOnly") { Assembly = "DotKt.Private.Stdlib" };
+            if (namesake.FindSelectedType(referenceProvider) == null
+                || namesake.TrySelectGeneratedStatic(referenceProvider, "ReadNamesake", 0, [], out _, out _))
                 throw new InvalidOperationException("A member miss substituted an unrelated same-named TypeDef");
         }
         finally { directory.Delete(recursive: true); }
