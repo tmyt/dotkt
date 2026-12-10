@@ -46,6 +46,8 @@ static partial class RoundtripMetadata
                 if (method.RoundtripMethodBounds.HasValue)
                     method.RoundtripMethodBounds = method.RoundtripMethodBounds.Value.RewriteTypes(BindType);
                 if (method.SuspendResult.HasValue) method.SuspendResult = BindType(method.SuspendResult.Value);
+                if (method.RoundtripInvocationPlan is { Publish: true, Plan: MemberInvocationPlan.Method plan } placement)
+                    method.RoundtripInvocationPlan = placement with { Plan = plan.RewriteBoundTypes(BindType) };
             }
             node.VisitChildren(Visit);
         }

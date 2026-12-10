@@ -760,7 +760,7 @@ sealed partial class ProjectedCallableEntries
         {
             if (!references.TryDeclarationSignatureSlot(selected, out var slot)) return;
             name = slot.Name; signature = slot.Parameters; result = slot.Return;
-            parameters = references.PhysicalMethodTypeParametersInPhysicalFrame(selected, nativeNames: true);
+            parameters = references.PhysicalMethodTypeParametersInPhysicalFrame(selected);
         }
         TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, construction.Args ?? []);
         foreach (var p in parameters)
@@ -955,7 +955,7 @@ sealed partial class ProjectedCallableEntries
             var key = (application.Name, application.DeclarationAssembly);
             if (!ownerConstraints.TryGetValue(key, out var rows))
                 ownerConstraints[key] = rows = application.DeclarationAssembly == null && classes.TryGetValue(application.Name, out var local)
-                    ? TypeParameterFrame.Declarations(local).ToArray() : references.SelectedOwnerTypeParametersInPhysicalFrame(application, nativeNames: true);
+                    ? TypeParameterFrame.Declarations(local).ToArray() : references.SelectedOwnerTypeParametersInPhysicalFrame(application);
             if (rows?.Length != args.Length || rows[i].SpecialConstraints.OrEmpty().Length != 0 ||
                 rows[i].Constraints.OrEmpty().Where(b => !IsRootConstraint(b)).ToArray() is not
                     [TypeNode.Tv { Scope: "type" } upper] || args[upper.I] != value) continue;
@@ -1094,7 +1094,7 @@ sealed partial class ProjectedCallableEntries
         if (referencedEntries.TryGetValue(id, out var found)) return found;
         var entryId = EntryId(id);
         if (!references.TryDeclarationIdentity(entryId, out var name, out _, out _, out _) ||
-            references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true) is not { } parameters ||
+            references.PhysicalMethodTypeParametersInPhysicalFrame(id) is not { } parameters ||
             references.ProjectedMethod(entryId) is not { } plan) return null;
         return referencedEntries[id] = new(name, plan, parameters, references.NullableMethodFrame(plan.RepresentationDeclaration ?? id),
             plan.AddressOperands.Length == 0 && plan.NativeIndices.Length == 0 ? [] : references.SelectedPhysicalMethod(id).GetParameters()

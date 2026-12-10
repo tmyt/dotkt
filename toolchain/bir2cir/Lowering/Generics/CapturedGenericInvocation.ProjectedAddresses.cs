@@ -12,17 +12,14 @@ static partial class CapturedGenericInvocation
         BirTypeParameter[] MethodFrame, bool ValueOwner, TypeNode[] Signature, bool[] TypedParameters,
         TypeNode Result, bool TypedResult)
     {
-        internal static BirTypeParameter[] ReadFrame(System.Type[] frame) => frame.Select(p =>
-            ReferenceMetadataReader.GenericParamDeclaration(p, native: true)).ToArray();
-
         internal static AddressTarget FromReference(MethodInfo method, BirMemberReference reference,
-            ReferenceMetadataIndex refs, BirTypeParameter[] methodFrame = null)
+            ReferenceMetadataIndex refs)
         {
             var owner = method.DeclaringType;
             if (owner.IsConstructedGenericType) owner = owner.GetGenericTypeDefinition();
             var parameters = method.GetParameters();
             return new(() => RuntimeMethodDefinitions.SelectExternal(TypedCirProjection.ProjectMemberReference(reference), refs),
-                ReadFrame(owner.GetGenericArguments()), methodFrame ?? ReadFrame(method.GetGenericArguments()), owner.IsValueType,
+                refs.SelectedPhysicalOwnerTypeParameters(owner), refs.SelectedPhysicalMethodTypeParameters(method), owner.IsValueType,
                 reference.ParameterTypes.Value, parameters.Select(p => RequiresTypedSlot(p.ParameterType)).ToArray(),
                 reference.ReturnType.Value, RequiresTypedSlot(method.ReturnType));
         }

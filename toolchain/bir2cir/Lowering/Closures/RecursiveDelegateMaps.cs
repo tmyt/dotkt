@@ -170,7 +170,7 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
                     Parameter(ps[i], target, i).Constraints.OrEmpty()).Distinct().ToArray();
         BirTypeParameter Parameter(Type p, TypeNode[] arguments, int ordinal)
         {
-            var declaration = CapturedGenericInvocation.CloneParameter(ReferenceMetadataReader.GenericParamDeclaration(p, true),
+            var declaration = CapturedGenericInvocation.CloneParameter(refs.SelectedNativeTypeParameter(p),
                 t => SupertypeGraph.SubstOwnerTvs(t, arguments));
             declaration.Name = "T" + ordinal; declaration.Variance = default; return declaration;
         }
