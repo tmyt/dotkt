@@ -18,6 +18,8 @@ static partial class KotlinOverrideSlotBridge
         internal readonly BirTypeLowering.PhysicalTypeContext MetadataProjection;
         internal readonly IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> Covariant;
         internal readonly Func<TypeNode, bool> HasClassifier;
+        internal readonly IReadOnlyDictionary<string, Def> AuthoredHierarchy;
+        internal readonly SupertypeGraph.NullableEdgeProjections NullableEdges;
         internal Action<BirFileDeclaration> NeedNativeCursor;
         internal Action CursorDemand(IBirTypeDeclaration owner) => NeedNativeCursor == null ? null : () => NeedNativeCursor(files[owner]);
         readonly IReadOnlyDictionary<string, string> carriers;
@@ -32,13 +34,16 @@ static partial class KotlinOverrideSlotBridge
             ReferenceMetadataIndex references, IReadOnlySet<string> localNames, bool referenceBuild,
             GenericRepresentationPolicy representations, IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> covariant,
             IReadOnlyDictionary<string, string> carriers, Func<TypeNode, bool> hasClassifier,
-            Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized)
+            Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized,
+            IReadOnlyDictionary<string, Def> authoredHierarchy, SupertypeGraph.NullableEdgeProjections nullableEdges)
         {
             Index = CreateSourceSelection(roots); Views = new(Index.Declarations);
             References = references; IsValue = isValue; LocalNames = localNames; ReferenceBuild = referenceBuild;
             if (referenceBuild) MetadataProjection = new(references, refBuild: true, isValue: isValue, localTypes: localNames);
             Representations = representations; Covariant = covariant; this.carriers = carriers;
             HasClassifier = hasClassifier ?? throw new ArgumentNullException(nameof(hasClassifier));
+            AuthoredHierarchy = authoredHierarchy;
+            NullableEdges = nullableEdges;
             this.materialized = materialized;
             foreach (var file in roots)
                 foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
@@ -101,10 +106,12 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> covariantBridgedSlots,
         IReadOnlyDictionary<string, string> localCarriers, Func<TypeNode, bool> hasClassifier,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
-        Action<BirFileDeclaration> needNativeCursor = null, Action<Action> completeSourceInsert = null)
+        Action<BirFileDeclaration> needNativeCursor = null, Action<Action> completeSourceInsert = null,
+        IReadOnlyDictionary<string, Def> authoredHierarchy = null, SupertypeGraph.NullableEdgeProjections nullableEdges = null)
     {
         var context = new FinalSourceContext(roots, isValue, refs, localTypeNames, refBuild,
-            representations, covariantBridgedSlots, localCarriers, hasClassifier, onMaterialized) { NeedNativeCursor = needNativeCursor };
+            representations, covariantBridgedSlots, localCarriers, hasClassifier, onMaterialized, authoredHierarchy,
+            nullableEdges) { NeedNativeCursor = needNativeCursor };
         foreach (var definition in context.Index.Definitions.Values.Where(value => value.Kind is "class" or "interface").ToArray())
             ApplyFinalSourceOwner(definition, context);
         // Allocation on every interface must finish before any class consumes an exact DIM relation.
@@ -193,10 +200,23 @@ static partial class KotlinOverrideSlotBridge
             }
             return Prove(source);
         }
+        HashSet<(TypeNode Source, TypeNode Physical)> projectedInterfaces = null;
+        bool SelectedInterfaceApplication(TypeNode source, TypeNode physical)
+        {
+            if (context.NullableEdges is not { IsEmpty: false }
+                || source is not TypeNode.Fqn sourceHead || physical is not TypeNode.Fqn physicalHead
+                || (sourceHead with { Args = null }) != (physicalHead with { Args = null })
+                || context.AuthoredHierarchy?.GetValueOrDefault(definition.Name) is not { } authored) return false;
+            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(context.Physical(type), refs);
+            projectedInterfaces ??= SupertypeGraph.NullableProjectedInterfaces(authored, context.AuthoredHierarchy, refs, context.NullableEdges)
+                .Select(pair => (Key(pair.Source), Key(pair.Physical))).ToHashSet();
+            return projectedInterfaces.Contains((source, physical));
+        }
         SelectSlots(owner, defs, context.Views, candidates, ownArguments, isValue, refs,
             Phase.PhysicalBridges, context.ReferenceBuild, context.LocalNames, mapping, context.Representations,
             context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
-            physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner);
+            physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner,
+            selectedInterfaceApplication: SelectedInterfaceApplication);
 
         // A fake override may name a descendant as the slot owner although its selected MethodDef
         // belongs to the constructed provider. That path is not another abstract sibling obligation.

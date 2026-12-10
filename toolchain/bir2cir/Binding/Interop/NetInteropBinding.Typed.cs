@@ -15,7 +15,7 @@ static partial class NetInteropBinding
             var result = node switch {
                 BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
                     => LowerProjectedConversion(call, references),
-                BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMember.HasValue == true
+                BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMethodKey.HasValue == true
                     => LowerProjectedComparison(call, references, ++comparisonSite),
                 BirCallStatic call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
                 BirCallInstance call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),

@@ -612,13 +612,13 @@ internal object BirMessagePack {
 
     private fun writeBirExternalMemberBinding(value: BirExternalMemberBinding, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.pairedMember == null) 0 else 1) + (if (value.readonlyOperands == null) 0 else 1) + (if (value.conversionTarget == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.pairedMethodKey == null) 0 else 1) + (if (value.readonlyOperands == null) 0 else 1) + (if (value.conversionTarget == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
         packer.packString("owner")
         MessagePackText.write(packer, value.owner)
         packer.packString("member")
         MessagePackText.write(packer, value.member)
-        value.pairedMember?.let { child ->
-            packer.packString("pairedMember")
+        value.pairedMethodKey?.let { child ->
+            packer.packString("pairedMethodKey")
             MessagePackText.write(packer, child)
         }
         value.readonlyOperands?.let { child ->

@@ -923,7 +923,7 @@ internal static class BirGraphDom
             {
                 case "owner": break;
                 case "member": break;
-                case "pairedMember": break;
+                case "pairedMethodKey": break;
                 case "readonlyOperands": break;
                 case "conversionTarget": break;
                 case "iteratorProtocol": break;
@@ -933,7 +933,7 @@ internal static class BirGraphDom
         {
             Owner = Field<SourceDeclarationType>(fields, "owner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
-            PairedMember = Field<string>(fields, "pairedMember", value => value!.GetValue<string>()),
+            PairedMethodKey = Field<string>(fields, "pairedMethodKey", value => value!.GetValue<string>()),
             ReadonlyOperands = Field<int>(fields, "readonlyOperands", value => value!.GetValue<int>()),
             ConversionTarget = Field<bool>(fields, "conversionTarget", value => value!.GetValue<bool>()),
             IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),

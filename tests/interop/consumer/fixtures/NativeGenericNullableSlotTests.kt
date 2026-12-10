@@ -5,6 +5,7 @@ private class NativeGenericIntSource(override val Item: Int?) : Source<Int?>
 private class NativeGenericLongSource(override val Item: Long?) : DerivedSource<Long?>
 private class NativeGenericTextSource(override val Item: String?) : Source<String?>
 private class NativeGenericFixedSource(override val Item: Long?) : FixedSource
+private class NativeGenericBothSources(override val Item: Long?) : FixedSource, Source<Long?>
 private class NativeGenericMutableSource(override var Item: Long?) : MutableSource<Long?>
 private class NativeGenericBaseSource(override val Item: Int?) : BaseSource<Int?>()
 private class NativeGenericMidBaseSource(override val Item: Int?) : MidSource<String, Int?>()
@@ -78,6 +79,9 @@ class NativeGenericNullableSlotTests {
         val noFixed: FixedSource = NativeGenericFixedSource(null)
         check(fixed.Item == 5_000_000_000L && noFixed.Item == null)
         check(Api.ReadFixed(fixed) == 5_000_000_000L && Api.ReadFixed(noFixed) == null)
+
+        val both = NativeGenericBothSources(5_000_000_000L)
+        check(Api.ReadBoxed(both) == 5_000_000_000L && Api.ReadFixed(both) == 5_000_000_000L)
     }
 
     @TestAttribute fun mutablePropertyPreservesItsTypedScalarAndNativeSlot() {

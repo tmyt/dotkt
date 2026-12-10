@@ -5001,7 +5001,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
         var binding = ExternalMethodBinding(function, names, owner);
         var target = new TypeNode.Fqn(ExactMetadataTypeName(owner), parameters.Count == 0 ? null : Enumerable.Range(methodArity, parameters.Count)
-            .Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray());
+            .Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray()) {
+            Assembly = _md.IsAssembly && !_attrs.OwnsKotlinAbi(owner) ? AssemblySimpleName(_md) : null,
+        };
         foreach (var (field, value) in new[] { ("memberOwner", TypeNode.ToJson(target)),
             ("memberName", _md.GetString(_md.GetMethodDefinition(method).Name)) })
             binding.Argument.Add(new Annotation.Types.Argument { NameId = names.String(field),

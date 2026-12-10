@@ -598,7 +598,7 @@ data class BirObjectMethod(
 data class BirExternalMemberBinding(
     val owner: String,
     val member: String,
-    val pairedMember: String? = null,
+    val pairedMethodKey: String? = null,
     val readonlyOperands: Int? = null,
     val conversionTarget: Boolean? = null,
     val iteratorProtocol: String? = null
@@ -610,8 +610,8 @@ data class BirExternalMemberBinding(
         TypeNodeJson.writeString(owner, output)
         if (hasField) output.append(','); hasField = true; output.append("\"member\":")
         TypeNodeJson.writeString(member, output)
-        pairedMember?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"pairedMember\":")
+        pairedMethodKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"pairedMethodKey\":")
             TypeNodeJson.writeString(value, output)
         }
         readonlyOperands?.let { value ->

@@ -76,6 +76,7 @@ static partial class KotlinOverrideSlotBridge
             })
             {
                 var selected = ReferenceMetadataIndex.ClrDefinitionType(interfaceType) with { Args = [text] };
+                definitions[selected.Name] = new SupertypeGraph.Def { Name = selected.Name, Kind = "interface", Arity = 1 };
                 var target = references.ResolveNetType(selected).GetMethod(keyName);
                 var implementation = Method(member, "selected", result);
                 implementation.Overrides = new[] { new BirOverride {

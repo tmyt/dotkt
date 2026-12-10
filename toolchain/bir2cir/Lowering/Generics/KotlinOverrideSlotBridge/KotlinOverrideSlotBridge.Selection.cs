@@ -31,7 +31,8 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> inheritedSignatures = null,
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> sourceParameters = null,
         BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode,TypeNode> physicalSlotType = null,
-        Func<OverrideMethod, TypeNode.Fqn> inheritedOwner = null)
+        Func<OverrideMethod, TypeNode.Fqn> inheritedOwner = null,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
         var cls = owner.Definition;
         var inheritedSlots = new List<(SelectedSlot Slot, string Key)>();
@@ -70,7 +71,7 @@ static partial class KotlinOverrideSlotBridge
                 SelectReferenceSlots(owner, defs, spec, supIsInterface, candidates, ownArgs, isValue, refs, phase, sourceMapping, representations,
                     Select, suspendValues: phase == Phase.SuspendValueBridges, inheritedSignatures: inheritedSignatures,
                     sourceParameters: sourceParameters, nativeAliases: !refBuild, metadataProjection: metadataProjection,
-                    physicalSlotType: physicalSlotType);
+                    physicalSlotType: physicalSlotType, selectedInterfaceApplication: selectedInterfaceApplication);
                 continue;
             }
             var supArgs = SupertypeGraph.EffectiveArgs(spec, sup.Arity);
@@ -263,7 +264,8 @@ static partial class KotlinOverrideSlotBridge
         Action<SelectedSlot> fill, bool suspendValues = false,
         IReadOnlyDictionary<OverrideMethod, TypeNode[]> inheritedSignatures = null,
         IReadOnlyDictionary<OverrideMethod, TypeNode[]> sourceParameters = null, bool nativeAliases = false,
-        BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode, TypeNode> physicalSlotType = null)
+        BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode, TypeNode> physicalSlotType = null,
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
         var cls = implementingTypeView.Definition;
         if (refs == null) return;
@@ -305,7 +307,7 @@ static partial class KotlinOverrideSlotBridge
                 // that merely exposes the same erased shape — `class C : A<Int>, B<Int>` with `accept(T?)` on each
                 // wires both slots to whichever body the first marker named. "Not declared here" establishes only
                 // externality; reachability from the spec is what makes this marker THIS spec's business.
-                if (o.Owner is not TypeNode.Fqn owner || defs.ContainsKey(owner.Name)) continue;
+                if (o.Owner is not TypeNode.Fqn owner || owner.DeclarationAssembly == null && defs.ContainsKey(owner.Name)) continue;
                 // This alias has no CLR declaration slots on Object. Its explicit value-member adapters own the
                 // nominal MethodImpls, including inherited source properties with flattened override markers.
                 if (nativeAliases && refs.UsesObjectValueSlots(owner.Name)) continue;
@@ -321,8 +323,13 @@ static partial class KotlinOverrideSlotBridge
                     if (nativeKey == null && o.PhysicalDeclarationId == null && o.DeclarationId == null) continue;
                     // A MethodDef key is open: I<string>.M and I<object>.M use the same key,
                     // but only the selected application can authorize its interface slot.
-                    if (nativeKey != null && supIsInterface
-                        && ApplicationKey(sourceMapping.Slot(owner)) != ApplicationKey(spec)) continue;
+                    if (nativeKey != null && supIsInterface)
+                    {
+                        var selectedApplication = ApplicationKey(sourceMapping.Slot(owner));
+                        var reachedApplication = ApplicationKey(spec);
+                        if (selectedApplication != reachedApplication
+                            && selectedInterfaceApplication?.Invoke(selectedApplication, reachedApplication) != true) continue;
+                    }
                 }
                 // Resolve the declaration before two distinct Kotlin applications can become
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.

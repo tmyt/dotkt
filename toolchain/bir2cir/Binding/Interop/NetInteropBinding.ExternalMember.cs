@@ -1,13 +1,17 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class NetInteropBinding
 {
     static BirValueBlock LowerProjectedComparison(BirCallStatic call, ReferenceMetadataIndex refs, int site)
     {
         var binding = call.ExternalMember.Value;
-        var strict = (binding.Member.Value, binding.PairedMember.Value) switch {
+        var first = call.NativeMethodKey.Value;
+        var second = binding.PairedMethodKey.Value;
+        string Name(string key) => RawSignatureTypeProvider<object>.MethodKeyName(key);
+        var strict = (Name(first), Name(second)) switch {
             ("op_LessThan", "op_GreaterThan") => true,
             ("op_LessThanOrEqual", "op_GreaterThanOrEqual") => false,
             _ => throw new InvalidOperationException("Unknown native comparison pair"),
@@ -30,14 +34,15 @@ static partial class NetInteropBinding
         OptionalField<TypeNode[]> NativeSignature(OptionalField<TypeNode[]> source) =>
             readonlyOperands == 0 || !source.HasValue ? source : source.Value
                 .Select((t, i) => ByAddress(i) ? new TypeNode.ByRef(t) : t).ToArray();
-        IBirExpression Invoke(string member)
+        IBirExpression Invoke(string key)
         {
             // A native ref slot takes its argument's address. Supply the local lvalue,
             // not an expression that has already taken its address.
+            var member = Name(key);
             var native = new BirCallStatic { OwnerType = call.OwnerType, Method = member, Ret = boolean, Sty = boolean,
                 Args = operands.Select(n => (IBirExpression)new BirLocal { Name = n }).ToArray(),
                 Sig = NativeSignature(call.Sig), ShapeTypes = NativeSignature(call.ShapeTypes),
-                ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs,
+                ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs, NativeMethodKey = key,
                 ExternalMember = new BirExternalMemberBinding { Owner = binding.Owner, Member = member } };
             return (IBirExpression)LowerCall(new SourceCall(native), refs);
         }
@@ -45,8 +50,8 @@ static partial class NetInteropBinding
         BirConditional Choose(IBirExpression test, IBirExpression yes, IBirExpression no) => new() {
             Type = integer, Cond = OptionalField<IBirExpression>.Of(test),
             Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no) };
-        var less = Invoke(binding.Member.Value);
-        var greater = Invoke(binding.PairedMember.Value);
+        var less = Invoke(first);
+        var greater = Invoke(second);
         IBirExpression result;
         if (strict) result = Choose(less, Int(-1), Choose(greater, Int(1), Int(0)));
         else
