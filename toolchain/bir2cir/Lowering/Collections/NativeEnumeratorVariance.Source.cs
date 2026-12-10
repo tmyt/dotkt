@@ -50,14 +50,21 @@ static partial class ReverseEnumeratorBridgeSynthesis
             if (owner != raw) call.Recv = E(new BirCast { Type = call.OwnerType.Value, E = call.Recv });
             return call;
         }
-        BirFunctionDeclaration Slot(TypeNode owner, string name, string member, TypeNode result, IBirExpression value)
+        BirFunctionDeclaration Slot(string name, BirMethodImpl slot, IBirExpression value)
         {
-            var method = SourceMethod(name, name == member ? "public" : "private", result,
+            var member = slot.Member.Value;
+            var result = slot.Ret.Value;
+            var method = SourceMethod(name, name == member ? "public" : "private", BirGraphValue.CopyType(result),
                 result == none ? [new BirExpressionStatement { Expr = E(value) }] : [SourceReturn(value)], result != none);
             method.Generated = true;
             if (member == "get_Current") method.SpecialName = true;
-            method.ClrInterfaceImpls = new[] { SourceDescriptor(owner, member, result) };
+            method.ClrInterfaceImpls = new[] { slot };
             return method;
+        }
+        BirFunctionDeclaration Forward(TypeNode.Fqn owner, string name, string member, TypeNode result)
+        {
+            var selected = Call(owner, member);
+            return Slot(name, SelectedCallSlot(selected, result), selected);
         }
         return new BirClassDefinition {
             Name = NativeCursorName, Kind = "class", Generated = true, Abstract = false, Final = true,
@@ -71,11 +78,12 @@ static partial class ReverseEnumeratorBridgeSynthesis
                     Value = E(new BirLocal { Name = "source" }),
                 }, source) } } },
             Methods = new[] {
-                Slot(raw, "MoveNext", "MoveNext", boolean, Call(raw, "MoveNext")),
-                Slot(generic, "get_Current", "get_Current", Tv0, new BirCast { Type = Tv0, E = E(Call(raw, "get_Current")) }),
-                Slot(raw, NonGenericCurrentName, "get_Current", obj, Call(raw, "get_Current")),
-                Slot(raw, "Reset", "Reset", none, Call(raw, "Reset")),
-                Slot(disposable, "Dispose", "Dispose", none, Call(disposable, "Dispose")),
+                Forward(raw, "MoveNext", "MoveNext", boolean),
+                Slot("get_Current", ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs, generic, "get_Current", Tv0),
+                    new BirCast { Type = Tv0, E = E(Call(raw, "get_Current")) }),
+                Forward(raw, NonGenericCurrentName, "get_Current", obj),
+                Forward(raw, "Reset", "Reset", none),
+                Forward(disposable, "Dispose", "Dispose", none),
             },
         };
     }

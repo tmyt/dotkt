@@ -79,7 +79,10 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var generic = bag.Methods.Value[2]; var raw = bag.Methods.Value[3];
         Need(generic.Name.Value == AliasGetEnumeratorName && generic.Vis.Value == "private" && generic.Generated.Value
             && raw.Name.Value == NonGenericBridgeName && raw.Generated.Value
-            && generic.ClrInterfaceImpls.Value.Single().Owner.Value == Constructed(IEnumerableT, ownerU),
+            && generic.ClrInterfaceImpls.Value.Single().Owner.Value is TypeNode.Fqn { Args: [var argument], DeclarationAssembly: not null }
+            && argument == ownerU
+            && generic.ClrInterfaceImpls.Value.Single().SelectedReferenceMethod?.DeclaringType == refs.CoreType(IEnumerableT + "`1")
+            && raw.ClrInterfaceImpls.Value.Single().SelectedReferenceMethod?.DeclaringType == refs.CoreType(IEnumerable),
             "nullary physical name collision or generic/non-generic MethodImpl append order changed");
         var construction = (BirNew)((BirReturn)generic.Body.Value.Single()).Value.Value;
         var iteratorCall = (BirCallInstance)construction.Args.Value.Single();

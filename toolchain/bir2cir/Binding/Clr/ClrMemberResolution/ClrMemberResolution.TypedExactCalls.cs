@@ -19,10 +19,7 @@ static partial class ClrMemberResolution
     internal static BirCallInstance CompilerCoreInstanceCall(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string name, IBirExpression receiver, Type[] parameters, IBirExpression[] arguments, IReadOnlySet<string> localTypes = null)
     {
-        var definition = refs.CoreType(owner.Name);
-        var method = definition?.GetMethod(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
-            null, parameters, null)
-            ?? throw new InvalidOperationException($"The target framework has no '{owner.Name}.{name}' declaration");
+        var method = CompilerCoreInstanceMethod(refs, owner.Name, name, parameters);
         var plan = PlanExactDispatch(localTypes, refs, method, owner, isStatic: false);
         return new BirCallInstance {
             OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
@@ -30,6 +27,28 @@ static partial class ClrMemberResolution
             MemberRef = BirMemberReference.FromPhysical(plan.Reference),
         };
     }
+
+    // A generated framework slot is an initial binding on its core TypeDef,
+    // not a descriptor for a consumer to search across compile references.
+    internal static BirMethodImpl CompilerCoreNullaryInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        string member, TypeNode result)
+    {
+        var metadataName = owner.Name.Contains('`') || owner.Args is not { Length: > 0 }
+            ? owner.Name : owner.Name + "`" + owner.Args.Length;
+        var selected = CompilerCoreInstanceMethod(refs, metadataName, member, Type.EmptyTypes);
+        if (!selected.DeclaringType.IsInterface || selected.IsGenericMethod)
+            throw new InvalidOperationException($"The framework declaration '{metadataName}.{member}' is not an interface slot");
+        return new BirMethodImpl {
+            Owner = ReferenceMetadataIndex.ClrDefinitionType(selected.DeclaringType) with { Args = owner.Args },
+            Member = selected.Name, Arity = 0, Params = Array.Empty<TypeNode>(), Ret = result,
+            SelectedReferenceMethod = selected,
+        };
+    }
+
+    static MethodInfo CompilerCoreInstanceMethod(ReferenceMetadataIndex refs, string owner, string name, Type[] parameters) =>
+        refs.CoreType(owner)?.GetMethod(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
+            null, parameters, null)
+        ?? throw new InvalidOperationException($"The target framework has no '{owner}.{name}' declaration");
 
     internal static BirCallStatic ExactStaticCall(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, MethodInfo method,
         TypeNode.Fqn declaringOwner, IReadOnlyList<IBirExpression> arguments, OperandBinding operands = OperandBinding.ExactNative)
