@@ -21,7 +21,8 @@ static partial class MemberCallSubstitution
         metadata.MemberBindings.Add(new MemberBinding("Producer", "selectedArray", 1, null, false, true,
             ParamTypeNodes: new TypeNode[] { new TypeNode.Array(text) }, DeclarationId: "referenced-array",
             ArrayFactoryKind: "vararg"));
-        var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+        var builderAssembly = typeof(System.Text.StringBuilder).Assembly;
+        var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, [builderAssembly.Location]);
         var previousFactories = _localFactories;
         var previousOracle = _isValue;
         try
@@ -135,7 +136,8 @@ static partial class MemberCallSubstitution
             metadata.PhysicalTypeKinds[selectedTypeDef] = "class";
             Require(TransformNew(imported, refs) == null, "a scoped TypeDef without an alias used the global alias table");
             metadata.AliasesByTypeDef[selectedTypeDef] = "System.Text.StringBuilder";
-            Require(TransformNew(imported, refs) is BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } },
+            Require(TransformNew(imported, refs) is BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } physicalOwner }
+                && physicalOwner.Assembly == builderAssembly.GetName().Name,
                 "the explicitly selected alias was lost in the presence of a local namesake");
         }
         finally { _localFactories = previousFactories; _isValue = previousOracle; refs.Dispose(); }

@@ -3972,17 +3972,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
         BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(this), typeArg: true));
 
-    // FULL-SIGNATURE @ClrIntrinsic lookup for the member-STRIP: is owner.name(paramKeys) a bound stub? Matches the
-    // @ClrIntrinsic member whose canonicalized param types equal the emitted method's — so `StringBuilder.append(Char)`
-    // (@ClrIntrinsic, dropped) is distinguished from `append(CharSequence?)` (rule-3, kept), which share name+arity.
-    public bool IsBoundStub(string ownerFqn, string memberName, IReadOnlyList<TypeKey> birParamKeys)
-    {
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
-        return list.Any(m => m.Name == memberName && m.Intrinsic != null && m.ParamTypeNodes != null
-            && m.ParamTypeNodes.Length == birParamKeys.Count
-            && m.ParamTypeNodes.Select(ParamKey).SequenceEqual(birParamKeys));
-    }
-
     public static SignatureKey SignatureKeyOf(JsonArray signature, bool relaxed = false) =>
         SignatureKeyOf(signature.Select(TypeJson.Read).ToArray(), relaxed);
 

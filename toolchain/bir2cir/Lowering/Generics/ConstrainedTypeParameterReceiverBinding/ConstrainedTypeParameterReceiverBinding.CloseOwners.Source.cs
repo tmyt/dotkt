@@ -78,10 +78,11 @@ static partial class ConstrainedTypeParameterReceiverBinding
             };
             if (selectedOwner is TypeNode.Fqn named && receiver != null && Receiver(receiver) is { } variable)
             {
-                var bound = ConstraintAt(variable, named, owner, method, out var erased, refs);
-                if (bound != null)
+                var route = ConstrainedReceiverPolicy.SelectOwner(ConstraintDeclarations(variable, owner, method), named, refs);
+                if (route.Application is { } application)
                 {
-                    var closed = (named.Args == null || erased) && bound.Args != null ? named with { Args = bound.Args } : named;
+                    var erased = route.Erased;
+                    var closed = (named.Args == null || erased) && application.Args != null ? application : named;
                     // Preserve the actual node and every unrelated call fact. Only
                     // the direct owner and selected-route provenance belong here.
                     switch (node)

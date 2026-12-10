@@ -43,5 +43,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
     static TypeNode.Fqn ConstraintAt(TypeNode.Tv variable, TypeNode.Fqn selectedOwner,
         IReadOnlyList<ConstraintSlot> owner, IReadOnlyList<ConstraintSlot> method, out bool erased,
         ReferenceMetadataIndex refs = null)
-        => ConstrainedReceiverPolicy.SelectOwner(ConstraintDeclarations(variable, owner, method), selectedOwner, out erased, refs);
+    {
+        var route = ConstrainedReceiverPolicy.SelectOwner(ConstraintDeclarations(variable, owner, method), selectedOwner, refs);
+        erased = route.Erased;
+        return route.Bound;
+    }
 }

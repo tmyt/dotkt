@@ -163,6 +163,7 @@ static partial class MemberCallSubstitution
             context.Constraints["method:0"] = new() {
                 new TypeNode.Fqn("Probe.Comparable", new TypeNode[] { text }),
                 new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+                new TypeNode.Fqn("Probe.RawComparable"),
             };
             var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
@@ -172,12 +173,16 @@ static partial class MemberCallSubstitution
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
                 "local generic receivers must use the selected interface's constraint frame, not the first generic interface bound");
             source = new SourceCall(new BirCallInstance { Recv = new BirCallInstance { Ret = variable, Method = "Read" } });
-            Require(ReferenceEquals(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")), nativeClear),
-                "non-compareTo constrained dispatch must not broaden to expression return shapes");
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall,
+                "an expression receiver with the same proven constraint must use the same dispatch policy");
             var compare = nativeClear with { Method = "CompareTo", Type = new TypeNode.Fqn("System.IComparable`1", new TypeNode[] { variable }) };
             Require(Constrainify(compare, source, refs, context, new TypeNode.Fqn("Probe.Comparable")) is BirConstrainedCall comparison
-                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == variable,
-                "compareTo must retain its independently permitted expression receiver shape");
+                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == text,
+                "comparison dispatch must use the selected bound's actual argument, not the receiver variable");
+            var rawCompare = compare with { Type = new TypeNode.Fqn("System.IComparable") };
+            Require(Constrainify(rawCompare, source, refs, context, new TypeNode.Fqn("Probe.RawComparable")) is BirConstrainedCall rawComparison
+                && rawComparison.Iface.Value is TypeNode.Fqn { Name: "System.IComparable", Args: null },
+                "a nongeneric comparable bound must not gain a CLR type argument");
 
             var facts = new BirCallStatic { Ret = integer, DynRet = real, Sty = boolean };
             Require(InferArgType(facts) == integer && RetToken(facts) == real
@@ -231,6 +236,7 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
+            ("Probe.RawComparable", "System.IComparable", "interface"),
         }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
         index._ownerArity["Probe.Collection"] = 1;
         index._membersByOwner["Probe.Collection"] = new() {

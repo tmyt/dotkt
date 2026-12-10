@@ -13,8 +13,15 @@ static partial class StarProjectionLowering
         {
             var path = Path.Combine(directory.FullName, "DotKt.Stdlib.dll");
             var assembly = new PersistedAssemblyBuilder(new AssemblyName("DotKt.Stdlib"), typeof(object).Assembly);
-            assembly.DefineDynamicModule("DotKt.Stdlib")
-                .DefineType("CompilerRecipe", TypeAttributes.Public).CreateType();
+            var module = assembly.DefineDynamicModule("DotKt.Stdlib");
+            module.DefineType("CompilerRecipe", TypeAttributes.Public).CreateType();
+            foreach (var name in new[] { "Collection", "List", "Iterable", "MutableIterable", "Set" })
+            {
+                var classifier = module.DefineType($"kotlin.collections.{name}`1",
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                classifier.DefineGenericParameters("T");
+                classifier.CreateType();
+            }
             assembly.Save(path);
             using var refs = ReferenceMetadataIndex.StarProjectionTestIndex(path);
             CheckSelectedProtocols(refs);
@@ -40,11 +47,17 @@ static partial class StarProjectionLowering
             Recv = new BirCast { Type = mutableIterable, E = new BirCallStatic { Method = "iteratorEffect" } } };
         var nonNullableTest = new BirIsInstance { Type = list, E = new BirCallStatic {
             Method = "nonNullableEffect", Ret = AnyN, Args = Array.Empty<IBirExpression>() } };
+        var namesake = new TypeNode.Fqn("kotlin.collections.Set", stars);
+        refs.SetLocalEmittedTypes(new HashSet<string> { namesake.Name });
+        var localCall = new BirCallInstance { OwnerType = namesake, Method = "isEmpty", Args = Array.Empty<IBirExpression>(),
+            Recv = new BirLocal { Name = "local" } };
+        var localTest = new BirIsInstance { Type = namesake, E = new BirLocal { Name = "local" } };
         var body = new IBirStatement[] {
             new BirExpressionStatement { Expr = count }, new BirExpressionStatement { Expr = test },
             new BirExpressionStatement { Expr = cast }, new BirExpressionStatement { Expr = concrete },
             new BirExpressionStatement { Expr = iterableCast }, new BirExpressionStatement { Expr = rawIterator },
             new BirExpressionStatement { Expr = nonNullableTest },
+            new BirExpressionStatement { Expr = localCall }, new BirExpressionStatement { Expr = localTest },
         };
         var method = new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(), Body = body };
         var methods = new[] { method };
@@ -77,6 +90,8 @@ static partial class StarProjectionLowering
         Check(At(6) is BirCallStatic { Method.Value: "starProjectionKotlinCollectionIsInstance" } nonNullable
             && nonNullable.Args.Value[0] is BirCallStatic { Method.Value: "nonNullableEffect" },
             "an absent optional null-match flag must retain the nonnullable classifier contract");
+        Check(ReferenceEquals(At(7), localCall) && ReferenceEquals(At(8), localTest),
+            "a local namesake must not select collection operations or classifiers from the stdlib");
         var nodes = new List<BirGraphValue>(); file.Visit(nodes.Add);
         Check(nodes.OfType<BirCallStatic>().Count(call => call.Method.OrDefault() == "castEffect") == 1
             && nodes.OfType<BirCallStatic>().Count(call => call.Method.OrDefault() == "iteratorEffect") == 1,

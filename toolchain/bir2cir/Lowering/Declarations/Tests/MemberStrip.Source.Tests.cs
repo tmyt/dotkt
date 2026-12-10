@@ -23,6 +23,8 @@ static partial class MemberStrip
         var getter = Method("dropGetter", "getter");
         getter.PropertyName = "value"; getter.PropertyAccessor = "get"; getter.PropertyAssociation = "selected";
         var obligation = Method("obligation"); obligation.Abstract = true;
+        foreach (var stub in new[] { prefix, captured, retiredSibling, getter, obligation })
+            stub.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic") } };
         var incomplete = Method("incomplete"); incomplete.Params = new[] { new BirParameter { Name = "untyped" } };
         var methods = new[] { prefix, captured, survivor, liveSibling, getter, obligation, incomplete };
         var native = new BirFieldDeclaration { Name = "native", Type = integer,
@@ -36,11 +38,8 @@ static partial class MemberStrip
         var iface = new BirInterfaceDefinition { Name = "Interface", Kind = "interface", Methods = new[] { ifaceMethod } };
         var source = new BirFileDeclaration { FileClass = "Facade", Types = new IBirTypeDeclaration[] { siblingOwner, owner, iface } };
         var metadata = new ReferenceDotKtMetadata();
-        foreach (var name in new[] { "dropPrefix", "dropCaptured", "dropGetter", "obligation" })
-            metadata.MemberBindings.Add(new MemberBinding("Owner", name, 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
-        metadata.MemberBindings.Add(new MemberBinding("SiblingOwner", "dropSibling", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
-        metadata.MemberBindings.Add(new MemberBinding("Owner", "incomplete", 1, "bound", false, true, ParamTypeNodes: new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }));
-        metadata.MemberBindings.Add(new MemberBinding("Interface", "dropInterface", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
+        ifaceMethod.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic") } };
+        metadata.MemberBindings.Add(new MemberBinding("Owner", "keepCaptured", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var roots = new[] { source };
         var values = ValueRepresentationLowering.CreateSource(roots, refs, false,

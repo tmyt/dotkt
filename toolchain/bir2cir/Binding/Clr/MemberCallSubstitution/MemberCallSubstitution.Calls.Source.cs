@@ -462,21 +462,14 @@ static partial class MemberCallSubstitution
         CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
     {
         if (context == null || built is not BirNativeInstance call || !source.Receiver.HasValue) return built;
-        var compare = call.Method.OrDefault() == "CompareTo";
-        var receiver = context.Receiver(source.Receiver.Value, compare);
+        var receiver = context.Receiver(source.Receiver.Value);
         if (receiver is not TypeNode.Tv variable
             || !refs.TryResolveClrOwner(sourceOwner, out var bcl, out var kind) || kind != "interface") return built;
-        TypeNode[] arguments;
-        if (compare) arguments = new[] { receiver };
-        else
-        {
-            var declarations = ConstrainedReceiverPolicy.ConstraintDeclarations(variable,
-                slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
-            arguments = ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, out _, refs)?.Args;
-            if (arguments == null) return built;
-        }
+        var declarations = ConstrainedReceiverPolicy.ConstraintDeclarations(variable,
+            slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
+        if (ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, refs).Application is not { } application) return built;
         return new BirConstrainedCall {
-            RecvType = CopyCallType(receiver), Iface = new TypeNode.Fqn(bcl, arguments.Select(CopyCallType).ToArray()),
+            RecvType = CopyCallType(receiver), Iface = CopyCallType(ProjectAliasApplication(refs, application, bcl)),
             Method = call.Method, Recv = CopyCallExpression(call.Recv.OrDefault()), Args = CloneCallExpressions(call.Args.OrEmpty()),
             ArgTypes = call.ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(call.ArgTypes.Value.Select(CopyCallType).ToArray()) : call.ArgTypes,
             Ret = CopyCallType(call.Ret),
