@@ -28,6 +28,7 @@ static partial class DeclarationRename
                     // the later property/MethodImpl binder, never a CLR name guess.
                     if (!KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
                             call.Method.OrDefault(), call.Prop.OrDefault(), out _, out _)
+                        && MemberCallSubstitution.SelectedInheritedAliasIntrinsic(call, refs) == null
                         && ResolveSlot(call, refs) is { } callSlot && !IsRule3Alias(call, refs))
                         call.Method = callSlot;
                     break;

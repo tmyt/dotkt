@@ -61,14 +61,8 @@ static class ClrDeclarationMatching
             return parameter.IsGenericType && SafeDef(parameter) == NullableDef(references)
                 && DeclaredSlotMatches(references, nullable.Of, parameter.GetGenericArguments()[0]);
         if (selected is TypeNode.Fn function)
-        {
-            if (!IsDelegateType(parameter) || function.Clr != DelegateFamily(parameter)) return false;
-            var invoke = parameter.GetMethod("Invoke");
-            var delegateParameters = function.DelegateParams;
-            return invoke != null && delegateParameters.Length == invoke.GetParameters().Length
-                && delegateParameters.Select((p, i) => DeclaredSlotMatches(references, p, invoke.GetParameters()[i].ParameterType)).All(match => match)
-                && DeclaredSlotMatches(references, function.Ret, invoke.ReturnType);
-        }
+            return BirTypeLowering.SelectedDelegateCarrier(function, references) is { } carrier
+                && DeclaredSlotMatches(references, carrier, parameter);
         if (selected is not TypeNode.Fqn named) return false;
         var arguments = named.Args ?? Array.Empty<TypeNode>();
         var definition = RefDef(references, named);
@@ -78,26 +72,31 @@ static class ClrDeclarationMatching
             && arguments.Select((arg, i) => DeclaredSlotMatches(references, arg, parameters[i])).All(match => match);
     }
 
-    internal static MethodInfo MethodForNativeKey(ReferenceMetadataIndex refs, Type owner, string name, int arity,
-        bool instance, string key) => ResolveNativeKey(refs, owner, name, arity, instance, key);
+    internal static MethodInfo MethodForNativeKey(ReferenceMetadataIndex refs, Type owner, int arity,
+        bool instance, string key, bool declaredOnly = false) => ResolveNativeKey(refs, owner, arity, instance, key, declaredOnly);
 
-    internal static MethodInfo OverrideForNativeKey(ReferenceMetadataIndex refs, Type owner, string name, string key) =>
-        ResolveNativeKey(refs, owner, name, null, true, key);
+    internal static MethodInfo OverrideForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>
+        ResolveNativeKey(refs, owner, null, true, key);
 
     // Constraints belong to the open MethodDef. Neither a constructed interface
     // view nor companion parameters in a lowered Kotlin application add CLR rows.
-    internal static Type[] GenericRowsForNativeKey(ReferenceMetadataIndex refs, Type owner, string name, string key) =>
-        ResolveNativeKey(refs, owner, name, null, true, key).GetGenericArguments();
+    internal static Type[] GenericRowsForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>
+        ResolveNativeKey(refs, owner, null, true, key).GetGenericArguments();
 
-    static MethodInfo ResolveNativeKey(ReferenceMetadataIndex refs, Type owner, string name, int? applicationArity,
-        bool instance, string key)
+    static MethodInfo ResolveNativeKey(ReferenceMetadataIndex refs, Type owner, int? applicationArity,
+        bool instance, string key, bool declaredOnly = false)
     {
+        var name = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(key);
         if (owner == null) throw new InvalidOperationException($"bir2cir: selected native method '{name}' has no resolved declaring owner");
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
             (instance ? BindingFlags.Instance : BindingFlags.Static);
         MethodInfo Find(Type scope) => (applicationArity.HasValue ? scope : SafeDef(scope)).GetMethods(flags).SingleOrDefault(m =>
-            ClrMemberResolution.IsPublicOrProtected(m) && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
-            refs.MatchesNativeMethod(m, name, key));
+            m.Name == name && ClrMemberResolution.IsPublicOrProtected(m)
+            && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
+            refs.MatchesNativeMethod(m, key));
+        if (declaredOnly)
+            return Find(owner) ?? throw new InvalidOperationException(
+                $"bir2cir: selected native method '{owner.FullName}.{name}' is not declared on its selected owner");
         for (var scope = owner; scope != null; scope = scope.BaseType)
             if (Find(scope) is { } member) return member;
         return (instance ? SafeInterfaces(owner).Select(Find).Where(m => m != null).Distinct().SingleOrDefault() : null)
@@ -113,7 +112,7 @@ static class ClrDeclarationMatching
                 && method.GetGenericArguments().Length == arity
                 && method.GetParameters().Length == signature.Count).ToList();
         if (nativeMethodKey != null)
-            return MethodForNativeKey(references, owner, name, arity, instance, nativeMethodKey);
+            return MethodForNativeKey(references, owner, arity, instance, nativeMethodKey);
         return TryPickDeclared(references, localTypes, Candidates(owner), signature, owner, parameterOwnerArguments)
             ?? (!instance ? null : TryPickDeclared(references, localTypes, SafeInterfaces(owner).SelectMany(Candidates)
                 .GroupBy(method => (method.Module, method.MetadataToken)).Select(group => group.First()).ToList(),
@@ -564,7 +563,7 @@ static class ClrDeclarationMatching
     {
         if (IsObjectMlc(p)) return MatchKind.Assignable;
         if (!IsDelegateType(p)) return MatchKind.No;
-        var targetFamily = DelegateFamily(p);
+        var targetFamily = CanonicalDelegateFamily(references, p);
         if (targetFamily != null && fn.Clr != targetFamily) return MatchKind.No;
         MethodInfo invoke; try { invoke = p.GetMethod("Invoke"); } catch { return MatchKind.No; }
         if (invoke == null) return MatchKind.No;
@@ -603,7 +602,8 @@ static class ClrDeclarationMatching
             return new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
         // Kotlin function delegate families stay `fn`, carrying their exact nominal family. Unknown/custom CLR delegates
         // remain FQNs below.
-        if (IsShapeDelegate(t)) return DelegateFn(references, t);
+        if (IsDelegateType(t) && CanonicalDelegateFamily(references, t) is { } family)
+            return DelegateFn(references, t, family);
         TypeNode.Fqn Named(Type definition, TypeNode[] args = null) => scoped
             ? new TypeNode.Fqn(PhysicalTypeName(definition), args) {
                 Assembly = LinkScope(references, definition),
@@ -619,13 +619,17 @@ static class ClrDeclarationMatching
         return Named(t);
     }
 
-    static bool IsShapeDelegate(Type t) => IsDelegateType(t) && DelegateFamily(t) != null;
-
-    internal static string DelegateFamily(Type t)
+    internal static string CanonicalDelegateFamily(ReferenceMetadataIndex references, Type type)
     {
-        Type def;
-        try { def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t; }
-        catch { return null; }
+        var definition = SafeDef(type);
+        var family = DelegateFamily(definition);
+        if (family == null) return null;
+        var wide = family is "DotKt.Runtime.CompilerServices.KAction" or "DotKt.Runtime.CompilerServices.KFunc";
+        return references.CanonicalDelegateDefinition(definition.FullName, wide) == definition ? family : null;
+    }
+
+    static string DelegateFamily(Type def)
+    {
         if (def.Namespace == "System")
         {
             if (def.Name == "Action" || def.Name.StartsWith("Action`", StringComparison.Ordinal)) return "System.Action";
@@ -639,13 +643,13 @@ static class ClrDeclarationMatching
         return null;
     }
 
-    static TypeNode DelegateFn(ReferenceMetadataIndex references, Type t)
+    static TypeNode DelegateFn(ReferenceMetadataIndex references, Type t, string family)
     {
         var invoke = t.GetMethod("Invoke");
         if (invoke == null) return new TypeNode.Fqn(StripArity(Dotted(t.FullName ?? t.Name)));   // defensive: not a real delegate
         var ps = invoke.GetParameters().Select(p => MemberSigOf(references, p.ParameterType)).ToArray();
         var ret = invoke.ReturnType.FullName == "System.Void" ? new TypeNode.Fqn("void") : MemberSigOf(references, invoke.ReturnType);
-        return new TypeNode.Fn(false, ret, ps, null, DelegateFamily(t));
+        return new TypeNode.Fn(false, ret, ps, null, family);
     }
 
     internal static string Dotted(string s) => s.Replace('+', '.');

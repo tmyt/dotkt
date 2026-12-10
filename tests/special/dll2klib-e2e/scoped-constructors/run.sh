@@ -23,23 +23,45 @@ verify_scoped_constructors() (
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     local selected_classpath="$classpath$KLIB_CP_SEP$out/klib/ScopedConstructorContract.klib"
     emit_module ScopedConstructorProducer "$selected_classpath" "$(refset_join "$frameworks" "$contract")" \
-        "$(refset_join "$STDLIB_RT_DLL" "$contract")" "$fixture/Producer.kt"
-    emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" "$fixture/Producer.kt" "$fixture/Contract.kt"
+        "$(refset_join "$STDLIB_RT_DLL" "$contract")" "$fixture/Producer.kt" "$fixture/SelectedDefault.kt"
+    emit_module ScopedConstructorNamesake "$classpath" "$frameworks" "$STDLIB_RT_DLL" \
+        "$fixture/Producer.kt" "$fixture/Contract.kt" "$fixture/NamesakeDefault.kt"
 
-    printf '%s\n' "$producer" >> "$out/refs.rsp"
+    # Both the operator owner and its Kotlin parameter have a same-named
+    # TypeDef. The source parameter has two arguments, the CLR signature three.
+    compare_module() {
+        local assembly="$1" operand="$2" constants="${3:-}"
+        dotnet build "$fixture/operators/Comparison.csproj" -c Release --nologo -v:q -o "$out" \
+            -p:AssemblyName="$assembly" -p:OperandProducer="$operand" -p:DotKtStdlib="$STDLIB_RT_DLL" \
+            -p:DefineConstants="$constants" -p:BaseIntermediateOutputPath="$out/$assembly-obj/" \
+            -p:MSBuildProjectExtensionsPath="$out/$assembly-obj/"
+    }
+    compare_module ScopedComparisonProducer "$producer"
+    compare_module ScopedComparisonNamesake "$namesake" COMPARISON_DECOY
+    local comparison="$out/ScopedComparisonProducer.dll" comparison_namesake="$out/ScopedComparisonNamesake.dll"
+    printf '%s\n' "$producer" "$comparison" >> "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
     # Only the selected producer and contract are visible to Kotlin.
-    "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
-        -classpath "$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib" -d "$out/consumer-bir"
+    local consumer_classpath="$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib$KLIB_CP_SEP$out/klib/ScopedComparisonProducer.klib"
+    "$KOTC" "$fixture/Consumer.kt" -no-stdlib -classpath "$consumer_classpath" -d "$out/consumer-bir"
     local producer_ctor
     producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
     jq -e --arg id "$producer_ctor" '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
-        | length == 1 and .[0].constructorDeclarationId == $id' \
+        | length == 2 and all(.[]; .constructorDeclarationId == $id)
+          and ([.[] | select(.args[0].k? == "defaultArg")] | length) == 1' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
-    local both
-    both="$(refset_join "$frameworks" "$namesake" "$contract" "$producer")"
+    local both runtime
+    both="$(refset_join "$frameworks" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")"
+    runtime="$(refset_join "$STDLIB_RT_DLL" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
+    jq -e '[.. | objects | select(.kind? == "method" and (.name == "op_LessThan" or .name == "op_GreaterThan"))]
+        | length == 4 and (group_by(.name) | map(length)) == [2,2]
+          and all(.[]; .assembly == "ScopedComparisonProducer"
+            and .declaringType.name == "ScopedComparison.OrderValue"
+            and .parameterTypes[1].assembly == "ScopedConstructorProducer"
+            and (.parameterTypes[1].args | map(.name)) == ["System.String", "System.Int32", "System.Object"])' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "projected comparison lost a selected predicate or physical parameter"
     jq -e '[.. | objects | select(.k? == "callStatic" and .memberRef.declaringType.name? == "scoped.constructor.Holder$star")]
         | length == 3 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
         and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1,1]' \
@@ -54,13 +76,14 @@ verify_scoped_constructors() (
         | ([.[].clrInterfaceImpls[]?] | selectedSlots | checkSlots)
           and ([.[].clrBaseImpls[]?] | selectedSlots | checkSlots)' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "suspend overrides lost their selected CLR slots or signature markers"
-    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel") | .memberRef]
-        | length == 1 and .[0].kind == "ctor" and .[0].assembly == "ScopedConstructorProducer"' \
-        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor lost its selected assembly"
+    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
+        | length == 2 and all(.[]; .memberRef.kind == "ctor" and .memberRef.assembly == "ScopedConstructorProducer")
+          and ([.[] | .args[0].value] | sort) == ["explicit", "selected"]' \
+        "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor or default lost its selected declaration"
     local namesake_ctor
     namesake_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
         "$out/ScopedConstructorNamesake-bir/Producer.bir.json")"
-    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel"
+    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel" and .args[0].k? != "defaultArg"
         then .constructorDeclarationId = $id else . end)' "$out/consumer-bir/Consumer.bir.json" > "$out/mismatched-attribute.bir.json"
     if dotnet "$BIR2CIR_DLL" "$out/mismatched-cir" --compile-refs "$both" "$out/mismatched-attribute.bir.json" \
         > "$out/mismatched-attribute.log" 2>&1; then
@@ -76,10 +99,26 @@ verify_scoped_constructors() (
             and (.declaringType.args | map(.name)) == ["System.Int32", "System.String"])' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "event overrides lost the selected CLR declaration or its inherited frame"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
-        --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$contract" "$producer")" \
+        --runtime-refs "$runtime" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/consumer-cir/"*.cir.json
     write_runtimeconfig "$out" ScopedConstructorConsumer
     cp "$STDLIB_RT_DLL" "$out/"
     dotnet "$out/ScopedConstructorConsumer.dll"
-    bash "$ROOT/tests/run-ilverify.sh" "$contract" "$producer" "$out/ScopedConstructorConsumer.dll"
+
+    emit_module ScopedInheritedFrameConsumer "$consumer_classpath" "$both" "$runtime" "$fixture/InheritedFrame.kt"
+    jq -e '[.types[] | select(.name == "scoped.consumer.ConsumerOwner.Derived") | .methods[]
+            | select(any(.clrBaseImpls[]?; .memberRef.name == "identifyProjected"
+                and .memberRef.assembly == "ScopedConstructorProducer"))]
+        | length == 1 and ([.[0].typeParams[].constraints[]?
+                | select(.name? == "scoped.constructor.FrameItem")]
+            | length > 0 and all(.[]; .assembly == "ScopedConstructorProducer"))' \
+        "$out/ScopedInheritedFrameConsumer-cir/InheritedFrame.cir.json" >/dev/null \
+        || die "a reflected generic bound lost its selected TypeDef"
+    jq -e '[.types[].typeParams[]?.constraints[]? | select(.name? == "Probe.Scope.IFrameItem")]
+        | length > 0 and all(.[]; .assembly == "ScopedComparisonProducer")' \
+        "$out/ScopedInheritedFrameConsumer-cir/InheritedFrame.cir.json" >/dev/null \
+        || die "the captured call adapter lost its selected CLR constraint"
+    write_runtimeconfig "$out" ScopedInheritedFrameConsumer
+    dotnet "$out/ScopedInheritedFrameConsumer.dll"
+    bash "$ROOT/tests/run-ilverify.sh" "$contract" "$producer" "$out/ScopedConstructorConsumer.dll" "$out/ScopedInheritedFrameConsumer.dll"
 )

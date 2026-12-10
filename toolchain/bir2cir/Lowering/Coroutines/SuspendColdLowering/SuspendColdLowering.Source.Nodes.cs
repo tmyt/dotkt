@@ -23,6 +23,12 @@ static partial class SuspendColdLowering
         static TypeNode NullableContAny() => BirGraphValue.CopyType(NullableContAnyTn);
         static TypeNode ContUnit() => BirGraphValue.CopyType(ContUnitTn);
         TypeNode ContStar() => BirGraphValue.CopyType(_module.ContinuationStar);
+        TypeNode.Fqn ResumeResult() => _refs.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [AnyTn] };
+        BirCallInstance ResumeContinuation(IBirExpression receiver, IBirExpression result) => new() {
+            OwnerType = _refs.CompilerRuntimeDeclaration(ContinuationFqn) with { Args = [AnyTn] },
+            Virtual = true, Recv = OptionalField<IBirExpression>.Of(receiver),
+            Method = "resumeWith", Sig = new TypeNode[] { ResumeResult() }, Ret = VoidTn, Args = new[] { result },
+        };
         static BirCallStatic Suspended() => LocalRuntimeStaticCalls.KotlinCall(IntrinsicsKtFqn, "get_COROUTINE_SUSPENDED",
             new TypeNode.Fn(false, AnyTn, []), new TypeNode.Fqn("System.Object"), [])
                 with { PropertyName = "COROUTINE_SUSPENDED", PropertyAccessor = "get" };
@@ -46,7 +52,7 @@ static partial class SuspendColdLowering
         }
 
         BirCallInstance CoroutineContextValue(bool smPath) => new() {
-            OwnerType = new TypeNode.Fqn(smPath ? ContinuationImplFqn : ContinuationFqn),
+            OwnerType = _refs.CompilerRuntimeDeclaration(smPath ? ContinuationImplFqn : ContinuationFqn),
             Method = "context", Prop = "get", Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(smPath ? new BirThis() : Local(CompletionParameter)),
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
@@ -58,9 +64,7 @@ static partial class SuspendColdLowering
         BirGraphValue ReplaceCoroutineContextDirect(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
-            if (node is BirCallStatic call && IsCoroutineContextRead("callStatic",
-                call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Method.OrDefault(),
-                call.Prop.OrDefault(), call.Args.HasValue ? call.Args.Value.Length : null))
+            if (node is BirCallStatic call && IsCoroutineContextRead(call, _module.SelectedStdlibDeclaration))
                 return CoroutineContextValue(false);
             node.VisitChildSlots(slot => slot.Replace(ReplaceCoroutineContextDirect(slot.Value)));
             return node;

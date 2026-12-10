@@ -7,6 +7,7 @@ public struct Counter(int value)
     public static bool operator false(Counter x) => x.Value < 0;
     public static Counter operator +(Counter x, int delta) => new(unchecked(x.Value + delta));
     public static Counter operator checked +(Counter x, int delta) => new(checked(x.Value + delta));
+    public Counter plus(Counter other) => new(Value - other.Value);
     public void operator +=(int delta) => Value += delta;
 }
 

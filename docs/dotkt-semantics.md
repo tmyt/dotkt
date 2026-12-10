@@ -1826,9 +1826,9 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   For a CROSS-MODULE call kotc emits a POSITIONAL `{"k":"defaultArg"}` placeholder for each omitted arg of such a
   callee (so a later provided arg keeps its slot), and `bir2cir.DefaultArgSplice` — integrated into the recursive
   **PHASE 1** inline/default traversal (before owner attribution / the CharSequence bridge / type-lowering, so the spliced RAW
-  expression re-lowers in THIS app's context) — resolves the callee by the owner kotc already projected (a dll2klib call
-  carries its file-facade `ownerType`; a `new` carries its `type`), falling back to method name + emitted arity only for a
-  truly ownerless call, and replaces each placeholder in place by array index (matching the `@KotlinDefault` stamp
+  expression re-lowers in THIS app's context) — reads the default from its selected Kotlin declaration or CLR
+  MethodDef. An inherited default can have a different declaring owner from the call target. It replaces each
+  placeholder in place by array index (matching the `@KotlinDefault` stamp
   index), RE-HOISTING a `defaultCarrier`'s lifted method into the consumer's file class under a fresh per-splice name.
   Every read of the callee's scope is explicit: an earlier value parameter carries
   `{"k":"defaultArgParam","idx":N}`, while a receiver carries

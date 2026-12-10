@@ -1,8 +1,12 @@
 using System.Buffers;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class NetInteropBinding
 {
@@ -14,10 +18,14 @@ static partial class NetInteropBinding
     static void SelectedExternalMemberSelfTest()
     {
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        using var pe = new PEReader(System.IO.File.OpenRead(typeof(IComparable<>).Assembly.Location));
+        var method = typeof(IComparable<>).GetMethod("CompareTo")!;
+        var key = RawSignatureTypeProvider<object>.MethodKey(pe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var stringType = new TypeNode.Fqn("System.String");
         var intType = new TypeNode.Fqn("System.Int32");
         BirCallInstance Selected(TypeNode.Fqn declarationOwner, TypeNode argument) => new() {
-            OwnerType = declarationOwner, Method = "compareTo", Ret = intType, Sty = intType,
+            OwnerType = declarationOwner, Method = "compareTo", Ret = intType, Sty = intType, NativeMethodKey = key,
             Recv = new BirLocal { Name = "actualReceiver" }, Args = new IBirExpression[] { new BirLocal { Name = "actualArgument" } },
             ExternalMember = new BirExternalMemberBinding { Member = "CompareTo",
                 Owner = SourceDeclarationType.Create(new TypeNode.Fqn("System.IComparable`1", new[] { argument })) },
@@ -31,6 +39,7 @@ static partial class NetInteropBinding
             var receiver = original.Recv.Value;
             var arguments = original.Args.Value;
             Apply(file, refs);
+            ClrMemberResolution.Apply(file, refs, null);
             var result = (BirGraphValue)((BirReturn)file.Methods.Value[0].Body.Value[0]).Value.Value;
             var (recv, args, member, ret, sty) = result switch {
                 BirConstrainedCall value => (value.Recv.Value, value.Args.Value, value.MemberRef.Value, value.Ret.Value, value.Sty.Value),
@@ -79,11 +88,63 @@ static partial class NetInteropBinding
         if (mapped.Type.Value is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Collections.Generic.List`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }] }
             || mapped.MemberRef.Value.ParameterTypes.Value is not [TypeNode.Tv { Scope: "type", I: 0 }])
             throw new InvalidOperationException("Selected external member used the caller's frame instead of the declaring owner's frame");
+        var nonvirtual = Selected(stringType, stringType);
+        nonvirtual.Super = true;
+        var rejectedSuper = false;
+        var superFile = File(nonvirtual);
+        Apply(superFile, refs);
+        try { ClrMemberResolution.Apply(superFile, refs, null); }
+        catch (InvalidOperationException error) when (error.Message.Contains("Cannot call abstract CLR declaration")) { rejectedSuper = true; }
+        if (!rejectedSuper) throw new InvalidOperationException("Projected super call was allowed to call an abstract MethodDef");
         var pending = Selected(stringType, stringType);
         var rejected = false;
         try { BirCallConversion.MoveInstanceToStatic(pending); }
         catch (InvalidOperationException) { rejected = true; }
         if (!rejected || !pending.ExternalMember.HasValue)
             throw new InvalidOperationException("Static-call authoring silently discarded a selected external declaration");
+        pending.NativeMethodKey = default;
+        try { Apply(File(pending), refs); }
+        catch (InvalidOperationException error) when (error.Message == "Projected CLR instance call has no selected MethodDef") { return; }
+        throw new InvalidOperationException("Projected CLR instance binding reselected a method without its key");
+    }
+
+    static void SelectedComparisonSelfTest()
+    {
+        var definition = typeof(decimal);
+        using var refs = ReferenceMetadataIndex.Build([definition.Assembly.Location]);
+        using var pe = new PEReader(System.IO.File.OpenRead(definition.Assembly.Location));
+        var owner = new TypeNode.Fqn(definition.FullName!) { Assembly = definition.Assembly.GetName().Name };
+        string[] names = ["op_LessThan", "op_GreaterThan"];
+        var keys = names.Select(name => RawSignatureTypeProvider<object>.MethodKey(pe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.Handle(definition.GetMethod(name, [definition, definition])!.MetadataToken))).ToArray();
+        var source = new BirFileDeclaration { FileClass = "SelectedComparison", Methods = new[] { new BirFunctionDeclaration {
+            Name = "test", Body = new IBirStatement[] { new BirReturn { Value = new BirCallStatic {
+                OwnerType = owner, Method = "compareTo", NativeMethodKey = keys[0],
+                Ret = new TypeNode.Fqn("kotlin.Int"),
+                Args = new IBirExpression[] { new BirLocal { Name = "left" }, new BirLocal { Name = "right" } },
+                ArgTypes = new TypeNode[] { owner, owner }, Sig = new TypeNode[] { owner, owner },
+                ExternalMember = new BirExternalMemberBinding {
+                    Owner = SourceDeclarationType.Create(owner), Member = names[0], PairedMethodKey = keys[1],
+                },
+            } } },
+        } } };
+        var file = BirFileCodec.Decode(BirFileCodec.Encode(source));
+        Apply(file, refs);
+        var calls = new List<BirNativeStatic>();
+        void Visit(BirGraphValue node)
+        {
+            if (node == null) return;
+            if (node is BirNativeStatic call) calls.Add(call);
+            node.VisitChildSlots(slot => Visit(slot.Value));
+        }
+        Visit(file);
+        if (!calls.Select(call => call.NativeMethodKey.OrDefault()).SequenceEqual(keys)
+            || calls.Any(call => call.Type.OrDefault() != owner))
+            throw new InvalidOperationException("Comparison expansion lost a selected MethodDef or its declaring scope");
+        ClrMemberResolution.Apply(file, refs, null);
+        if (!calls.Select(call => call.MemberRef.Value.Name.Value).SequenceEqual(names)
+            || calls.Any(call => call.NativeMethodKey.IsPresent || call.MemberRef.Value.Assembly.Value != owner.Assembly))
+            throw new InvalidOperationException("Comparison binding did not consume the exact predicate keys");
+        Console.WriteLine("[selected native comparison] self-test OK (both predicate keys and exact owner)");
     }
 }

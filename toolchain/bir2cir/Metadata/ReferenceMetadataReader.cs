@@ -81,9 +81,6 @@ static class ReferenceMetadataReader
         }
     }
 
-    public readonly record struct DefaultKey(
-        string Owner, string Method, int ParamCount, SignatureKey Signature = null, bool Relaxed = false);
-
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
@@ -95,10 +92,6 @@ static class ReferenceMetadataReader
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-
-    /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
-    /// is unspeakable in Kotlin, so it can never collide with a real method a `new`'s owner declares.
-    internal const string CtorKeyName = ".ctor";
 
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
 
@@ -233,22 +226,6 @@ static class ReferenceMetadataReader
     public static TypeKey ParamKey(JsonNode typeSlot) =>
         TypeJson.Read(typeSlot) is { } type ? ParamKey(type) : null;
 
-    public static TypeKey ReceiverParamKey(JsonNode typeSlot)
-        => ReceiverParamKey(TypeNode.Parse(typeSlot.ToJsonString()));
-
-    public static TypeKey ReceiverParamKey(TypeNode type)
-    {
-        if (type is TypeNode.Nullable nullable) type = nullable.Of;
-        return ParamKey(type, relaxed: false);
-    }
-
-    internal static TypeKey ReceiverParamKey(Type type)
-    {
-        if (type.IsConstructedGenericType && IsNullableDefinition(type.GetGenericTypeDefinition()))
-            type = type.GetGenericArguments()[0];
-        return ParamKey(type, relaxed: false);
-    }
-
     // Populate the substitution index (Aliases / TypeKinds / HelperTypes / MemberBindings) from the ref.dll using a
     // MetadataLoadContext so the metadata-only assembly reads cleanly. Per-type try/catch: one malformed type is
     // skipped, never aborting the whole scan (the failure mode that left Assembly.LoadFrom's index empty).
@@ -380,7 +357,15 @@ static class ReferenceMetadataReader
                         var semantic = StripGenericArity(DottedFqn(referenceContract.Owner));
                         if (!metadata.ManagedReferenceContracts.TryGetValue(semantic, out var contracts))
                             metadata.ManagedReferenceContracts.Add(semantic, contracts = new());
-                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration, referenceContract.Invoke));
+                        var methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
+                            BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                            .Select(method => (Id: ReadMethodDefinitionId(method), Method: method)).ToArray();
+                        int Selected(string id, bool isStatic) => methods
+                            .Where(row => row.Id == id && row.Method.IsStatic == isStatic)
+                            .Select(row => row.Method.MetadataToken).Single();
+                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration,
+                            new ManagedReferenceMethods(DeclaringReference.Of(type), Selected(referenceContract.SlotId, false),
+                                Selected(referenceContract.InvokerId, true))));
                     }
                     AddExactPhysicalTypeName(metadata.ExactPhysicalTypeByDottedName,
                         OwnerIdentity(ownerFqn, type.IsGenericType ? type.GetGenericArguments().Length : 0),
@@ -530,27 +515,9 @@ static class ReferenceMetadataReader
                         metadata.AliasKinds[representationSource] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(representationSource)] = TypeKind(type);
                     }
-                    // A compiler-generated implementation classifier carried by an inline body may capture the
-                    // enclosing receiver/free values through its sole constructor. Record that exact declaration
-                    // shape so StringCharSequenceBridge can adapt a static String value to a CharSequence capture
-                    // slot even after #225 nests the classifier. CompilerGenerated + exactly one constructor is the
-                    // structural boundary; choosing the first of multiple overloads would be an ownership guess.
-                    if (dotKtAuthored && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
-                    {
-                        var ctors = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                        if (ctors.Length == 1)
-                        {
-                            var ctorParams = ctors[0].GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray();
-                            metadata.CtorParamTypes[ownerFqn] = ctorParams;
-                            metadata.CtorParamTypes[DottedFqn(ownerFqn)] = ctorParams;
-                            metadata.CtorParamTypes[ExactPhysicalMetadataName(type)] = ctorParams;
-                        }
-                    }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
-                    if (isFileClass)
-                        metadata.FileClassOwners.Add(StripGenericArity(DottedFqn(ownerFqn)));
                     if (dotKtAuthored)
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
                     IndexCSharp14StaticExtensionMembers(type, ownerFqn, metadata, dotKtAuthored);
@@ -643,12 +610,9 @@ static class ReferenceMetadataReader
                         // contributes its raw Kotlin-expression BIR; an ordinary ECMA-335 constant contributes a plain
                         // const expression. The reference KLIB carries only DECLARES_DEFAULT_VALUE for frontend
                         // resolution, never either payload.
-                        if (CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is Dictionary<int, IBirExpression> defaults)
-                        {
-                            AddKotlinDefaults(metadata, indexedOwnerFqn, method.Name, method.GetParameters(), defaults, declarationIdentity?.Id);
-                            if (exactPhysicalOwner != indexedOwnerFqn)
-                                AddKotlinDefaults(metadata, exactPhysicalOwner, method.Name, method.GetParameters(), defaults);
-                        }
+                        if (declarationIdentity?.Id is { } defaultOwner
+                            && CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is { } defaults)
+                            AddKotlinDefaults(metadata, defaultOwner, defaults);
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
                         var suspendReturn = suspend
                             ? (member.SuspendResult as MemberSuspendResult.Literal)?.Type
@@ -726,7 +690,7 @@ static class ReferenceMetadataReader
                             ValueSlot = valueMember?.ConstructorArguments[1].Value as string,
                             MetadataValueSignature = metadataBuild && valueMember != null ? signatures.ExactMethod(method) : null,
                             SignatureAllocated = declarationIdentity?.SignatureAllocated == true,
-                            LateinitState = member?.LateinitState is { } state ? new(state.Owner, state.Method, state.Static) : null,
+                            LateinitState = member?.LateinitState,
                             SignatureParameters = method.GetParameters().Select(signatureSlot).ToArray(),
                             SignatureReturn = signatureSlot(method.ReturnParameter),
                             PhysicalVisibility = method.IsPublic ? "public"
@@ -752,68 +716,7 @@ static class ReferenceMetadataReader
                                 throw new InvalidDataException(null, ex);
                             }
                         }
-                        // A top-level fun (file-class static) with @ClrIntrinsic. TWO shapes:
-                        //   FQ "System.X.Y"  -> a fully-qualified BCL static (isNaN, clrTimestamp); keyed by NAME.
-                        //   bare "Name"      -> a member on an EXTENSION receiver (`Array<T>.nativeClone()` ->
-                        //                       @ClrIntrinsic("Clone")). Keyed by NAME|recvKey (the first param's type),
-                        //                       because the name alone collides across receivers (MutableMap.set->set_Item
-                        //                       vs StringBuilder.set->set_Chars). recvKey of the call site is its first arg.
-                        if (isFileClass && method.IsStatic && intrinsic != null)
-                        {
-                            var ps = method.GetParameters();
-                            if (intrinsic.Contains('.'))
-                            {
-                                // Name-only map (first-wins) is retained for single-static intrinsics (isNaN,
-                                // clrTimestamp); when a name is seen binding to a DIFFERENT static, mark it ambiguous so
-                                // the caller requires an exact-signature match instead (sqrt/abs/pow -> Math vs MathF).
-                                if (metadata.TopLevelIntrinsics.TryGetValue(method.Name, out var prior))
-                                {
-                                    if (prior != intrinsic) metadata.AmbiguousTopLevelIntrinsics.Add(method.Name);
-                                }
-                                else metadata.TopLevelIntrinsics[method.Name] = intrinsic;
-                                // ALSO key by name|<full ParamKey signature> so a call resolves the EXACT overload
-                                // (sqrt(Double)->System.Math.Sqrt, sqrt(Float)->System.MathF.Sqrt) and a non-intrinsic
-                                // sibling (Double.pow(Int)) misses -> falls through to its real Kotlin body.
-                                metadata.TopLevelIntrinsicsBySig.TryAdd((method.Name, ArrayBindingSigKeyOf(ps)), intrinsic);
-                                if (byrefPositions.Length > 0) metadata.TopLevelIntrinsicByref.TryAdd(method.Name, byrefPositions);
-                            }
-                            else if (ps.Length >= 1)
-                                // Key by name|<full ParamKey signature> (receiver-first, mirroring TopLevelIntrinsicsBySig)
-                                // so a call resolves the EXACT overload — `substring(Int)`@ClrIntrinsic does NOT capture a
-                                // same-count non-intrinsic sibling `substring(IntRange)` (which then falls to its Kotlin body).
-                                metadata.ExtMemberIntrinsics.TryAdd((method.Name, ArrayBindingSigKeyOf(ps)), intrinsic);
-                        }
-                        // A NON-intrinsic top-level fun (a real Kotlin body in a file-class) -> index it by name so an APP
-                        // build can attribute a referenced `callStatic owner=null` to this file-class (disambiguated by the
-                        // first-param receiver type when overloaded across file-classes). The stdlib self-build never reads it.
-                        // #157: this DELIBERATELY has no IsSpecialName exclusion, so a top-level property accessor (a
-                        // file-class static with intrinsic==null) is indexed too. That is what lets a cross-module
-                        // top-level `val` read (kotc emits owner:null + prop:get; bir2cir allocates the physical name) resolve GENERICALLY
-                        // through TryResolveTopLevelStatic (e.g. COROUTINE_SUSPENDED -> IntrinsicsKt), with no per-name special-case.
-                        var isCSharpExtension = method.IsStatic && method.GetCustomAttributesData().Any(a =>
-                            a.AttributeType.FullName == "System.Runtime.CompilerServices.ExtensionAttribute");
-                        if ((isFileClass || isCSharpExtension) && method.IsStatic && intrinsic == null)
-                        {
-                            var ps = method.GetParameters();
-                            var rk = ps.Length >= 1 ? RecvKey(ps[0].ParameterType) : "";
-                            // The FINE first-param key (ParamKey space): distinguishes the array overloads a coarse "[]"
-                            // recvKey collapses arrays, so the structural key distinguishes IntArray, UByteArray, and Array<T>
-                            // owner attribution pins the RIGHT file-class+overload (#153 unsigned-array miscompile).
-                            var pk = ps.Length >= 1 ? ReceiverParamKey(ps[0].ParameterType) : null;
-                            if (!metadata.TopLevelStatics.TryGetValue(method.Name, out var lst))
-                                metadata.TopLevelStatics[method.Name] = lst = new List<(string, string, TypeKey)>();
-                            lst.Add((ownerFqn, rk, pk));
-                        }
                     }
-                    // KotlinDefaultAttribute(index, codec, content) on a CONSTRUCTOR's params -> the splice source for a `new` that omits a
-                    // non-constant default (#235). A ctor has no name of its own, so the key is `<owner>|.ctor|<declared
-                    // param count>`: the args array a `new` carries is POSITIONALLY complete (kotc emits a placeholder for
-                    // every omitted slot), so its length is that same declared count and each stamped index indexes it.
-                    // NonPublic included for the same reason the method scan includes it — an `internal` ctor is still a
-                    // legitimate splice target inside its own module's ref dll.
-                    // A CONSTRUCTOR has no name of its own, so it is keyed by the `.ctor` pseudo-name (#235). Same scheme as
-                    // the method scan above: the `new` carries its resolved ctor's declared parameter types in `argTypes`,
-                    // the same ParamKey space, so same-arity ctor overloads resolve rather than collide.
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
                         var constructorIdentity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
@@ -828,26 +731,8 @@ static class ReferenceMetadataReader
                             metadata.KotlinConstructorOwnerFrames[DottedFqn(ownerFqn)] = constructorFrame;
                             metadata.KotlinConstructorOwnerFrames[exactPhysicalOwner] = constructorFrame;
                         }
-                        if (CallableDefaultsOf(ctor, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is Dictionary<int, IBirExpression> cdefaults)
-                        {
-                            AddKotlinDefaults(metadata, ownerFqn, CtorKeyName, ctor.GetParameters(), cdefaults, constructorIdentity);
-                            if (exactPhysicalOwner != ownerFqn)
-                                AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
-                        }
-                        // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
-                        // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
-                        // holds the pre-erasure `T?`.
-                        metadata.CtorBindings.Add(new CtorBinding(
-                            ownerFqn,
-                            exactPhysicalOwner,
-                            ctor.GetParameters().Length,
-                            ctor.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray(),
-                            dotKtAuthored
-                                ? ctor.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
-                                : null) {
-                            DeclarationId = constructorIdentity,
-                            DeclaringReference = constructorIdentity == null ? null : DeclaringReference.Of(type),
-                        });
+                        if (constructorIdentity != null)
+                            metadata.ConstructorOwners.Add((constructorIdentity, DeclaringReference.Of(type)));
                     }
                 }
                 catch (MalformedTrustedStaticCarrierException) { throw; }
@@ -1172,10 +1057,35 @@ static class ReferenceMetadataReader
             if (attributes.ReadBasicEnum(handle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(handle), new BasicEnumMetadata(basicEnum.Underlying,
                     basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
-        return new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
+        TypeNode BindProducer(TypeNode type) => type == null ? null : SourceDeclarationSignature.RewriteType(type, classifier =>
+            classifier.ProducerRelative == true
+                ? classifier with { ProducerRelative = null, KotlinAssembly = attributes.ClassifierAssembly
+                    ?? throw new InvalidDataException("A producer-relative Kotlin classifier requires an owning assembly") }
+                : classifier);
+        var slots = attributes.ReadSlotTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Exact = BindProducer(pair.Value.Exact),
+            SuspendFunction = BindProducer(pair.Value.SuspendFunction),
+            Erased = BindProducer(pair.Value.Erased),
+        });
+        var identities = attributes.ReadIdentityTable().ToDictionary(pair => pair.Key, pair =>
+            pair.Value.Signature is { } signature ? pair.Value with {
+                Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
+            } : pair.Value);
+        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
+            Representation = BindProducer(pair.Value.Representation),
+        });
+        var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
+            SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
+                ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,
+            InvocationPlan = pair.Value.InvocationPlan is MemberInvocationPlan.Method method
+                ? method.RewriteBoundTypes(BindProducer) : pair.Value.InvocationPlan,
+        });
+        return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            enums, attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+            enums, identities, attributes.ReadExecutableCarrierTable());
     }
 
     // Most modules were seeded by reference admission. A later exact
@@ -1630,6 +1540,13 @@ static class ReferenceMetadataReader
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
+    internal static string ReadPrimaryConstructorId(ConstructorInfo declaration) =>
+        ReadKotlinConstructorId(declaration, primary: true);
+
+    internal static string ReadKotlinConstructorId(ConstructorInfo declaration, bool primary) =>
+        DeclarationIdentityRecord(declaration) is { PhysicalOnly: false } identity && identity.ConstructorPrimary == primary
+            ? identity.Id : null;
+
     internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
     internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
@@ -2056,32 +1973,8 @@ static class ReferenceMetadataReader
         return (access, name);
     }
 
-    // A receiver-type key for an extension fun's first param, matched against a call's first-arg type. Arrays collapse
-    // to "[]", generic params to "gp", a generic type to its open def's stripped FQN. A NESTED type's reflection name
-    // ("kotlin.collections.Map`2+Entry`2") is normalized to the BIR semantic hierarchy
-    // ("kotlin.collections.Map.Entry") — e.g. the Map.Entry.component1/2 extensions. Before #225 lifted nested
-    // types carried a `$`-joined top-level metadata name; once ownership is represented by real CLR nesting, dropping
-    // the declaring chain here would turn every sibling `Outer.Entry` into the unrelated `namespace.Entry`.
-    static string RecvKey(Type t)
-    {
-        if (t.IsByRef && t.GetElementType() is Type e) t = e;
-        if (t.IsArray) return "[]";
-        if (t.IsGenericParameter) return "gp";
-        var def = t.IsGenericType ? t.GetGenericTypeDefinition() : t;
-        return DottedFqn(StripGenericArity(def.FullName ?? def.Name));
-    }
-
-    // A method's structural comparison signature, used to overload-disambiguate a top-level @ClrIntrinsic
-    // (sqrt(Double) vs sqrt(Float); pow(Double,Double) intrinsic vs pow(Double,Int) real-body).
     internal static SignatureKey SigKeyOf(ParameterInfo[] ps, bool relaxed = false) =>
         new(ps.Select(p => ParamKey(p.ParameterType, relaxed)));
-
-    // A binding is selected in Kotlin vocabulary. An open array's System.Array
-    // value storage does not replace its explicitly recorded source classifier.
-    static SignatureKey ArrayBindingSigKeyOf(ParameterInfo[] parameters) =>
-        new(parameters.Select(parameter => parameter.ParameterType.FullName == "System.Array"
-            && SlotFacts(parameter)?.Exact is TypeNode.Array sourceArray
-            ? ParamKey(sourceArray) : ParamKey(parameter.ParameterType, relaxed: false)));
 
     /// A signature key with every nominal position that cannot be folded collapsed to [TypeKeyKind.Reference]. The two sides of a
     /// @KotlinDefault lookup describe the same parameter in DIFFERENT spaces — a call site carries kotc's pre-lowering
@@ -2096,38 +1989,11 @@ static class ReferenceMetadataReader
         TypeKeyKind.Float32 or TypeKeyKind.Float64 or TypeKeyKind.Boolean or TypeKeyKind.Char or
         TypeKeyKind.UInt8 or TypeKeyKind.UInt16 or TypeKeyKind.UInt32 or TypeKeyKind.UInt64;
 
-    /// Index defaults by Kotlin declaration identity when present, and by `owner|name|arity|sigKey`
-    /// (the exact overload — a call site reproduces that signature from its own declared parameter vector) and
-    /// `owner|name|arity` (the fallback when no signature is available). The arity key is written once; a SECOND
-    /// declaration of the same name+arity whose defaults differ marks it CONFLICTED, so the fallback refuses instead of
-    /// serving whichever declaration the metadata scan happened to reach last.
-    static void AddKotlinDefaults(ReferenceDotKtMetadata metadata, string ownerFqn, string name, ParameterInfo[] ps,
-        Dictionary<int, IBirExpression> defaults, string declarationId = null)
+    static void AddKotlinDefaults(ReferenceDotKtMetadata metadata, string declarationId,
+        Dictionary<int, IBirExpression> defaults)
     {
-        if (declarationId != null && !metadata.KotlinDefaultsByDeclarationId.TryAdd(declarationId, defaults))
+        if (!metadata.KotlinDefaultsByDeclarationId.TryAdd(declarationId, defaults))
             throw new InvalidDataException($"duplicate defaults for Kotlin declaration identity '{declarationId}'");
-        var arityKey = new DefaultKey(ownerFqn, name, ps.Length);
-        var sig = SigKeyOf(ps);
-        Put(new DefaultKey(ownerFqn, name, ps.Length, sig), defaults);
-        Put(new DefaultKey(ownerFqn, name, ps.Length, SigKeyOf(ps, relaxed: true), Relaxed: true), defaults);
-        if (metadata.KotlinDefaults.TryGetValue(arityKey, out var prior))
-        {
-            if (!ExecutableBirCodec.SameDefaults(prior, defaults)) metadata.KotlinDefaultsConflicted.Add(arityKey);
-            return;
-        }
-        metadata.KotlinDefaults[arityKey] = defaults;
-
-        void Put(DefaultKey key, Dictionary<int, IBirExpression> d)
-        {
-            // Two declarations landing on the SAME signature key can only be told apart by a finer key, so this one
-            // refuses too rather than serving the last writer.
-            if (metadata.KotlinDefaults.TryGetValue(key, out var had))
-            {
-                if (!ExecutableBirCodec.SameDefaults(had, d)) metadata.KotlinDefaultsConflicted.Add(key);
-                return;
-            }
-            metadata.KotlinDefaults[key] = d;
-        }
     }
 
     // An @JvmInline backing-field's CLR `conv` target — the ilemit conv opcode token for the field's primitive type
@@ -2477,5 +2343,3 @@ static class ReferenceMetadataReader
         _ => t,
     };
 }
-
-sealed record LateinitStateTarget(string Owner, string Method, bool Static);

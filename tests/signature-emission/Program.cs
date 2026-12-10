@@ -52,6 +52,7 @@ if (args[0] == "consumer")
         ["parameterTypes"] = new JsonArray(types.Single(type => type!["name"]!.GetValue<string>() == "SelectedAttribute")!["ctors"]![1]!["params"]![0]!["type"]!.DeepClone()),
     };
     calls[0]!["attrs"] = new JsonArray(attribute.DeepClone());
+    OrderedFieldSignatures.Add(calls, args[3]);
     File.WriteAllText(args[2], new JsonObject { ["fileClass"] = "OrderedConsumer", ["methods"] = calls,
         ["types"] = new JsonArray(externalOverride, new JsonObject { ["name"] = "System.Object", ["kind"] = "class", ["methods"] = new JsonArray() }),
         ["fields"] = new JsonArray(), ["wellKnownRefs"] = input["wellKnownRefs"]!.DeepClone(),
@@ -63,6 +64,7 @@ if (args[0] == "verify-consumer")
     Assembly.LoadFrom(Path.GetFullPath(args[2]));
     var assembly = Assembly.LoadFrom(Path.GetFullPath(args[1]));
     var consumer = assembly.GetType("OrderedConsumer")!;
+    OrderedFieldSignatures.Verify(consumer);
     for (var i = 0; i < 2; i++)
         if ((int)consumer.GetMethod("CallOrdered" + i)!.Invoke(null, null)! != i + 1)
             throw new Exception("A reference assembly signature lost its selected modifier order");
@@ -88,8 +90,8 @@ if (args[0] == "generate")
     var root = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "methods.cir.json")))!;
     root["wellKnownRefs"] = source["wellKnownRefs"]!.DeepClone();
     JsonObject ActionType(params JsonNode[] parameters) => new() {
-        ["t"] = "fn", ["suspend"] = false, ["clr"] = "System.Action", ["ret"] = Named("void"),
-        ["params"] = new JsonArray(parameters)
+        ["t"] = "fqn", ["name"] = "System.Action`" + parameters.Length, ["assembly"] = "System.Runtime",
+        ["args"] = new JsonArray(parameters)
     };
     var delegateShapes = new[] {
         ActionType(ActionType(Named("System.Int32")), Named("System.String")),
@@ -237,6 +239,8 @@ if (args[0] == "generate")
         ["methods"] = ownerGenericMethods, ["interfaces"] = new JsonArray()
     });
     var genericConstructors = new JsonArray();
+    var constructorInfo = Named("System.Reflection.ConstructorInfo");
+    constructorInfo["assembly"] = "System.Runtime";
     const int tagFieldSlot = 0;
     for (var i = 0; i < 2; i++)
     {
@@ -267,9 +271,10 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(new JsonObject {
             ["name"] = "ReadConstructorDefinition" + i, ["static"] = true, ["vis"] = "public",
             ["override"] = false, ["virtual"] = false, ["params"] = new JsonArray(),
-            ["ret"] = Named("System.Reflection.ConstructorInfo"),
+            ["ret"] = constructorInfo.DeepClone(),
             ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
                 ["k"] = "constructorDefinition", ["owner"] = Named("GenericConstructors"), ["localCtorIndex"] = i,
+                ["ret"] = constructorInfo.DeepClone(),
                 ["fromHandleRef"] = new JsonObject {
                     ["kind"] = "method", ["assembly"] = "System.Runtime",
                     ["declaringType"] = Named("System.Reflection.MethodBase"), ["name"] = "GetMethodFromHandle",
@@ -483,10 +488,34 @@ if (args[0] == "generate")
     });
     var invoke = VirtualBody("Invoke", MixedSlot(false, Named("System.Object"), Named("System.ObsoleteAttribute")), 0);
     invoke["body"] = new JsonArray(); // implemented by the CLR
+    var delegateCtor = new JsonObject { ["vis"] = "public", ["body"] = new JsonArray(), ["params"] = new JsonArray(
+        new JsonObject { ["type"] = Named("System.Object") }, new JsonObject { ["type"] = Named("System.IntPtr") }) };
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "OrderedDelegate", ["kind"] = "delegate", ["methods"] = new JsonArray(invoke),
-        ["ctors"] = new JsonArray(new JsonObject { ["vis"] = "public", ["body"] = new JsonArray(), ["params"] = new JsonArray(
-            new JsonObject { ["type"] = Named("System.Object") }, new JsonObject { ["type"] = Named("System.IntPtr") }) }),
+        ["ctors"] = new JsonArray(delegateCtor),
+    });
+    var localDelegate = Named("LocalResult`1");
+    localDelegate["args"] = new JsonArray(Named("System.Object"));
+    var localInvoke = invoke.DeepClone();
+    var invokeSlot = nextMethodSlot++;
+    localInvoke["localMethodDefinitionSlot"] = invokeSlot;
+    localInvoke["params"] = new JsonArray();
+    localInvoke["ret"] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 };
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "LocalResult`1", ["kind"] = "delegate", ["typeParams"] = TypeParameters("T"),
+        ["methods"] = new JsonArray(localInvoke), ["ctors"] = new JsonArray(delegateCtor.DeepClone()),
+    });
+    root["methods"]!.AsArray().Add(new JsonObject {
+        ["name"] = "CallLocalDelegate", ["static"] = true, ["vis"] = "public", ["ret"] = Named("System.Int32"),
+        ["virtual"] = false, ["override"] = false,
+        ["params"] = new JsonArray(new JsonObject { ["name"] = "callback", ["type"] = localDelegate }),
+        ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
+            ["k"] = "cast", ["type"] = Named("System.Int32"), ["e"] = new JsonObject {
+                ["k"] = "delegateInvoke", ["funcType"] = localDelegate.DeepClone(),
+                ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "callback" }, ["args"] = new JsonArray(),
+                ["localDelegateInvokeSlot"] = invokeSlot,
+            },
+        } }),
     });
     File.WriteAllText(args[2], root.ToJsonString());
     return;
@@ -495,6 +524,11 @@ var emitted = Assembly.LoadFrom(Path.GetFullPath(args[1])).GetType("ModifiedMeth
 if ((int)emitted.GetMethod("DelegateShape", [typeof(Action<Action<int>, string>)])!.Invoke(null, [null])! != 1
     || (int)emitted.GetMethod("DelegateShape", [typeof(Action<Action<int, string>>)])!.Invoke(null, [null])! != 2)
     throw new Exception("Nested delegate parameter vectors lost their distinct CLR MethodDefs");
+Func<object> resultFactory = () => 42;
+var localDelegateType = emitted.Assembly.GetType("LocalResult`1")!.MakeGenericType(typeof(object));
+var localCallback = resultFactory.Method.CreateDelegate(localDelegateType, resultFactory.Target);
+if (!Equals(emitted.GetMethod("CallLocalDelegate")!.Invoke(null, [localCallback]), 42))
+    throw new Exception("A local delegate's selected Invoke lost the constructed result type");
 FunctionPointerSignatures.Verify(emitted.Assembly);
 var slotContract = emitted.Assembly.GetType("DeclarationSlots")!;
 var privateBody = slotContract.GetMethod("PrivateBody", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);

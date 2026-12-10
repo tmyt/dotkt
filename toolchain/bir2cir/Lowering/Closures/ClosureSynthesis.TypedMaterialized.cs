@@ -109,7 +109,7 @@ static partial class ClosureSynthesis
                 WalkBody(source.Body, context);
                 Record(source.Name.OrDefault(), source.Fields.OrEmpty().Where(field => field.Type.HasValue)
                     .Select(field => (field.Name.OrDefault(), field.Type.Value)), context);
-                var declaration = BuildClosureClass((BirClosureDefinition)TypedExecutableFrames.PrepareSynthetic(source, closure.TypeArgs.OrDefault()));
+                var declaration = BuildClosureClass((BirClosureDefinition)TypedExecutableFrames.PrepareSynthetic(source, closure.TypeArgs.OrDefault()), refs);
                 // Ordinary Kotlin scalar slots must be selected before nullable
                 // use flow inserts conversions into the newly created body.
                 if (!closure.HasDeclaredDelegateSlot && closure.FuncType.OrDefault() is TypeNode.Fn { Suspend: false, Clr: null })
@@ -212,8 +212,10 @@ static partial class ClosureSynthesis
         GenericParameterSignatureBounds = value.GenericParameterSignatureBounds,
     };
 
-    static BirClassDefinition BuildClosureClass(BirClosureDefinition source)
+    static BirClassDefinition BuildClosureClass(BirClosureDefinition source, ReferenceMetadataIndex references)
     {
+        const string runtimeBase = "DotKt.Runtime.CompilerServices.KotlinClosureTarget";
+        var selectedBase = references?.CompilerRuntimeConstructor(runtimeBase) ?? (new TypeNode.Fqn(runtimeBase), null);
         var parameters = source.TypeParams.OrEmpty();
         var self = new TypeNode.Fqn(source.Name.OrDefault(), parameters.Length == 0 ? null
             : parameters.Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
@@ -233,11 +235,12 @@ static partial class ClosureSynthesis
             TypeParams = source.TypeParams,
             OuterTypeParamCount = source.OuterTypeParamCount, OuterTypeParamOffset = source.OuterTypeParamOffset,
             KotlinSupertypesPre = source.KotlinSupertypesPre,
-            Base = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinClosureTarget"), Interfaces = Array.Empty<TypeNode>(),
+            Base = selectedBase.Owner, Interfaces = Array.Empty<TypeNode>(),
             Fields = storage,
             Ctors = new[] { new BirConstructor {
                 Params = fields.Select(field => ToParameter((BirCaptureDescriptor)field.DeepClone())).ToArray(),
                 BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(),
+                DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
                 Body = storage.Where(field => field.Name.HasValue).Select(field => (IBirStatement)LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = self, Recv = new BirThis(), Name = field.Name,
                     Value = new BirLocal { Name = field.Name,

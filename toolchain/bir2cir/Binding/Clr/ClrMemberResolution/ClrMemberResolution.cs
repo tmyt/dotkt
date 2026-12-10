@@ -54,43 +54,28 @@ static partial class ClrMemberResolution
         return ClrDeclarationMatching.RefDef(refs, ownerFqn.Name, ownerFqn.Args?.Length ?? 0);
     }
 
-    // DefaultArgSplice runs before NetInteropBinding, but it must read defaults from the exact MethodDef this pass will
-    // later put in memberRef. Match in the selected declaration/projection frame; a second applicability search here
-    // can materialize a sibling's value irreversibly after owner substitution makes their parameters coincide.
-    internal static bool TryResolveExternalMethodForDefaults(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn,
-        string name, int methodArity, bool isStatic, IReadOnlyList<TypeNode> callSignature,
-        out MethodInfo declaration, string propertyKind = null, string nativeKey = null)
+    // A trusted intrinsic extension states a native instance binding, not an already-selected native MethodDef.
+    internal static bool TryResolveIntrinsicExtensionTarget(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn,
+        string name, IReadOnlyList<TypeNode> callSignature, out MethodInfo declaration)
     {
         declaration = null;
         if (refs == null || ownerFqn == null || name == null || callSignature == null) return false;
         var open = ResolveOwnerType(ownerFqn, refs: refs);
         if (open == null) return false;
-        if (nativeKey != null)
-        {
-            declaration = ClrDeclarationMatching.MethodForNativeKey(refs, open, name, methodArity, !isStatic, nativeKey);
-            return true;
-        }
-        // Defaults belong to the same accessor MethodDef used by later interop
-        // binding, not to the Kotlin operator spelling of an indexed property.
-        if (propertyKind is "index-get" or "index-set")
-            name = NetInteropBinding.DefaultIndexerAccessor(open, propertyKind == "index-set") ?? name;
         var projection = new BirTypeLowering.PhysicalTypeContext(refs);
         TypeNode Physical(TypeNode type, bool typeArg) => BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(type, projection, typeArg: typeArg));
         var argNodes = NetInteropBinding.NormalizeSignature(callSignature, open)
             .Select(type => Physical(type, typeArg: false)).ToList();
         var ownerArgs = ownerFqn.Args?.Select(type => Physical(type, typeArg: true)).ToArray();
-        var flags = BindingFlags.Public | BindingFlags.NonPublic
-            | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         var candidates = Candidates(refs, open, name, argNodes, ownerArgs, flags)
             .Where(IsPublicOrProtected)
-            .Where(method => method.IsGenericMethodDefinition
-                ? method.GetGenericArguments().Length == methodArity
-                : methodArity == 0)
+            .Where(method => !method.IsGenericMethodDefinition)
             .ToList();
-        declaration = ClrDeclarationMatching.TryPickDeclared(refs, bindingLocalTypes, candidates, argNodes, open)
+        declaration = ClrDeclarationMatching.TryPickDeclared(refs, null, candidates, argNodes, open)
             ?? throw new InvalidOperationException(
-                $"bir2cir: default argument declaration '{ownerFqn.Name}.{name}' has no unique open signature");
+                $"bir2cir: intrinsic extension target '{ownerFqn.Name}.{name}' has no unique open signature");
         return true;
     }
 
@@ -127,6 +112,8 @@ static partial class ClrMemberResolution
         bool valueOwner; try { valueOwner = owner.IsValueType; } catch { valueOwner = false; }
         bool isVirtual; try { isVirtual = mi.IsVirtual; } catch { isVirtual = false; }
         bool isFinal; try { isFinal = mi.IsFinal; } catch { isFinal = false; }
+        if (superCall && mi.IsAbstract)
+            throw new InvalidOperationException($"Cannot call abstract CLR declaration '{mi.DeclaringType}.{mi.Name}' nonvirtually");
         if (superCall && !valueOwner) return "call";
         if (!isVirtual) return "call";
         if (!valueOwner) return "callvirt";

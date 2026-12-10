@@ -4,17 +4,18 @@ using DotKt.Cir;
 
 static partial class NetInteropBinding
 {
-    internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references)
+    internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references, bool preserveKotlinAbi = false)
     {
         int comparisonSite = 0;
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
+            if (BindProjectedField(node, references) || preserveKotlinAbi) return node;
             var result = node switch {
                 BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
                     => LowerProjectedConversion(call, references),
-                BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMember.HasValue == true
+                BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMethodKey.HasValue == true
                     => LowerProjectedComparison(call, references, ++comparisonSite),
                 BirCallStatic call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
                 BirCallInstance call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
@@ -31,11 +32,11 @@ static partial class NetInteropBinding
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
                 BirStaticFieldGet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, default,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
-                BirFieldSetExpression field => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
+                BirFieldSetExpression field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
-                BirStaticFieldSet field => LowerField(field, field.OwnerType, field.Name, default, field.Value,
+                BirStaticFieldSet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, field.Value,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), default, default, references, write: true),
-                BirSetField field => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
+                BirSetField field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, field.Value,
                     false, field.MemberVisibility.OrDefault(), default, default, references, write: true),
                 BirEventGet handle => LowerEvent(handle, references),
                 BirNewSuspendLambda lambda => LowerSuspend(lambda, references),
@@ -138,22 +139,19 @@ static partial class NetInteropBinding
             MarkSourceReferenceOperands(operands, signatureBeforeBinding);
         if (call.ExternalMember.HasValue)
         {
-            if (!call.Static) return LowerSelectedExternalMember(call, refs);
-            BindProjectedStaticFrame(call);
+            if (call.Static) BindProjectedStaticFrame(call);
+            else if (BindProjectedInstanceFrame(call, refs) is { } constrained) return constrained;
         }
         var args = call.Arguments.OrEmpty();
         var signatures = SelectSignatures(call.ArgumentTypes.OrDefault(), call.Shapes.OrDefault(), call.Signature.OrDefault());
         var plan = SelectCall(refs, call.Owner.OrDefault(), call.Method.OrDefault(), call.Static, call.Companion,
             call.Property.OrDefault(), call.Visibility, args.Length, call.TypeArguments.OrEmpty().Length > 0,
-            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault());
+            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault(), call.NativeMethodKey.OrDefault());
         if (plan == null) return call.Node;
         if (plan.EnumApi is { } enumApi)
             return ClrMemberResolution.ExactStaticCall(null, refs, enumApi, UnwrapFqn(plan.Owner), args);
         if (plan.Kind == NativeCallKind.Restricted) { call.Retain(plan); return call.Node; }
         var receiver = ValueOnly(call.Receiver);
-        if (plan.Kind == NativeCallKind.Event)
-            return new BirEventGet { Type = plan.Owner, Name = plan.Method, Static = plan.Static,
-                Recv = plan.Static ? default : receiver, Sty = ValueOnly(call.Sty), Ret = ValueOnly(call.Ret) };
         if (plan.Kind == NativeCallKind.EnumName)
             return new BirObjectMethod { Method = "ToString", Recv = receiver };
         if (plan.Kind == NativeCallKind.EnumOrdinal)
@@ -193,8 +191,9 @@ static partial class NetInteropBinding
                 Recv = plan.Static ? default : receiver, Value = args.Length == 0 ? default : OptionalField<IBirExpression>.Of(args[0]),
                 Sty = sty, Super = plan.Static ? default : super,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
-        if (plan.Kind == NativeCallKind.Operator)
+        if (plan.Kind == NativeCallKind.ReceiverAsArgument)
             return new BirNativeStatic { Type = plan.Owner, Method = plan.Method,
+                NativeMethodKey = call.NativeMethodKey,
                 ArgTypes = new[] { BirGraphValue.CopyType(plan.Owner) }.Concat(signatures.Operator).ToArray(),
                 Args = new[] { call.Receiver.OrDefault() }.Concat(args).ToArray(), Ret = call.Ret, Sty = sty, SuspendCall = suspend,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
@@ -217,6 +216,8 @@ static partial class NetInteropBinding
         OptionalField<IBirExpression> receiver, OptionalField<IBirExpression> value, bool companion,
         string visibility, OptionalField<TypeNode> sty, OptionalField<TypeNode> ret, ReferenceMetadataIndex refs, bool write = false)
     {
+        if (UnwrapFqn(owner.OrDefault()) is { Assembly: not null } scoped && refs.ResolveForeignProjectionType(scoped) != null)
+            throw new InvalidOperationException($"Projected CLR field '{scoped.Name}.{name.OrDefault()}' has no selected declaration");
         var plan = SelectField(refs, owner.OrDefault(), name.OrDefault(), null, companion, visibility);
         if (plan == null) return field;
         if (plan.EnumEntry is { } entry)
@@ -247,12 +248,27 @@ static partial class NetInteropBinding
 
     static BirGraphValue LowerEvent(BirEventGet handle, ReferenceMetadataIndex refs)
     {
-        if (handle.CompanionCall.OrDefault())
+        if (handle.NativeEvent.HasValue)
+        {
+            var selection = handle.NativeEvent.Value;
+            var instance = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(selection.AddKey.Value);
+            if (instance != DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(selection.RemoveKey.Value))
+                throw new InvalidOperationException("bir2cir: selected CLR event accessors disagree about staticness");
+            handle.Static = !instance;
+            if (!instance)
+            {
+                handle.Recv = default;
+                // A receiverless foreign generic retains the existing static
+                // construction policy, but only on the selected definition.
+                if (handle.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner)
+                    handle.Type = CloseStaticOwner(owner, ClrMemberResolution.ResolveOwnerType(owner, refs));
+            }
+        }
+        else if (handle.CompanionCall.OrDefault())
         {
             handle.Static = CompanionEventStatic(refs, handle.Type.OrDefault());
             if (handle.Static.Value) handle.Recv = default;
         }
-        if (handle.Static.OrDefault() && StaticEventOwner(refs, handle.Type.OrDefault()) is { } owner) handle.Type = owner;
         return handle;
     }
 

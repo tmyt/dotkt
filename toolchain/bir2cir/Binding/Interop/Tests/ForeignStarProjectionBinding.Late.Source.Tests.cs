@@ -33,7 +33,7 @@ static partial class ForeignStarProjectionBinding
             var input = ReadSourceCall(property);
             Need(input.Property == access && ReferenceEquals(input.Receiver, propertyReceiver)
                 && ReferenceEquals(input.Signature, signature), "constrained property lost its accessor role or original operands");
-            var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, input.Kind, 0, signature, refs);
+            var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, 0, signature, refs);
             Need(selectedAccessor is ForeignMethod { Method.IsSpecialName: true } accessor && accessor.Method.Name == access + "_Item",
                 "constrained property did not select the actual CLR accessor");
         }
@@ -69,7 +69,7 @@ static partial class ForeignStarProjectionBinding
             }
         }
         using (var trusted = ReferenceMetadataIndex.ReferencedSourceTestIndex(out var propertyId))
-            Need(SelectForeignMember(projectedList, "element", "get", "callInstance", 0, new[] { Int }, trusted,
+            Need(SelectForeignMember(projectedList, "element", "get", 0, new[] { Int }, trusted,
                     declarationId: propertyId) is ForeignMethod { Method.Name: "get_Item" },
                 "a star-projected call did not use its selected Kotlin declaration ID");
         var delegateValue = new BirLocal { Name = "foreignDelegate" };
@@ -260,7 +260,7 @@ static partial class ForeignStarProjectionBinding
             var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
             const string receiverLocal = "scopedProjectedReceiver";
             _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
-            var inherited = SelectForeignMember(receiverOwner, "Read", null, "clrInstance", 0, [], refs);
+            var inherited = SelectForeignMember(receiverOwner, "Read", null, 0, [], refs);
             var hint = ClosedViewHintType(receiverLocal, receiverOwner, inherited.DeclaringView, refs);
             need(hint is TypeNode.Fqn {
                     Assembly: right, Args: [TypeNode.Fqn { Assembly: right, Args: [var preferred] }],

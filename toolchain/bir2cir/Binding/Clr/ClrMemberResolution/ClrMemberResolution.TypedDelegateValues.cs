@@ -54,7 +54,7 @@ static partial class ClrMemberResolution
         var view = knownView ?? FunctionValueRepresentation.OrdinaryView(selected, references.IsByRefLikeFqn);
         natural = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(view, DelegatePhysicalContext(localTypes, references), false);
         compatible = slot;
-        var same = SameDelegate(BirTypeLowering.DelegateFqnOf(natural), slot, references);
+        var same = SameDelegate(BirTypeLowering.SelectedDelegateCarrier(natural, references), slot, references);
         if (same && !nativeExport) return null;
         var target = PhysicalFunctionShape(references, slot, includeNominal: true);
         if (same && (target == null || !TypedPhysicalValueCoercion.MayHoldArray(target.Ret, references))) return null;
@@ -84,8 +84,8 @@ static partial class ClrMemberResolution
         slot with { Args = [.. slot.Args[..^1], result] };
 
     internal static TypeNode.Fqn OrdinarySlot(TypeNode.Fn physical, IReadOnlySet<string> locals, ReferenceMetadataIndex refs) =>
-        BirTypeLowering.DelegateFqnOf((TypeNode.Fn)BirTypeLowering.LowerFnDelegate(
-            FunctionValueRepresentation.OrdinaryView(physical, refs.IsByRefLikeFqn), DelegatePhysicalContext(locals, refs), false));
+        BirTypeLowering.SelectedDelegateCarrier((TypeNode.Fn)BirTypeLowering.LowerFnDelegate(
+            FunctionValueRepresentation.OrdinaryView(physical, refs.IsByRefLikeFqn), DelegatePhysicalContext(locals, refs), false), refs);
 
     internal static TypeNode.Fn FunctionTypeOf(TypeNode type) => DelegateSlotCore(type) as TypeNode.Fn;
     internal static TypeNode.Fn ReturnedFunctionType(TypeNode.Fn function) => FunctionTypeOf(function?.Ret);
@@ -175,8 +175,8 @@ static partial class ClrMemberResolution
         {
             var reference = PhysicalDelegateMember(localTypes, refs, owner, constructor: false);
             TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type,
-                ((TypeNode.Fqn)reference.DeclaringType).Args ?? []);
-            return new(false, Close(reference.ReturnType), reference.ParameterTypes.Select(Close).ToArray());
+                ((TypeNode.Fqn)reference.DeclaringType.Value).Args ?? []);
+            return new(false, Close(reference.ReturnType.Value), reference.ParameterTypes.Value.Select(Close).ToArray());
         }
         var natural = InvokeShape(capture);
         var dest = InvokeShape((TypeNode.Fqn)InAdapter(slot));
@@ -186,14 +186,14 @@ static partial class ClrMemberResolution
 
     // The selected nominal instantiation is already physical, including local
     // value types. Bind the open member, then close only its declaring type.
-    internal static MemberRefNode PhysicalDelegateMember(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+    internal static BirMemberReference PhysicalDelegateMember(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, bool constructor)
     {
         var args = owner.Args ?? [];
         var open = args.Length == 0 ? owner : owner with {
             Args = Enumerable.Range(0, args.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray() };
         var member = constructor ? DelegateConstructorReference(localTypes, refs, open) : DelegateInvokeReference(localTypes, refs, open);
-        return args.Length == 0 ? member : member with { DeclaringType = SupertypeGraph.SubstOwnerTvs(member.DeclaringType, args) };
+        return args.Length == 0 ? member : member with { DeclaringType = SupertypeGraph.SubstOwnerTvs(member.DeclaringType.Value, args) };
     }
 
     internal static DelegateAdapterPlan UnitDelegateValuePlan(ReferenceMetadataIndex references,
@@ -214,21 +214,23 @@ static partial class ClrMemberResolution
             || PhysicalFunctionShape(references, target) is not TypeNode.Fn {
                 Ret: TypeNode.Fqn { Name: "kotlin.Unit" or "object" or "System.Object", Args: null } } wanted)
             return null;
-        slot = BirTypeLowering.DelegateFqnOf(wanted);
+        slot = BirTypeLowering.SelectedDelegateCarrier(wanted, references);
         return VoidDelegateAdapterPlan(references, localCarriers, natural, slot, wanted.Ret);
     }
 
-    internal static MemberRefNode DelegateInvokeReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated)
+    internal static BirMemberReference DelegateInvokeReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated)
     {
         references = references ?? throw new ArgumentNullException(nameof(references));
         var context = DelegatePhysicalContext(bindingLocalTypes, references);
         var physical = BirTypeLowering.LowerSlot(stated, context, BirTypeLowering.PhysicalSlotRole.Value);
         if (physical is TypeNode.Fn fnNode)
-            physical = BirTypeLowering.DelegateFqnOf(
-                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate));
+            physical = BirTypeLowering.SelectedDelegateCarrier(
+                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate), references);
         if (physical is not TypeNode.Fqn delegateFqn)
             throw new InvalidOperationException(
                 $"bir2cir: a function-type call lowers to {TypeNode.ToJson(physical)}, which is not a named type");
+        if (references.LocalCanonicalDelegate(delegateFqn) is { } local)
+            return PhysicalDelegateDeclarations.SelectLocalMember(local, delegateFqn, constructor: false);
         var open = ResolveOwnerType(delegateFqn, refs: references)
             ?? throw new InvalidOperationException(
                 $"bir2cir: the delegate '{delegateFqn.Name}' does not resolve to a .NET type");
@@ -237,22 +239,24 @@ static partial class ClrMemberResolution
         if (invoke.Count != 1)
             throw new InvalidOperationException(
                 $"bir2cir: '{delegateFqn.Name}' has {invoke.Count} Invoke declarations, not one");
-        return ClrMemberReferences.MemberRefOf(references, bindingLocalTypes, invoke[0], MemberRefNode.Kinds.Method, open, delegateFqn.Args,
-            ownerArgumentsAreMethodSlots: IsFunctionShape(stated));
+        return BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(references, bindingLocalTypes,
+            invoke[0], MemberRefNode.Kinds.Method, open, delegateFqn.Args, ownerArgumentsAreMethodSlots: IsFunctionShape(stated)));
     }
 
-    internal static MemberRefNode DelegateConstructorReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated,
+    internal static BirMemberReference DelegateConstructorReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated,
         bool metadataBuild = false)
     {
         references = references ?? throw new ArgumentNullException(nameof(references));
         var context = DelegatePhysicalContext(bindingLocalTypes, references, metadataBuild);
         var physical = BirTypeLowering.LowerSlot(stated, context, BirTypeLowering.PhysicalSlotRole.Value);
         if (physical is TypeNode.Fn fnNode)
-            physical = BirTypeLowering.DelegateFqnOf(
-                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate));
+            physical = BirTypeLowering.SelectedDelegateCarrier(
+                (TypeNode.Fn)BirTypeLowering.LowerSlot(fnNode, context, BirTypeLowering.PhysicalSlotRole.Delegate), references);
         if (physical is not TypeNode.Fqn delegateFqn)
             throw new InvalidOperationException(
                 $"bir2cir: a delegate construction lowers to {TypeNode.ToJson(physical)}, which is not a named type");
+        if (references.LocalCanonicalDelegate(delegateFqn) is { } local)
+            return PhysicalDelegateDeclarations.SelectLocalMember(local, delegateFqn, constructor: true);
         var open = ResolveOwnerType(delegateFqn, refs: references)
             ?? throw new InvalidOperationException(
                 $"bir2cir: the delegate '{delegateFqn.Name}' does not resolve to a .NET type");
@@ -264,10 +268,10 @@ static partial class ClrMemberResolution
             ?? throw new InvalidOperationException(
                 $"bir2cir: '{delegateFqn.Name}' has no unique (object, native int) constructor — "
                 + $"{ctors.Count} two-argument candidate(s)");
-        return metadataBuild ? ClrMemberReferences.MetadataDeclaration(references, win,
+        return BirMemberReference.FromPhysical(metadataBuild ? ClrMemberReferences.MetadataDeclaration(references, win,
                 new TypeNode.Fqn(win.DeclaringType.FullName, delegateFqn.Args))
             : ClrMemberReferences.MemberRefOf(references, bindingLocalTypes, win, MemberRefNode.Kinds.Ctor, open,
-                delegateFqn.Args ?? Array.Empty<TypeNode>(), ownerArgumentsAreMethodSlots: IsFunctionShape(stated));
+                delegateFqn.Args ?? Array.Empty<TypeNode>(), ownerArgumentsAreMethodSlots: IsFunctionShape(stated)));
     }
 
     // These leaf bindings already have the resolver's reference universe and

@@ -707,7 +707,8 @@ sealed partial class CirTypeReferences
         VisitType(value.Elem);
         Visit_cirExecutable((CirNode)value.Size);
         Visit_cirExecutable((CirNode)value.Init);
-        Visit_memberRef(value.InvokeRef);
+        if (value.InvokeRef.HasValue)
+            Visit_memberRef(value.InvokeRef.Value);
         if (value.FuncType.HasValue)
             VisitType(value.FuncType.Value);
     }
@@ -795,6 +796,7 @@ sealed partial class CirTypeReferences
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
+        VisitType(value.Ret);
     }
 
     void Visit_cirConstructedMethodInfo(CirConstructedMethodInfo value)
@@ -803,6 +805,7 @@ sealed partial class CirTypeReferences
         foreach (var item0 in value.TypeArgs)
             VisitType(item0);
         Visit_memberRef(value.FromHandleRef);
+        VisitType(value.Ret);
     }
 
     void Visit_cirFieldInfo(CirFieldInfo value)
@@ -823,6 +826,7 @@ sealed partial class CirTypeReferences
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
+        VisitType(value.Ret);
     }
 
     void Visit_cirGetTypeNode(CirGetType value)
@@ -1217,7 +1221,8 @@ sealed partial class CirTypeReferences
         Visit_cirExecutable((CirNode)value.Recv);
         foreach (var item0 in value.Args)
             Visit_cirExecutable((CirNode)item0);
-        Visit_memberRef(value.InvokeRef);
+        if (value.InvokeRef.HasValue)
+            Visit_memberRef(value.InvokeRef.Value);
     }
 
     void Visit_cirEnumBitsNode(CirEnumBits value)
@@ -1258,7 +1263,8 @@ sealed partial class CirTypeReferences
         if (value.TypeArgs.HasValue)
             foreach (var item0 in value.TypeArgs.Value)
                 VisitType(item0);
-        Visit_memberRef(value.DelegateCtorRef);
+        if (value.DelegateCtorRef.HasValue)
+            Visit_memberRef(value.DelegateCtorRef.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         if (value.AccessorOwner.HasValue)
@@ -1303,7 +1309,8 @@ sealed partial class CirTypeReferences
         if (value.TypeArgs.HasValue)
             foreach (var item0 in value.TypeArgs.Value)
                 VisitType(item0);
-        Visit_memberRef(value.DelegateCtorRef);
+        if (value.DelegateCtorRef.HasValue)
+            Visit_memberRef(value.DelegateCtorRef.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         if (value.AccessorOwner.HasValue)
@@ -1325,7 +1332,8 @@ sealed partial class CirTypeReferences
         if (value.TypeArgs.HasValue)
             foreach (var item0 in value.TypeArgs.Value)
                 VisitType(item0);
-        Visit_memberRef(value.DelegateCtorRef);
+        if (value.DelegateCtorRef.HasValue)
+            Visit_memberRef(value.DelegateCtorRef.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         if (value.CalleeRet.HasValue)

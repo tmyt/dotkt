@@ -127,15 +127,12 @@ public static class NodeType
                 // A structural kind carries its own type in `type` — including a `cast`, whose TARGET is what the
                 // node produces (the boxing/narrowing conversion is the point of the node).
                 return TypeJson.Read(o["type"]);
-            case "nullableValue": case "safeCastValue":
-                // The UNWRAPPED value: `Nullable<T>.Value` and `x as? V` both produce the ELEMENT, and `elem` is the
-                // only type slot their producers write. (Reading `type` here — a slot nothing writes on them — is why
-                // a value-nullable unwrap left of a suspension had no type and aborted the compile.)
+            case "nullableValue":
                 return TypeJson.Read(o["elem"]);
             case "nullableWrap":
             case "nullableNull":
-                // The inverse: a bare `elem` value lifted into `Nullable<elem>` — and the ABSENT arm of a safe-call
-                // wrap, which carries no value at all, so only its `elem` says what the wrap produces.
+            case "safeCastValue":
+                // A value-type safe cast returns the same nullable slot from both the match and the miss.
                 return TypeJson.Read(o["elem"]) is TypeNode nwe ? new TypeNode.Nullable(nwe) : null;
             case "cond":
             {
@@ -200,15 +197,13 @@ public static class NodeType
                 // `spreadConcat`, which flattens its `parts` into one fresh `Array<elem>`.
                 return TypeJson.Read(o["elem"]) is TypeNode ae ? new TypeNode.Array(ae) : null;
             case "enumValues":
-                // `enumValues<T>()` / `T.entries` -> `Array<T>`. `type` is the structured enum type both producers
-                // (kotc's direct `.values()`/`.entries` recognition and EnumIntrinsicLowering's re-emission) clone.
                 return TypeJson.Read(o["type"]) is TypeNode evt ? new TypeNode.Array(evt) : null;
-            case "methodDefinition": case "constructedMethodInfo":
-                return new TypeNode.Fqn("System.Reflection.MethodInfo");
-            case "constructorDefinition":
-                return new TypeNode.Fqn("System.Reflection.ConstructorInfo");
+            case "enumEntries":
+                return TypeJson.Read(o["type"]) is TypeNode enumType ? new TypeNode.Fqn("kotlin.enums.EnumEntries", [enumType]) : null;
+            case "methodDefinition": case "constructedMethodInfo": case "constructorDefinition":
+                return TypeJson.Read(o["ret"]);
             case "fieldInfo":
-                return new TypeNode.Fqn("System.Reflection.FieldInfo");
+                return o["fromHandleRef"] is JsonObject conversion ? TypeJson.Read(conversion["returnType"]) : null;
             case "classRef": case "getType":
                 // `Foo::class` (`ldtoken` + `Type.GetTypeFromHandle`) and `x::class` (`object.GetType()`) both
                 // produce a `System.Type`. NOT the class they name: `classRef`'s `type` slot is the SUBJECT of the

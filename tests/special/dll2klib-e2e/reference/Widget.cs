@@ -101,11 +101,13 @@ public interface IVisibleControl
 public interface IPublicDefaultSlot
 {
     void M();
+    int WithDefault(int value = 7) => -value;
 }
 
 internal interface IHiddenDefaultProvider : IPublicDefaultSlot
 {
     void IPublicDefaultSlot.M() { }
+    int IPublicDefaultSlot.WithDefault(int value) => 100 + value;
 }
 
 public class DefaultCarrier1 : IHiddenDefaultProvider
@@ -268,6 +270,25 @@ public class PublicAndExplicitEventCarrier : IPublicExplicitEventSlot
     }
 
     public void RaisePublic(int value) => Changed?.Invoke(value);
+    public void RaiseExplicit(int value) => _explicitChanged?.Invoke(value);
+}
+
+public class PublicEventParent<T>
+{
+    public event System.Action<T>? Changed;
+    public void RaisePublic(T value) => Changed?.Invoke(value);
+}
+
+public class InheritedPublicAndExplicitEventCarrier : PublicEventParent<int>, IPublicExplicitEventSlot
+{
+    private System.Action<int>? _explicitChanged;
+
+    event System.Action<int>? IPublicExplicitEventSlot.Changed
+    {
+        add => _explicitChanged += value;
+        remove => _explicitChanged -= value;
+    }
+
     public void RaiseExplicit(int value) => _explicitChanged?.Invoke(value);
 }
 
@@ -732,3 +753,8 @@ public class CovariantReturnBase
 }
 
 public class InheritingReturnBase : CovariantReturnBase { }
+
+public class OptionalDefaultBase
+{
+    public virtual int InheritedDefault(int value = 43) => value;
+}

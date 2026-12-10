@@ -1,6 +1,7 @@
 package expressionquote
 
 import kotlin.clr.expr
+import expressionquote.inlinefixture.KotlinBase
 import expressionquote.inlinefixture.throughInline
 
 fun predicate() = expr { user: User -> user.Age >= 18 }
@@ -15,6 +16,26 @@ class LocalPayload
 fun localConstructedOwner() = expr { owner: Owner<LocalPayload> -> owner.Age }
 fun constrainedCall() = expr { owner: NeedsDefault<LocalPayload> -> QuotedCalls.Read<LocalPayload>(owner) }
 fun nullGenericArgument() = expr<Int, String?> { QuotedCalls.Echo<String>(null) }
+fun quotedNativeAccessor() = expr { value: QuotedProperty<Int, String> -> value.Value }
+fun quotedKotlinAccessor() = expr { value: KotlinBase -> value.Score }
+fun quotedInheritedKotlinAccessor() = expr { value: NativeChild -> value.Score }
+
+fun mixedPropertySlots(): Boolean {
+    val value = NativeChild()
+    return value.Score == 41 && NativeChild::Score.get(value) == 41 && (value as IScore).Score == 82
+}
+
+private interface HandleInput<T> { fun read(): T }
+private class HandleAllocation<T>(val input: HandleInput<T>)
+private fun projectedAllocation(input: HandleInput<*>): HandleAllocation<*> = HandleAllocation(input)
+
+fun projectedConstructor(): Boolean =
+    projectedAllocation(object : HandleInput<String> {
+        override fun read(): String = "constructor"
+    }).input.read() == "constructor"
+
+fun projectedHandles(owner: Owner<*>): Boolean = owner.Value == 20 && owner.ReadValue() == 20
+fun preservesSelectedNamesake(): Boolean = HandleNamesake.IsOwn(HandleNamesake.Create())
 
 fun countAdults(source: System.Collections.Generic.IEnumerable<User>): Int {
     val query = System.Linq.Queryable.AsQueryable(source)

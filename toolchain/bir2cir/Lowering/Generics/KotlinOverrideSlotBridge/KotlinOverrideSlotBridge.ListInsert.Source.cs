@@ -124,9 +124,9 @@ static partial class KotlinOverrideSlotBridge
     {
         var face = (TypeNode.Fqn)binding.Slot.Owner.Value;
         var parms = binding.Slot.Params.Value;
-        var nativeType = new TypeNode.Fqn("System.Action`2", parms.Select(SignatureValueTypes.Of).ToArray());
-        var ctor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(
-            context.LocalNames, context.References, nativeType));
+        var nativeType = BirTypeLowering.SelectedDelegateCarrier(
+            MemberRefNode.Void, parms.Select(SignatureValueTypes.Of).ToArray(), context.References);
+        var ctor = ClrMemberResolution.DelegateConstructorReference(context.LocalNames, context.References, nativeType);
         BirNewBoundDelegate Capture(bool actual) => new() {
             OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
             Recv = new BirThis(), Method = actual ? binding.Slot.Member.Value : binding.Native.Name.Value,
@@ -136,10 +136,8 @@ static partial class KotlinOverrideSlotBridge
             MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(binding.Slot, context.LocalNames, context.References) : default,
             SourceClrBoundary = true,
         };
-        var sameTarget = new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Delegate"), Method = "Equals",
-            Recv = Capture(false), Virtual = true, Sig = new[] { InsertElement }, Ret = InsertResult,
-            Args = new IBirExpression[] { Capture(true) },
-        };
+        var sameTarget = ClrMemberResolution.DelegateTargetEquals(context.LocalNames, context.References,
+            Capture(false), Capture(true));
         return new() {
             Type = InsertResult,
             Cond = OptionalField<IBirExpression>.Of(new BirBinaryOperation { Op = "==", Lhs = Local("face"),

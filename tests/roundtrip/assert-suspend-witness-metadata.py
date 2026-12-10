@@ -55,9 +55,10 @@ for method in declarations(document):
             assert method["params"][-1]["type"] == {
                 "t": "fqn", "name": "System.ValueTuple", "args": [
                     {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type"},
-                    {"t": "fn", "suspend": False, "clr": "System.Func",
-                     "ret": {"t": "fqn", "name": "System.Object"},
-                     "params": [{"t": "fqn", "name": "System.Object"}]},
+                    {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [
+                        {"t": "fqn", "name": "System.Object"},
+                        {"t": "fqn", "name": "System.Object"},
+                    ]},
                     {"t": "fqn", "name": "System.Object"},
                 ],
             }

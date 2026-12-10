@@ -11,6 +11,7 @@ public class PropertyLeaf : PropertyMiddle { }
 public class GenericFieldMiddle<T> : PropertyBase
 {
     public new T Value;
+    public int Number;
     public GenericFieldMiddle(T value) { Value = value; }
 }
 public class GenericFieldLeaf : GenericFieldMiddle<string>
@@ -19,7 +20,11 @@ public class GenericFieldLeaf : GenericFieldMiddle<string>
 }
 
 public class StaticPropertyBase { public static int Value => 7; }
-public class StaticFieldMiddle : StaticPropertyBase { public new static string Value = "static field"; }
+public class StaticFieldMiddle : StaticPropertyBase
+{
+    public new static string Value = "static field";
+    public const string Missing = null;
+}
 public class StaticFieldBase { public static string Value = "base static field"; }
 public class StaticPropertyMiddle : StaticFieldBase { public new static int Value { get; set; } = 9; }
 public class MixedStaticField : PropertyBase { public new static string Value = "mixed static field"; }

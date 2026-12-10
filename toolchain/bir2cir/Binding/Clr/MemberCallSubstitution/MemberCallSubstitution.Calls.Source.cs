@@ -41,9 +41,47 @@ static partial class MemberCallSubstitution
     }
 
     internal static BirGraphValue TransformCall(BirCallStatic node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, false, context);
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
+        => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
+
+    internal static (TypeNode Receiver, ExactClrMemberBinding Binding)? SelectedInheritedAliasIntrinsic(
+        BirCallInstance call, ReferenceMetadataIndex refs)
+    {
+        if (call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.Super.OrDefault()
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn owner
+            || owner.KotlinAssembly == null
+            || KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
+                call.Method.OrDefault(), call.Prop.OrDefault(), out _, out _)) return null;
+        var edges = call.Overrides.OrEmpty();
+        var explicitSelection = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
+        if (explicitSelection.Length != 0) edges = explicitSelection;
+        ExactClrMemberBinding selected = null;
+        foreach (var edge in edges)
+        {
+            if (edge.Kind.OrDefault() != "method"
+                || !refs.TryDeclarationClrBinding(edge.DeclarationId.OrDefault(), out var binding)
+                || binding.Intrinsic == null) continue;
+            if (selected == null) { selected = binding; continue; }
+            if (selected.Intrinsic != binding.Intrinsic || selected.CountStart != binding.CountStart
+                || selected.CountEnd != binding.CountEnd
+                || !(selected.ByrefPositions ?? []).SequenceEqual(binding.ByrefPositions ?? []))
+                throw new InvalidOperationException($"bir2cir: inherited call '{owner.Name}.{call.Method.OrDefault()}' has conflicting selected CLR bindings");
+        }
+        if (selected == null) return null;
+        var representation = refs.SelectedKotlinType(owner);
+        if (representation.Alias == null) return null;
+        var frame = representation.Frame;
+        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
+                is not { IsInterface: true }) return null;
+        // The edge owns the binding; the exact classifier of the caller's
+        // receiver separately owns its constructed CLR view.
+        var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
+            BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null));
+        return (receiver, selected);
+    }
 
     internal static bool IsSelectedAuthoredDeclaration(string selectedId, int methodArity,
         ReferenceMetadataIndex refs, IReadOnlySet<string> localDeclarationIds)
@@ -59,7 +97,7 @@ static partial class MemberCallSubstitution
     }
 
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
-        CollectionHelperBinding.CollectionSourceContext context)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
     {
         var owner = node.Owner.OrDefault() as TypeNode.Fqn;
         var ownerToken = owner?.Name;
@@ -85,11 +123,14 @@ static partial class MemberCallSubstitution
             if (exactFactory) return null;
             var args = node.Args.OrEmpty();
             var signature = node.Sig.OrEmpty().ToList();
-            if (call.DeclarationReferencedIntrinsic.OrDefault() && node.DeclarationId.HasValue)
+            var id = node.DeclarationId.OrDefault();
+            var localIntrinsic = id == null ? null : localIntrinsics?.GetValueOrDefault(id);
+            if (id != null && (localIntrinsic != null || call.DeclarationReferencedIntrinsic.OrDefault()))
             {
-                var id = node.DeclarationId.Value;
-                if (!refs.TryDeclarationIdentity(id, out _, out _, out var intrinsic, out var byref)
-                    || string.IsNullOrEmpty(intrinsic))
+                var intrinsic = localIntrinsic?.Target;
+                var byref = localIntrinsic?.ByRefParameters;
+                if (localIntrinsic == null && (!refs.TryDeclarationIdentity(id, out _, out _, out intrinsic, out byref)
+                    || string.IsNullOrEmpty(intrinsic)))
                     throw new InvalidOperationException($"bir2cir: selected referenced declaration identity '{id}' lost its intrinsic binding");
                 if (CompilerMetadataIntrinsicValue(intrinsic, refs) is { } metadata) return (BirGraphValue)metadata;
                 var dot = intrinsic.LastIndexOf('.');
@@ -100,8 +141,8 @@ static partial class MemberCallSubstitution
                         ?? throw new InvalidOperationException($"bir2cir: selected intrinsic declaration '{id}' has no extension receiver");
                 throw new InvalidOperationException($"bir2cir: selected intrinsic declaration '{id}' has unsupported binding '{intrinsic}'");
             }
-            // An explicit selected owner is not a request for ownerless name attribution.
-            // Exact declaration bindings above still own factory/intrinsic substitution.
+            // Preserve an explicit owner. Ordinary top-level calls already carry their
+            // selected declaration; only its binding can request intrinsic substitution.
             if (propertyKind is not ("get" or "set") && call.OwnerType.OrDefault() is TypeNode.Fqn staticOwner)
             {
                 node.Owner = CopyCallType(staticOwner);
@@ -111,45 +152,7 @@ static partial class MemberCallSubstitution
                 return call;
             }
             if (propertyKind is "get" or "set")
-            {
                 node.PreserveIdentity(member, propertyKind);
-                if (call.CalleeOwner.OrDefault() is TypeNode.Fqn) return null;
-                var projectedOwner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
-                if (projectedOwner != null && !refs.IsFileClassOwner(projectedOwner)) projectedOwner = null;
-                var propertySignature = signature.Count == args.Length ? signature.ToArray() : null;
-                if (_attributeTopLevelOwner && refs.TryResolveTopLevelProperty(member, propertyKind, projectedOwner,
-                    args.Length, call.TypeArgs.OrEmpty().Length, propertySignature, out var propertyOwner, out var accessor))
-                {
-                    node.Prop = default;
-                    node.Method = member = accessor;
-                    node.Owner = new TypeNode.Fqn(propertyOwner);
-                    PromoteGenericShapeToSig(call);
-                }
-                else if (!_attributeTopLevelOwner) return null;
-                else throw new InvalidOperationException($"bir2cir: unresolved top-level property accessor '{member}' ({propertyKind}) — "
-                    + "the frontend-resolved property has no exact reference MethodSemantics association");
-            }
-            var signatureKey = new ReferenceMetadataReader.SignatureKey(signature.Select(ReferenceMetadataReader.ParamKey));
-            if ((refs.TryTopLevelIntrinsicBySig(member, signatureKey, out var qualified)
-                    || !refs.IsAmbiguousTopLevelIntrinsic(member) && !refs.HasNonIntrinsicTopLevel(member)
-                        && refs.TryTopLevelIntrinsic(member, out qualified))
-                && qualified.LastIndexOf('.') is var separator && separator > 0)
-                return (BirGraphValue)CompilerMetadataIntrinsicValue(qualified, refs)
-                    ?? ClrCallNode(node, new TypeNode.Fqn(qualified[..separator]), qualified[(separator + 1)..],
-                        qualified[(separator + 1)..], args, refs, false, refs.TopLevelByrefPositions(member));
-            if (signature.Count >= 1 && refs.TryExtMemberIntrinsic(member, signatureKey, out var extension))
-                return TopLevelExtensionInstance(node, refs, extension, args, signature, context);
-            if (_attributeTopLevelOwner && call.CalleeOwner.OrDefault() is not TypeNode.Fqn)
-            {
-                var receiverKey = signature.Count >= 1 ? RecvKeyOf(signature[0]) : "";
-                var firstKey = signature.Count >= 1 ? ReferenceMetadataReader.ReceiverParamKey(signature[0]) : null;
-                if (refs.TryResolveTopLevelStatic(member, receiverKey, firstKey, out var fileClass))
-                {
-                    node.Owner = new TypeNode.Fqn(fileClass);
-                    PromoteGenericShapeToSig(call);
-                    return call;
-                }
-            }
             return null;
         }
 
@@ -157,6 +160,9 @@ static partial class MemberCallSubstitution
         var companionMember = node.Method.OrDefault();
         var companionArguments = node.Args.OrEmpty();
         var methodArity = node.TypeArgs.OrEmpty().Length;
+        if (node.Instance != null && SelectedInheritedAliasIntrinsic(node.Instance, refs) is { } inheritedIntrinsic)
+            return ExactIntrinsicCall(node, inheritedIntrinsic.Receiver, companionMember, companionArguments, true,
+                inheritedIntrinsic.Binding, refs, context, owner);
         IReadOnlyList<TypeNode> declarationSignature = node.ArgTypes.OrDefault() ?? node.ShapeTypes.OrDefault() ?? node.Sig.OrDefault();
         if (declarationSignature?.Any(type => type == null) == true) declarationSignature = null;
         if (declarationSignature == null && companionArguments.Length == 0) declarationSignature = Array.Empty<TypeNode>();
@@ -169,7 +175,7 @@ static partial class MemberCallSubstitution
         ExactClrMemberBinding inheritedBinding = null;
         IBirExpression mappedReceiver = null;
         if (instance && hasCompanionBinding && refs.TryCompanionSemanticOwner(carrier, out var semanticOwner)
-            && refs.TryResolveClrOwner(semanticOwner.Name, out _, out _))
+            && refs.TryResolveClrOwner(semanticOwner, out _, out _))
         {
             mappedReceiver = CloneCallExpression(node.Receiver.OrDefault());
             ownerToken = semanticOwner.Name;
@@ -180,7 +186,7 @@ static partial class MemberCallSubstitution
             && UnsignedArraySignedElem.TryGetValue(ownerToken, out var signedElement))
             return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(signedElement)), E = CopyCallExpression(node.Receiver.OrDefault()) };
         // The inherited interface's exact slot, closed in the direct owner's frame, owns this call.
-        if (instance && !node.Super.HasValue && !refs.TryResolveClrOwner(ownerToken, out _, out _)
+        if (instance && !node.Super.HasValue && !refs.TryResolveClrOwner(owner, out _, out _)
             && node.Instance.Overrides.HasValue && !node.HasIdentity(out _, out _))
         {
             var renamed = node.Method.OrDefault();
@@ -192,9 +198,10 @@ static partial class MemberCallSubstitution
             {
                 if (candidate.Kind.OrDefault() != "method" || candidate.Owner.OrDefault() is not TypeNode.Fqn candidateOwner
                     || !candidate.Member.HasValue || !candidate.Arity.HasValue || candidate.Arity.Value != companionArguments.Length) continue;
-                var constructed = candidateOwner.Args == null ? candidateOwner : new TypeNode.Fqn(candidateOwner.Name,
-                    candidateOwner.Args.Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray());
-                if (!refs.TryResolveClrOwner(constructed.Name, out _, out var candidateKind) || candidateKind != "interface"
+                var constructed = candidateOwner with {
+                    Args = candidateOwner.Args?.Select(type => SupertypeGraph.SubstOwnerTvs(type, directArguments)).ToArray(),
+                };
+                if (!refs.TryResolveClrOwner(constructed, out _, out var candidateKind) || candidateKind != "interface"
                     || refs.OwnerArity(constructed.Name) != (constructed.Args?.Length ?? 0)
                     || !refs.TryExactMemberClrBinding(ReferenceMetadataIndex.BareOwnerFqn(constructed.Name),
                         candidate.Member.Value, methodArity, inheritedSignature, constructed.Args ?? Array.Empty<TypeNode>(), out var binding)
@@ -217,7 +224,7 @@ static partial class MemberCallSubstitution
                 if (IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
                     return null;
                 var chosen = distinct[0];
-                owner = new TypeNode.Fqn(chosen.Owner.Name, chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray());
+                owner = chosen.Owner with { Args = chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray() };
                 ownerToken = memberOwner = chosen.Owner.Name;
                 node.Method = chosen.Member;
                 inheritedBinding = chosen.Binding;
@@ -225,7 +232,7 @@ static partial class MemberCallSubstitution
                 if (inheritedSignature != null) node.Sig = inheritedSignature.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToArray();
             }
         }
-        if (instance && !refs.TryResolveClrOwner(ownerToken, out _, out _)
+        if (instance && !refs.TryResolveClrOwner(owner, out _, out _)
             && node.HasIdentity(out var localProperty, out var localKind))
         {
             var signature = node.Sig.OrDefault() ?? node.ArgTypes.OrDefault();
@@ -247,7 +254,7 @@ static partial class MemberCallSubstitution
             var propertyMember = node.Method.OrDefault();
             node.HasIdentity(out var property, out var kind);
             var directProperty = instance && !string.IsNullOrEmpty(propertyMember)
-                && refs.TryResolveClrOwner(ownerToken, out _, out _) && property != null
+                && refs.TryResolveClrOwner(owner, out _, out _) && property != null
                 && refs.TryExternalPropertyAccessor(memberOwner, property, kind, companionArguments.Length, methodArity,
                     declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out _, out _);
             if (instance && !directProperty && property != null && !string.IsNullOrEmpty(propertyMember))
@@ -287,7 +294,7 @@ static partial class MemberCallSubstitution
             }
         }
         if (instance && node.Method.OrDefault() == "iterator" && node.Args.HasValue && companionArguments.Length == 0
-            && !refs.TryResolveClrOwner(ownerToken, out _, out _))
+            && !refs.TryResolveClrOwner(owner, out _, out _))
         {
             var plan = SelectMissingCollectionIterator(node.Method.OrDefault(), companionArguments.Length,
                 ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Aliases, out var enumeratorOwner),
@@ -302,7 +309,7 @@ static partial class MemberCallSubstitution
             if (refs.IsRule3Member(owner.Name, node.Method.OrDefault()))
                 return Rule3HelperCall(node, refs, owner, node.Method.OrDefault(), companionArguments, true);
         }
-        if (!refs.TryResolveClrOwner(ownerToken, out var bcl, out var ownerKind))
+        if (!refs.TryResolveClrOwner(owner, out var bcl, out var ownerKind))
         {
             if (node.Prop.OrDefault() is ("get" or "set") and var propertyKind && node.Method.HasValue)
             {
@@ -362,10 +369,10 @@ static partial class MemberCallSubstitution
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn(primitive) }, Ret = new TypeNode.Fqn("System.Int32"),
                 Recv = CopyCallExpression(node.Receiver.OrDefault()), Args = CloneCallExpressions(arguments) };
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
-            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, ownerToken),
+            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
         if (hasExact && bindingExact.Intrinsic != null)
-            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, ownerToken),
+            return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
         if (ownerKind != "interface" && node.HasIdentity(out var rule3Property, out var rule3Kind)
             && refs.TryRule3PropertyAccessor(ownerName, rule3Property, rule3Kind, out var helperAccessor))
@@ -374,13 +381,13 @@ static partial class MemberCallSubstitution
         if (ownerKind != "interface" && instance)
             foreach (var candidate in node.Overrides)
                 if (candidate.Owner.OrDefault() is TypeNode.Fqn ancestor && candidate.Member.HasValue
-                    && refs.TryResolveClrOwner(ancestor.Name, out _, out var ancestorKind) && ancestorKind != "interface")
+                    && refs.TryResolveClrOwner(ancestor, out _, out var ancestorKind) && ancestorKind != "interface")
                 {
                     var accessorKind = candidate.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
                     if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor.Name, candidate.Member.Value, accessorKind, out var inheritedAccessor))
-                        return Rule3HelperCall(node, refs, new TypeNode.Fqn(ancestor.Name), inheritedAccessor, arguments, true);
+                        return Rule3HelperCall(node, refs, ancestor with { Args = null }, inheritedAccessor, arguments, true);
                     if (accessorKind == null && refs.IsRule3Member(ancestor.Name, candidate.Member.Value))
-                        return Rule3HelperCall(node, refs, new TypeNode.Fqn(ancestor.Name), candidate.Member.Value, arguments, true);
+                        return Rule3HelperCall(node, refs, ancestor with { Args = null }, candidate.Member.Value, arguments, true);
                 }
         if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
         {
@@ -400,7 +407,7 @@ static partial class MemberCallSubstitution
                 + $"{ownerKind} owner '{ownerToken}' has no @ClrIntrinsic/@ClrProperty/rule-3 binding and is not a BCL member "
                 + "declared by that exact name. This is a routing MISS: fix the stdlib binding or the owner alias, "
                 + "do not let it fall to a silent runtime dynamic-dispatch NRE.");
-        return Constrainify(ClrCallNode(node, clrOwner, name, name, arguments, refs, instance), node, refs, context, ownerToken);
+        return Constrainify(ClrCallNode(node, clrOwner, name, name, arguments, refs, instance), node, refs, context, owner);
     }
 
     static TypeNode CopyCallType(TypeNode type) => BirGraphValue.CopyType(type);
@@ -452,27 +459,17 @@ static partial class MemberCallSubstitution
             : (CopyCallType(owner), refs.ResolveRefType(owner));
 
     static BirGraphValue Constrainify(BirGraphValue built, SourceCall source, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, string ownerToken)
+        CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
     {
         if (context == null || built is not BirNativeInstance call || !source.Receiver.HasValue) return built;
-        var compare = call.Method.OrDefault() == "CompareTo";
-        var receiver = context.Receiver(source.Receiver.Value, compare);
+        var receiver = context.Receiver(source.Receiver.Value);
         if (receiver is not TypeNode.Tv variable
-            || !refs.TryResolveClrOwner(ownerToken, out var bcl, out var kind) || kind != "interface") return built;
-        TypeNode[] arguments;
-        if (compare) arguments = new[] { receiver };
-        else
-        {
-            if (!context.Constraints.TryGetValue(variable.Scope + ":" + variable.I, out var constraints)) return built;
-            arguments = null;
-            foreach (var bound in constraints)
-                if (bound is TypeNode.Fqn { Args: not null } named
-                    && refs.TryResolveClrOwner(named.Name, out _, out var boundKind) && boundKind == "interface")
-                { arguments = named.Args; break; }
-            if (arguments == null) return built;
-        }
+            || !refs.TryResolveClrOwner(sourceOwner, out var bcl, out var kind) || kind != "interface") return built;
+        var declarations = ConstrainedReceiverPolicy.ConstraintDeclarations(variable,
+            slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
+        if (ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, refs).Application is not { } application) return built;
         return new BirConstrainedCall {
-            RecvType = CopyCallType(receiver), Iface = new TypeNode.Fqn(bcl, arguments.Select(CopyCallType).ToArray()),
+            RecvType = CopyCallType(receiver), Iface = CopyCallType(ProjectAliasApplication(refs, application, bcl)),
             Method = call.Method, Recv = CopyCallExpression(call.Recv.OrDefault()), Args = CloneCallExpressions(call.Args.OrEmpty()),
             ArgTypes = call.ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(call.ArgTypes.Value.Select(CopyCallType).ToArray()) : call.ArgTypes,
             Ret = CopyCallType(call.Ret),
@@ -662,8 +659,8 @@ static partial class MemberCallSubstitution
             && refs.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
-            && ClrMemberResolution.TryResolveExternalMethodForDefaults(null, refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
-                intrinsic, 0, false, source.Skip(1).ToArray(), out var target))
+            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
+                intrinsic, source.Skip(1).ToArray(), out var target))
         {
             var openOwner = ClrMemberResolution.ResolveOwnerType(physicalReceiver, refs);
             var targetOwner = ClrMemberResolution.DeclaringTypeRef(null, refs, target, openOwner, physicalReceiver.Args) as TypeNode.Fqn
@@ -679,13 +676,13 @@ static partial class MemberCallSubstitution
 
     static BirGraphValue ExactIntrinsicCall(SourceCall node, TypeNode owner, string member, IBirExpression[] arguments,
         bool instance, ExactClrMemberBinding binding, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, string ownerToken)
+        CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
     {
         if (binding.CountStart < 0 && binding.CountEnd < 0)
             return Constrainify(ClrCallNode(node, owner, binding.Intrinsic, member, arguments, refs, instance,
-                binding.ByrefPositions), node, refs, context, ownerToken);
+                binding.ByrefPositions), node, refs, context, sourceOwner);
         if (binding.CountStart < 0 || binding.CountEnd <= binding.CountStart || binding.CountEnd >= arguments.Length)
-            throw new InvalidDataException($"invalid CLR count adapter on {ownerToken}.{member}: start={binding.CountStart}, "
+            throw new InvalidDataException($"invalid CLR count adapter on {sourceOwner.Name}.{member}: start={binding.CountStart}, "
                 + $"end={binding.CountEnd}, args={arguments.Length}");
         var bindings = new List<BirCallBinding>();
         BirBindingReference Bind(IBirExpression expression, TypeNode type, bool address = false)
@@ -722,9 +719,9 @@ static partial class MemberCallSubstitution
             : new SourceCall((BirCallInstance)node.Instance.DeepClone());
         if (instance) source.Receiver = receiver;
         var lowered = Constrainify(ClrCallNode(source, owner, binding.Intrinsic, member, adapted, refs, instance,
-            binding.ByrefPositions, exactTypes), node, refs, context, ownerToken);
+            binding.ByrefPositions, exactTypes), node, refs, context, sourceOwner);
         var (statements, replacements) = TypedCallEvalLowering.Materialise(bindings.ToArray(), new[] { lowered },
-            $"@ClrCountFromExclusiveEnd call {ownerToken}.{member}", _isValue);
+            $"@ClrCountFromExclusiveEnd call {sourceOwner.Name}.{member}", _isValue);
         var result = TypedCallEvalLowering.Substitute(lowered, replacements);
         AssertNoPlanVocabulary(result);
         if (statements.Length == 0) return result;

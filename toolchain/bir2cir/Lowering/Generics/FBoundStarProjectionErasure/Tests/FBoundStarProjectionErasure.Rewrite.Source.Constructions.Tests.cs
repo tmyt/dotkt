@@ -58,6 +58,10 @@ static partial class FBoundStarProjectionErasure
             Require(baseline.Sig.Value.Single() is TypeNode.Tv { Scope: "method", I: 0 }
                 && baseline.CalleeParams.Value.SequenceEqual(factory.Slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType)),
                 "an unmodified inner factory lost its selected method-frame signature");
+            var scoped = (BirNew)construction.DeepClone();
+            scoped.Type = ((TypeNode.Fqn)construction.Type.Value) with { KotlinAssembly = "OtherProducer" };
+            Require(ReferenceEquals(BindStarInnerConstructionSource(scoped, null, null, state), scoped),
+                "a selected external inner constructor must not use an identically named local factory");
             var selectedSignature = new TypeNode.Fqn("System.Collections.Generic.List`1",
                 new TypeNode[] { new TypeNode.Tv("method", 0) });
             factory.Slot.Params.Value[0].Type = new TypeNode.Fqn("System.Object");
@@ -107,7 +111,8 @@ static partial class FBoundStarProjectionErasure
             var input = new BirClassDefinition { Name = "ConstructionInput", Kind = "class", Vis = "public",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>() };
             var holder = new BirClassDefinition { Name = "ConstructionHolder", Kind = "class", Vis = "public",
-                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>(),
+                TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "F" } },
+                Methods = Array.Empty<BirFunctionDeclaration>(),
                 Ctors = new[] { new BirConstructor { DeclarationId = "holder-other", Params = Array.Empty<BirParameter>(),
                     Body = Array.Empty<IBirStatement>() }, new BirConstructor { DeclarationId = "holder-constructor", Params = new[] {
                     new BirParameter { Name = "value", Type = new TypeNode.Fqn(input.Name.Value, new TypeNode[] { t }) },
@@ -117,7 +122,8 @@ static partial class FBoundStarProjectionErasure
             var operand = Operand(nested);
             operand.Type = projectedInput;
             operand.Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "input", Sty = projectedInput });
-            var construction = new BirNew { Type = new TypeNode.Fqn(holder.Name.Value, new TypeNode[] { new TypeNode.Star() }),
+            var callback = new TypeNode.Fn(false, text, new TypeNode[] { text });
+            var construction = new BirNew { Type = new TypeNode.Fqn(holder.Name.Value, new TypeNode[] { new TypeNode.Star(), callback }),
                 ConstructorDeclarationId = "holder-constructor",
                 MemberSignature = new TypeNode[] { new TypeNode.Fqn(input.Name.Value, new TypeNode[] { t }) },
                 Args = new IBirExpression[] { operand } };
@@ -148,7 +154,9 @@ static partial class FBoundStarProjectionErasure
             Require(invocation.Owner.Value == new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt")
                 && invocation.Method.Value == "starProjectionConstruct" && invocation.Args.Value.Length == 3
                 && invocation.Args.Value[0] is BirConstructorDefinition { ConstructorDeclarationId.Value: "holder-constructor" }
-                && invocation.Args.Value[1] is BirNewArray { Elems.Value: [BirClassReference] }
+                && invocation.Args.Value[1] is BirNewArray {
+                    Elems.Value: [BirClassReference, BirClassReference { Type.Value: TypeNode.Fn { Clr: "System.Func" } }],
+                }
                 && invocation.Args.Value[2] is BirNewArray runtime && ReferenceEquals(runtime.Elems.Value.Single(), operand)
                 && ReferenceEquals(((BirLocalFunction)operand.Stmts.Value[0]).Decl.Value, nested)
                 && ForeignStarProjectionBinding.UsedRuntimeFallback,

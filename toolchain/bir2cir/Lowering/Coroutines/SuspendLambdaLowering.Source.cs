@@ -81,7 +81,7 @@ static partial class SuspendLambdaLowering
                 var name = context + "_lambda" + ++counter + "$sm";
                 var function = lambda.FuncType.OrDefault() as TypeNode.Fn;
                 var restricted = function?.Recv is TypeNode.Fqn receiver && module.References.HasRestrictsSuspension(receiver);
-                var baseLocal = module.EmittedTypeNames.Contains(restricted ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn);
+                var baseLocal = module.References.OwnsStdlibRuntimeDeclaration(restricted ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn);
                 var built = new SuspendColdLowering.SourceFunGen(module, new SuspendColdLowering.SourceFunctionInput.Lambda(
                     file, owner, lambda, name, parameters, prefix, baseLocal, restricted)).Build();
                 if (built.Types.Count != 1 || built.Types[0] is not BirClassDefinition machine || built.Methods.Count != 0)
@@ -119,7 +119,7 @@ static partial class SuspendLambdaLowering
                 // registered descendants with the consumed lambda declaration.
                 lambda.CapValues = default;
                 module.Transitions.RetireDiscardedSubtree(lambda);
-                return new BirNew { Type = application, ArgTypes = signature.ToArray(), Args = arguments.ToArray() };
+                return SuspendColdLowering.AllocateMachine(application, signature.ToArray(), arguments.ToArray());
             }
         }
     }

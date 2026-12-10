@@ -48,11 +48,13 @@ static partial class CompanionRepresentationLowering
                 : declarationOwnerName + ".$" + sourceName;
             if (!byName.TryAdd(physicalName, companion))
                 throw new InvalidOperationException($"reserved physical companion type identity '{physicalName}' is already declared");
+            var constructor = companion.Ctors.OrEmpty().Single(ctor => ctor.Primary.OrDefault());
             var singleton = new BirFieldDeclaration {
                 Name = "$INSTANCE", Type = new TypeNode.Fqn(physicalName), Static = true,
                 DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(semanticName, "companion-singleton"),
                 ReadOnly = true, InitOnly = true, Init = new BirNew {
                     Type = new TypeNode.Fqn(physicalName), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+                    ConstructorDeclarationId = Required(constructor.DeclarationId.OrDefault(), "primary constructor identity"),
                 },
             };
             var association = new Association(declarationOwnerName, ownerName, semanticName, sourceName, visibility,

@@ -32,7 +32,7 @@ static class BirNodeType
             BirEnumParse value => value.Type.OrDefault(),
             BirDefaultValue value => value.Type.OrDefault(),
             BirNullableValue value => value.Elem.OrDefault(),
-            BirSafeValueCast value => value.Elem.OrDefault(),
+            BirSafeValueCast value => Nullable(value.Elem.OrDefault()),
             BirNullableWrap value => Nullable(value.Elem.OrDefault()),
             BirNullableNull value => Nullable(value.Elem.OrDefault()),
             BirConditional value => value.Type.OrDefault() ?? Branch(Value(value.Then.OrDefault()), value.Else.OrDefault(), Value),
@@ -56,10 +56,9 @@ static class BirNodeType
             BirNewArraySized value => Array(value.Elem.OrDefault()),
             BirSpreadConcat value => Array(value.Elem.OrDefault()),
             BirEnumValues value => Array(value.Type.OrDefault()),
+            BirEnumEntries { Type.HasValue: true } value => new TypeNode.Fqn("kotlin.enums.EnumEntries", [value.Type.Value]),
             BirClassReference or BirRuntimeClass => new TypeNode.Fqn("System.Type"),
-            BirMethodDefinition or BirConstructedMethodInfo => new TypeNode.Fqn("System.Reflection.MethodInfo"),
-            BirConstructorDefinition => new TypeNode.Fqn("System.Reflection.ConstructorInfo"),
-            BirFieldInfo => new TypeNode.Fqn("System.Reflection.FieldInfo"),
+            BirFieldInfo value => value.FromHandleRef.OrDefault()?.ReturnType,
             BirExpressionQuote value => value.Type.OrDefault(),
             BirStackAsSpan value => value.Elem.OrDefault() is { } element
                 ? new TypeNode.Fqn("System.Span", new[] { element }) : null,
@@ -101,6 +100,10 @@ static class BirNodeType
     internal static void SelfTest()
     {
         var frame = new TypeNode.Fqn("sample.Box", new TypeNode[] { new TypeNode.Tv("method", 3) });
+        var fieldInfo = new TypeNode.Fqn("System.Reflection.FieldInfo") { Assembly = "System.Runtime" };
+        var fieldHandle = new MemberRefNode(MemberRefNode.Kinds.Method, "System.Runtime", fieldInfo,
+            "GetFieldFromHandle", 0, fieldInfo, MemberRefNode.Static,
+            [new TypeNode.Fqn("System.RuntimeFieldHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]);
         var leaf = new BirCast { Type = frame };
         var block = new BirValueBlock { Stmts = new IBirStatement[] {
             new BirVariable { Name = "captured", Type = frame },
@@ -119,12 +122,14 @@ static class BirNodeType
             (new BirUnaryOperation { Op = "-", E = leaf }, frame),
             (new BirUnaryOperation { Op = "!", E = leaf }, Boolean),
             (new BirNullableWrap { Elem = frame }, new TypeNode.Nullable(frame)),
+            (new BirSafeValueCast { Elem = Integer }, new TypeNode.Nullable(Integer)),
             (new BirIsInstance { Type = frame }, Boolean),
             (new BirInstanceOrNull { Type = frame }, new TypeNode.Nullable(frame)),
             (new BirNullableValue { Elem = frame }, frame),
             (new BirExpressionQuote { Type = frame }, frame),
-            (new BirConstructedMethodInfo(), new TypeNode.Fqn("System.Reflection.MethodInfo")),
-            (new BirFieldInfo(), new TypeNode.Fqn("System.Reflection.FieldInfo")),
+            (new BirEnumEntries { Type = frame }, new TypeNode.Fqn("kotlin.enums.EnumEntries", [frame])),
+            (new BirConstructedMethodInfo { Ret = frame }, frame),
+            (new BirFieldInfo { FromHandleRef = fieldHandle }, fieldInfo),
             (new BirByRefOf { Inner = leaf }, new TypeNode.ByRef(frame)),
             (new BirByRefOf { Inner = new BirByRefLoad { Elem = frame } }, new TypeNode.ByRef(frame)),
             (new BirByRefOf { Inner = new BirLocal { Sty = new TypeNode.ByRef(frame) } }, new TypeNode.ByRef(frame)),

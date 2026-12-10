@@ -247,7 +247,7 @@ if derived.get("base") != {"t": "fqn", "name": "DefaultArgStarBase", "args": [
 logical_parameters = list(slot_payloads([(inherited_helpers[0]["params"][0], "attrs", "Parameter", inherited_helpers[0])],
                                         sys.argv[2]).values())
 if logical_parameters != [{"t": "fqn", "name": "DefaultArgStarDerived", "args": [
-        {"t": "star"}, {"t": "fqn", "name": "kotlin.String"}]}]:
+        {"t": "star"}, {"t": "fqn", "name": "kotlin.String"}], "producerRelative": True}]:
     raise SystemExit(f"CIR: reordered inherited source frame was lost: {logical_parameters!r}")
 typed_reads = [node for node in objects(inherited_helpers[0]["body"])
                if node.get("k") == "cast" and node.get("type") == {"t": "fqn", "name": "System.String"}

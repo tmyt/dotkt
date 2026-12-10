@@ -237,7 +237,7 @@ static partial class CapturedGenericInvocation
             var frame = local?.TypeParams.OrEmpty() ?? site.SelectedFrame;
             if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
                 TrySelectedMethod(site, refs, out var selected))
-                frame = AddressTarget.ReadFrame(selected.GetGenericArguments());
+                frame = refs.SelectedPhysicalMethodTypeParameters(selected);
             if (frame?.Length != actual.Length) return false;
             int count;
             do {
@@ -273,10 +273,10 @@ static partial class CapturedGenericInvocation
             var id = node.SelectedGenericCallable ?? node.DeclarationIdentityFact.OrDefault();
             var local = LocalConsumer(site);
             var frame = local?.TypeParams.OrDefault()
-                ?? (id != null ? references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true) : null);
+                ?? (id != null ? references.PhysicalMethodTypeParametersInPhysicalFrame(id) : null);
             if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
                 TrySelectedMethod(site, references, out var selected))
-                frame = AddressTarget.ReadFrame(selected.GetGenericArguments());
+                frame = references.SelectedPhysicalMethodTypeParameters(selected);
             if (frame == null || frame.Length != actual.Length) return false;
             var ownerArgs = ((site.Member?.DeclaringType.OrDefault() ?? site.Owner) as TypeNode.Fqn)?.Args ?? [];
             var revised = actual;
@@ -508,7 +508,7 @@ static partial class CapturedGenericInvocation
         {
             var captureIndices = capture.Arguments.Value.Select(value => value.Argument.Value).ToArray();
             var arguments = call.Arguments.Value;
-            var selectedFrame = call.SelectedFrame;
+            BirTypeParameter[] selectedFrame = null;
             var local = call.Member == null;
             TypeNode.Fqn owner;
             TypeNode[] declarationParameters;
@@ -530,7 +530,6 @@ static partial class CapturedGenericInvocation
                 declarationParameters = call.Member.ParameterTypes.Value.Select(SignatureValueTypes.Of).ToArray();
                 declaredReturn = SignatureValueTypes.Of(call.Member.ReturnType.OrDefault());
             }
-            if (selectedFrame == null) throw new InvalidOperationException("Captured invocation has no selected generic frame");
             if (captureIndices.Any(index => index < 0 || index >= arguments.Length) || declarationParameters.Length != arguments.Length)
                 throw new InvalidOperationException("Captured invocation argument does not match selected declaration");
             // This value transport does not change managed-address storage.
@@ -572,13 +571,21 @@ static partial class CapturedGenericInvocation
                 }
             }
 
+            System.Reflection.MethodInfo method = null;
+            AddressTarget target = null;
+            if (!local)
+            {
+                // A generated thunk copies CLR constraints, not source inference bounds.
+                if (!TrySelectedMethod(call, refs, out method))
+                    throw new InvalidOperationException("Captured invocation lost its selected MethodDef");
+                target = AddressTarget.FromReference(method, call.Member, refs);
+                selectedFrame = target.MethodFrame;
+            }
+
             if (typedInput || scalarNulls != null)
             {
                 // Close the invariant operand from its runtime witness, but pass
                 // independent stack-only values through the typed Invoke signature.
-                if (!TrySelectedMethod(call, refs, out var method))
-                    throw new InvalidOperationException("Captured invocation lost its selected MethodDef");
-                var target = AddressTarget.FromReference(method, call.Member, refs, selectedFrame);
                 constraintValidation.ValidateUncapturedArguments(call.Node, closedSlots, ownerFrame, methodFrame);
                 LexicalTarget lexical = null;
                 if (!method.IsPublic || call.Super)
@@ -680,7 +687,7 @@ static partial class CapturedGenericInvocation
                 CaptureOwners(rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values) };
             var runtimeCall = RuntimeCall(runtimeMethod, runtimeArguments, returnsVoid && receiverPlan == null, refs);
             ForeignStarProjectionBinding.RequireRuntimeFallback();
-            var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, RuntimeSignature.Length - 1);
+            var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, runtimeArguments.Length - 1);
             return returnsVoid || result == null || IsObject(result) ? (BirGraphValue)invocation : Cast(result, invocation);
         }
 
@@ -688,7 +695,8 @@ static partial class CapturedGenericInvocation
         {
             var result = unit ? new TypeNode.Fqn("void") : Object;
             if (refs.OwnsStdlibRuntimeDeclaration(RuntimeOwner))
-                return LocalRuntimeStaticCalls.Call(RuntimeOwner, name, result, RuntimeSignature, false, arguments);
+                return LocalRuntimeStaticCalls.Call(RuntimeOwner, name, result,
+                    RuntimeSignature(BirNodeType.Of((BirGraphNode)arguments[0])), false, arguments);
             // Select through the trusted reference twin's alias vocabulary;
             // the runtime twin's physical storage is not a new overload policy.
             var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");

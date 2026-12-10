@@ -127,8 +127,8 @@ static partial class CovariantInterfaceReturnBridge
                     };
                     owner.Declaration.Fields = owner.Declaration.Fields.OrEmpty().Append(cache).ToArray();
                     BirFieldGet State() => LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = self, Recv = new BirThis(), Name = field }, cache);
-                    var function = new TypeNode.Fqn("System.Func`2", new[] { descriptor.Params.Value[0], descriptor.Ret.Value });
-                    var constructor = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(physicalLocalTypes, refs, function));
+                    var function = BirTypeLowering.SelectedDelegateCarrier(descriptor.Ret.Value, descriptor.Params.Value, refs);
+                    var constructor = ClrMemberResolution.DelegateConstructorReference(physicalLocalTypes, refs, function);
                     BirNewBoundDelegate Capture(bool actual) => new() {
                         OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
                         Recv = new BirThis(), Method = actual ? descriptor.Member.Value : selected.Target.Name.Value,
@@ -140,9 +140,7 @@ static partial class CovariantInterfaceReturnBridge
                         // A callback return adapter would change the target being compared.
                         SourceClrBoundary = true,
                     };
-                    var same = new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Delegate"), Method = "Equals",
-                        Recv = Capture(false), Virtual = true, Sig = new TypeNode[] { ListGetObject }, Ret = ListGetBool,
-                        Args = new IBirExpression[] { Capture(true) } };
+                    var same = ClrMemberResolution.DelegateTargetEquals(physicalLocalTypes, refs, Capture(false), Capture(true));
                     body.Add(new BirIf { Branches = new[] { new BirBranch {
                         // This body is born after source equality/type projection;
                         // compare the exact native type tokens with physical ceq.

@@ -858,14 +858,23 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val selectedId = declarationIdForPhysicalAllocation(selectedTarget)
 	val identityTarget = if (selectedTarget.isFakeOverride && selectedId == null)
 		selectedTarget.resolveFakeOverride() else selectedTarget
-	val externalMember = clrExternalMember(selectedTarget) ?: identityTarget?.let { clrExternalMember(it) }
+	val (externalMemberSource, externalMember) = selectedExternalMember(selectedTarget, identityTarget) ?: (null to null)
 	val keyDeclaration = kotc.frontend.SelectedCallDeclarations.forCall(call, sourcePathOf(call))
 	val methodKey = if (keyDeclaration != null) nativeDeclarationKey(keyDeclaration, "methodKey")
 		else nativeDeclarationKey(selectedTarget, "methodKey")
 			?: identityTarget?.takeUnless { it === selectedTarget }?.let { nativeDeclarationKey(it, "methodKey") }
+	fun carriesSelectedMember(method: String?, accessor: String?): Boolean {
+		if (method == selectedTarget.name.asString()) return true
+		val property = selectedTarget.correspondingPropertySymbol?.owner ?: return false
+		return method == property.name.asString() && when (accessor) {
+			"get" -> property.getter === selectedTarget
+			"set" -> property.setter === selectedTarget
+			else -> false
+		}
+	}
 	if (methodKey != null) rendered = when (val node = rendered) {
-		is BirCallStatic -> if (node.method == selectedTarget.name.asString()) node.copy(nativeMethodKey = methodKey) else node
-		is BirCallInstance -> if (node.method == selectedTarget.name.asString()) node.copy(nativeMethodKey = methodKey) else node
+		is BirCallStatic -> if (carriesSelectedMember(node.method, node.prop)) node.copy(nativeMethodKey = methodKey) else node
+		is BirCallInstance -> if (carriesSelectedMember(node.method, node.prop)) node.copy(nativeMethodKey = methodKey) else node
 		else -> node
 	}
 	// A super call invokes the selected implementation, not the inherited fake declaration
@@ -875,12 +884,18 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		val provider = selectedTarget.resolveFakeOverride()?.parent as? IrClass
 		if (provider != null) rendered = rendered.copy(ownerType = ownerSpec(provider, dispatchReceiver(call)?.type))
 	}
-	if (externalMember != null && rendered is BirCallStatic && rendered.method == selectedTarget.name.asString())
+	if (externalMember != null && rendered is BirCallStatic && carriesSelectedMember(rendered.method, rendered.prop))
 		rendered = rendered.copy(externalMember = externalMember)
-	if (externalMember != null && rendered is BirCallInstance && rendered.method == selectedTarget.name.asString()) {
+	if (externalMember != null && rendered is BirCallInstance && carriesSelectedMember(rendered.method, rendered.prop)) {
 		val receiver = dispatchReceiver(call) ?: error("Selected external instance member has no receiver")
+		val declaration = requireNotNull(externalMemberSource)
+		val projectedKey = nativeDeclarationKey(declaration, "methodKey")
+		// The projected slot owns the physical application; an ordinary IR override
+		// edge can refer to another construction of the same open interface.
 		rendered = rendered.copy(ownerType = externalMemberDeclarationOwner(
-			identityTarget ?: error("Selected external member has no declaration"), receiver.type), externalMember = externalMember)
+			declaration, receiver.type), externalMember = externalMember,
+			nativeMethodKey = projectedKey ?: rendered.nativeMethodKey,
+			overrides = rendered.overrides.takeUnless { projectedKey != null })
 	}
 	// A reference-KLIB override can lack its own physical declaration identity while still selecting a valid method by
 	// name/signature. Its inherited default belongs to a different declaration and must be carried independently of
@@ -947,9 +962,7 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	}
 }
 
-/** Close the class frame in which a cross-module default carrier was authored. The call itself continues to name the
- * selected override; this second owner is transported by declaration identity when available and by its exact
- * constructed type otherwise. */
+/** Close the class frame of the selected default declaration, separately from the selected override. */
 private fun BirEmitter.defaultOwnerType(call: IrCall, defaultOwner: IrFunction): TypeNode? {
 	val owner = defaultOwner.parent as? IrClass ?: return null
 	val ownerTypeParameters = owner.typeParameters + innerSemanticEnclosingTypeParams(owner)
@@ -957,7 +970,7 @@ private fun BirEmitter.defaultOwnerType(call: IrCall, defaultOwner: IrFunction):
 		withDefaultTypeScope(call, defaultOwner) {
 			ownerTypeParameters.map { typeParameter -> birTypeArgument(typeParameter.symbol.classifierDefaultType) }
 		}
-	return TypeNode.Fqn(typeName(owner), args)
+	return classifierApplication(owner, args)
 }
 
 private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
@@ -968,9 +981,13 @@ private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
 
 internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, arguments: () -> List<BirExpression>): BirExpression? {
 	val owner = declaration.parent as? IrClass ?: return null
+	val property = declaration.correspondingPropertySymbol?.owner
 	if (owner.kind != ClassKind.ENUM_CLASS || declaration.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
+		property?.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
 		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
 	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
+	if (property?.getter === declaration && property.name.asString() == "entries")
+		return kotc.bir.BirEnumEntries(classifierHead(owner))
 	return when (declaration.name.asString()) {
 		"values" -> BirEnumValues(classifierHead(owner))
 		"valueOf" -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
@@ -983,6 +1000,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// by IR identity against the frontend-validated tail-call set installed by `method()`.
 	tailrecCtx?.let { ctx -> if (call in ctx.calls) return tailrecJump(call, ctx) }
 	val callee = call.symbol.owner
+	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// A typeOf operand is a Kotlin type, including nested projections and nullability;
 	// its runtime representation is not the erased class token of a CLR generic argument.
 	if (callee.fqNameWhenAvailable?.asString() == "kotlin.reflect.typeOf"
@@ -1027,12 +1045,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	if (callee.isExpressionQuoteIntrinsic())
 		return emitExpressionQuote(call)
 	fun eventOwnerType(p: IrProperty, recv: IrExpression?): TypeNode {
-		val declaration = if (p.isFakeOverride)
-			p.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: p
-		else p
+		val declaration = selectedClrEvent(p)?.first ?: if (p.isFakeOverride)
+			p.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: p else p
 		val declarationOwner = declaration.parent as? IrClass
 			?: error("selected event '${declaration.name}' has no declaring class")
-		if (declaration.getter?.isStaticMethodOfClass == true) return TypeNode.Fqn(typeName(declarationOwner))
+		if (declaration.getter?.isStaticMethodOfClass == true)
+			return importedTypeHead(declarationOwner) ?: TypeNode.Fqn(typeName(declarationOwner))
 		requireNotNull(recv) { "instance event '${declaration.name}' has no receiver" }
 		return if (anonNames.containsKey(declarationOwner)) ownerSpec(declarationOwner, recv.type)
 		else correspondingSupertypeInstantiation(recv.type, declarationOwner, allowCapturedArguments = true)
@@ -1044,13 +1062,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// emitted as a new event declaration, so classify the event from the real Kotlin declaration and close its owner through
 	// the receiver's frontend supertype. Otherwise `Derived().pulse.subscribe { ... }` falls through to an ordinary call of the
 	// deliberately omitted fake getter instead of producing the same event handle as a direct base-typed access.
-	val localEventProp = selectedEventProp?.let { selected ->
+	val nativeEvent = selectedEventProp?.let(::selectedClrEvent)
+	val localEventProp = nativeEvent?.first ?: selectedEventProp?.let { selected ->
 		if (selected.isFakeOverride)
 			selected.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: selected
 		else selected
 	}
 	val localEventOwner = localEventProp?.parent as? IrClass
-	if (localEventProp != null && callee === selectedEventProp.getter
+	if (localEventProp != null && callee === selectedEventProp?.getter
 		&& callee.returnType.classFqName?.asString() == "kotlin.clr.ClrEvent"
 		&& isClrEventProperty(localEventProp)
 		&& localEventOwner != null && !isExternalNetType(localEventOwner)) {
@@ -1061,7 +1080,9 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val receiver = eventRecv?.let { BirField.Value(expr(it)) } ?: BirField.Absent
 			return BirEventGet(type = eventOwnerType(localEventProp, eventRecv), name = localEventProp.name.asString(),
 				isStatic = isStatic, recv = receiver, sty = birType(call.type),
-				memberVisibility = eventVisibilityFact(localEventProp), overrides = overrideDeclarations(callee))
+				memberVisibility = eventVisibilityFact(localEventProp), overrides = overrideDeclarations(callee),
+				eventDeclarationId = if (nativeEvent == null) selectedLocalEvent(localEventProp)?.let(::eventDeclarationId) else null,
+				nativeEvent = nativeEvent?.second)
 		}
 	}
 	// RAISE: `handle.invoke(sender, args)` / `handle(sender, args)` (both desugar to `ClrEvent.invoke`). The event handle
@@ -1093,9 +1114,15 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			else -> null
 		}
 		val receiver = eventRecv?.let { expr(it) }
+		val importedEvent = selectedClrEvent(prop)
+		val declaration = importedEvent?.first ?: prop.takeUnless { it.isFakeOverride }
+			?: prop.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: prop
+		val localId = if (importedEvent == null && clrEventDelegateCall(declaration) != null)
+			eventDeclarationId(declaration) else null
 		return BirEventRaise(type = eventOwnerType(prop, eventRecv), event = prop.name.asString(),
 			isStatic = isStatic, superCall = eventAccess.superQualifierSymbol != null,
 			recv = receiver, args = direct?.map { expr(it) },
+			eventDeclarationId = localId, nativeEvent = importedEvent?.second,
 			packedArgs = if (direct == null) argument?.let(::expr) else null)
 	}
 	// A `StackBuffer<T>` member access while its block is being spliced -> a stack op (ptr + index).
@@ -1280,9 +1307,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
 				staticProperty.name.asString(), propKind)?.let(::birType)
 				?: classifierHead(staticOwner)
-			if (!isSetter && isClrEventProperty(staticProperty))
+			if (!isSetter && isClrEventProperty(staticProperty)) {
+				val event = selectedClrEvent(staticProperty)
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
-					memberVisibility = eventVisibilityFact(staticProperty))
+					memberVisibility = eventVisibilityFact(staticProperty), nativeEvent = event?.second,
+					eventDeclarationId = if (event == null) selectedLocalEvent(staticProperty)?.let(::eventDeclarationId) else null)
+			}
 			val ret = if (isSetter) null else birType(call.type)
 			// A property whose storage IS its user-visible member — `const`, `@ClrField` — emits no
 			// accessor at all (the declaration side gates on the same [fieldRoutedProperty] rule), so its access is
@@ -1413,9 +1443,6 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// neither skips a bound nor reads the subject early.
 	// The Kotlin<->CLR range relation lives in bir2cir.
 
-	// Enum entries already uses the selected static-property accessor path above. Ordinary same-named
-	// functions and properties must retain their declarations, regardless of their result's type arguments.
-	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// The top-level reified enum intrinsics `enumValues<T>()` / `enumValueOf<T>(name)` / `enumEntries<T>()`
 	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the selected top-level declaration
 	// and its type arguments through the general call path. bir2cir classifies that selected stdlib declaration
@@ -1669,9 +1696,13 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// Reading a projected event uses its native identity even when it also fills an ordinary getter slot. bir2cir
 			// materializes a retained handle. Ordinary ClrEvent-valued properties remain ordinary accessor calls.
 			if (callee === prop.getter && isClrEventProperty(prop)) {
-				return BirEventGet(memberType!!, pn, isStatic,
+				val event = selectedClrEvent(prop)
+				val eventOwner = if (event != null && !isStatic && dispatchReceiver(call) != null)
+					eventOwnerType(event.first, dispatchReceiver(call)) else memberType!!
+				return BirEventGet(eventOwner, pn, isStatic,
 					recv = receiver?.let { BirField.Value(it) } ?: BirField.Null, sty = birType(call.type),
-					memberVisibility = eventVisibilityFact(prop), companionCall = companionCall)
+					memberVisibility = eventVisibilityFact(event?.first ?: prop), companionCall = companionCall,
+					nativeEvent = event?.second)
 			}
 			// A non-static property-accessor callInstance carries `virtual` too (moot once bir2cir reshapes it to
 			// clrPropGet/clrPropSet; consistent with the other .NET-interop callInstance nodes — #139).
@@ -1696,10 +1727,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// lowering is a deferred downstream layer). No coroutine ABI (Task<T>) is baked here.
 		val ret = inMemberDeclarationFrame(callee) { birType(callee.returnType) }
 		val suspension = sourceCallSuspension(callee)
-		// A .NET operator (`Vec2 + Vec2` -> op_Addition) is emitted here as the PLAIN Kotlin operator identity
-		// (`callInstance method="plus" recv:<a> args:[<b>]`); bir2cir's NetInteropBinding resolves the owner off
-		// the .NET refs, confirms the CLR type declares the `op_X` static, and reshapes it to a `clrStatic op_X`
-		// with the receiver prepended. No `op_` naming / receiver-prepend here (layer purity — CLR knowledge is bir2cir's).
+		// A projected CLR operator keeps its Kotlin receiver and operands. The selected declaration key
+		// attached by call() lets bir2cir project the actual CLR calling convention without using its Kotlin name.
 		// A .NET extension method `static M(this T self, …)` exposed as a Kotlin extension `fun T.m()` on a @Clr
 		// object: it's a STATIC call whose first argument is the extension receiver.
 		val extRecv = extensionReceiver(call)
@@ -1744,15 +1773,15 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// method on the file class — reading/writing the raw field would SKIP it (a silent cross-module miscompile).
 		// (body==null = external declaration.)
 		(callee.correspondingPropertySymbol?.owner)?.let { p ->
-			val externalPropertyOwner = clrExternalOwnerType(p)
+			val externalPropertyOwner = clrExternalOwnerType(callee) ?: clrExternalOwnerType(p)
 			if (declaringClass == null) externalPropertyOwner?.let { fileClass ->
 				val companionReceiver = companionReceiverCallType(p, call)
 				val setter = callee === p.setter
 				// Operand types belong to the caller; only the selected accessor defines its signature.
-				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null) =
+				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null, identity: String? = null) =
 					BirCallStatic(ownerType = fileClass, method = p.name.asString(),
 						prop = if (setter) "set" else "get", sig = overloadSignature(callee), typeArgs = typeArguments(call),
-						ret = result, args = operands.map { expr(it) }, companionReceiver = companion)
+						ret = result, args = operands.map { expr(it) }, companionReceiver = companion, declarationId = identity)
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
 				// bir2cir binds that identity to the trusted producer carrier's exact CLR member.
 				if (isCompanionExtensionCallee(p) || companionReceiver != null) {
@@ -1765,13 +1794,18 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 						val value = call.arguments.lastOrNull { it != null }
 						if (value != null && positional.none { it === value }) positional + value else positional
 					} else positional
-					if (isClrField(p)) {
+					// A relocated companion property can retain the source @ClrField annotation while
+					// its published surface is an accessor. Only the projected field key selects storage.
+					val accessorId = carriedDeclarationId(callee)
+					val selectedAccessor = accessorId != null || nativeDeclarationKey(callee, "methodKey") != null
+					val fieldKey = if (selectedAccessor) null else nativeDeclarationKey(p, "fieldKey")
+					if (fieldKey != null) {
 						return if (setter)
-							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), companionReceiver = companionReceiver)
-						else BirStaticFieldGet(fileClass, p.name.asString(), companionReceiver = companionReceiver)
+							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), nativeFieldKey = fieldKey)
+						else BirStaticFieldGet(fileClass, p.name.asString(), nativeFieldKey = fieldKey)
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
-					return accessor(values, ret, companionReceiver)
+					return accessor(values, ret, companionReceiver.takeUnless { selectedAccessor }, accessorId)
 				}
 				// An accessor that takes ANY argument — an extension receiver, or a `context(...)` parameter — is a
 				// method on the file class, never a static field: route it to the accessor path
@@ -2095,7 +2129,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// from a same-named local top-level fun. (A suspend top-level fun awaits via the coroutine path, not here.)
 	if (callee.body == null && dispatchReceiver(call) == null) {
 		val extRecv = extensionReceiver(call)
-		val externalFileClass = clrExternalOwner(callee)
+		val externalFileClass = clrExternalOwnerType(callee)
 		externalFileClass?.let { fileClass ->
 			// A dll2klib-projected cross-module `inline fun` taking ANY lambda arg (AXIS ①) MUST be source-inlined: emit a
 			// generic `callInline` node carrying the call bindings; bir2cir OWNS the splice (it re-lowers the carried body
@@ -2106,7 +2140,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// owner-less path below. An EXTENSION receiver (`Cell<T>.update { … }`, #133 case1) rides through
 			// `inlineSpliceCall` in `recvs.extension` — the SAME shape the owner-less path threads, spliced onto payload
 			// param[0] (`__self`) by bir2cir.
-			if (callNeedsSplice(call)) return inlineSpliceCall(call, fileClass)
+			if (callNeedsSplice(call)) return inlineSpliceCall(call, fileClass.name)
 			// PLAIN static call by identity to the referenced .NET file class (bir2cir's NetInteropBinding shapes it
 			// to clrStatic / clrGenericStatic). This is the fall-through for a lambda-less inline call (the callee is a
 			// real generic method) as well as every non-inline top-level fun.
@@ -2221,7 +2255,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
  * clrStatic / clrGenericStatic). This is the fall-through for a lambda-less external inline call (the callee is a
  * real generic method the JIT inlines) as well as every ordinary non-inline top-level fun.
  */
-internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimpleFunction, fileClass: String, name: String, extRecv: IrExpression?): BirExpression {
+internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimpleFunction, fileClass: TypeNode.Fqn, name: String, extRecv: IrExpression?): BirExpression {
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
 	val extParam = extensionReceiverParam(callee)
@@ -2249,7 +2283,7 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 			// A2 (#61): a PLAIN static call by identity carrying the generic facts (typeArgs + shapeTypes);
 			// bir2cir's NetInteropBinding resolves the file-class owner off the refs and shapes it to clrGenericStatic.
 			val suspension = sourceCallSuspension(callee)
-			return BirCallStatic(ownerType = TypeNode.Fqn(fileClass), method = name, typeArgs = typeArgs,
+			return BirCallStatic(ownerType = fileClass, method = name, typeArgs = typeArgs,
 				shapeTypes = shapeTypes, args = a, suspendCall = suspension.suspendCall,
 				clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
 				companionReceiver = companionReceiver)
@@ -2269,7 +2303,7 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 	val argTypeNodes = listOfNotNull(extParamType) + regularParams(callee).map { birType(it.type) }.take(regArgs.size)
 	val signature = overloadSignature(callee)
 	val suspension = sourceCallSuspension(callee)
-	return BirCallStatic(ownerType = TypeNode.Fqn(fileClass), method = name, sig = signature,
+	return BirCallStatic(ownerType = fileClass, method = name, sig = signature,
 		argTypes = argTypeNodes, ret = ret, args = arguments, suspendCall = suspension.suspendCall,
 		clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult, companionReceiver = companionReceiver)
 }
@@ -2312,9 +2346,8 @@ internal fun BirEmitter.clrFlagsOperation(callee: org.jetbrains.kotlin.ir.declar
  *  `decl` is the callee function (or, for a top-level
  *  extension property accessor, the property itself — its file class holds the static accessor). */
 internal fun BirEmitter.calleeOwnerType(decl: org.jetbrains.kotlin.ir.declarations.IrDeclaration): TypeNode? {
-	val owner = (decl as? org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer)?.let { clrExternalOwner(it) }
-		?: if (decl.parent is IrFile) fileClassOf(decl) else null
-	return owner?.let { TypeNode.Fqn(it) }
+	return (decl as? org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer)?.let(::clrExternalOwnerType)
+		?: if (decl.parent is IrFile) TypeNode.Fqn(fileClassOf(decl)) else null
 }
 
 /** Method type arguments resolved by the frontend at this call site. */

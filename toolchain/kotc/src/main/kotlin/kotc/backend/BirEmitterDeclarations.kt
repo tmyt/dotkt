@@ -939,9 +939,16 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 			// args (the `args`) are baked into the subclass's base() call; the entry field constructs it with
 			// just (__name, __ordinal) so the subclass ctor is uniform regardless of user params.
 			val sub = "<>${name}_${ent.name.asString()}"
-			subDefs.add(sourceEnumEntrySubclass(sub, name, cc, enumSuperCall(cc)))
+			val entryConstructor = cc.declarations.filterIsInstance<IrConstructor>().singleOrNull()
+			if (entryConstructor == null) {
+				invariantBroken(cc, "a rich enum entry body must have exactly one constructor")
+				return@forEachIndexed
+			}
+			val definition = sourceEnumEntrySubclass(sub, name, cc, entryConstructor)
+			subDefs.add(definition)
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
-				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")))),
+				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")),
+					constructorDeclarationId = checkNotNull(definition.ctors.single().declarationId))),
 				attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry"), sourceFieldId = enumEntryStorageId(ent)))
 		} else {
 			val site = (ent.initializerExpression as? IrExpressionBody)?.expression?.enumEntrySite()
@@ -1066,7 +1073,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	return result
 }
 
-internal data class EnumSuperCall(
+private data class EnumSuperCall(
 	val args: List<BirExpression>,
 	val bindings: List<BirCallBinding>?,
 	val parameterTypes: List<TypeNode>,
@@ -1078,12 +1085,7 @@ internal data class EnumSuperCall(
  * the synthesized name/ordinal parameters. These args ride the subclass ctor's `baseArgs`, a DECLARATION slot with
  * no wrapping expression, so the call plan rides `delegationBindings`; bir2cir lowers it to `preStmts` that ilemit
  * emits ahead of the base call. */
-internal fun BirEmitter.enumSuperCall(cc: IrClass): EnumSuperCall {
-	val ctor = cc.declarations.filterIsInstance<IrConstructor>().firstOrNull()
-	if (ctor == null) {
-		invariantBroken(cc, "a rich enum entry body has no constructor")
-		return EnumSuperCall(emptyList(), null, emptyList())
-	}
+private fun BirEmitter.enumSuperCall(ctor: IrConstructor): EnumSuperCall {
 	val site = (ctor.body as? IrBlockBody)?.statements?.firstNotNullOfOrNull { it.enumEntrySite() }
 	if (site == null) {
 		invariantBroken(ctor, "a rich enum entry body has no enum-constructor call")
@@ -1177,11 +1179,12 @@ internal fun BirEmitter.instanceInitializerStatements(klass: IrClass): List<BirS
 
 /** A per-entry enum body `NAME(args) { override fun … }` -> a subclass `<>Enum_NAME : Enum` whose ctor takes only
  *  (__name, __ordinal) and forwards them plus the baked-in `args` to the base ctor; carries overriding members. */
-internal fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String, cc: IrClass,
-		superCall: EnumSuperCall): BirClassDefinition {
+private fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String, cc: IrClass,
+		entryConstructor: IrConstructor): BirClassDefinition {
 	// The frontend's anonymous entry class has no stable source name. Pin every member-body owner reference to the
 	// explicit BIR subclass identity chosen above, just as lifted anonymous classes do before emitting their bodies.
 	anonNames[cc] = subName
+	val superCall = enumSuperCall(entryConstructor)
 	checkUnimplementedClrEvents(cc)
 	val (clrEventBackings, clrEventMethods) = sourceClrEvents(cc)
 	val overrides = cc.declarations.filterIsInstance<IrSimpleFunction>()
@@ -1206,7 +1209,7 @@ internal fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: Strin
 	activeSemanticOwnerDeclaration = cc
 	activeSemanticOwner = subName
 	val ctorBody = ArrayList<BirStatement>()
-	(cc.declarations.filterIsInstance<IrConstructor>().firstOrNull()?.body as? IrBlockBody)
+	(entryConstructor.body as? IrBlockBody)
 		?.statements?.forEach { statement ->
 			if (statement === superCall.statement) return@forEach
 			when (statement) {
@@ -1220,7 +1223,7 @@ internal fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: Strin
 	val delegationSig = (listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")) +
 		superCall.parameterTypes)
 	val subCtor = BirConstructor(listOf(BirParameter("__name", TypeNode.Fqn("kotlin.String")), BirParameter("__ordinal", TypeNode.Fqn("kotlin.Int"))),
-		baseArgs, ctorBody.toList(), thisArgs = BirField.Null, delegationSig = delegationSig,
+		baseArgs, ctorBody.toList(), declarationId = declarationId(entryConstructor), thisArgs = BirField.Null, delegationSig = delegationSig,
 		delegationDeclarationId = superCall.declarationId, delegationBindings = superCall.bindings, vis = "public")
 	// An enum-entry body is an anonymous subclass semantically owned by the enum declaration. Keep that fact explicit;
 	// bir2cir chooses its physical nesting just like it does for an object expression or local class.
@@ -1458,12 +1461,38 @@ internal fun BirEmitter.checkUnimplementedClrEvents(klass: IrClass) {
 	}
 }
 
-/** Synthesize the field-like .NET event impl for every `override val E by clrEvent()` (implement an interface slot) or
- *  `val E: ClrEvent<D> by clrEvent()` (declare a NEW event) on [klass] (§4.2). Returns (clrEvents backing-directive JSONs,
- *  synthesized add_/remove_/raise_ method JSONs). kotc emits PURE-KOTLIN identities only: the backing directive carries
- *  the handler Kotlin FUNCTION type; the accessors carry tagged bodies (`clrEventAccessor`) + an `overrides` closure
- *  naming the interface event slot by Kotlin identity (owner FQN + event name). bir2cir's ClrEventImplBinding resolves the
- *  concrete delegate `D` + the interface accessor slots off the ref.dll and rewrites the tagged bodies. */
+private fun BirEmitter.clrEventOverrideProperties(property: IrProperty): List<IrProperty> =
+	property.overriddenSymbols.map { it.owner }.filter(::isClrEventProperty).flatMap { inherited ->
+		if (selectedClrEvent(inherited) != null) listOf(inherited)
+		else inherited.getter?.collectRealOverrides().orEmpty().mapNotNull { it.correspondingPropertySymbol?.owner }
+			.filter(::isClrEventProperty)
+	}.distinctBy { it.symbol }
+
+private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty, kind: String, classOverride: Boolean = false): BirOverride {
+	val selected = selectedClrEvent(target)
+	val declaration = selected?.first ?: target
+	val owner = declaration.parent as IrClass
+	return BirOverride(overrideOwnerType(property.getter!!, owner), declaration.name.asString(), kind, 1,
+		nativeClassEventOverride = true.takeIf { classOverride && selected != null },
+		nativeEvent = selected?.second)
+}
+
+internal fun BirEmitter.selectedLocalEvent(property: IrProperty): IrProperty? {
+	val original = property.takeUnless { it.isFakeOverride }
+		?: property.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner
+		?: return null
+	return original.takeIf { clrEventDelegateCall(it) != null ||
+		it.origin == IrDeclarationOrigin.DELEGATED_MEMBER && isClrEventProperty(it) }
+}
+
+internal fun BirEmitter.eventDeclarationId(property: IrProperty): String =
+	requireNotNull(property.getter?.let(::declarationIdForPhysicalAllocation)) {
+		"Local event '${property.name}' has no declaration identity"
+	}
+
+/** Synthesize event backing directives and accessor shells for `val E by clrEvent()` on [klass].
+ *  The shells preserve the Kotlin override edges and any imported add/remove selections.
+ *  bir2cir chooses the concrete delegates and emits the CLR implementation slots. */
 internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBacking>, List<BirFunctionDeclaration>> {
 	val backings = ArrayList<BirClrEventBacking>()
 	val methods = ArrayList<BirFunctionDeclaration>()
@@ -1490,32 +1519,31 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 			continue
 		}
 		val handler = birType(handlerArg.type)
-		// The `overrides` closure: the interface event slot(s) this member implements, by Kotlin identity (owner FQN +
-		// event name). bir2cir derives the concrete add_/remove_ slot + delegate `D` off the ref.dll from it. Empty for a
-		// NEW event (no override), where bir2cir instead maps the handler function type to a delegate.
-		val overridden = p.overriddenSymbols.filter { isClrEventProperty(it.owner) }
-			.flatMap { it.owner.getter?.collectRealOverrides().orEmpty() }
-			.filter { it.correspondingPropertySymbol?.owner?.let(::isClrEventProperty) == true }
-			.distinctBy { it.symbol }
-		val classOwner = overridden.mapNotNull { it.parent as? IrClass }
-			.firstOrNull { it.kind == ClassKind.CLASS || it.kind == ClassKind.ENUM_CLASS }
-		val classOverride = classOwner?.let { overrideOwnerType(p.getter!!, it) }
-		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { target ->
-				val owner = target.parent as IrClass
-				BirOverride(overrideOwnerType(p.getter!!, owner), target.correspondingPropertySymbol!!.owner.name.asString(), kind, 1)
-			}
+		// The Kotlin override edge selects the event. Its projected metadata
+		// keeps the actual MethodSemantics, including inherited CLR applications.
+		val overridden = clrEventOverrideProperties(p)
+		val classEdge = overridden.firstOrNull {
+			val kind = ((selectedClrEvent(it)?.first ?: it).parent as? IrClass)?.kind
+			kind == ClassKind.CLASS || kind == ClassKind.ENUM_CLASS
+		}
+		val localClassEdge = classEdge?.takeUnless { selectedClrEvent(it) != null }
+		val classOverride = (localClassEdge?.parent as? IrClass)?.let { overrideOwnerType(p.getter!!, it) }
+		val baseEventId = localClassEdge?.takeIf { clrEventDelegateCall(it) != null }?.let(::eventDeclarationId)
+		val eventId = eventDeclarationId(p)
+		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind, it === classEdge) }
 		val visibility = visOf(p)
 		val publishedApi = sourceAttributes(p.annotations.filter { it.type.classFqName?.asString() == "kotlin.PublishedApi" })
 		fun accessor(mname: String, kind: String, ov: List<BirOverride>?) =
-			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, name)),
+			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = mname, isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = false, isVirtual = false,
 				isAbstract = false, objectOverride = false, vis = visibility, attrs = publishedApi, overrides = ov)
 		val policyField = if (delegateCall.symbol.owner.parameters.any(::isValueParameter)) {
 			val field = p.backingField ?: error("custom CLR event '$name' has no Kotlin delegate field")
 			field.name.asString()
 		} else null
-		backings.add(BirClrEventBacking(name, isStatic, propertyAssociation(p), handler, p.modality.name.lowercase(),
-			classOverrideOwner = classOverride, policyField = policyField))
+		backings.add(BirClrEventBacking(name, isStatic, propertyAssociation(p), handlerType = handler, modality = p.modality.name.lowercase(),
+			eventDeclarationId = eventId,
+			classOverrideOwner = classOverride, classOverrideEventDeclarationId = baseEventId, policyField = policyField))
 		// Preserve source override owners and modality; bir2cir selects native slot reuse, delegate signatures and
 		// whether a referenced event has a raise slot at all. These shells do not choose that physical representation.
 		methods.add(accessor("add_$name", kind = "add", ov = overridesFor("event-add")))
@@ -1543,17 +1571,21 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
 		val handlerType = handlerArg?.type ?: continue
 		val name = p.name.asString()
 		val handler = birType(handlerType)
-		val overriddenOwners = p.overriddenSymbols.mapNotNull {
-			(it.owner.parent as? IrClass)?.fqNameWhenAvailable?.asString()
-		}
-		fun overridesFor(kind: String) = overriddenOwners.takeIf { it.isNotEmpty() }
-			?.map { owner -> BirOverride(TypeNode.Fqn(owner), name, kind, 1) }
+		val eventId = eventDeclarationId(p)
+		val overridden = clrEventOverrideProperties(p)
+		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		fun accessor(kind: String) =
-			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, name)),
+			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = "${kind}_$name", isStatic = false, isOverride = false, isVirtual = true, isAbstract = false,
 				objectOverride = false, vis = "public", overrides = overridesFor("event-$kind"))
 
-		forwards.add(BirClrEventForwarder(name, propertyAssociation(p), birType(target.type), expr(target)))
+		val targetProperty = targetCall.symbol.owner.correspondingPropertySymbol?.owner
+		val selected = targetProperty?.let(::selectedClrEvent)
+		val localTarget = if (selected == null) targetProperty?.let(::selectedLocalEvent) else null
+		val owner = (selected?.first ?: localTarget)?.parent as? IrClass
+		val declarationType = owner?.let { selectedMemberOwner(it, target.type) } ?: birType(target.type)
+		forwards.add(BirClrEventForwarder(name, propertyAssociation(p), eventId, declarationType, expr(target),
+			targetEventDeclarationId = localTarget?.let(::eventDeclarationId), nativeEvent = selected?.second))
 		methods.add(accessor("add"))
 		methods.add(accessor("remove"))
 	}
@@ -1608,7 +1640,9 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 		}.mapNotNull { p -> (p.parent as? IrClass)?.let { owner ->
 			val targetAccessor = if (kind == "getter") p.getter else p.setter
 			kotc.bir.BirOverride(overrideOwnerType(fn, owner), p.name.asString(), kind, accArity,
-				declarationId = targetAccessor?.let(::declarationIdForPhysicalAllocation)) } }
+				declarationId = targetAccessor?.let(::declarationIdForPhysicalAllocation),
+				nativeMethodKey = targetAccessor?.takeUnless { it.isFakeOverride }
+					?.let { nativeDeclarationKey(it, "methodKey") }) } }
 	} else {
 		val ordered = LinkedHashSet<IrSimpleFunction>()
 		fun walk(f: IrSimpleFunction) { for (ov in f.overriddenSymbols) { val o = ov.owner; if (ordered.add(o)) walk(o) } }
@@ -1631,13 +1665,17 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction): List<BirStatement> {
 	val property = acc.correspondingPropertySymbol?.owner
 	if (property != null && acc === property.getter && isClrEventProperty(property)) {
-		val declaration = selectedInheritedImplementation(acc)?.correspondingPropertySymbol?.owner ?: property
+		val selected = selectedInheritedImplementation(acc)?.correspondingPropertySymbol?.owner ?: property
+		val event = selectedClrEvent(selected)
+		val local = if (event == null) selectedLocalEvent(selected) else null
+		val declaration = event?.first ?: local ?: selected
 		val owner = declaration.parent as IrClass
 		val receiver = acc.parameters.first { it.kind == IrParameterKind.DispatchReceiver }
 		val ownerType = correspondingSupertypeInstantiation(receiver.type, owner)?.let(::birType)
 			?: ownerSpec(owner, receiver.type)
 		val read = BirEventGet(type = ownerType, name = declaration.name.asString(), isStatic = false,
-			recv = BirField.Value(BirThis()), sty = birType(acc.returnType), memberVisibility = visOf(declaration))
+			recv = BirField.Value(BirThis()), sty = birType(acc.returnType), memberVisibility = visOf(declaration),
+			nativeEvent = event?.second, eventDeclarationId = local?.let(::eventDeclarationId))
 		return listOf(BirReturn(read))
 	}
 	val render = {
@@ -2023,12 +2061,17 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	// `object` singleton: a static `INSTANCE` field initialized to `new Foo()` (run in the .cctor) — same shape
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.
-	val instanceField = if (isObject && !klass.isCompanion)
+	val instanceField = if (isObject && !klass.isCompanion) {
+		val constructor = requireNotNull(klass.primaryConstructor) { "object ${typeName(klass)} has no primary constructor" }
+		val constructorId = requireNotNull(declarationIdForPhysicalAllocation(constructor)) {
+			"object ${typeName(klass)} has no primary constructor identity"
+		}
 		listOf(BirFieldDeclaration("INSTANCE", TypeNode.Fqn(typeName(klass)), isStatic = true,
 			declarationId = storageDeclarationId(klass, "object-instance"),
 			sourceFieldId = objectStorageId(klass), objectSingleton = true,
-			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList()))))
-	else emptyList()
+			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList(),
+				constructorDeclarationId = constructorId))))
+	} else emptyList()
 	val fields = instStorageFields + staticPropFields + capFields + instanceField
 	val ctors = klass.declarations.filterIsInstance<IrConstructor>().map { sourceConstructor(klass, it, captures) }
 	// `companion { fun f() }` is a static member of THIS type; every other member is an instance one. The partition

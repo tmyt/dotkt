@@ -37,13 +37,10 @@ static partial class DefaultArgSplice
         internal void ExpandAttribute(BirAttribute attribute)
         {
             if (attribute.Args.OrDefault() is not { } arguments || !arguments.Any(arg => arg is BirDefaultArgument)) return;
-            var signature = attribute.ArgTypes.Value;
             var attributeOwner = (TypeNode.Fqn)attribute.Attr.Value;
             var name = attributeOwner.Name;
-            var defaults = attribute.ConstructorNativeKey.OrDefault() is { } key
-                ? refs.DefaultValuesForNativeConstructor(attributeOwner, key)
-                : refs.KotlinDefaultValuesFor(name, ReferenceMetadataReader.CtorKeyName, signature.Length,
-                    ReferenceMetadataIndex.SignatureKeyOf(signature), ReferenceMetadataIndex.SignatureKeyOf(signature, relaxed: true));
+            var defaults = refs.DefaultValuesForSelectedConstructor(attributeOwner,
+                attribute.ConstructorDeclarationId.OrDefault(), attribute.ConstructorNativeKey.OrDefault());
             for (var i = 0; i < arguments.Length; i++)
                 if (arguments[i] is BirDefaultArgument)
                     arguments[i] = defaults != null && defaults.TryGetValue(i, out var expression)
@@ -87,21 +84,15 @@ static partial class DefaultArgSplice
             var constructor = call as BirNew;
             var signature = constructor?.ArgTypes.OrDefault() ?? facts.Signature;
             var calledOwner = constructor?.Type.OrDefault() ?? facts.Owner;
-            var method = constructor == null ? facts.Method : ReferenceMetadataReader.CtorKeyName;
-            if (signature == null || method == null || constructor != null && calledOwner is not TypeNode.Fqn) return;
+            if (signature == null || (constructor == null ? facts.Method == null : calledOwner is not TypeNode.Fqn)) return;
             if (constructor != null && arguments.Length != signature.Length)
                 throw new InvalidOperationException(ConstructorDefaultPosition(((TypeNode.Fqn)calledOwner).Name, arguments.Length, signature.Length));
-            var label = constructor == null ? method : ((TypeNode.Fqn)calledOwner).Name + " constructor";
+            var label = constructor == null ? facts.Method : ((TypeNode.Fqn)calledOwner).Name + " constructor";
+            // The same selected constructor owns both its allocation and its omitted arguments.
             var defaults = constructor == null ? DefaultValuesForCall(facts, refs, out _)
-                : constructor.ConstructorNativeKey.OrDefault() is { } key ? refs.DefaultValuesForNativeConstructor((TypeNode.Fqn)calledOwner, key)
-                : refs.KotlinDefaultValuesFor(((TypeNode.Fqn)calledOwner).Name, method, signature.Length,
-                    ReferenceMetadataIndex.SignatureKeyOf(signature), ReferenceMetadataIndex.SignatureKeyOf(signature, relaxed: true));
-            if (defaults == null)
-            {
-                if (refs.KotlinDefaultsAmbiguous((calledOwner as TypeNode.Fqn)?.Name, method, signature.Length))
-                    throw new InvalidOperationException(AmbiguousDefault(label, signature.Length));
-                return;
-            }
+                : refs.DefaultValuesForSelectedConstructor((TypeNode.Fqn)calledOwner,
+                    constructor.ConstructorDeclarationId.OrDefault(), constructor.ConstructorNativeKey.OrDefault());
+            if (defaults == null) return;
             var methodArguments = call switch {
                 BirCallStatic value => value.TypeArgs.OrDefault(), BirCallInstance value => value.TypeArgs.OrDefault(), _ => null,
             };
@@ -123,9 +114,8 @@ static partial class DefaultArgSplice
             var bindings = constructor.DelegationBindings.OrDefault();
             if (arguments == null || calledOwner == null || bindings == null || !arguments.OfType<BirBindingReference>().Any(read =>
                 bindings.FirstOrDefault(binding => binding.Id.OrDefault() == read.Id.OrDefault())?.Expr.OrDefault() is BirDefaultArgument)) return;
-            var selected = constructor.DelegationDeclarationId.OrDefault();
-            var defaults = selected != null ? refs.KotlinDefaultValuesForDeclarationIdentity(selected)
-                : refs.DefaultValuesForNativeConstructor(baseOwner, constructor.DelegationNativeKey.OrDefault());
+            var defaults = refs.DefaultValuesForSelectedConstructor(baseOwner,
+                constructor.DelegationDeclarationId.OrDefault(), constructor.DelegationNativeKey.OrDefault());
             if (defaults == null) return;
             Fill(arguments.ToList(), bindings, arguments.Length, defaults, null, null, arguments.FirstOrDefault(), semantic, null, application,
                 calledOwner + " constructor");

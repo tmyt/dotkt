@@ -39,8 +39,6 @@ static partial class ClrMemberResolution
         static readonly TypeNode.Fqn Expression = new("System.Linq.Expressions.Expression");
         static readonly TypeNode.Fqn ParameterExpression = new("System.Linq.Expressions.ParameterExpression");
         static readonly TypeNode.Fqn MemberExpression = new("System.Linq.Expressions.MemberExpression");
-        static readonly TypeNode.Fqn MethodInfo = new("System.Reflection.MethodInfo");
-        static readonly TypeNode.Fqn FieldInfo = new("System.Reflection.FieldInfo");
         static readonly TypeNode.Fqn RuntimeType = new("System.Type");
         static readonly TypeNode.Fqn Object = new("System.Object");
         static readonly TypeNode.Fqn Text = new("System.String");
@@ -83,8 +81,11 @@ static partial class ClrMemberResolution
             var span = quote.Span.OrDefault();
             var input = RequireType(quote.Input.OrDefault(), span);
             var result = RequireType(quote.Result.OrDefault(), span);
-            var delegateType = new TypeNode.Fqn("System.Func", [input, result]);
-            var lambdaType = new TypeNode.Fqn("System.Linq.Expressions.Expression", [delegateType]);
+            var delegateType = BirTypeLowering.SelectedDelegateCarrier(result, [input], refs);
+            var lambdaRef = Fixed(Expression, "Lambda",
+                new TypeNode.Fqn("System.Linq.Expressions.Expression", [new TypeNode.Tv("method", 0)]),
+                [Expression, new TypeNode.Array(ParameterExpression)], arity: 1);
+            var lambdaType = TypedExecutableFrames.SubstituteType(lambdaRef.ReturnType, [delegateType], 1, null, false);
             if (!SameType(Physical(quote.Type.OrDefault()), lambdaType))
                 throw Error(span, "the CLR expression-tree signature does not match the quoted input and result");
 
@@ -145,8 +146,7 @@ static partial class ClrMemberResolution
                         var owner = capture.Owner;
                         TypeNode storage;
                         var token = new BirFieldInfo {
-                            FromHandleRef = Fixed(FieldInfo, "GetFieldFromHandle", FieldInfo,
-                                [new TypeNode.Fqn("System.RuntimeFieldHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]),
+                            FromHandleRef = ClrMemberReferences.FromFieldHandle(refs),
                         };
                         if (read.MemberRef.OrDefault() is { } reference)
                         {
@@ -166,7 +166,7 @@ static partial class ClrMemberResolution
                             storage = RequireType(SupertypeGraph.SubstOwnerTvs(field.Type.Value, owner.Args ?? []), site);
                         }
                         token.FieldType = storage;
-                        var access = Factory("Field", MemberExpression, [Expression, FieldInfo],
+                        var access = Factory("Field", MemberExpression, [Expression, BirNodeType.Of(token)],
                             Constant(owner, capture.Value with { }), token);
                         value = Convert(access, storage, type, site);
                     }
@@ -195,30 +195,30 @@ static partial class ClrMemberResolution
                 {
                     var call = operation.Call.Value;
                     var instance = call.Receiver.HasValue;
-                    var owner = RequireType(call.Owner.OrDefault(), site) as TypeNode.Fqn;
-                    if (owner == null || ResolveOwnerType(owner, refs) is not { } open)
+                    var sourceOwner = call.Owner.OrDefault();
+                    var application = call.ExternalMember.HasValue
+                        ? NetInteropBinding.SelectedProjectedInstanceOwner(sourceOwner, call.ExternalMember.Value)
+                        : sourceOwner;
+                    var owner = RequireType(application, site) as TypeNode.Fqn;
+                    if (owner == null || (refs.SelectedCallOwner(call.DeclarationId.OrDefault(), owner)
+                            ?? ResolveOwnerType(owner, refs)) is not { } open)
                         throw Error(site, "the quoted call does not name a CLR reference declaration");
                     var methodArguments = call.MethodTypeArgs.OrEmpty().Select(argument => RequireType(argument, site)).ToArray();
-                    var signature = call.MemberSignature.OrEmpty().Select(Physical).ToList();
                     var property = call.Property.OrDefault();
-                    var flags = BindingFlags.Public | BindingFlags.DeclaredOnly |
-                        (instance ? BindingFlags.Instance : BindingFlags.Static);
                     var name = call.Name.Value;
+                    if (call.MethodKey.HasValue == call.DeclarationId.HasValue)
+                        throw Error(site, "a quoted call must carry exactly one selected method declaration");
                     MethodInfo selected;
                     try
                     {
-                        selected = property
-                            ? FindPropAccessor(open, name, write: false, flags)
-                            : call.MethodKey.OrDefault() is string key
-                                ? ClrDeclarationMatching.MethodForNativeKey(refs, open, name, methodArguments.Length, instance, key)
-                                : ClrDeclarationMatching.TryPickDeclared(refs, localTypes, open.GetMethods(flags)
-                                    .Where(method => method.Name == name && method.GetGenericArguments().Length == methodArguments.Length
-                                        && ClrDeclarationMatching.DeclaredSlotMatches(refs, Physical(call.MemberReturnType.Value), method.ReturnType))
-                                    .ToList(), signature, open);
+                        selected = call.MethodKey.HasValue
+                            ? ClrDeclarationMatching.MethodForNativeKey(refs, open, methodArguments.Length, instance, call.MethodKey.Value)
+                            : refs.SelectedReferenceMethod(call.DeclarationId.Value);
                     }
                     catch (InvalidOperationException ex) { throw Error(site, ex.Message); }
                     if (selected is not { IsPublic: true } || selected.DeclaringType != open
-                        || selected.IsStatic == instance || (property && selected.GetParameters().Length != 0)
+                        || selected.IsStatic == instance || selected.GetGenericArguments().Length != methodArguments.Length
+                        || (property && selected.GetParameters().Length != 0)
                         || (selected.CallingConvention & CallingConventions.VarArgs) != 0)
                         throw Error(site, $"'{name}' does not resolve to a uniquely selected public CLR declaration");
                     var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes, selected, open, owner.Args ?? []);
@@ -242,28 +242,19 @@ static partial class ClrMemberResolution
                         var operand = Node(argument);
                         return Convert(operand.Value, operand.Type, expectedArgs[index], site);
                     }).ToArray();
-                    var token = new BirConstructedMethodInfo {
-                        MemberRef = reference, TypeArgs = methodArguments,
-                        _resolvedMethodTypeParams = NativeResolvedMethodTypeParameters(selected, methodArguments.Length),
-                        FromHandleRef = Fixed(new TypeNode.Fqn("System.Reflection.MethodBase"),
-                            "GetMethodFromHandle", new TypeNode.Fqn("System.Reflection.MethodBase"),
-                            [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]),
-                    };
+                    var token = RuntimeMethodDefinitions.SelectConstructedExternal(reference, methodArguments, selected, refs);
                     var access = property
-                        ? Factory("Property", MemberExpression, [Expression, MethodInfo], receiver, token)
+                        ? Factory("Property", MemberExpression, [Expression, token.Ret.Value], receiver, token)
                         : Factory("Call", new TypeNode.Fqn("System.Linq.Expressions.MethodCallExpression"),
-                            [Expression, MethodInfo, new TypeNode.Array(Expression)], receiver, token, Array(Expression, args));
+                            [Expression, token.Ret.Value, new TypeNode.Array(Expression)], receiver, token, Array(Expression, args));
                     value = Convert(access, actualType, type, site);
                 }
                 return (type, value);
             }
 
             var body = Node(quote.Tree.Value);
-            var lambdaRef = Fixed(Expression, "Lambda",
-                new TypeNode.Fqn("System.Linq.Expressions.Expression", [new TypeNode.Tv("method", 0)]),
-                [Expression, new TypeNode.Array(ParameterExpression)], arity: 1);
             var lambda = new BirGenericStatic {
-                Type = Expression, Method = "Lambda", MemberRef = BirMemberReference.FromPhysical(lambdaRef),
+                Type = lambdaRef.DeclaringType, Method = "Lambda", MemberRef = BirMemberReference.FromPhysical(lambdaRef),
                 TypeArgs = new[] { delegateType }, Ret = lambdaType, ResolvedMemberReturn = lambdaRef.ReturnType,
                 Args = new[] { Convert(body.Value, body.Type, result, span), Array(ParameterExpression, [parameter with { }]) },
             };

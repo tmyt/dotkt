@@ -23,6 +23,9 @@ internal abstract record MemberInvocationPlan(MemberPlanFacet[] Facets)
         internal const int WeakWitnessWidth = 3;
         internal int PrimaryArity(int physicalArity) => checked(physicalArity - Facets.Length - Addresses.Length
             - NativeArguments.Length - WeakWitnessWidth * ReferenceArguments.Length);
+        internal Method RewriteBoundTypes(Func<TypeNode, TypeNode> rewrite) => this with {
+            Facets = Facets.Select(facet => facet with { Bound = rewrite(facet.Bound) }).ToArray(),
+        };
     }
 
     internal sealed record Factory(int Primary, int Captured, MemberPlanFacet[] Facets) : MemberInvocationPlan(Facets);

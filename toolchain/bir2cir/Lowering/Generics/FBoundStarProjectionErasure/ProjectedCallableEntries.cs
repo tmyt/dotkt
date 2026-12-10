@@ -135,7 +135,7 @@ sealed partial class ProjectedCallableEntries
                     TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, constructed.Args ?? []);
                     var descriptor = new BirMethodImpl { Owner = constructed, Member = slot.Name, Arity = slot.Arity,
                         Params = slot.Parameters.Select(Close).ToArray(), Ret = Close(slot.Return) };
-                    if (local) descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(localSlot.Method);
+                    SelectProjectedSlot(descriptor, localSlot.Method, EntryId(id));
                     if (!local && !slot.IsInterface)
                     {
                         var selected = references.SelectedPhysicalMethod(EntryId(id)) ??
@@ -148,7 +148,8 @@ sealed partial class ProjectedCallableEntries
                             source.Method.TypeParams.OrEmpty().Length, source.Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                             source.Method.Ret.Value, true, false), id);
                     else if (!local && references.SelectedPhysicalMethod(id) is { IsVirtual: false } or { IsFinal: true } &&
-                        references.TryDeclarationSignatureSlot(id, out var facade)) RetireSlotForwarder(owner, constructed, facade, id);
+                        references.TryDeclarationSignatureSlot(id, out var facade))
+                        RetireSlotForwarder(owner, constructed, facade, id, selectedReference: references.SelectedReferenceMethod(id));
                     var contract = (local ? entries[id].Plan : references.ProjectedMethod(EntryId(id))).OnOwner(constructed.Args ?? []);
                     if (entry == null)
                     {
@@ -189,6 +190,15 @@ sealed partial class ProjectedCallableEntries
                 }
             }
         }
+    }
+
+    void SelectProjectedSlot(BirMethodImpl descriptor, BirFunctionDeclaration local, string referenceId)
+    {
+        if (local != null)
+            descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
+        else
+            descriptor.SelectedReferenceMethod = references.SelectedReferenceMethod(referenceId)
+                ?? throw new InvalidOperationException($"Selected projected MethodImpl '{referenceId}' has no reference MethodDef");
     }
 
     bool Supplies(ProjectedMethodPlan from, ProjectedMethodPlan to) =>
@@ -750,14 +760,14 @@ sealed partial class ProjectedCallableEntries
         {
             if (!references.TryDeclarationSignatureSlot(selected, out var slot)) return;
             name = slot.Name; signature = slot.Parameters; result = slot.Return;
-            parameters = references.PhysicalMethodTypeParametersInPhysicalFrame(selected, nativeNames: true);
+            parameters = references.PhysicalMethodTypeParametersInPhysicalFrame(selected);
         }
         TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, construction.Args ?? []);
         foreach (var p in parameters)
             if (p.Constraints.HasValue) p.Constraints = p.Constraints.Value.Select(Close).ToArray();
         var descriptor = new BirMethodImpl { Owner = construction, Member = name, Arity = parameters.Length,
             Params = signature.Select(Close).ToArray(), Ret = Close(result) };
-        if (local != null) descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
+        SelectProjectedSlot(descriptor, local, selected);
         // Even an unsplit method frame can have a weakened owner-dependent bound.
         // Use the same physical proof as the projected forwarder before calling the native MethodDef.
         DeclareFixedSlotForwarder(files, owner, target, descriptor, new(parameters, [], []), frame, id, locations);
@@ -945,7 +955,7 @@ sealed partial class ProjectedCallableEntries
             var key = (application.Name, application.DeclarationAssembly);
             if (!ownerConstraints.TryGetValue(key, out var rows))
                 ownerConstraints[key] = rows = application.DeclarationAssembly == null && classes.TryGetValue(application.Name, out var local)
-                    ? TypeParameterFrame.Declarations(local).ToArray() : references.SelectedOwnerTypeParametersInPhysicalFrame(application, nativeNames: true);
+                    ? TypeParameterFrame.Declarations(local).ToArray() : references.SelectedOwnerTypeParametersInPhysicalFrame(application);
             if (rows?.Length != args.Length || rows[i].SpecialConstraints.OrEmpty().Length != 0 ||
                 rows[i].Constraints.OrEmpty().Where(b => !IsRootConstraint(b)).ToArray() is not
                     [TypeNode.Tv { Scope: "type" } upper] || args[upper.I] != value) continue;
@@ -1084,7 +1094,7 @@ sealed partial class ProjectedCallableEntries
         if (referencedEntries.TryGetValue(id, out var found)) return found;
         var entryId = EntryId(id);
         if (!references.TryDeclarationIdentity(entryId, out var name, out _, out _, out _) ||
-            references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true) is not { } parameters ||
+            references.PhysicalMethodTypeParametersInPhysicalFrame(id) is not { } parameters ||
             references.ProjectedMethod(entryId) is not { } plan) return null;
         return referencedEntries[id] = new(name, plan, parameters, references.NullableMethodFrame(plan.RepresentationDeclaration ?? id),
             plan.AddressOperands.Length == 0 && plan.NativeIndices.Length == 0 ? [] : references.SelectedPhysicalMethod(id).GetParameters()
@@ -1251,7 +1261,6 @@ sealed partial class ProjectedCallableEntries
         FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, copiedMethods, width, full, Definition, allocate, children,
             RegisterOwnerCopy);
         copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) => {
-            if (n is BirMemberReference && field != "declaringType") return type;
             var rewritten = SourceDeclarationSignature.RewriteType(type, f => f.DeclarationAssembly == null
                 && f.Name == named.Name && f.Args?.Length == args.Length
                 ? new TypeNode.Fqn(copy.Name.Value, f.Args.Concat(Enumerable.Range(args.Length, width)

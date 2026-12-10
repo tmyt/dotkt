@@ -7,7 +7,6 @@ static partial class MemberCallSubstitution
     internal static void SourceCallsSelfTest()
     {
         var refs = ReferenceMetadataIndex.SourceCallsTestIndex();
-        var oldAttribute = _attributeTopLevelOwner;
         var oldValue = _isValue;
         var oldProperties = _localPropertyAccessors;
         var oldOwners = _localPropertyOwners;
@@ -15,7 +14,6 @@ static partial class MemberCallSubstitution
         var oldIds = _localDeclarationIds;
         try
         {
-            _attributeTopLevelOwner = true;
             _isValue = _ => false;
             _localFactories = new Dictionary<string, LocalFactory>();
             _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
@@ -92,10 +90,29 @@ static partial class MemberCallSubstitution
                     && local.Owner.Value == localOwner && local.Method.Value == method,
                     "an explicit static owner must precede unrelated facade and intrinsic name attribution");
             }
-            var ownerless = new BirCallStatic { Method = "plainCollision", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
-            Require(ReferenceEquals(TransformCall(ownerless, refs, context), ownerless)
-                && ownerless.Owner.Value is TypeNode.Fqn { Name: "Referenced.Facade" },
-                "a genuinely ownerless call must still resolve the referenced facade");
+            var selectedLocal = selected with {
+                DeclarationId = "local-parse", DeclarationReferencedIntrinsic = false,
+                CalleeOwner = new TypeNode.Fqn("Local.File")
+            };
+            Require(TransformCall(selectedLocal, refs, context) == null
+                && !selectedLocal.Owner.HasValue,
+                "a selected local declaration must not be replaced by a referenced intrinsic of the same name and signature");
+            var authoredBinding = new BirFunctionDeclaration { Name = "sameName", DeclarationId = "local-bound",
+                Params = new[] { new BirParameter { Type = text }, new BirParameter { Type = integer,
+                    Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrRefArgument") } } } },
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrIntrinsic"),
+                    Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Int32.TryParse") } } } } };
+            var authoredNamesake = authoredBinding with { DeclarationId = "local-parse", Attrs = default };
+            var file = new BirFileDeclaration { Methods = new[] { authoredBinding, authoredNamesake } };
+            var localIntrinsics = CollectLocalTopLevelIntrinsics(new[] { file });
+            MemberStrip.Apply(file, refs, localIntrinsics, retired => Require(ReferenceEquals(retired, authoredBinding),
+                "intrinsic retirement must not remove the ordinary local namesake"));
+            Require(ReferenceEquals(file.Methods.Value.Single(), authoredNamesake), "the exact stub was not retired");
+            var localBound = selectedLocal with { DeclarationId = "local-bound" };
+            Require(TransformCall(localBound, refs, context, localIntrinsics) is BirNativeStatic {
+                Method.Value: "TryParse", ArgTypes.Value: [_, TypeNode.ByRef { Of: TypeNode.Fqn { Name: "kotlin.Int" } }]
+            } && TransformCall(selectedLocal, refs, context, localIntrinsics) == null,
+                "retain a local intrinsic's binding and byref vector only for its selected declaration");
             var explicitIntrinsic = selected with { OwnerType = new TypeNode.Fqn("Probe.Functions") };
             Require(TransformCall(explicitIntrinsic, refs, context) is BirNativeStatic { Method.Value: "TryParse" },
                 "an exact declaration intrinsic must remain authoritative with an explicit semantic owner");
@@ -143,21 +160,29 @@ static partial class MemberCallSubstitution
 
             var variable = new TypeNode.Tv("method", 0);
             context.Variables["destination"] = variable;
-            context.Constraints["method:0"] = new() { new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }) };
+            context.Constraints["method:0"] = new() {
+                new TypeNode.Fqn("Probe.Comparable", new TypeNode[] { text }),
+                new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+                new TypeNode.Fqn("Probe.RawComparable"),
+            };
             var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
                 Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
-            Require(Constrainify(nativeClear, source, refs, context, "Probe.Collection") is BirConstrainedCall constrained
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall constrained
                 && constrained.RecvType.Value == variable
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
-                "local generic receivers must use the declaration's interface constraint frame");
+                "local generic receivers must use the selected interface's constraint frame, not the first generic interface bound");
             source = new SourceCall(new BirCallInstance { Recv = new BirCallInstance { Ret = variable, Method = "Read" } });
-            Require(ReferenceEquals(Constrainify(nativeClear, source, refs, context, "Probe.Collection"), nativeClear),
-                "non-compareTo constrained dispatch must not broaden to expression return shapes");
+            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall,
+                "an expression receiver with the same proven constraint must use the same dispatch policy");
             var compare = nativeClear with { Method = "CompareTo", Type = new TypeNode.Fqn("System.IComparable`1", new TypeNode[] { variable }) };
-            Require(Constrainify(compare, source, refs, context, "Probe.Comparable") is BirConstrainedCall comparison
-                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == variable,
-                "compareTo must retain its independently permitted expression receiver shape");
+            Require(Constrainify(compare, source, refs, context, new TypeNode.Fqn("Probe.Comparable")) is BirConstrainedCall comparison
+                && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == text,
+                "comparison dispatch must use the selected bound's actual argument, not the receiver variable");
+            var rawCompare = compare with { Type = new TypeNode.Fqn("System.IComparable") };
+            Require(Constrainify(rawCompare, source, refs, context, new TypeNode.Fqn("Probe.RawComparable")) is BirConstrainedCall rawComparison
+                && rawComparison.Iface.Value is TypeNode.Fqn { Name: "System.IComparable", Args: null },
+                "a nongeneric comparable bound must not gain a CLR type argument");
 
             var facts = new BirCallStatic { Ret = integer, DynRet = real, Sty = boolean };
             Require(InferArgType(facts) == integer && RetToken(facts) == real
@@ -184,7 +209,7 @@ static partial class MemberCallSubstitution
         finally
         {
             refs.Dispose();
-            _attributeTopLevelOwner = oldAttribute; _isValue = oldValue; _localPropertyAccessors = oldProperties;
+            _isValue = oldValue; _localPropertyAccessors = oldProperties;
             _localPropertyOwners = oldOwners; _localFactories = oldFactories;
             _localDeclarationIds = oldIds;
         }
@@ -211,6 +236,7 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
+            ("Probe.RawComparable", "System.IComparable", "interface"),
         }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
         index._ownerArity["Probe.Collection"] = 1;
         index._membersByOwner["Probe.Collection"] = new() {
@@ -232,17 +258,19 @@ sealed partial class ReferenceMetadataIndex
                 DeclaringReference = DeclaringReference.Of(authored),
             };
         }
-        index._companionPhysicalOwnerBySemanticType.Add("Test", "Probe.Companion", "Probe.Carrier");
-        index._semanticOwnerByCompanionCarrier.Add("Test", "Probe.Carrier", "Probe.Math");
+        var producer = authored.Assembly.GetName().Name;
+        var metadata = index._assembliesByName[producer].DotKt;
+        metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
+        metadata.PhysicalTypeKinds["Probe.Math"] = "class";
+        metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";
+        index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
+        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
         index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,
             PropertyAccess: 1, PropertyName: "PI", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: real);
         index._declarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
             ByrefPositions: Array.Empty<int>(), ParamTypeNodes: new TypeNode[] { integer, integer }, ReturnTypeNode: text, CountStart: 0, CountEnd: 1);
-        // A same-name, different binding must not override the already selected declaration.
-        index._topLevelIntrinsics["sameName"] = "System.Double.Parse";
-        index._topLevelStatics["plainCollision"] = new() { ("Referenced.Facade", "", null) };
         return index;
     }
 }

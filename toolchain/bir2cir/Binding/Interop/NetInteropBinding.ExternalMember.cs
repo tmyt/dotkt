@@ -1,14 +1,17 @@
-using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class NetInteropBinding
 {
     static BirValueBlock LowerProjectedComparison(BirCallStatic call, ReferenceMetadataIndex refs, int site)
     {
         var binding = call.ExternalMember.Value;
-        var strict = (binding.Member.Value, binding.PairedMember.Value) switch {
+        var first = call.NativeMethodKey.Value;
+        var second = binding.PairedMethodKey.Value;
+        string Name(string key) => RawSignatureTypeProvider<object>.MethodKeyName(key);
+        var strict = (Name(first), Name(second)) switch {
             ("op_LessThan", "op_GreaterThan") => true,
             ("op_LessThanOrEqual", "op_GreaterThanOrEqual") => false,
             _ => throw new InvalidOperationException("Unknown native comparison pair"),
@@ -31,14 +34,15 @@ static partial class NetInteropBinding
         OptionalField<TypeNode[]> NativeSignature(OptionalField<TypeNode[]> source) =>
             readonlyOperands == 0 || !source.HasValue ? source : source.Value
                 .Select((t, i) => ByAddress(i) ? new TypeNode.ByRef(t) : t).ToArray();
-        IBirExpression Invoke(string member)
+        IBirExpression Invoke(string key)
         {
             // A native ref slot takes its argument's address. Supply the local lvalue,
             // not an expression that has already taken its address.
+            var member = Name(key);
             var native = new BirCallStatic { OwnerType = call.OwnerType, Method = member, Ret = boolean, Sty = boolean,
                 Args = operands.Select(n => (IBirExpression)new BirLocal { Name = n }).ToArray(),
                 Sig = NativeSignature(call.Sig), ShapeTypes = NativeSignature(call.ShapeTypes),
-                ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs,
+                ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs, NativeMethodKey = key,
                 ExternalMember = new BirExternalMemberBinding { Owner = binding.Owner, Member = member } };
             return (IBirExpression)LowerCall(new SourceCall(native), refs);
         }
@@ -46,8 +50,8 @@ static partial class NetInteropBinding
         BirConditional Choose(IBirExpression test, IBirExpression yes, IBirExpression no) => new() {
             Type = integer, Cond = OptionalField<IBirExpression>.Of(test),
             Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no) };
-        var less = Invoke(binding.Member.Value);
-        var greater = Invoke(binding.PairedMember.Value);
+        var less = Invoke(first);
+        var greater = Invoke(second);
         IBirExpression result;
         if (strict) result = Choose(less, Int(-1), Choose(greater, Int(1), Int(0)));
         else
@@ -82,44 +86,38 @@ static partial class NetInteropBinding
         ((BirCallStatic)call.Node).ExternalMember = default;
     }
 
-    static BirGraphValue LowerSelectedExternalMember(SourceCall call, ReferenceMetadataIndex refs)
+    static BirConstrainedCall BindProjectedInstanceFrame(SourceCall call, ReferenceMetadataIndex refs)
     {
         var binding = call.ExternalMember.Value;
         if (binding.IteratorProtocol.HasValue)
             throw new InvalidOperationException("Selected CLR iterator protocol was not consumed before native member binding");
+        if (!call.NativeMethodKey.HasValue)
+            throw new InvalidOperationException("Projected CLR instance call has no selected MethodDef");
         var sourceOwner = call.Owner.OrDefault() as TypeNode.Fqn
             ?? throw new InvalidOperationException("Selected external member has no declaration owner frame");
-        var owner = SupertypeGraph.SubstOwnerTvs(binding.Owner.Value.Type,
-            sourceOwner.Args ?? Array.Empty<TypeNode>()) as TypeNode.Fqn
-            ?? throw new InvalidOperationException("Selected external member owner is not a named declaration");
-        var open = ClrMemberResolution.ResolveOwnerType(owner, refs)
-            ?? throw new InvalidOperationException("Selected external member owner does not resolve");
-        // The projection selected this declaration, not an overload candidate.
-        // In particular, two constructions can share its MethodDef token while
-        // their explicit owner vectors remain distinct.
-        var method = open.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Single(method => method.Name == binding.Member.Value);
-        var reference = ClrMemberResolution.MemberRefOf(null, refs, method, MemberRefNode.Kinds.Method, open, owner.Args);
+        var owner = SelectedProjectedInstanceOwner(sourceOwner, binding);
         // A reference receiver can be a subtype of its declaration owner. Its
         // value is interface-compatible, but &Subtype is not &DeclarationOwner.
         if (!refs.IsValueType(sourceOwner))
-            return new BirNativeInstance {
-                Type = owner, Method = method.Name,
-                Recv = call.Receiver, Args = call.Arguments, Ret = call.Ret, Sty = call.Sty,
-                Dispatch = "callvirt", Sig = reference.ParameterTypes, CalleeParams = reference.ParameterTypes,
-                MemberRef = BirMemberReference.FromPhysical(reference), ResolvedMemberReturn = reference.ReturnType,
-                SuspendCall = call.Suspend, _capturedGenericArgument = call.CapturedArguments,
-                _capturedGenericResult = call.CapturedResult,
-            };
+        {
+            call.Owner = owner;
+            return null;
+        }
         return new BirConstrainedCall {
-            Iface = owner, RecvType = sourceOwner, Method = method.Name,
+            Iface = owner, RecvType = sourceOwner,
+            Method = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(call.NativeMethodKey.Value),
+            NativeMethodKey = call.NativeMethodKey, TypeArgs = call.TypeArguments,
             Recv = call.Receiver, Args = call.Arguments, Ret = call.Ret, Sty = call.Sty,
-            // These remain in the selected declaration's OPEN frame. Existing
-            // call-slot consumers apply the explicit Iface arguments once.
-            Sig = reference.ParameterTypes, CalleeParams = reference.ParameterTypes, CalleeRet = reference.ReturnType,
-            MemberRef = BirMemberReference.FromPhysical(reference), ResolvedMemberReturn = reference.ReturnType,
+            ResolvedMemberParams = call.Shapes.HasValue ? call.Shapes : call.Signature,
             SuspendCall = call.Suspend, _capturedGenericArgument = call.CapturedArguments,
             _capturedGenericResult = call.CapturedResult,
         };
     }
+
+    // Dispatch and default expansion run at different clocks, but must both
+    // apply the exact same selected interface construction.
+    internal static TypeNode.Fqn SelectedProjectedInstanceOwner(TypeNode sourceOwner, BirExternalMemberBinding binding)
+        => SupertypeGraph.SubstOwnerTvs(binding.Owner.Value.Type,
+            (sourceOwner as TypeNode.Fqn ?? throw new InvalidOperationException("Selected external member has no declaration owner frame")).Args ?? [])
+            as TypeNode.Fqn ?? throw new InvalidOperationException("Selected external member owner is not a named declaration");
 }

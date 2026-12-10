@@ -19,6 +19,7 @@ static partial class SuspendColdLowering
         internal IDictionary<string, string> PhysicalDeclarationSources { get; }
         internal SourceDeclarationTransitions Transitions { get; }
         internal Action<BirCallStatic, BirCallStatic, TypeNode> ProjectCallSignature { get; }
+        internal Func<string, SourceModuleIndex.Declaration?> SelectedStdlibDeclaration { get; }
         internal IReadOnlyList<SourceNamedEntry> NamedEntries { get; private set; }
         readonly Dictionary<MethodDefinitionIdentity, MethodDefinitionIdentity> coldDefinitions = new();
         internal MethodDefinitionIdentity ColdDefinitionOf(MethodDefinitionIdentity selected)
@@ -47,7 +48,7 @@ static partial class SuspendColdLowering
         internal IReadOnlyDictionary<string, TypeNode> FieldTypes { get; }
         TypeNode continuationStar;
         internal TypeNode ContinuationStar => continuationStar ??= ResolveContinuationStar();
-        internal bool ContinuationBaseIsLocal => EmittedTypeNames.Contains(ContinuationImplFqn);
+        internal bool ContinuationBaseIsLocal => References.OwnsStdlibRuntimeDeclaration(ContinuationImplFqn);
         internal HashSet<IBirTypeDeclaration> ConsumedIntrinsicClosures { get; } = new(ReferenceEqualityComparer.Instance);
         internal IReadOnlyDictionary<string, BirTypeParameter[]> LambdaOwnerParameters { get; private set; }
         internal bool Stage0Complete { get; private set; }
@@ -60,7 +61,8 @@ static partial class SuspendColdLowering
             IDictionary<string, int[]> physicalParameterIndices,
             IDictionary<string, string> physicalDeclarationSources,
             SourceDeclarationTransitions transitions,
-            Action<BirCallStatic, BirCallStatic, TypeNode> projectCallSignature)
+            Action<BirCallStatic, BirCallStatic, TypeNode> projectCallSignature,
+            Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration = null)
         {
             Roots = roots; References = references; EmittedTypeNames = emittedTypeNames;
             AppBuild = appBuild; ExistentialOwners = existentialOwners; IsValue = isValue ?? (_ => false);
@@ -68,6 +70,7 @@ static partial class SuspendColdLowering
             PhysicalDeclarationSources = physicalDeclarationSources;
             Transitions = transitions ?? throw new ArgumentNullException(nameof(transitions));
             ProjectCallSignature = projectCallSignature ?? throw new ArgumentNullException(nameof(projectCallSignature));
+            SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;
             var entries = new List<SourceNamedEntry>();
             var closures = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
             var helpers = new List<SourceHelperDeclaration>();

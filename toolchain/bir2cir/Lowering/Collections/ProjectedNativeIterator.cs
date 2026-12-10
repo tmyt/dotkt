@@ -106,7 +106,7 @@ static class ProjectedNativeIterator
                     throw new InvalidOperationException($"Invalid declaring frame for the selected CLR iterator slot '{owner.Name}.{slot.Member}'");
                 var method = definition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                     .SingleOrDefault(method => !method.IsGenericMethod &&
-                        method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.Member, slot.MethodKey))
+                        method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.MethodKey))
                     ?? throw new InvalidOperationException($"Missing selected CLR iterator declaration '{owner.Name}.{slot.Member}'");
                 var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
                     definition, ownerArgs);
@@ -151,7 +151,7 @@ static class ProjectedNativeIterator
             if (target is not { } slot || refs.NativeInterfaceBaseTarget(owner, slot) is not { } body)
             {
                 var contract = $"{closed.Factory.Owner.Name}.{closed.Factory.Reference.Name}()";
-                if (factoryOwnerType == refs.CoreCollectionType(RawEnumerable))
+                if (factoryOwnerType == refs.CoreType(RawEnumerable))
                     contract = "IEnumerable.GetEnumerator()";
                 throw new InvalidOperationException($"super.iterator() on '{owner.Name}' has no accessible concrete base implementation of {contract}");
             }
@@ -163,8 +163,8 @@ static class ProjectedNativeIterator
         else if (!call.Super.OrDefault())
             closed = closed with { Factory = EquivalentInterfaceFactory(closed.Factory, owner, cursor, refs) };
         return new(owner, sourceArgs, descriptor, closed, cursor,
-            factoryOwnerType == refs.CoreCollectionType(TypedEnumerable),
-            factoryOwnerType == refs.CoreCollectionType(RawEnumerable));
+            factoryOwnerType == refs.CoreType(TypedEnumerable),
+            factoryOwnerType == refs.CoreType(RawEnumerable));
     }
 
     static BirBlock LowerLoop(BirForIn loop, BirCallInstance iterator, Invocation binding, ReferenceMetadataIndex refs,
@@ -215,7 +215,7 @@ static class ProjectedNativeIterator
         var key = new AdapterKey(owner with { Args = null }, descriptor);
         if (!adapters.TryGetValue(key, out var adapter))
         {
-            var parameters = refs.SelectedOwnerTypeParametersInPhysicalFrame(owner, nativeNames: true, scopedConstraints: true);
+            var parameters = refs.SelectedOwnerTypeParametersInPhysicalFrame(owner);
             var openArgs = Enumerable.Range(0, parameters.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
             var open = Protocol.Bind(refs, descriptor, openArgs);
             // Current returns through an object slot. The generated body
@@ -264,7 +264,7 @@ static class ProjectedNativeIterator
             ? frame.SourceIndex(variable.I) : variable.I;
         return source is int index && lexicalMethod.Overrides.OrEmpty().Any(edge =>
             edge.NativeMethodKey.OrDefault() is { } key && edge.Owner.OrDefault() is TypeNode.Fqn selected &&
-            ClrDeclarationMatching.GenericRowsForNativeKey(refs, refs.ResolveSelectedType(selected), edge.Member.Value, key)
+            ClrDeclarationMatching.GenericRowsForNativeKey(refs, refs.ResolveSelectedType(selected), key)
                 .ElementAtOrDefault(index) is { } parameter &&
             (parameter.GenericParameterAttributes & GenericParameterAttributes.AllowByRefLike) != 0);
     }
@@ -278,10 +278,10 @@ static class ProjectedNativeIterator
             return factory;
         var result = factory.Definition.ReturnType;
         var definition = result.IsGenericType ? result.GetGenericTypeDefinition() : result;
-        var face = definition == refs.CoreCollectionType("System.Collections.Generic.IEnumerator`1") && cursor.Args is { Length: 1 }
-            ? refs.CoreCollectionType("System.Collections.Generic.IEnumerable`1")
-            : definition == refs.CoreCollectionType("System.Collections.IEnumerator")
-                ? refs.CoreCollectionType("System.Collections.IEnumerable") : null;
+        var face = definition == refs.CoreType("System.Collections.Generic.IEnumerator`1") && cursor.Args is { Length: 1 }
+            ? refs.CoreType("System.Collections.Generic.IEnumerable`1")
+            : definition == refs.CoreType("System.Collections.IEnumerator")
+                ? refs.CoreType("System.Collections.IEnumerable") : null;
         if (face == null) return factory;
         var method = face.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Single(m => m.Name == "GetEnumerator" && !m.IsGenericMethod && m.GetParameters().Length == 0);
@@ -302,7 +302,7 @@ static class ProjectedNativeIterator
     static BirClassDefinition Adapter(string name, BirTypeParameter[] parameters, TypeNode[] arguments,
         Protocol protocol, ReferenceMetadataIndex refs)
     {
-        var definition = refs.CoreCollectionType("System.Collections.IEnumerator")
+        var definition = refs.CoreType("System.Collections.IEnumerator")
             ?? throw new InvalidOperationException("Missing CLR iterator interface in the target framework");
         var raw = ReferenceMetadataIndex.ClrDefinitionType(definition);
         var boolean = new TypeNode.Fqn("System.Boolean");

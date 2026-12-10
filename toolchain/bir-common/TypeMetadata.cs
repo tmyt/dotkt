@@ -43,6 +43,13 @@ internal sealed record TypeHierarchyMetadata(
     ImmutableSortedDictionary<int, string>? Variances = null,
     NullableRepresentationFrame? NullableFrame = null)
 {
+    internal TypeHierarchyMetadata RewriteTypes(Func<TypeNode, TypeNode> rewrite) => this with {
+        Base = Base is { } parent ? rewrite(parent) : null,
+        Interfaces = Interfaces.IsDefault ? default : Interfaces.Select(rewrite).ToImmutableArray(),
+        Bounds = Bounds?.ToImmutableSortedDictionary(pair => pair.Key,
+            pair => pair.Value.Select(rewrite).ToImmutableArray()),
+    };
+
     // A bound row with no entries is significant even when the other facts are absent.
     internal int PartCount => (Base is null ? 0 : 1) + (Interfaces.IsDefaultOrEmpty ? 0 : 1) +
         (InterfaceAliasTargets is { Count: > 0 } ? 1 : 0) + (Bounds is { Count: > 0 } ? 1 : 0) +
@@ -51,7 +58,8 @@ internal sealed record TypeHierarchyMetadata(
 
 // Parameter i of the physical interface uses slot Slots[i] of the semantic owner.
 // Synthetic contracts need not correspond to a source declaration ID.
-internal sealed record ManagedReferenceTypeMetadata(string Owner, string? Declaration, ImmutableArray<int> Slots, string Invoke);
+internal sealed record ManagedReferenceTypeMetadata(string Owner, string? Declaration, ImmutableArray<int> Slots,
+    string SlotId, string InvokerId);
 internal sealed record CompanionTypeMetadata(string Owner, string Name, string Visibility);
 internal sealed record StaticTypeMetadata(string Owner, ImmutableArray<string> ProtectedNested = default);
 internal sealed record RichEnumEntryMetadata(string Name, string? Field = null)
@@ -108,11 +116,12 @@ internal static class TypeMetadataCodec
         if (value.ManagedReference is { } reference)
         {
             writer.Write(ManagedReference);
-            writer.WriteMapHeader(reference.Declaration is null ? 3 : 4);
+            writer.WriteMapHeader(reference.Declaration is null ? 4 : 5);
             writer.Write("owner"); IrMessagePack.WriteString(ref writer, reference.Owner);
             if (reference.Declaration is { } id) { writer.Write("declaration"); DeclarationIdentityCodec.WriteId(ref writer, id); }
             writer.Write("slots"); DeclarationIdentityCodec.WriteIndices(ref writer, reference.Slots);
-            writer.Write("invoke"); IrMessagePack.WriteString(ref writer, reference.Invoke);
+            writer.Write("slotId"); DeclarationIdentityCodec.WriteId(ref writer, reference.SlotId);
+            writer.Write("invokerId"); DeclarationIdentityCodec.WriteId(ref writer, reference.InvokerId);
         }
         if (!value.RichEntries.IsDefault)
         {
@@ -366,8 +375,8 @@ internal static class TypeMetadataCodec
     private static ManagedReferenceTypeMetadata ReadManagedReference(ref MessagePackReader reader)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 3 or > 4) throw new FormatException("invalid managed-reference contract field count");
-        string? owner = null, declaration = null, invoke = null;
+        if (count is < 4 or > 5) throw new FormatException("invalid managed-reference contract field count");
+        string? owner = null, declaration = null, slot = null, invoker = null;
         int[]? slots = null;
         for (var i = 0; i < count; i++)
             switch (IrMessagePack.ReadString(ref reader))
@@ -375,11 +384,13 @@ internal static class TypeMetadataCodec
                 case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
                 case "declaration" when declaration is null: declaration = DeclarationIdentityCodec.ReadId(ref reader); break;
                 case "slots" when slots is null: slots = DeclarationIdentityCodec.ReadIndices(ref reader); break;
-                case "invoke" when invoke is null: invoke = IrMessagePack.ReadString(ref reader); break;
+                case "slotId" when slot is null: slot = DeclarationIdentityCodec.ReadId(ref reader); break;
+                case "invokerId" when invoker is null: invoker = DeclarationIdentityCodec.ReadId(ref reader); break;
                 default: throw new FormatException("unknown or duplicate managed-reference contract field");
             }
-        if (owner is null || slots is null || invoke is null) throw new FormatException("incomplete managed-reference contract");
-        return new(owner, declaration, ImmutableArray.CreateRange(slots), invoke);
+        if (owner is null || slots is null || slot is null || invoker is null)
+            throw new FormatException("incomplete managed-reference contract");
+        return new(owner, declaration, ImmutableArray.CreateRange(slots), slot, invoker);
     }
 
     private static void Validate(TypeMetadata value)
@@ -408,7 +419,8 @@ internal static class TypeMetadataCodec
             hierarchy.InterfaceAliasTargets?.Any(pair => pair.Key.Length == 0 || string.IsNullOrEmpty(pair.Value)) == true))
             throw new FormatException("invalid type hierarchy");
         if (value.ManagedReference is { } reference &&
-            (string.IsNullOrEmpty(reference.Owner) || string.IsNullOrEmpty(reference.Invoke) || reference.Declaration is "" ||
+            (string.IsNullOrEmpty(reference.Owner) || string.IsNullOrEmpty(reference.SlotId) ||
+             string.IsNullOrEmpty(reference.InvokerId) || reference.SlotId == reference.InvokerId || reference.Declaration is "" ||
              reference.Slots.IsDefaultOrEmpty || reference.Slots.Any(slot => slot < 0) || reference.Slots.Distinct().Count() != reference.Slots.Length))
             throw new FormatException("invalid managed-reference contract");
         if (!value.RichEntries.IsDefault && (value.RichEntries.Any(entry =>

@@ -141,9 +141,8 @@ static partial class NullableTvErasureCallRealign
         // owner is a call into a referenced assembly. kotc names the owner in both cases, and MemberCallSubstitution
         // fills it in for the referenced calls that arrived without one, so the owner alone cannot tell them apart.
         public readonly HashSet<string> FileClasses;
-        // owner -> ctor arity -> parameter vector. A `new`'s args/argTypes are typed against it, the same way a
-        // call's are typed against a method's — a ctor param is a declaration slot like any other (`Cell<T>(x: T?)`).
-        public readonly Dictionary<string, Dictionary<int, TypeNode[]>> Ctors;
+        // Exact declaration order, including rows with no usable parameter facts.
+        internal readonly Dictionary<string, ConstructorSnapshot[]> Ctors;
         // owner -> field/property name -> declared type. The target of a `setField` and the result of a `field` read.
         public readonly Dictionary<string, Dictionary<string, TypeNode>> Slots;
     }
@@ -182,8 +181,9 @@ static partial class NullableTvErasureCallRealign
             foreach (var name in slots.Keys.ToArray())
                 if (slots[name] != null) slots[name] = Project(slots[name]);
         foreach (var constructors in index.Ctors.Values)
-            foreach (var arity in constructors.Keys.ToArray())
-                if (constructors[arity] != null) constructors[arity] = constructors[arity].Select(Project).ToArray();
+            for (var slot = 0; slot < constructors.Length; slot++)
+                if (constructors[slot].Parameters is { } parameters)
+                    constructors[slot] = constructors[slot] with { Parameters = parameters.Select(Project).ToArray() };
         index.SourceApplicationOrder = null;
     }
 
@@ -191,10 +191,11 @@ static partial class NullableTvErasureCallRealign
     // Capture storage can change after the original declaration snapshot. Update the exact already-owned
     // field and constructor slot together; otherwise later use alignment would restore a stale closed T cast.
     internal static void RebindGeneratedCapture(DeclIndex index, string owner, string field, int position,
-        int arity, TypeNode storage)
+        int constructorSlot, TypeNode storage)
     {
         if (!index.Slots.TryGetValue(owner, out var fields) || !fields.ContainsKey(field)
-            || !index.Ctors.TryGetValue(owner, out var constructors) || !constructors.TryGetValue(arity, out var parameters)
+            || !index.Ctors.TryGetValue(owner, out var constructors) || (uint)constructorSlot >= (uint)constructors.Length
+            || constructors[constructorSlot].Parameters is not { } parameters
             || position < 0 || position >= parameters.Length)
             throw new InvalidOperationException($"Generated capture '{owner}.{field}' has no indexed storage slot");
         fields[field] = storage;
@@ -216,16 +217,6 @@ static partial class NullableTvErasureCallRealign
             AddCandidate(properties, PropertyKey(method.PropertyName, method.AccessorKind, signature.Params.Length,
                 method.Arity, topLevel || method.Static), signature);
     }
-
-    static void AddConstructorSnapshot(Dictionary<int, TypeNode[]> constructors, TypeNode[] parameters)
-    {
-        if (constructors.TryGetValue(parameters.Length, out var prior))
-        {
-            if (prior != null && !SameVector(prior, parameters)) constructors[parameters.Length] = null;
-        }
-        else constructors[parameters.Length] = parameters;
-    }
-
 
     static void AddSlotSnapshot(Dictionary<string, TypeNode> slots, string name, TypeNode type)
     {
@@ -592,13 +583,13 @@ static partial class NullableTvErasureCallRealign
         declarationIndex.TopLevelPropertiesByOwner["Facade"] = new() { ["property"] = new() { signature } };
         declarationIndex.Slots["Leaf"] = new() { ["__outer"] = sourceApplication,
             ["value"] = new TypeNode.Tv("type", 3) };
-        declarationIndex.Ctors["Leaf"] = new() { [1] = new TypeNode[] { sourceApplication } };
+        declarationIndex.Ctors["Leaf"] = [new(null, [sourceApplication])];
         ProjectDeclarationApplications(declarationIndex);
         if (signature.Ret != physicalApplication
             || signature.Params[0] != new TypeNode.ByRef(TypeNode.Array.General(physicalApplication, 2))
             || declarationIndex.Slots["Leaf"]["__outer"] != physicalApplication
             || declarationIndex.Slots["Leaf"]["value"] != new TypeNode.Tv("type", 3)
-            || declarationIndex.Ctors["Leaf"][1][0] != physicalApplication
+            || declarationIndex.Ctors["Leaf"][0].Parameters[0] != physicalApplication
             || declarationIndex.SourceApplicationOrder != null)
             throw new InvalidOperationException("Declaration snapshot lost physical inner order or projected a shared signature twice");
 

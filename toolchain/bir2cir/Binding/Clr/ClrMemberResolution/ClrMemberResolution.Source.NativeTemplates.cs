@@ -14,14 +14,11 @@ static partial class ClrMemberResolution
             case BirNullableNull value:
                 if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableNull");
                 break;
-            case BirNullableWrap value:
-                if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableWrap");
+            case BirNullableWrap or BirNullableValue:
+                BindNullableValueConversion(bindingLocalTypes, bindingReferences, node);
                 break;
             case BirNullableHasValue value:
                 if (!value.HasValueRef.IsPresent) value.HasValueRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableHasValue");
-                break;
-            case BirNullableValue value:
-                if (!value.ValueRef.IsPresent) value.ValueRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableValue");
                 break;
             case BirSafeValueCast value:
                 if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableWrap");
@@ -32,8 +29,12 @@ static partial class ClrMemberResolution
                 break;
             case BirNewArrayInit value:
                 if (!value.InvokeRef.IsPresent)
+                {
                     value.InvokeRef = NativeInvokeReference(bindingLocalTypes, bindingReferences, value.FuncType.OrDefault()
                         ?? NativeInitializerFunction(value.Init.OrDefault() as BirGraphValue), "init");
+                    if (value.InvokeRef.Value.LocalDelegateSlot.HasValue && !value.FuncType.HasValue)
+                        value.FuncType = value.InvokeRef.Value.DeclaringType;
+                }
                 break;
             case BirNewDelegate value:
                 if (!value.DelegateCtorRef.IsPresent)
@@ -59,6 +60,22 @@ static partial class ClrMemberResolution
                     value.DelegateCtorRef = NativeDelegateConstructor(bindingLocalTypes, bindingReferences, value.FuncType.OrDefault()
                         ?? value.ClrType.OrDefault() ?? value.Type.OrDefault(), "type");
                 break;
+        }
+    }
+
+    // Late value-flow rewriting binds its new conversion at construction.
+    // The original call's selected declaration is already closed and unchanged.
+    internal static void BindNullableValueConversion(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs, BirGraphValue node)
+    {
+        switch (node)
+        {
+            case BirNullableWrap wrap:
+                if (!wrap.CtorRef.IsPresent) wrap.CtorRef = NativeNullableReference(localTypes, refs, wrap.Elem.OrDefault(), "nullableWrap");
+                break;
+            case BirNullableValue value:
+                if (!value.ValueRef.IsPresent) value.ValueRef = NativeNullableReference(localTypes, refs, value.Elem.OrDefault(), "nullableValue");
+                break;
+            default: throw new ArgumentException("Expected a CLR Nullable<T> value conversion", nameof(node));
         }
     }
 
@@ -148,12 +165,12 @@ static partial class ClrMemberResolution
     static BirMemberReference NativeInvokeReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode type, string key)
         => type == null ? throw new InvalidOperationException(
             $"bir2cir: a function-type call states no type under funcType/clrType/{key}")
-            : BirMemberReference.FromPhysical(DelegateInvokeReference(bindingLocalTypes, bindingReferences, type));
+            : DelegateInvokeReference(bindingLocalTypes, bindingReferences, type);
 
     static BirMemberReference NativeDelegateConstructor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode type, string key)
         => type == null ? throw new InvalidOperationException(
             $"bir2cir: a delegate construction states no function type under funcType/clrType/{key}")
-            : BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, bindingReferences, type));
+            : DelegateConstructorReference(bindingLocalTypes, bindingReferences, type);
 
     // This is solely the old array-initializer's own funcType -> own sty read.
     // It is not a general expression type inference or executable subtree walk.

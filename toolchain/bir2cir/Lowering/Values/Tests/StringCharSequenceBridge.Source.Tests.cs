@@ -21,7 +21,8 @@ static partial class StringCharSequenceBridge
         static BirCallStatic Call(IBirExpression value, TypeNode target) => new() {
             Method = "consume", Sig = new[] { target }, Args = new[] { value },
         };
-        static bool Adapted(IBirExpression value) => value is BirNew { Type.Value: TypeNode.Fqn { Name: Adapter }, Args.Value: [_] };
+        static bool Adapted(IBirExpression value) => value is BirNew { Type.Value: TypeNode.Fqn { Name: Adapter },
+            LocalCtorIndex: { HasValue: true, Value: 0 }, Args.Value: [_] };
 
         void Run()
         {
@@ -140,6 +141,17 @@ static partial class StringCharSequenceBridge
                     BaseArgs = new IBirExpression[] { Text("base") } } } };
             Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { outer } }, null, null);
             Require(Adapted(outer.Ctors.Value[0].BaseArgs.Value[0]), "constructed base delegation must specialize in the actual owner frame");
+            var local = new BirClassDefinition { Name = "CtorOwner", Kind = "class", Ctors = new[] {
+                new BirConstructor { DeclarationId = "selected-ctor", Params = new[] {
+                    new BirParameter { Name = "text", Type = T("kotlin.String") },
+                } },
+            } };
+            var ctorSlots = ConstructorSlots(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { local } } }, null);
+            var localOwner = new TypeNode.Fqn("CtorOwner");
+            var foreignOwner = localOwner with { KotlinAssembly = "Producer" };
+            Require(ctorSlots(localOwner, "selected-ctor") is [TypeNode.Fqn { Name: "kotlin.String" }]
+                && ctorSlots(foreignOwner, "selected-ctor", new[] { T(CharSeq) }) == null,
+                "a scoped constructor must not use the local declaration's slots");
             var asserted = new BirValueBlock { Result = new BirConditional {
                 Cond = new BirUnaryOperation { Op = "!", E = new BirObjectEquals { Lhs = Local("x"), Rhs = new BirConstant { Value = new BirLiteral.NullLiteral() } } },
                 Then = Local("x"), Else = new BirThrowExpression { Value = new BirNew { Type = T("System.InvalidOperationException"), Args = Array.Empty<IBirExpression>() } },

@@ -3,7 +3,10 @@ namespace expressionquote;
 public class Owner<T>(T age)
 {
     public T Age { get; } = age;
+    public T Value = age;
     public static int Calls { get; set; }
+
+    public T ReadValue() => Value;
 
     public bool Accept<U>(T age, U note)
     {
@@ -16,6 +19,22 @@ public class Owner<T>(T age)
 }
 
 public sealed class User(int age) : Owner<int>(age);
+
+public interface IQuotedProperty<T> { T Value { get; } }
+
+internal interface IHiddenQuotedProperty<T> : IQuotedProperty<T>
+{
+    T IQuotedProperty<T>.Value => default!;
+}
+
+public sealed class QuotedProperty<A, B> : IHiddenQuotedProperty<B>;
+
+public interface IScore { int Score { get; } }
+
+public sealed class NativeChild : inlinefixture.KotlinBase, IScore
+{
+    int IScore.Score => 82;
+}
 
 public sealed class NeedsDefault<T> where T : new();
 

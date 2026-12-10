@@ -10,7 +10,7 @@ sealed partial class PhysicalDelegateDeclarations
     // A managed reference or native pointer cannot be a generic argument to
     // Func/Action. Keep its signature shape on Invoke; instantiate only the
     // ordinary leaf types. No delegate is invoked to identify the target.
-    internal TypeNode.Fqn DispatchDelegate(BirFileDeclaration file, TypeNode[] parameters, TypeNode result)
+    internal BirMemberReference DispatchDelegateConstructor(BirFileDeclaration file, TypeNode[] parameters, TypeNode result)
     {
         var actuals = new List<TypeNode>();
         TypeNode Leaf(TypeNode value)
@@ -38,10 +38,19 @@ sealed partial class PhysicalDelegateDeclarations
                 actuals.Select((_, i) => new CirTypeParameter { Name = "T" + i, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
                 inputs.Select((p, i) => new CirParameter { Name = "p" + i, Type = p }).ToArray(), signature.Ret);
         }
-        return new(definition.Name, actuals.Count != 0 ? actuals.ToArray() : null);
+        return SelectLocalMember(definition, new TypeNode.Fqn(definition.Name,
+            actuals.Count != 0 ? actuals.ToArray() : null), constructor: true);
     }
 
-    internal CirFileDeclaration IncludeDispatchDelegates(BirFileDeclaration source, CirFileDeclaration output) =>
+    internal CirFileDeclaration IncludeDispatchDelegates(BirFileDeclaration source, CirFileDeclaration output,
+        Func<TypeNode, TypeNode> projectPhysicalType) =>
         dispatchDelegates.TryGetValue(source, out var declarations)
-            ? output with { Types = output.Types.Concat(declarations.Values).ToArray() } : output;
+            ? output with { Types = output.Types.Concat(declarations.Values.Select(
+                definition => ProjectDispatchDeclaration(definition, projectPhysicalType))).ToArray() } : output;
+
+    static CirTypeDeclaration ProjectDispatchDeclaration(CirTypeDeclaration definition, Func<TypeNode, TypeNode> project) =>
+        definition with { Methods = definition.Methods.Value.Select(method => method with {
+            Ret = project(method.Ret),
+            Params = method.Params.Select(parameter => parameter with { Type = project(parameter.Type) }).ToArray(),
+        }).ToArray() };
 }

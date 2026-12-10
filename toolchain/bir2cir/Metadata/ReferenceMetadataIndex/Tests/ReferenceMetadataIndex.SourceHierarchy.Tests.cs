@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -68,10 +69,15 @@ sealed partial class ReferenceMetadataIndex
         selected.InnerSemanticOwner["probe.Wide.Middle"] = "probe.Wide";
         index._assembliesByName.Add("Selected", new ReferenceAssembly(null, "Selected", "1.0", selected));
         var scoped = new TypeNode.Fqn("probe.Wide`1+Middle`2+Inner`3", wideArguments) { KotlinAssembly = "Selected" };
-        var order = new InnerApplicationOrder(Array.Empty<JsonNode>(), index);
+        var local = new TypeNode.Fqn("probe.Wide.Middle.Inner", [wideArguments[0]]);
+        var order = new InnerApplicationOrder(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = local.Name, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
+        } } }, index);
         if (!order.DeclarationArguments(scoped).SequenceEqual(new[] { 5, 3, 4, 0, 1, 2 }.Select(i => wideArguments[i]))
             || !order.DeclarationArguments(scoped with { KotlinAssembly = null, Assembly = "Selected" }).SequenceEqual(wideArguments))
             throw new InvalidOperationException("Inner application used a namesake's enclosing frame or reordered a CLR TypeSpec");
+        if (!order.DeclarationArguments(local).SequenceEqual(local.Args))
+            throw new InvalidOperationException("A local nested declaration acquired the enclosing frame of a referenced namesake");
         selected.PhysicalTypeShapes[scoped.Name] = new(6, "class", null, []);
         selected.NullableFrames[scoped.Name] = new(6, []);
         selected.NullableFrames["probe.Wide.Middle"] = new(3, []);
@@ -137,17 +143,13 @@ sealed partial class ReferenceMetadataIndex
         var nominal = new TypeNode.Fqn("probe.Box`2", [new TypeNode.Tv("type", 0), methodVariable]);
         var parameter = TypeNode.Array.General(nominal with { Assembly = "ClrOwner" }, 2);
         var result = TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner" }, 2);
-        var sourceReturn = new TypeNode.Fqn("probe.Box`2", [nominal, result]);
+        var sourceReturn = new TypeNode.Fqn("probe.Box`2", [nominal, result]) { KotlinAssembly = "Producer" };
         index._declarationById["producer-return"] = new(slotOwner, "Read", 0, null, false, true,
             DeclarationSemanticReturn: sourceReturn) {
             DeclaringReference = new("Producer", slotOwner, Guid.Empty),
         };
-        var expectedReturn = sourceReturn with {
-            KotlinAssembly = "Producer", Args = [nominal with { KotlinAssembly = "Producer" }, result],
-        };
-        if (!TypeNodeDataEquality.Equal(index.DeclarationSourceReturn("producer-return"), expectedReturn)
-            || sourceReturn.KotlinAssembly != null || nominal.KotlinAssembly != null)
-            throw new InvalidOperationException("Imported source return lost its producer or rebound an explicit reference");
+        if (!TypeNodeDataEquality.Equal(index.DeclarationSourceReturn("producer-return"), sourceReturn))
+            throw new InvalidOperationException("Imported source return changed the resolved semantic signature");
         index._referenceTypeShapesByPhysicalOwner[inheritedOwner] = index._referenceTypeShapes[new(inheritedOwner, 0)] =
             new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []);
         index._membersByPhysicalOwner[slotOwner] = index._membersByOwner["probe.Slots"] =

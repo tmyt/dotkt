@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Text;
 using System.Text.Json;
 
 namespace DotKt.Toolchain;
@@ -21,11 +22,53 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     public static string ConstructorKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         DeclarationKey(reader, handle, owner: null);
 
+    public static string FieldKey(MetadataReader reader, FieldDefinitionHandle handle)
+    {
+        var field = reader.GetFieldDefinition(handle);
+        var declaring = NominalLeaf(reader, field.GetDeclaringType());
+        var leaves = new List<string> { declaring.Scope, declaring.Name };
+        var provider = new RawSignatureTypeProvider<TContext>((md, type) =>
+        {
+            var (scope, name) = NominalLeaf(md, type);
+            leaves.Add(scope); leaves.Add(name);
+            return "_";
+        });
+        var signature = field.DecodeSignature(provider, default(TContext)!);
+        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(reader.GetString(field.Name)));
+        var kind = (field.Attributes & FieldAttributes.Static) != 0 ? "static" : "instance";
+        return $"{name}:{kind}:{signature}|{JsonSerializer.Serialize(leaves)}";
+    }
+
     public static string MethodKey(MetadataReader reader, MethodDefinitionHandle handle) =>
         MethodKey(reader, handle, NominalLeaf(reader, reader.GetMethodDefinition(handle).GetDeclaringType()));
 
-    public static string MethodKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name) owner) =>
-        DeclarationKey(reader, handle, owner);
+    public static string MethodKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name) owner)
+    {
+        var name = reader.GetString(handle.Kind switch
+        {
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle).Name,
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)handle).Name,
+            _ => throw new ArgumentException("Expected a method reference or definition.", nameof(handle)),
+        });
+        // Signature equality alone does not identify a method: distinct members
+        // of the same TypeDef can have the same signature. Escape delimiters in
+        // the physical name without depending on its projected Kotlin spelling.
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) + ":" + DeclarationKey(reader, handle, owner);
+    }
+
+    internal static string MethodKeyName(string key) =>
+        Encoding.UTF8.GetString(Convert.FromBase64String(key[..key.IndexOf(':')]));
+
+    internal static bool MethodKeyIsInstance(string key)
+    {
+        var signature = key.AsSpan(key.IndexOf(':') + 1);
+        signature = signature[(signature.IndexOf(':') + 1)..]; // generic arity
+        var lengthDelimiter = signature.IndexOf(':');
+        var returnLength = int.Parse(signature[..lengthDelimiter], System.Globalization.CultureInfo.InvariantCulture);
+        signature = signature[(lengthDelimiter + 1 + returnLength + 1)..];
+        return new SignatureHeader(byte.Parse(signature[..signature.IndexOf(':')],
+            System.Globalization.CultureInfo.InvariantCulture)).IsInstance;
+    }
 
     static string DeclarationKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name)? owner)
     {
