@@ -2347,10 +2347,11 @@ internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	return kotc.bir.BirBlock(emptyList())
 }
 
-/** The scoped semantic companion type of a receiver whose class is a companion that this module places, else null.
- * A dll2klib-projected companion already names its physical carrier and is not a semantic companion value. */
+/** The scoped semantic companion classifier of a receiver whose class is a Kotlin companion, else null. The marker
+ * names the companion declaration itself; a receiver type may already render its physical carrier. A
+ * dll2klib-projected companion names its physical carrier and is not a semantic companion value. */
 private fun BirEmitter.semanticCompanionReceiverType(receiver: IrExpression): TypeNode.Fqn? {
 	val companion = receiver.type.classifierOrNull?.owner as? IrClass ?: return null
 	if (!companion.isCompanion || importedTypeHead(companion) != null) return null
-	return birType(receiver.type) as? TypeNode.Fqn
+	return classifierHead(companion)
 }

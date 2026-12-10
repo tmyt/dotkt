@@ -918,16 +918,17 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		// Dispatch through the source view can have meaning of its own. Record which
 		// declaration was selected without replacing that view with a parent type.
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
-			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE) {
+			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
+			selectedTarget.correspondingPropertySymbol == null) {
 			val receiver = dispatchReceiver(call)?.type
-			if (receiver != null && selectedTarget.correspondingPropertySymbol == null) {
+			if (receiver != null) {
 				val selected = selectInheritedPublicEdge(selectedTarget, rendered.overrides.orEmpty(), receiver)
 				if (selected != null) return rendered.copy(overrides = selected)
 			}
-			// An abstract inherited view denotes the one abstract declaration it was inherited from. An intersection of
-			// several declarations has no single declaration; its override edges carry each of them.
-			val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
-			if (id != null) return rendered.copy(declarationId = id)
+			if (selectedTarget.typeParameters.isNotEmpty()) {
+				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
+				if (id != null) return rendered.copy(declarationId = id)
+			}
 		}
 		return rendered
 	}
