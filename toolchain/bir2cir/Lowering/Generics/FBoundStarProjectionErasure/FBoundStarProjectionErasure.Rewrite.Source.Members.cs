@@ -138,7 +138,9 @@ static partial class FBoundStarProjectionErasure
                 state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor,
                 RetainSelection);
         }
-        if (start is { Needed: true } && FindDeclaringSourceOwner(start, count, arity,
+        // A use that carries only an inherited closure has no source row of its own; it binds through the view below.
+        var keyed = selectedIdentity != null || node.LocalMethodDefinition != null || call.NativeIdentity != null;
+        if (start is { Needed: true } && keyed && FindDeclaringSourceOwner(start, count, arity,
             selectedIdentity, node.LocalMethodDefinition, context, state.Declarations, call.NativeIdentity) is { } selected)
         {
             var (declaring, row) = selected;
