@@ -165,10 +165,6 @@ static partial class UnsafeAccessorLowering
                 || target.Params.OrEmpty().Length != declarationSignature.Length)
                 throw new InvalidOperationException($"Nested Kotlin super target '{targetOwner.Name}.{edge.Method}' has no matching selected MethodDef");
         }
-        // The forwarder body calls the selected base declaration. Without a MemberRef, native key, local
-        // declaration or declaration identity there is nothing to forward to; its spelling selects nothing.
-        if (nativeTarget == null && nativeKey == null && target == null && edge.Identity == null)
-            throw new InvalidOperationException($"Kotlin super call '{targetOwner.Name}.{edge.Method}' carries no selected declaration");
         var referenced = nativeTarget != null || nativeKey != null || edge.PropertyKind != null && node is (BirPropertyGet or BirPropertySet)
             ? null : SourceReferencedMethod(target, edge.Identity, resolvedOwner, edge.Method, arity, false, context.References);
         var parametersOfTarget = referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters);
@@ -189,7 +185,7 @@ static partial class UnsafeAccessorLowering
         var targetId = target == null ? edge.Identity : target.DeclarationId.OrDefault();
         var targetSignature = nativeTarget != null
             ? $"{nativeTarget.CallingConvention.OrDefault()}|{string.Join(";", nativeTarget.ParameterTypes.OrEmpty().Select(SourceTypeKey))}|{SourceTypeKey(nativeTarget.ReturnType.OrDefault())}"
-            : nativeKey ?? targetId ?? "";
+            : nativeKey ?? targetId ?? (target == null ? string.Join(";", declarationSignature.Select(SourceTypeKey)) : "");
         var key = publishedIdentity ?? $"{host.Name}|super|{SourceTypeKey(resolvedOwner)}|{nativeTarget?.Name.OrDefault() ?? edge.Method}|{edge.PropertyKind ?? edge.Prop}|{arity}|{targetSignature}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
         // A nested super call goes through a method on the enclosing receiver.
