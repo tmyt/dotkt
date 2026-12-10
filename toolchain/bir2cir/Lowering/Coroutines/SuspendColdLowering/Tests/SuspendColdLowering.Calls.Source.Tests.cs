@@ -12,10 +12,17 @@ static partial class SuspendColdLowering
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
             Types = new IBirTypeDeclaration[] { new BirClassDefinition {
                 Name = ContinuationImplFqn,
-                Methods = new[] { new BirFunctionDeclaration {
-                    Name = "intercepted", DeclarationId = "continuation-intercepted", Static = false,
-                    Params = Array.Empty<BirParameter>(), Ret = ContAnyTn,
-                } },
+                Methods = new[] {
+                    new BirFunctionDeclaration {
+                        Name = "intercepted", PropertyName = "intercepted", PropertyAccessor = "get",
+                        DeclarationId = "intercepted-getter", Static = false, Vis = "private",
+                        Params = Array.Empty<BirParameter>(), Ret = ContAnyTn,
+                    },
+                    new BirFunctionDeclaration {
+                        Name = "intercepted", DeclarationId = "continuation-intercepted", Static = false,
+                        Params = Array.Empty<BirParameter>(), Ret = ContAnyTn,
+                    },
+                },
                 Ctors = new[] {
                     new BirConstructor { Primary = true, DeclarationId = "continuation-primary" },
                     new BirConstructor { Primary = false, DeclarationId = "continuation-completion" },

@@ -27,8 +27,7 @@ static class ComparableRepresentationLowering
     static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
         ReferenceMetadataIndex references, Func<ReferenceMetadataIndex.RuntimeInstanceSlot> selectEnumSlot)
     {
-        var enumSlot = new Lazy<ReferenceMetadataIndex.RuntimeInstanceSlot>(selectEnumSlot);
-        var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, () => enumSlot.Value, references)).ToArray();
+        var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, selectEnumSlot, references)).ToArray();
         var helperNames = enriched.Where(root => root.FileClass.HasValue)
             .GroupBy(root => root.FileClass.Value).ToDictionary(group => group.Key, group => {
                 var names = group.SelectMany(root => root.Methods.OrEmpty().Select(method => method.Name.OrDefault())).ToHashSet();
@@ -65,7 +64,7 @@ static class ComparableRepresentationLowering
             }
             var rewritten = (BirFileDeclaration)Rewrite(input);
             if (used && inserted.Add(owner)) rewritten = rewritten with {
-                Methods = rewritten.Methods.Value.Append(Helper(helperName, identity, enumSlot.Value)).ToArray(),
+                Methods = rewritten.Methods.Value.Append(Helper(helperName, identity, selectEnumSlot())).ToArray(),
             };
             return referenceBuild ? rewritten : (BirFileDeclaration)EraseBounds(rewritten);
         }).ToArray();
@@ -330,6 +329,20 @@ static class ComparableRepresentationLowering
           {"params":[],"baseArgs":null,"thisArgs":[],"delegationSig":[],"delegationDeclarationId":"retain-this-target","body":[]}],
           "richEnum":{"ordinal":"selectedOrdinalField"}}],"methods":[]}
         """).AsObject();
+        var typedEnum = BirGraphJson.ReadFile(Encoding.UTF8.GetBytes(enumRoot.ToJsonString(BirJson.Writer)));
+        var localSlot = FixtureComparisonSlot();
+        var selectedMethod = typeof(IComparable).GetMethod(nameof(IComparable.CompareTo))
+            ?? throw new InvalidOperationException("Comparison fixture has no referenced method");
+        var referenceSlot = localSlot with { Owner = localSlot.Owner with { KotlinAssembly = "FixtureRuntime" },
+            Reference = selectedMethod };
+        foreach (var slot in new[] { localSlot, referenceSlot })
+        {
+            var expanded = RichEnumComparisonSynthesis.Apply(typedEnum, () => slot, references: null);
+            var target = expanded.Types.Value.Single().Methods.Value.Single().ClrInterfaceImpls.Value.Single();
+            if (target.Owner.Value != slot.Owner || !ReferenceEquals(target.SelectedReferenceMethod, slot.Reference)
+                || target.LocalOverrideTarget != (slot.Reference == null ? slot.Identity : null))
+                throw new InvalidOperationException("Rich enum MethodImpl lost its selected declaration");
+        }
         enumRoot = ApplyFixtures(new JsonNode[] { enumRoot }, referenceBuild: false)[0];
         var enumBridge = enumRoot["types"][0]["methods"][0];
         if (BirTypeLowering.PhysicalHead("kotlin.Enum", "System.Object", new[] { Parameter })
