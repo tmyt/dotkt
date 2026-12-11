@@ -261,6 +261,7 @@ STR_OK = {
                                                  # bir2cir consumes these after every semantic property pass has run.
     "defaultDeclarationId",                    # selected Kotlin default-argument declaration; consumed by DefaultArgSplice.
     "nativeMethodKey", "defaultNativeMethodKey", "nativeFieldKey",  # opaque imported declaration identities
+    "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
                                                  # consumed by physical member allocation / round-trip metadata.
@@ -1377,7 +1378,10 @@ class V:
                 p = path + "/" + key
                 if key == "nativeEvent":
                     forwarder = set(_definitions["birClrEventForwarder"]["required"]) <= set(o) and "/clrEventForwarders[" in path
-                    override = o.get("kind") in ("event-add", "event-remove") and "/overrides[" in path
+                    # An override fact names an imported event it reaches: an event-add/remove edge, an accessor edge
+                    # of the event's Kotlin view, an inherited target, or a selected inherited implementation.
+                    override = ("/overrides[" in path or path.endswith("/inheritedImplementation")
+                                or path.endswith("/implementation") and "/inheritedDefault" in path)
                     if not f.endswith(".bir.json") or not (o.get("k") in ("clrEventGet", "clrEventRaise") or forwarder or override):
                         self.err(f, p, "nativeEvent is a BIR-only event binding")
                     self.native_event_binding(f, p, val)
@@ -1390,7 +1394,8 @@ class V:
                 if key in ("eventDeclarationId", "targetEventDeclarationId", "classOverrideEventDeclarationId"):
                     forwarder = key != "classOverrideEventDeclarationId" and "/clrEventForwarders[" in path and set(
                         _definitions["birClrEventForwarder"]["required"]) <= set(o)
-                    event = (key == "eventDeclarationId" and o.get("k") in ("clrEventAccessor", "clrEventBacking", "clrEventGet", "clrEventRaise")
+                    event = (key == "eventDeclarationId" and (o.get("k") in ("clrEventAccessor", "clrEventBacking", "clrEventGet", "clrEventRaise")
+                                                               or o.get("kind") in ("event-add", "event-remove") and "/overrides[" in path)
                              or key == "classOverrideEventDeclarationId" and o.get("k") == "clrEventBacking")
                     if (not f.endswith(".bir.json") or not (event or forwarder)
                             or not isinstance(val, str) or not val):
