@@ -154,24 +154,28 @@ static class CompanionRepresentationLoweringTests
         const string semantic = "Ref.Owner.Named";
         const string physical = "Ref.Owner+$Named";
         var refs = ReferenceMetadataIndex.CompanionUseTestIndex();
+        // Every referenced declaration carries the assembly its selection read.
+        static TypeNode.Fqn Ref(string name, params TypeNode[] args) => new(name, args.Length == 0 ? null : args) { KotlinAssembly = "companion" };
+        static BirCompanionValue RefValue() => new() { CompanionType = Ref(semantic) };
         var local = new CompanionRepresentationLowering.LocalIndex(Array.Empty<CompanionRepresentationLowering.Association>());
         var selectedField = new BirStaticFieldGet {
-            OwnerType = new TypeNode.Fqn("Ref.Owner", new TypeNode[] { new TypeNode.Fqn("Ref.Argument") }),
+            OwnerType = Ref("Ref.Owner", new TypeNode.Fqn("Ref.Argument")),
             Name = "Named", NativeFieldKey = "selected-static-field",
         };
         var accessor = new BirExpressionStatement { Expr = selectedField };
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn(semantic), Method = "selected",
+        var call = new BirCallInstance { OwnerType = Ref(semantic), Method = "selected",
             DeclarationId = "ref-selected", Recv = new BirLocal { Name = "sharedReceiver" } };
-        var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(semantic), CalleeOwner = new TypeNode.Fqn("Ref.Sentinel"),
+        var bound = new BirNewBoundDelegate { OwnerType = Ref(semantic), CalleeOwner = Ref("Ref.Sentinel"),
             Recv = new BirLocal { Name = "sharedReceiver" } };
-        var direct = new BirLateinitIsInitialized { OwnerType = new TypeNode.Fqn("Ref.Owner.$Named"),
-            Recv = Value(semantic), LateinitDeclarationId = "selected" };
-        var forwarder = new BirClrEventForwarder { OwnerType = new TypeNode.Fqn("Ref.Owner.$Named"), Recv = Value(semantic) };
-        var descriptor = new BirCaptureDescriptor { Name = "companion", Type = new TypeNode.Fqn(semantic) };
-        var captured = new BirLocal { Name = "captured", Sty = new TypeNode.Fqn(semantic) };
-        var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = "Ref.Owner.$Named",
-            Captures = new[] { descriptor }, CapValues = new IBirExpression[] { captured, Value(semantic), null } };
-        var sourceType = new TypeNode.Fqn(semantic, new TypeNode[] { new TypeNode.Fqn("Ref.Argument") });
+        var direct = new BirLateinitIsInitialized { OwnerType = Ref("Ref.Owner.$Named"),
+            Recv = RefValue(), LateinitDeclarationId = "selected" };
+        var forwarder = new BirClrEventForwarder { OwnerType = Ref("Ref.Owner.$Named"), Recv = RefValue() };
+        var descriptor = new BirCaptureDescriptor { Name = "companion", Type = Ref(semantic) };
+        var captured = new BirLocal { Name = "captured", Sty = Ref(semantic) };
+        // An imported companion capture carries its scoped classifier; the capture marker is a local association key.
+        var suspend = new BirNewSuspendLambda {
+            Captures = new[] { descriptor }, CapValues = new IBirExpression[] { captured, RefValue(), null } };
+        var sourceType = Ref(semantic, new TypeNode.Fqn("Ref.Argument"));
         var field = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Nullable(sourceType) };
         var nullField = new BirFieldDeclaration { Name = "null", Type = OptionalField<TypeNode>.Null };
         var absentField = new BirFieldDeclaration { Name = "absent" };
@@ -202,6 +206,18 @@ static class CompanionRepresentationLoweringTests
         CompanionRepresentationLowering.BindUses(root, local, refs, bindExternal: true);
         if (!root.StructurallyEquals(stable))
             throw new InvalidOperationException("External companion binding changed an already-bound payload");
+        // A capture marker names a companion of this module. A spelling of a referenced companion is not
+        // re-resolved against the references; it fails as an unknown local association.
+        var foreignMarker = new BirFileDeclaration { FileClass = "Foreign", Methods = new[] { new BirFunctionDeclaration {
+            Name = "use", Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirNewSuspendLambda {
+                CompanionCaptureOwner = "Ref.Owner.$Named", Captures = Array.Empty<BirCaptureDescriptor>(),
+                CapValues = Array.Empty<IBirExpression>() } } } } } };
+        try
+        {
+            CompanionRepresentationLowering.BindUses(foreignMarker, local, refs, bindExternal: true);
+            throw new InvalidOperationException("A referenced companion spelling bound as a local capture association");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("unknown companion capture association")) { }
     }
 
     static void NestedPlacementOrder()

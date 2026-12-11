@@ -7,13 +7,12 @@ static partial class CompanionRepresentationLowering
     // The continuing declarations stay in place; only companion expression occurrences change kind.
     public static void BindUses(BirFileDeclaration root, LocalIndex local, ReferenceMetadataIndex refs, bool bindExternal)
     {
-        RewriteMarkedCaptures(root, local.Associations, refs, bindExternal);
+        RewriteMarkedCaptures(root, local.Associations, bindExternal);
         RewriteUses(root, local.Associations);
         if (bindExternal) BindExternalUses(root, refs);
     }
 
-    static void RewriteMarkedCaptures(
-        BirGraphValue node, IReadOnlyList<Association> local, ReferenceMetadataIndex refs, bool bindExternal)
+    static void RewriteMarkedCaptures(BirGraphValue node, IReadOnlyList<Association> local, bool bindExternal)
     {
         if (node is IBirExecutablePayload) return;
         var marker = node switch {
@@ -24,7 +23,7 @@ static partial class CompanionRepresentationLowering
         };
         if (marker != null)
         {
-            var representation = ResolveMarker(marker, local, refs, bindExternal);
+            var representation = ResolveMarker(marker, local);
             // A reference build leaves imported receivers for body squashing, without a transient marker.
             if (representation == null && (bindExternal || marker.Contains("<companion:", StringComparison.Ordinal)))
                 throw new InvalidOperationException($"unknown companion capture association '{marker}'");
@@ -35,7 +34,7 @@ static partial class CompanionRepresentationLowering
                 case BirNewSuspendLambda value: value.CompanionCaptureOwner = default; break;
             }
         }
-        node.VisitChildren(child => RewriteMarkedCaptures(child, local, refs, bindExternal));
+        node.VisitChildren(child => RewriteMarkedCaptures(child, local, bindExternal));
     }
 
     static void NormalizeCaptureTypesAndOwners(BirGraphValue node, UseRepresentation representation)

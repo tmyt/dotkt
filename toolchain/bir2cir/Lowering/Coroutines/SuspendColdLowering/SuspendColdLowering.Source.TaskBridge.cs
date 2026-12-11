@@ -212,7 +212,7 @@ static partial class SuspendColdLowering
             var tcs = new TypeNode.Fqn(_tcsBcl, new[] { UnitTn });
             var task = new TypeNode.Fqn(_taskBcl, new[] { UnitTn });
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
-            var plan = _refs.ResolveAwaitable(_taskBcl, 1) ?? throw new InvalidOperationException(
+            var plan = _refs.ResolveAwaitable(_refs.PlatformTypeNode(_taskBcl + "`1", [new TypeNode.Fqn("System.Object")])) ?? throw new InvalidOperationException(
                 $"suspend main drain: '{_taskBcl}<Unit>' has no conforming GetAwaiter in referenced metadata");
             var awaiter = CloseAwaitTemplate(plan.AwaiterTemplate, task, Array.Empty<TypeNode>());
             var body = BridgePrelude(tcs, root);

@@ -36,7 +36,7 @@ static partial class SuspendColdLowering
             var receiverType = source is BirCallInstance instance ? instance.OwnerType.OrDefault() : ReceiverParamType((BirCallStatic)source);
             receiverType = SubstituteMethodTypeParameters(receiverType, methodArguments);
             var awaitableType = receiverType as TypeNode.Fqn;
-            var plan = awaitableType == null ? null : _refs.ResolveAwaitable(awaitableType.Name, awaitableType.Args?.Length ?? 0);
+            var plan = awaitableType == null ? null : _refs.ResolveAwaitable(awaitableType);
             if (plan == null)
                 throw new NotSupportedException($"await: '{awaitableType?.Name ?? "<unknown>"}' is not a resolvable .NET awaitable "
                     + "(no conforming GetAwaiter found in the referenced metadata)");

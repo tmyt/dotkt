@@ -72,7 +72,7 @@ static partial class CompanionExtensionBinding
         var key = Key(owner, encodedReceiver, memberKind, sourceName);
         if (bindings.TryGetValue(key, out var prior) && prior.PhysicalName != physicalName)
             throw new InvalidOperationException($"inconsistent companion-extension physical identity for '{owner}.{sourceName}'");
-        if (prior == null) bindings.Add(key, new Binding(physicalName, owner));
+        if (prior == null) bindings.Add(key, new Binding(physicalName, new TypeNode.Fqn(owner)));
         if (declaration is BirFunctionDeclaration method) method.Name = physicalName;
         else ((BirFieldDeclaration)declaration).Name = physicalName;
     }
@@ -99,7 +99,7 @@ static partial class CompanionExtensionBinding
         var scoped = receiverType.DeclarationAssembly != null;
         var selected = scoped ? ReferenceMetadataIndex.ClrDefinitionType(refs.ResolveSelectedType(receiverType)) : null;
         var physicalClassifier = classifier;
-        if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Unscoped.Aliases.ContainsKey(classifier)
+        if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Vocabulary.Aliases.ContainsKey(classifier)
             && refs.TryExactPhysicalTypeName(classifier, refs.OwnerArity(classifier), out var exact))
             physicalClassifier = exact ?? throw new InvalidOperationException($"ambiguous CLR metadata identity for companion-extension receiver '{classifier}'");
         var graphKey = semanticOwner + "\u001f" + ReceiverIdentity(receiverType);
@@ -112,15 +112,15 @@ static partial class CompanionExtensionBinding
             : ReceiverTypeParameters(classifier, localTypes, refs);
         var frame = (scoped ? refs.OwnerRepresentationFrame(receiverType) : localTypes.TryGetValue(classifier, out var definition)
                 ? NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame
-                : refs.Unscoped.NullableFrames.GetValueOrDefault(classifier))
+                : refs.Vocabulary.NullableFrames.GetValueOrDefault(classifier))
             ?? new NullableRepresentationFrame(parameters.Length, Array.Empty<int>());
         var physicalParameters = PhysicalReceiverTypeParameters(parameters);
         var arity = parameters.Length;
         var arguments = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        if (!scoped && refs.Unscoped.Aliases.TryGetValue(classifier, out var alias))
+        if (!scoped && refs.Vocabulary.Aliases.TryGetValue(classifier, out var alias))
         {
-            arguments = refs.Unscoped.NullableFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
-            physicalClassifier = refs.ResolveNetType(alias, arguments.Length)?.FullName
+            arguments = refs.Vocabulary.NullableFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
+            physicalClassifier = refs.ResolveDeclaredAliasTarget(alias, arguments.Length)?.FullName
                 ?? throw new InvalidOperationException("Companion receiver alias has no exact CLR declaration");
         }
         var implementations = new List<BirFunctionDeclaration>();
@@ -131,7 +131,7 @@ static partial class CompanionExtensionBinding
             var name = declaration.CompanionSourceName.OrDefault()
                 ?? throw new InvalidOperationException("companion extension declaration has no source name");
             var coreName = arity == 0 ? name : CoreName("function", name);
-            AddBinding(bindings, Key(semanticOwner, receiver, "function", name), new Binding(coreName, containerName), semanticOwner, name);
+            AddBinding(bindings, Key(semanticOwner, receiver, "function", name), new Binding(coreName, new TypeNode.Fqn(containerName)), semanticOwner, name);
             var signature = Signature(declaration, name, markerSimple, specialName: false);
             signatures.Add(signature);
             declaration.Name = coreName;
@@ -173,14 +173,14 @@ static partial class CompanionExtensionBinding
             var getCore = arity == 0 ? getterName : CoreName("get", parts.SourceName);
             var setCore = arity == 0 ? setterName : CoreName("set", parts.SourceName);
             AddBinding(bindings, Key(semanticOwner, receiver, "get", parts.SourceName),
-                new Binding(getCore, containerName, valueType, parts.Getter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
+                new Binding(getCore, new TypeNode.Fqn(containerName), valueType, parts.Getter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
             PrepareImplementationAccessor(parts.Getter, getCore, implementations);
             if (arity != 0) implementations.Add(WrapperImplementation(parts.Getter, getterName, getCore, containerName, parameters, frame));
             BirFunctionDeclaration setterSignature = null;
             if (parts.Setter != null)
             {
                 AddBinding(bindings, Key(semanticOwner, receiver, "set", parts.SourceName),
-                    new Binding(setCore, containerName, valueType, parts.Setter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
+                    new Binding(setCore, new TypeNode.Fqn(containerName), valueType, parts.Setter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
                 if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
                 setterSignature = Signature(parts.Setter, setterName, markerSimple, specialName: true);
