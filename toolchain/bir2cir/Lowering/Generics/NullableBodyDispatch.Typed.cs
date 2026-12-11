@@ -6,8 +6,8 @@ static partial class NullableBodyDispatch
 {
     internal static void Build(NullableRepresentationViews.Owner owner, BirFunctionDeclaration source, BirFunctionDeclaration entry,
         NullableRepresentationFrame ownerFrame, NullableRepresentationFrame entryFrame,
-        NullableRepresentationDemand.Variables bodyDemand, Action<BirFunctionDeclaration, NullableRepresentationFrame> prepare,
-        Action<Action> finishStorage = null)
+        NullableRepresentationDemand.Variables bodyDemand, ReferenceMetadataIndex references,
+        Action<BirFunctionDeclaration, NullableRepresentationFrame> prepare, Action<Action> finishStorage = null)
     {
         var roles = Enum.GetValues<NullableRepresentationFrame.Role>().Where(role => role != NullableRepresentationFrame.Role.Ordinary);
         IEnumerable<int> Declared(NullableRepresentationFrame.Role role) => role switch {
@@ -98,10 +98,9 @@ static partial class NullableBodyDispatch
                 var ordinary = currentFrame.Variable(new TypeNode.Tv("method", index), NullableRepresentationFrame.Role.Ordinary);
                 var token = new BirClassReference { Type = ordinary };
                 var boolean = new TypeNode.Fqn("kotlin.Boolean");
-                IBirExpression box = role == NullableRepresentationFrame.Role.Nullable ? new BirPropertyGet {
-                    Type = new TypeNode.Fqn("System.Type"), Name = "IsValueType", Static = false, Ret = new TypeNode.Fqn("kotlin.Boolean"),
-                    Recv = token,
-                } : LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
+                IBirExpression box = role == NullableRepresentationFrame.Role.Nullable ? ClrMemberResolution.Authored(references,
+                    new BirPropertyGet { Type = ClrMemberResolution.CoreOwner(references, "System.Type"), Name = "IsValueType",
+                        Static = false, Ret = new TypeNode.Fqn("kotlin.Boolean"), Recv = token }) : LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
                     new TypeNode.Fn(false, boolean, [new TypeNode.Fqn("kotlin.Any"), boolean]),
                     new TypeNode.Fqn("System.Boolean"), [new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.Boolean")],
                     token, new BirConstant { Type = boolean,

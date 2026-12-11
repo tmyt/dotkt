@@ -10,11 +10,10 @@ static partial class ValueSlotNullableWrite
             {
                 var owner = UnwrapOwnerFqn(write.Type.OrDefault());
                 if (owner == null || !write.Name.HasValue) return node;
-                var reflected = refs.ResolveNetType(owner);
-                if (reflected == null) return node;
+                if (refs.ResolveNetType(owner) == null) return node;
                 var source = BirGraphStaticType.Surface(write.Value.Value, scope);
-                var slot = ClrMemberResolution.PropertySlotType(reflected, write.Name.Value, write: true,
-                    isStatic: write.Static.OrDefault());
+                var accessor = ClrMemberResolution.SelectedPropertyAccessor(refs, write);
+                var slot = accessor.GetParameters()[^1].ParameterType;
                 if (IsNullSource(write.Value.Value, source) && IsBareValueSlot(slot, owner.Args, isValue))
                     throw new InvalidOperationException(
                         $"bir2cir: cannot assign `null` to the value-type platform slot `{owner.Name}.{write.Name.Value}` — a CLR "
@@ -27,11 +26,9 @@ static partial class ValueSlotNullableWrite
             {
                 var owner = UnwrapOwnerFqn(read.Type.OrDefault());
                 if (owner == null || !read.Name.HasValue) return node;
-                var reflected = refs.ResolveNetType(owner);
-                if (reflected == null) return node;
+                if (refs.ResolveNetType(owner) == null) return node;
                 var surface = BirGraphStaticType.Surface((IBirExpression)read, scope);
-                var slot = ClrMemberResolution.PropertySlotType(reflected, read.Name.Value, write: false,
-                    isStatic: read.Static.OrDefault());
+                var slot = ClrMemberResolution.SelectedPropertyAccessor(refs, read).ReturnType;
                 var target = ConcreteValueSlot(slot, owner.Args, surface, isValue);
                 if (target == null) return node;
                 read.Ret = target;

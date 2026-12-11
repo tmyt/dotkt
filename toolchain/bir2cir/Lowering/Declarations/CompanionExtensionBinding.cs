@@ -181,7 +181,8 @@ static partial class CompanionExtensionBinding
                 node["ownerType"] = TypeJson.Fqn(target.PhysicalOwner);
                 node["method"] = target.PhysicalName;
                 KotlinPropertyAccessors.PreserveCallIdentity(node, plan.SourceName, plan.Kind);
-                if (target.AccessorDeclarationId is { } selected) node[DeclarationIdentityBinding.Key] = selected;
+                node[DeclarationIdentityBinding.Key] = target.AccessorDeclarationId ?? throw new InvalidOperationException(
+                    $"bir2cir: companion-extension storage '{owner}.{name}' has no selected {plan.Kind} accessor declaration");
                 node["sig"] = plan.Kind == "set" && target.ValueType != null ? new JsonArray(JsonNode.Parse(target.ValueType)) : new JsonArray();
                 node["args"] = value == null ? new JsonArray() : new JsonArray(value);
                 break;

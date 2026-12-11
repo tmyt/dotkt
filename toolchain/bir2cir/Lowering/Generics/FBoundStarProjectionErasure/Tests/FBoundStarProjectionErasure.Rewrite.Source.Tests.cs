@@ -45,7 +45,16 @@ static partial class FBoundStarProjectionErasure
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { getter, setter, method, eventAccessor },
                 Fields = new[] { storage } };
             var file = new BirFileDeclaration { FileClass = "BodySourceTest", Types = new IBirTypeDeclaration[] { type } };
+            storage.CanonicalGetterId = "get-value";
             CaptureCanonicalSourceFieldGetters([file]);
+            Require(!storage.CanonicalGetterId.IsPresent, "the stated default-getter relation survived its consumption");
+            var dropped = new BirFieldDeclaration { Name = "dropped", Type = variable, CanonicalGetterId = "get-missing" };
+            var droppedOwner = new BirClassDefinition { Name = "DroppedBox", Kind = "class", Vis = "public",
+                Methods = Array.Empty<BirFunctionDeclaration>(), Fields = new[] { dropped } };
+            var refused = false;
+            try { CaptureCanonicalSourceFieldGetters([new BirFileDeclaration { FileClass = "DroppedTest", Types = new IBirTypeDeclaration[] { droppedOwner } }]); }
+            catch (InvalidOperationException) { refused = true; }
+            Require(refused, "a field naming an undeclared default getter was accepted");
             ((BirReturn)getter.Body.Value[0]).Value = new BirCast { Type = any, E = getterRead };
             var context = SourceSynthesisTestContext(file, refs);
             SynthesizeSource(context.Owners["BodyBox"], context);

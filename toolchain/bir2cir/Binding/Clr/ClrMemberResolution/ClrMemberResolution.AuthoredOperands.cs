@@ -61,6 +61,12 @@ static partial class ClrMemberResolution
                 construction.ConstructorNativeKey = AuthoredConstructorKey(refs, construction.Type.OrDefault(),
                     construction.MemberSignature.OrDefault() ?? construction.ArgTypes.OrDefault());
                 break;
+            case BirPropertyGet read:
+                AuthoredPropertyAccessor(refs, read);
+                break;
+            case BirPropertySet write:
+                AuthoredPropertyAccessor(refs, write);
+                break;
             default:
                 throw new InvalidOperationException($"bir2cir: {node.GetType().Name} is not a native operand");
         }

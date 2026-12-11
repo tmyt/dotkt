@@ -190,13 +190,16 @@ static partial class MemberCallSubstitution
 
             var receiver = Effect("CompanionOnce", new TypeNode.Fqn("Probe.Companion"));
             var property = new BirCallInstance { OwnerType = new TypeNode.Fqn("Probe.Companion"), Recv = receiver,
-                Method = "pi", DeclarationId = "selected-pi", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = real };
+                Method = "processorCount", DeclarationId = "selected-processor-count", Sig = Array.Empty<TypeNode>(),
+                Args = Array.Empty<IBirExpression>(), Ret = integer };
             var propertyResult = TransformCall(property, refs, context);
             Require(propertyResult is BirValueBlock block
                 && block.Stmts.Value.Single() is BirVariable {
                     Init.Value: BirCallStatic { Method.Value: "CompanionOnce" } saved, _callEvalTemporary.Value: true }
                 && !ReferenceEquals(saved, receiver)
-                && block.Result.Value is BirPropertyGet { Name.Value: "PI", Static.Value: true, Ret.Value: TypeNode.Fqn { Name: "kotlin.Double" } },
+                && block.Result.Value is BirPropertyGet { Name.Value: "ProcessorCount", Static.Value: true,
+                    Ret.Value: TypeNode.Fqn { Name: "kotlin.Int" }, NativeMethodKey.HasValue: true,
+                    NativeDeclaringOwner.Value: TypeNode.Fqn { Name: "System.Environment" } },
                 "mapping a companion must preserve its unread receiver before the native property read");
 
             var slice = new BirCallInstance { OwnerType = new TypeNode.Fqn("Probe.String"), Recv = Effect("ReceiverOnce", text),
@@ -296,7 +299,7 @@ sealed partial class ReferenceMetadataIndex
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
         foreach (var (owner, physical, kind) in new[] {
-            ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
+            ("Probe.String", "System.String", "class"), ("Probe.Environment", "System.Environment", "class"),
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
             ("Probe.RawComparable", "System.IComparable", "interface"),
@@ -335,15 +338,15 @@ sealed partial class ReferenceMetadataIndex
         metadata.PhysicalTypeBySemanticName["Probe.Collection"] = collectionType;
         metadata.PhysicalTypeKinds[collectionType] = "interface";
         metadata.AliasesByTypeDef[collectionType] = new("System.Collections.Generic.ICollection`1");
-        metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
-        metadata.PhysicalTypeKinds["Probe.Math"] = "class";
-        metadata.AliasesByTypeDef["Probe.Math"] = new("System.Math");
+        metadata.PhysicalTypeBySemanticName["Probe.Environment"] = "Probe.Environment";
+        metadata.PhysicalTypeKinds["Probe.Environment"] = "class";
+        metadata.AliasesByTypeDef["Probe.Environment"] = new("System.Environment");
         index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
-        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
+        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Environment");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
-        index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,
-            PropertyAccess: 1, PropertyName: "PI", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: real);
+        index._declarationById["selected-processor-count"] = new MemberBinding("Probe.Carrier", "processorCount", 0, null, true, false,
+            PropertyAccess: 1, PropertyName: "ProcessorCount", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: integer);
         index._declarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
             ByrefPositions: Array.Empty<int>(), ParamTypeNodes: new TypeNode[] { integer, integer }, ReturnTypeNode: text, CountStart: 0, CountEnd: 1);
         return index;

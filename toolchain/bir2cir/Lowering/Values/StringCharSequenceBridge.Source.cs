@@ -654,9 +654,9 @@ static partial class StringCharSequenceBridge
             ArgTypes = new[] { T("System.Int32"), T("System.Int32") }, Ret = T("System.String"), Recv = Value(),
             Args = new IBirExpression[] { Local("startIndex"), new BirBinaryOperation { Op = "-", Lhs = Local("endIndex"), Rhs = Local("startIndex") } } })));
         subsequence.Attrs = Array.Empty<BirAttribute>();
-        var length = Method("length", T("kotlin.Int"), Array.Empty<BirParameter>(), new BirPropertyGet {
+        var length = Method("length", T("kotlin.Int"), Array.Empty<BirParameter>(), AuthoredNative(new BirPropertyGet {
             Type = T("System.String"), Name = "Length", Ret = T("System.Int32"), Static = false, Recv = Value(),
-        }, @override: true);
+        }), @override: true);
         length.PropertyName = "length"; length.PropertyAccessor = "get"; length.PropertyAssociation = "string-length";
         return new BirClassDefinition {
             Name = Adapter, Kind = "class", Generated = true, Abstract = false, Vis = "public", Base = OptionalField<TypeNode>.Null,

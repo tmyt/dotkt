@@ -91,9 +91,12 @@ static partial class CompanionExtensionBinding
                     BirStaticFieldGet value => value.Sty,
                     BirLateinitGet value => value.Sty, _ => default,
                 };
+                // A storage use becomes a call of the property's own accessor;
+                // that accessor is the binding's declaration, never a name.
+                var selected = target.AccessorDeclarationId ?? throw new InvalidOperationException(
+                    $"bir2cir: companion-extension storage '{owner}.{name}' has no selected {plan.Kind} accessor declaration");
                 return new BirCallStatic {
-                    OwnerType = new TypeNode.Fqn(target.PhysicalOwner), Method = target.PhysicalName,
-                    DeclarationId = target.AccessorDeclarationId is { } selected ? selected : default(OptionalField<string>),
+                    OwnerType = new TypeNode.Fqn(target.PhysicalOwner), Method = target.PhysicalName, DeclarationId = selected,
                     PropertyName = plan.SourceName, PropertyAccessor = plan.Kind, Sty = style,
                     Sig = plan.Kind == "set" && target.ValueType != null ? new[] { TypeNode.Parse(target.ValueType) } : Array.Empty<TypeNode>(),
                     Args = argument == null ? Array.Empty<IBirExpression>() : new[] { argument },

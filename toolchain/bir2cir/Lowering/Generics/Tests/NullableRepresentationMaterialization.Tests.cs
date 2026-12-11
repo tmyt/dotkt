@@ -386,8 +386,9 @@ static partial class NullableRepresentationMaterialization
         var entry = (BirFunctionDeclaration)source.DeepClone(); AppendParameters(entry, dispatchFrame);
         var dispatchOwner = TestClass("RoleDispatcher"); dispatchOwner.Methods = new[] { entry };
         var demand = new NullableRepresentationDemand.Variables(); demand.Method.Add(0);
+        using var dispatchReferences = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         NullableBodyDispatch.Build(new NullableRepresentationViews.Owner(dispatchOwner), source, entry,
-            new NullableRepresentationFrame(0, Array.Empty<int>()), dispatchFrame, demand,
+            new NullableRepresentationFrame(0, Array.Empty<int>()), dispatchFrame, demand, dispatchReferences,
             (method, frame) => AppendParameters(method, frame));
         var conditional = (BirConditional)((BirReturn)entry.Body.Value[0]).Value.Value;
         var then = (BirCallInstance)conditional.Then.Value;
@@ -395,7 +396,8 @@ static partial class NullableRepresentationMaterialization
         var condition = (BirPropertyGet)conditional.Cond.Value;
         TestRequire(TestTypes(then.TypeArgs.Value, TestTv(1), TestType("object"), TestTv(0))
             && TestTypes(otherwise.TypeArgs.Value, TestTv(1), TestTv(1), TestTv(0))
-            && TestSame(((BirClassReference)condition.Recv.Value).Type.Value, TestTv(1)) && entry.TypeParams.Value.Length == 2,
+            && TestSame(((BirClassReference)condition.Recv.Value).Type.Value, TestTv(1)) && entry.TypeParams.Value.Length == 2
+            && condition.NativeMethodKey.HasValue && condition.NativeDeclaringOwner.OrDefault() is TypeNode.Fqn { Name: "System.Type" },
             "Nullable body dispatch lost an existing storage role or changed the entry frame");
 
         var carrierBox = TestClass("CarrierBox", TestParameter("T"));

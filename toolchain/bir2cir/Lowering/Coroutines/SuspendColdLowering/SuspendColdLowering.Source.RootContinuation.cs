@@ -58,9 +58,9 @@ static partial class SuspendColdLowering
                         Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
-                Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, new BirPropertyGet {
-                    Type = cancellation, Name = "CancellationToken", Static = false,
-                    Recv = new BirCast { Type = cancellation, E = Local(exceptionName) }, Ret = token })),
+                Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, ClrMemberResolution.Authored(module.References,
+                    new BirPropertyGet { Type = cancellation, Name = "CancellationToken", Static = false,
+                        Recv = new BirCast { Type = cancellation, E = Local(exceptionName) }, Ret = token }))),
                 new BirGoto { Id = done }, new BirLabel { Id = kotlinCancellation },
                 Branch(new BirIsInstance { Type = kotlinCancellationType,
                     E = Local(exceptionName) }, fault),

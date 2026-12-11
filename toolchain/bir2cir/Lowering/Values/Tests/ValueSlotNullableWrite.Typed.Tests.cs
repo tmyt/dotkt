@@ -13,13 +13,21 @@ static partial class ValueSlotNullableWrite
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             System.Reflection.Assembly.Load("System.Runtime").Location });
         TypeNode Owner(TypeNode argument) => new TypeNode.Fqn("System.Threading.ThreadLocal", new[] { argument });
+        // Each access carries the ThreadLocal<T>.Value accessor its producer selected.
+        var slotProperty = refs.ResolveRefType("System.Threading.ThreadLocal", 1).GetProperty("Value")!;
+        var getterKey = refs.NativeMethodKeyOf(slotProperty.GetMethod!);
+        var setterKey = refs.NativeMethodKeyOf(slotProperty.SetMethod!);
+        var declaring = ClrMemberResolution.SelectedAccessorOwner(refs, slotProperty.GetMethod!);
         var source = new BirLocal { Name = "source" };
-        var unwrap = new BirPropertySet { Type = Owner(integer), Name = "Value", Value = source };
+        var unwrap = new BirPropertySet { Type = Owner(integer), Name = "Value", Value = source,
+            NativeMethodKey = setterKey, NativeDeclaringOwner = declaring };
         var wrapValue = new BirLocal { Name = "bare" };
-        var wrap = new BirPropertySet { Type = new TypeNode.Oblivious(Owner(nullable)), Name = "Value", Value = wrapValue };
-        var read = new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer, Sty = integer };
+        var wrap = new BirPropertySet { Type = new TypeNode.Oblivious(Owner(nullable)), Name = "Value", Value = wrapValue,
+            NativeMethodKey = setterKey, NativeDeclaringOwner = declaring };
+        var read = new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer, Sty = integer,
+            NativeMethodKey = getterKey, NativeDeclaringOwner = declaring };
         var readNullStamp = new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer,
-            Sty = OptionalField<TypeNode>.Null };
+            Sty = OptionalField<TypeNode>.Null, NativeMethodKey = getterKey, NativeDeclaringOwner = declaring };
         var opaque = DefaultBirCarrier.Create(0, new BirIsInstance { Type = new TypeNode.Nullable(text),
             E = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("opaque") } });
         var bytes = ((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value.ToArray();

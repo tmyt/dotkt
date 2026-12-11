@@ -394,7 +394,7 @@ sealed partial class TypedCirProjection
 
     internal CirField ProjectCirField(BirFieldDeclaration value)
     {
-        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.ExecutableFieldId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.ObjectSingleton.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SourceFieldId.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CanonicalGetterId.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.ExecutableFieldId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.ObjectSingleton.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SourceFieldId.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldDeclaration");
         return new CirField
         {
@@ -1458,7 +1458,7 @@ sealed partial class TypedCirProjection
 
     internal CirPropertyGet ProjectCirPropertyGet(BirPropertyGet value)
     {
-        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
+        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.NativeDeclaringOwner.IsPresent || value.NativeMethodKey.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertyGet");
         CheckSourceStamp(value.Sty, value.Ret);
         return new CirPropertyGet
@@ -1479,7 +1479,7 @@ sealed partial class TypedCirProjection
 
     internal CirPropertySet ProjectCirPropertySet(BirPropertySet value)
     {
-        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.Sty.IsPresent)
+        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.NativeDeclaringOwner.IsPresent || value.NativeMethodKey.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertySet");
         return new CirPropertySet
         {

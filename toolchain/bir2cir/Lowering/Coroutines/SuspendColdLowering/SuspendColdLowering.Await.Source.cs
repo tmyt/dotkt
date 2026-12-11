@@ -81,8 +81,8 @@ static partial class SuspendColdLowering
             FieldStorage(awaiterField, awaiterType, RoleMachinery, lives: true, across: "await");
             output.Add(SetField(awaiterField, BuildGetAwaiter(plan, awaitableType, awaiterType, awaitable,
                 captureValue, resultType, methodArguments)));
-            output.Add(BrIf(new BirPropertyGet { Type = awaiterType, Name = "IsCompleted", Static = false,
-                Recv = FieldOf(awaiterField, awaiterType), Ret = BoolTn }, true, after));
+            output.Add(BrIf(ClrMemberResolution.Authored(_refs, new BirPropertyGet { Type = awaiterType,
+                Name = "IsCompleted", Static = false, Recv = FieldOf(awaiterField, awaiterType), Ret = BoolTn }), true, after));
             output.Add(SetField(StateLabelField, IntConst(state)));
             var callback = AwaitResumeMethod("$awaitOnDone$" + state);
             _awaitResumeMethods.Add(callback);

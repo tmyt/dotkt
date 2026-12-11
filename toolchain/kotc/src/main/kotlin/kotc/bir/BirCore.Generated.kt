@@ -2331,6 +2331,7 @@ data class BirFieldDeclaration(
     val companionPropertyAttrs: List<BirAttribute>? = null,
     val annotationBackingGetter: String? = null,
     val annotationBackingRole: String? = null,
+    val canonicalGetterId: String? = null,
     val ctxFnType: Int? = null,
     val executableFieldId: String? = null
 ) : BirValue {
@@ -2468,6 +2469,10 @@ data class BirFieldDeclaration(
         }
         annotationBackingRole?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"annotationBackingRole\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        canonicalGetterId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"canonicalGetterId\":")
             TypeNodeJson.writeString(value, output)
         }
         ctxFnType?.let { value ->

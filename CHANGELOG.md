@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind every CLR property read and write to the accessor selected where the access is created, so a `new` member or a same-named field in a base type can no longer redirect it; a backing field's default getter is now stated by the frontend instead of being recognized from the getter body, and an access that carries no selection fails at compile time (#2390).
 - Bind every compiler-generated CLR call, construction, delegate and base delegation to the exact declaration selected when it is created, so homonyms, reordered overloads, same-named types in two references and `new`-hidden members can no longer redirect it; an operand that carries no selection now fails compilation instead of being matched by name or applicability (#2390).
 - Give each call site its own storage cell for a mutable local captured inside an imported default argument, including a default relayed through another module's inline body or default, instead of constructing the producer's generated cell (#2390).
 - Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
