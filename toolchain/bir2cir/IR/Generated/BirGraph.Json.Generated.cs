@@ -2131,7 +2131,10 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode> field0 = default;
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
-        OptionalField<bool> field3 = default;
+        OptionalField<string> field3 = default;
+        OptionalField<bool> field4 = default;
+        OptionalField<BirNativeEventBinding> field5 = default;
+        OptionalField<bool> field6 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -2151,9 +2154,21 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "indirect":
+                case "iteratorProtocol":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "awaitBridge":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "nativeEvent":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirNativeEventBinding>.Null : OptionalField<BirNativeEventBinding>.Of(ReadBirNativeEventBinding(ref reader));
+                    break;
+                case "indirect":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -2164,7 +2179,10 @@ internal static partial class BirGraphJson
             Owner = field0,
             DeclarationId = field1,
             NativeMethodKey = field2,
-            Indirect = field3,
+            IteratorProtocol = field3,
+            AwaitBridge = field4,
+            NativeEvent = field5,
+            Indirect = field6,
         };
     }
 
@@ -2185,8 +2203,9 @@ internal static partial class BirGraphJson
         OptionalField<BirNativeEventBinding> field10 = default;
         OptionalField<string> field11 = default;
         OptionalField<string> field12 = default;
-        OptionalField<string> field13 = default;
+        OptionalField<bool> field13 = default;
         OptionalField<string> field14 = default;
+        OptionalField<string> field15 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -2246,13 +2265,17 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 12);
                     field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "iteratorProtocol":
+                case "awaitBridge":
                     Seen(ref seen, 1UL << 13);
-                    field13 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field13 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "physicalDeclarationId":
+                case "iteratorProtocol":
                     Seen(ref seen, 1UL << 14);
                     field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "physicalDeclarationId":
+                    Seen(ref seen, 1UL << 15);
+                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -2273,8 +2296,9 @@ internal static partial class BirGraphJson
             NativeEvent = field10,
             EventDeclarationId = field11,
             NativeFieldKey = field12,
-            IteratorProtocol = field13,
-            PhysicalDeclarationId = field14,
+            AwaitBridge = field13,
+            IteratorProtocol = field14,
+            PhysicalDeclarationId = field15,
         };
     }
 
@@ -4605,8 +4629,9 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode[]> field5 = default;
         OptionalField<string> field6 = default;
         OptionalField<string> field7 = default;
-        OptionalField<SourceTypeFacts> field8 = default;
-        OptionalField<SourceBoundsSnapshot> field9 = default;
+        OptionalField<BirNativeEventBinding> field8 = default;
+        OptionalField<SourceTypeFacts> field9 = default;
+        OptionalField<SourceBoundsSnapshot> field10 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -4646,13 +4671,17 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "kotlinSupertypesPre":
+                case "nativeEvent":
                     Seen(ref seen, 1UL << 8);
-                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
+                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirNativeEventBinding>.Null : OptionalField<BirNativeEventBinding>.Of(ReadBirNativeEventBinding(ref reader));
+                    break;
+                case "kotlinSupertypesPre":
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
                     break;
                 case "methodTypeParameterBoundsPre":
-                    Seen(ref seen, 1UL << 9);
-                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.Read(ref reader));
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.Read(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -4668,8 +4697,9 @@ internal static partial class BirGraphJson
             Sig = field5,
             DeclarationId = field6,
             NativeMethodKey = field7,
-            KotlinSupertypesPre = field8,
-            MethodTypeParameterBoundsPre = field9,
+            NativeEvent = field8,
+            KotlinSupertypesPre = field9,
+            MethodTypeParameterBoundsPre = field10,
         };
     }
 

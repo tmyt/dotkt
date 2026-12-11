@@ -34,14 +34,14 @@ static partial class DeclarationIdentityBinding
 
     // Every override edge names the base declaration it selects (birOverride in docs/bir-cir.schema.json). An edge
     // that names no Kotlin declaration and no imported MethodDef is an inherited view, an imported field or
-    // iteration-protocol view, or an event edge; it selects no method slot of its own, and the declarations it
+    // iteration or await view, or an event edge; it selects no method slot of its own, and the declarations it
     // reaches are their own edges of the same closure. An edge naming nothing is a producer defect: no consumer may
     // recover its base from the member's name or erased shape.
     internal static bool SelectsMethodDefinition(BirOverride edge)
     {
         if (edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || edge.NativeMethodKey.HasValue) return true;
         if (edge.InheritedTargets.OrEmpty().Length != 0 || edge.NativeFieldKey.HasValue || edge.IteratorProtocol.HasValue
-            || edge.NativeEvent.HasValue || edge.EventDeclarationId.HasValue) return false;
+            || edge.AwaitBridge.OrDefault() || edge.NativeEvent.HasValue || edge.EventDeclarationId.HasValue) return false;
         throw new InvalidOperationException($"bir2cir: override edge '{(edge.Owner.OrDefault() as TypeNode.Fqn)?.Name}."
             + $"{edge.Member.OrDefault()}' ({edge.Kind.OrDefault()}) carries no declaration identity");
     }

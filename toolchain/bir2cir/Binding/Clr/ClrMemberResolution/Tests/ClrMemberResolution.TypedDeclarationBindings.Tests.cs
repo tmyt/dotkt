@@ -127,15 +127,14 @@ static partial class ClrMemberResolution
             ApplyDeclarationBindings(file, refs, localTypes);
             if (!file.StructurallyEquals(stable) || !ReferenceEquals(compare.MemberRef.Value, reference))
                 throw new InvalidOperationException("Typed declaration binding reselected a completed MethodImpl");
-            var lost = Method("Read", integer, bytes, integer, integer);
-            lost.Mods = new BirModifiers { Override = true };
-            var lostFile = new BirFileDeclaration { FileClass = "LostOverride", Types = new IBirTypeDeclaration[] { Owner("Fixture.Lost", stream, lost) } };
-            try
-            {
-                ApplyDeclarationBindings(lostFile, refs, new HashSet<string>(StringComparer.Ordinal) { "Fixture.Lost" });
-                throw new InvalidOperationException("Typed declaration binding re-selected an override without a selected declaration");
-            }
-            catch (InvalidOperationException error) when (error.Message.Contains("carries no selected declaration")) { }
+            // A same-named, same-shaped base virtual is not a selection: without a base MethodImpl naming it, the
+            // declaration stays unbound rather than being re-selected from the base type by name.
+            var unselected = Method("Read", integer, bytes, integer, integer);
+            unselected.Mods = new BirModifiers { Override = true };
+            var unselectedFile = new BirFileDeclaration { FileClass = "UnselectedOverride", Types = new IBirTypeDeclaration[] { Owner("Fixture.Unselected", stream, unselected) } };
+            ApplyDeclarationBindings(unselectedFile, refs, new HashSet<string>(StringComparer.Ordinal) { "Fixture.Unselected" });
+            if (unselected.Override.OrDefault())
+                throw new InvalidOperationException("Typed declaration binding re-selected a CLR base slot by member name");
             Console.WriteLine("[typed declaration binding] self-test OK (exact override structure, generic/inherited slots, owning signatures, presence and local exclusions)");
         }
     }

@@ -698,6 +698,9 @@ data class BirInheritedOverrideTarget(
     val owner: TypeNode,
     val declarationId: String? = null,
     val nativeMethodKey: String? = null,
+    val iteratorProtocol: String? = null,
+    val awaitBridge: Boolean? = null,
+    val nativeEvent: BirNativeEventBinding? = null,
     val indirect: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -712,6 +715,18 @@ data class BirInheritedOverrideTarget(
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        iteratorProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorProtocol\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        awaitBridge?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitBridge\":")
+            output.append(value)
+        }
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
         }
         indirect?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"indirect\":")
@@ -735,6 +750,7 @@ data class BirOverride(
     val nativeEvent: BirNativeEventBinding? = null,
     val eventDeclarationId: String? = null,
     val nativeFieldKey: String? = null,
+    val awaitBridge: Boolean? = null,
     val iteratorProtocol: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -788,6 +804,10 @@ data class BirOverride(
         nativeFieldKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeFieldKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        awaitBridge?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitBridge\":")
+            output.append(value)
         }
         iteratorProtocol?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"iteratorProtocol\":")
@@ -1918,7 +1938,8 @@ data class BirInheritedImplementation(
     val typeParams: List<TypeParameterDeclaration>,
     val sig: List<TypeNode>? = null,
     val declarationId: String? = null,
-    val nativeMethodKey: String? = null
+    val nativeMethodKey: String? = null,
+    val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -1954,6 +1975,10 @@ data class BirInheritedImplementation(
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
         }
         output.append('}')
     }

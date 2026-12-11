@@ -9,9 +9,9 @@ using DotKt.Cir;
 // DECLARATION-SIDE external class override binding. A method that implements a CLR base-class slot through an
 // explicit base MethodImpl (`clrBaseImpls`) reuses that slot when the selected MethodDef is the same-named, non-final
 // virtual with this declaration's parameter structure; CIR then carries the final `override:true` decision and ilemit
-// remains a 1:1 emitter. The selected MethodDef is the descriptor's own; nothing is searched for by name. A Kotlin
-// `override` that reaches this pass with neither an override edge nor a base MethodImpl lost its selected declaration
-// upstream, and fails loudly rather than being re-selected from the base type by name.
+// remains a 1:1 emitter. The selected MethodDef is the descriptor's own; nothing is searched for by name. Any other
+// Kotlin override already bound its base from the selected declaration its producer edge named (kotc fails the build
+// when a reached base has no identity), so a method without a base MethodImpl is never re-selected here.
 static partial class ClrMemberResolution
 {
     static void ResolveExternalClassOverrides(BirFileDeclaration root, ReferenceMetadataIndex refs)
@@ -36,13 +36,7 @@ static partial class ClrMemberResolution
                 if (method.Static.OrDefault() || method.Override.OrDefault()
                     || method.Name.OrDefault() is not string name || !method.Params.HasValue)
                     continue;
-                if (method.ClrBaseImpls.OrEmpty().Length == 0)
-                {
-                    if (method.Mods.OrDefault()?.Override.OrDefault() == true && method.Overrides.OrEmpty().Length == 0)
-                        throw new InvalidOperationException(
-                            $"bir2cir: override '{type.Name}.{name}' over CLR base '{baseNode.Name}' carries no selected declaration");
-                    continue;
-                }
+                if (method.ClrBaseImpls.OrEmpty().Length == 0) continue;
 
                 var declared = method.Params.Value.Select((parameter, i) =>
                     parameter?.Type.OrDefault()
@@ -52,7 +46,7 @@ static partial class ClrMemberResolution
                 var reused = method.ClrBaseImpls.Value.Where(descriptor =>
                         (descriptor.SelectedReferenceMethod
                             ?? throw new InvalidOperationException(
-                                $"bir2cir: base MethodImpl of '{type.Name}.{name}' carries no selected MethodDef"))
+                                $"bir2cir: base MethodImpl of '{type.Name.OrDefault()}.{name}' carries no selected MethodDef"))
                         is { IsVirtual: true, IsFinal: false } selected
                         && selected.Name == name
                         && OverrideMatch(refs, selected.GetParameters(), declared))

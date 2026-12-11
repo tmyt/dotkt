@@ -1016,6 +1016,9 @@ internal static class BirGraphDom
                 case "owner": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "iteratorProtocol": break;
+                case "awaitBridge": break;
+                case "nativeEvent": break;
                 case "indirect": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInheritedOverrideTarget at {source.GetPath()}");
             }
@@ -1024,6 +1027,9 @@ internal static class BirGraphDom
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
+            AwaitBridge = Field<bool>(fields, "awaitBridge", value => value!.GetValue<bool>()),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             Indirect = Field<bool>(fields, "indirect", value => value!.GetValue<bool>()),
         };
     }
@@ -1047,6 +1053,7 @@ internal static class BirGraphDom
                 case "nativeEvent": break;
                 case "eventDeclarationId": break;
                 case "nativeFieldKey": break;
+                case "awaitBridge": break;
                 case "iteratorProtocol": break;
                 case "physicalDeclarationId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOverride at {source.GetPath()}");
@@ -1066,6 +1073,7 @@ internal static class BirGraphDom
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
+            AwaitBridge = Field<bool>(fields, "awaitBridge", value => value!.GetValue<bool>()),
             IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
             PhysicalDeclarationId = Field<string>(fields, "physicalDeclarationId", value => value!.GetValue<string>()),
         };
@@ -1978,6 +1986,7 @@ internal static class BirGraphDom
                 case "sig": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "nativeEvent": break;
                 case "kotlinSupertypesPre": break;
                 case "methodTypeParameterBoundsPre": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInheritedImplementation at {source.GetPath()}");
@@ -1992,6 +2001,7 @@ internal static class BirGraphDom
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
         };

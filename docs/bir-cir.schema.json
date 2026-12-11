@@ -461,9 +461,12 @@
         "owner": { "$ref": "#/$defs/type" },
         "declarationId": { "type": "string", "description": "The reached Kotlin declaration." },
         "nativeMethodKey": { "type": "string", "description": "The reached imported CLR MethodDef, which has no Kotlin declaration ID." },
+        "iteratorProtocol": { "type": "string", "description": "The reached imported iteration view: its selected factory and cursor declarations (as on birOverride)." },
+        "awaitBridge": { "type": "boolean", "description": "The reached imported await view of the owner, which has no MethodDef of its own." },
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration", "description": "The reached accessor of an imported event's Kotlin view; the event's accessors name it." },
         "indirect": { "type": "boolean", "description": "The lineage reaches this declaration through a closer declared override." }
       },
-      "required": ["owner"], "oneOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]}], "additionalProperties": false
+      "required": ["owner"], "oneOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["iteratorProtocol"]},{"required":["awaitBridge"]},{"required":["nativeEvent"]}], "additionalProperties": false
     },
     "birOverride": {
       "type": "object", "x-dotkt-model": { "name": "BirOverride", "domain": "birCoreValues", "loweringProperties": { "physicalDeclarationId": { "type": "string" } } },
@@ -481,11 +484,12 @@
         "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
         "eventDeclarationId": { "type": "string", "description": "The selected base is a Kotlin clrEvent declaration (event-add/event-remove edges)." },
         "nativeFieldKey": { "type": "string", "description": "The selected base is an imported CLR field projected as a Kotlin property; it owns no accessor MethodDef." },
+        "awaitBridge": { "type": "boolean", "description": "The selected base is the owner's imported await view; it owns no MethodDef." },
         "iteratorProtocol": { "type": "string", "description": "The selected base is an imported iteration-protocol view; the encoded protocol names its native factory and cursor declarations." }
       },
       "required": ["owner", "member", "kind", "arity"],
-      "$comment": "Every edge names the base it selects: a Kotlin declaration or event, an imported MethodDef, field or event, an imported iteration protocol, or (for an inherited view) the declarations its lineage reaches.",
-      "anyOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["nativeEvent"]},{"required":["eventDeclarationId"]},{"required":["nativeFieldKey"]},{"required":["iteratorProtocol"]},{"required":["inheritedTargets"]}],
+      "$comment": "Every edge names the base it selects: a Kotlin declaration or event, an imported MethodDef, field or event, an imported iteration protocol or await view, or (for an inherited view) the declarations its lineage reaches.",
+      "anyOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["nativeEvent"]},{"required":["eventDeclarationId"]},{"required":["nativeFieldKey"]},{"required":["iteratorProtocol"]},{"required":["awaitBridge"]},{"required":["inheritedTargets"]}],
       "additionalProperties": false
     },
     "birCallStatic": {
@@ -736,7 +740,8 @@
       "properties": {
         "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "kind": { "type": "string" }, "arity": { "type": "integer" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" }
+        "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" },
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration", "description": "The selected implementation is an accessor of an imported event's Kotlin view; the event's accessors name it." }
       },
       "required": ["owner", "member", "kind", "arity", "typeParams"], "additionalProperties": false
     },

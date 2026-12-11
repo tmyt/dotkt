@@ -685,7 +685,7 @@ internal object BirMessagePack {
 
     private fun writeBirInheritedOverrideTarget(value: BirInheritedOverrideTarget, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.indirect == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1) + (if (value.awaitBridge == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.indirect == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         value.declarationId?.let { child ->
@@ -696,6 +696,18 @@ internal object BirMessagePack {
             packer.packString("nativeMethodKey")
             MessagePackText.write(packer, child)
         }
+        value.iteratorProtocol?.let { child ->
+            packer.packString("iteratorProtocol")
+            MessagePackText.write(packer, child)
+        }
+        value.awaitBridge?.let { child ->
+            packer.packString("awaitBridge")
+            packer.packBoolean(child)
+        }
+        value.nativeEvent?.let { child ->
+            packer.packString("nativeEvent")
+            writeBirNativeEventBinding(child, packer, depth + 1)
+        }
         value.indirect?.let { child ->
             packer.packString("indirect")
             packer.packBoolean(child)
@@ -704,7 +716,7 @@ internal object BirMessagePack {
 
     private fun writeBirOverride(value: BirOverride, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.inheritedTargets == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.eventDeclarationId == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.inheritedTargets == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.eventDeclarationId == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1) + (if (value.awaitBridge == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("member")
@@ -752,6 +764,10 @@ internal object BirMessagePack {
         value.nativeFieldKey?.let { child ->
             packer.packString("nativeFieldKey")
             MessagePackText.write(packer, child)
+        }
+        value.awaitBridge?.let { child ->
+            packer.packString("awaitBridge")
+            packer.packBoolean(child)
         }
         value.iteratorProtocol?.let { child ->
             packer.packString("iteratorProtocol")
@@ -1634,7 +1650,7 @@ internal object BirMessagePack {
 
     private fun writeBirInheritedImplementation(value: BirInheritedImplementation, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(5 + (if (value.sig == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1))
+        packer.packMapHeader(5 + (if (value.sig == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         packer.packString("member")
@@ -1664,6 +1680,10 @@ internal object BirMessagePack {
         value.nativeMethodKey?.let { child ->
             packer.packString("nativeMethodKey")
             MessagePackText.write(packer, child)
+        }
+        value.nativeEvent?.let { child ->
+            packer.packString("nativeEvent")
+            writeBirNativeEventBinding(child, packer, depth + 1)
         }
     }
 
