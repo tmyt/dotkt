@@ -59,6 +59,7 @@ static partial class BirTypeLowering
                     .Select(edge => (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value,
                         (TypeNode.Fqn)ProjectType(edge.Owner.Value, BirPhysicalTypeRole.Owner, here, context)))
                     .Distinct().ToArray();
+            if (node is BirFunctionDeclaration objectOverride) ClrMemberResolution.CaptureObjectSlotRole(objectOverride);
             if (node is BirFunctionDeclaration nativeBody && nativeBody.Overrides.HasValue)
                 nativeBody.SelectedNativeOverrides = nativeBody.Overrides.Value
                     .Where(edge => edge.NativeMethodKey.HasValue && edge.Member.HasValue && edge.Owner.OrDefault() is TypeNode.Fqn)

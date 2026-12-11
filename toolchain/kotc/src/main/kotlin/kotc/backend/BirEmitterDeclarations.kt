@@ -1025,10 +1025,15 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	}
 	val sf = { e: IrEnumEntry -> BirStaticFieldGet(ownerType = TypeNode.Fqn(name), name = e.name.asString(),
 		sourceFieldId = enumEntryStorageId(e)) }
+	// The synthesized name reader implements the toString this enum inherits, so it carries that member's override
+	// closure (through kotlin.Enum to kotlin.Any) exactly as a source `override fun toString()` would.
+	val inheritedToString = if (declaresToString) null else ec.declarations.filterIsInstance<IrSimpleFunction>()
+		.single { isInheritedSynthetic(it) && !isKotlinStaticFunction(it) && it.name.asString() == "toString" && isAnySlotMethod(it) }
 	val toStr = BirFunctionDeclaration(emptyList(), TypeNode.Fqn("kotlin.String"),
 		listOf(BirReturn(BirFieldGet(TypeNode.Fqn(name), BirThis(), "__name", sourceFieldId = nameStorage))),
 		name = "toString", isStatic = false,
-		isOverride = true, isVirtual = true, objectOverride = true, vis = "public")
+		isOverride = true, isVirtual = true, objectOverride = true, vis = "public",
+		overrides = inheritedToString?.let { overrideDeclarations(it) })
 	fun enumApi(kind: IrSyntheticBodyKind, params: List<BirParameter>, ret: TypeNode, body: List<BirStatement>): BirFunctionDeclaration {
 		val declaration = ec.declarations.filterIsInstance<IrSimpleFunction>()
 			.single { (it.body as? IrSyntheticBody)?.kind == kind }

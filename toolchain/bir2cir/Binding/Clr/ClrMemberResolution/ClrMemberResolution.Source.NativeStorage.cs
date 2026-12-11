@@ -30,32 +30,83 @@ static partial class ClrMemberResolution
 
     // An override of a kotlin.Any member implements a System.Object virtual. That slot is an external base virtual
     // like any other, so it leaves bir2cir through the same MethodImpl channel: `requiresClrOverride` plus the exact
-    // `clrOverrideRef`. Its provider is the configured core assembly's System.Object, and the slot is the one
-    // overridable virtual declared there with the physical name this declaration was allocated and its parameter
-    // count; anything other than exactly one fails. The selected MethodDef then travels as a native key, which
-    // ResolveNativeOverrideSource links without another signature search. `objectOverride` is consumed here and
-    // never reaches CIR, so no later layer can derive the slot from the method's spelling.
-    static void ResolveObjectOverrideSource(ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method)
+    // `clrOverrideRef`. The role is the selected kotlin.Any member: the target of the declaration's override edge to
+    // kotlin.Any, or, for a declaration of kotlin.Any itself, that declaration. It never comes from the name an
+    // overriding declaration was allocated: an Object override that ties with another member may be placed under a
+    // different physical name. kotlin.Any declares exactly three members, so the member decodes to one System.Object
+    // virtual whose whole descriptor is fixed by the role -- name, `Object` parameters of the edge's arity, and
+    // return type. That descriptor must match exactly one overridable MethodDef on the configured core
+    // assembly's System.Object, which then travels as a native key that ResolveNativeOverrideSource links without
+    // another search. `objectOverride` is consumed here and never reaches CIR.
+    sealed record ObjectSlotRole(string Slot, int Arity, string Return);
+
+    static readonly Dictionary<string, ObjectSlotRole> ObjectSlotRoles = new(StringComparer.Ordinal)
+    {
+        ["toString"] = new("ToString", 0, "System.String"),
+        ["hashCode"] = new("GetHashCode", 0, "System.Int32"),
+        ["equals"] = new("Equals", 1, "System.Boolean"),
+    };
+
+    // Override edges are consumed at representation entry (BirTypeLowering), before this binding runs. The role of
+    // an Object override is captured there, as the Kotlin facts of its edges to kotlin.Any.
+    internal static void CaptureObjectSlotRole(BirFunctionDeclaration method)
+    {
+        if (!method.ObjectOverride.OrDefault()) return;
+        method.ObjectSlotRoleEdges = method.Overrides.OrEmpty()
+            .Where(edge => edge.Owner.OrDefault() is TypeNode.Fqn { Name: "kotlin.Any" })
+            .Select(edge => (edge.Member.OrDefault(), edge.Kind.OrDefault(), edge.Arity.OrDefault())).ToArray();
+    }
+
+    // Decodes the selected kotlin.Any member, given by its Kotlin name or its already canonical slot name. A role
+    // fact naming anything else, or disagreeing with that member's arity, is broken linkage.
+    static ObjectSlotRole ObjectSlotRoleOf((string Member, string Kind, int Arity) edge, string context)
+    {
+        var member = edge.Member;
+        var role = member != null && ObjectSlotRoles.TryGetValue(member, out var kotlin) ? kotlin
+            : ObjectSlotRoles.Values.FirstOrDefault(known => known.Slot == member)
+            ?? throw new InvalidOperationException(
+                $"bir2cir: {context} overrides kotlin.Any member '{member ?? "<missing>"}', which kotlin.Any does not declare");
+        if (edge.Kind != "method" || edge.Arity != role.Arity)
+            throw new InvalidOperationException(
+                $"bir2cir: {context} overrides kotlin.Any.{member} as {edge.Kind ?? "<missing>"} with arity "
+                + $"{edge.Arity}, but that member is a method of arity {role.Arity}");
+        return role;
+    }
+
+    static void ResolveObjectOverrideSource(ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method,
+        string enclosingClass)
     {
         if (!method.ObjectOverride.IsPresent) return;
         var objectOverride = method.ObjectOverride.OrDefault();
         method.ObjectOverride = default;
         if (!objectOverride) return;
+        var context = $"'{method.Name.OrDefault()}' in {enclosingClass ?? "<no class>"}";
         if (method.Static.OrDefault())
-            throw new InvalidOperationException($"bir2cir: static method '{method.Name.OrDefault()}' cannot override a System.Object slot");
+            throw new InvalidOperationException($"bir2cir: static method {context} cannot override a System.Object slot");
         if (method.RequiresClrOverride.OrDefault() || method.PendingOverrideOwner.HasValue)
             throw new InvalidOperationException(
-                $"bir2cir: '{method.Name.OrDefault()}' overrides a System.Object slot and another external base slot");
+                $"bir2cir: {context} overrides a System.Object slot and another external base slot");
+        var edges = (method.ObjectSlotRoleEdges ?? []).ToList();
+        method.ObjectSlotRoleEdges = null;
+        // kotlin.Any's own members override nothing in Kotlin; each is the member it would be selected as.
+        if (edges.Count == 0 && enclosingClass == "kotlin.Any")
+            edges.Add((method.Name.OrDefault(), "method", method.Params.OrEmpty().Length));
+        if (edges.Count != 1)
+            throw new InvalidOperationException(
+                $"bir2cir: Object override {context} carries {edges.Count} override edge(s) to kotlin.Any; its role needs exactly one");
+        var role = ObjectSlotRoleOf(edges[0], context);
         var core = bindingReferences.CoreType("System.Object")
             ?? throw new InvalidOperationException("bir2cir: the core assembly declares no System.Object");
-        var name = method.Name.OrDefault();
-        var arity = method.Params.OrEmpty().Length;
         var slots = core.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(slot => slot.Name == name && slot.IsVirtual && !slot.IsFinal && !slot.IsGenericMethodDefinition
-                && slot.GetParameters().Length == arity).ToList();
+            .Where(slot => slot.Name == role.Slot && slot.IsVirtual && !slot.IsFinal && !slot.IsGenericMethodDefinition
+                && slot.ReturnType.FullName == role.Return
+                && slot.GetParameters().Select(parameter => parameter.ParameterType.FullName)
+                    .SequenceEqual(Enumerable.Repeat(core.FullName, role.Arity)))
+            .ToList();
         if (slots.Count != 1)
             throw new InvalidOperationException(
-                $"bir2cir: System.Object override '{name}' with {arity} parameter(s) selects {slots.Count} System.Object virtuals");
+                $"bir2cir: Object override {context} has role System.Object.{role.Slot}, whose exact descriptor matches "
+                + $"{slots.Count} overridable System.Object declaration(s)");
         method.PendingOverrideOwner = ReferenceMetadataIndex.ClrDefinitionType(core);
         method.PendingOverrideNativeKey = bindingReferences.NativeMethodKeyOf(slots[0]);
     }

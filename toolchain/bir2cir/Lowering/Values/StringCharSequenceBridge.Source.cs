@@ -635,9 +635,10 @@ static partial class StringCharSequenceBridge
         BirFieldGet ReadStorage() => LocalFieldDefinitions.Select(
             new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = storage.Name }, storage);
         BirFunctionDeclaration Method(string name, TypeNode ret, BirParameter[] parameters, IBirExpression result,
-            bool @override = false, bool @virtual = true, bool objectOverride = false) => new() {
+            bool @override = false, bool @virtual = true, BirOverride objectSlot = null) => new() {
             Name = name, Static = false, Override = @override, Virtual = @virtual, Abstract = false,
-            ObjectOverride = objectOverride, Vis = "public", Params = parameters, Ret = ret,
+            ObjectOverride = objectSlot != null, Overrides = objectSlot == null ? default : new[] { objectSlot },
+            Vis = "public", Params = parameters, Ret = ret,
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(result) } },
         };
         var value = Method("value", T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @virtual: false);
@@ -669,7 +670,9 @@ static partial class StringCharSequenceBridge
             Methods = new[] { get, subsequence, value, length,
                 Method(PhysicalWrap, T(CharSeq), [new BirParameter { Name = "text", Type = T("object") }],
                     SourceRestoreErasedCharSequence(Local("text"), T(CharSeq)), @virtual: false) with { Static = true, Vis = "internal" },
-                Method("ToString", T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true, objectOverride: true) },
+                // The adapter's ToString implements kotlin.Any.toString; its edge carries that role like a source override's.
+                Method("ToString", T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true,
+                    objectSlot: new BirOverride { Owner = T("kotlin.Any"), Member = "toString", Kind = "method", Arity = 0 }) },
             Properties = new[] {
                 new BirPropertyDeclaration { Name = "value", Type = T("kotlin.String"), KotlinAccessors = new[] { "get" }, PropertyAssociation = "string-value" },
                 new BirPropertyDeclaration { Name = "length", Type = T("kotlin.Int"), KotlinAccessors = new[] { "get" }, PropertyAssociation = "string-length" },

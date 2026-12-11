@@ -119,6 +119,7 @@ static class Bir2Cir
                 ClrMemberResolution.SourceInheritedExternalCallsSelfTest();
                 ClrMemberResolution.NativeCallsSourceSelfTest();
                 ClrMemberResolution.NativeStorageSourceSelfTest();
+                ClrMemberResolution.ObjectOverrideRoleSourceSelfTest();
                 ClrMemberResolution.NativeTemplatesSourceSelfTest();
                 ClrMemberResolution.TypedGenericParameterFactsSelfTest();
                 BirGraphNameFieldsTests.SelfTest();
