@@ -39,6 +39,9 @@ static partial class KotlinCollectionClassifierLowering
         Check(candidate.Method.Value == CastCandidate && candidate.Args.Value.Length == 11 && candidate.Sig.Value.Length == 11
             && candidate.MemberRef.Value.Assembly.Value == "DotKt.Stdlib"
             && candidate.MemberRef.Value.ParameterTypes.Value.SequenceEqual(candidate.Sig.Value)
+            && candidate.Args.Value.Skip(2).OfType<BirClassReference>().All(arg =>
+                arg.Type.Value is TypeNode.Fqn { Assembly: not null } face
+                && refs.FindSelectedType(face) == refs.CoreType(face.Name))
             && ((BirClassReference)lastStorage.Args.Value[2]).Type.Value is TypeNode.Fqn { Name: "Storage.Second", Assembly: "SelectedStorage" }
             && ((BirClassReference)firstStorage.Args.Value[2]).Type.Value is TypeNode.Fqn { Name: "Storage.First", Assembly: "SelectedStorage" }
             && firstStorage.Args.Value[0] is BirCallStatic { Method.Value: "castEffect" }

@@ -54,6 +54,12 @@ sealed partial class GenericRepresentationPolicy
         : _aliasOverrides.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(owner), out var local) ? local
         : _referenceAliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner));
 
+    internal string BindingAlias(TypeNode.Fqn owner) => owner switch {
+        { Assembly: null, KotlinAssembly: not null, ProducerRelative: not true } => _references?.SelectedKotlinType(owner).Alias,
+        { DeclarationAssembly: null, ProducerRelative: not true } => BindingAlias(owner.Name),
+        _ => null,
+    };
+
     internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner, bool retainPhysicalOrder) =>
         _references?.ScopedApplicationFrame(owner, retainPhysicalOrder);
 
@@ -294,8 +300,7 @@ sealed partial class GenericRepresentationPolicy
                 && !IsBindingAlias(owner)
                 && !OwnsValueSlots(owner));
 
-    internal bool IsBindingAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
-        ? IsBindingAlias(owner.Name) : owner.KotlinAssembly != null && _references?.DescribeSelectedType(owner).ClrAlias != null;
+    internal bool IsBindingAlias(TypeNode.Fqn owner) => BindingAlias(owner) != null;
 
     // IR can copy an ancestor's attributes onto a fake override. They describe the
     // original intrinsic, not the native calling convention of the Kotlin declaration.
@@ -308,14 +313,13 @@ sealed partial class GenericRepresentationPolicy
 
     static bool IsElementStorageBinding(string binding) =>
         IsMutableListStorage(binding) || binding == "System.Collections.ObjectModel.ReadOnlyCollection";
-    public bool UsesElementArguments(string owner) => IsElementStorageBinding(BindingAlias(owner));
+    internal bool UsesElementArguments(TypeNode.Fqn owner) => IsElementStorageBinding(BindingAlias(owner));
 
     public NullableRepresentationFrame.Role ApplicationRole(string owner, NullableRepresentationFrame.Role role) =>
         ApplicationRoleFor(BindingAlias(owner), role);
 
     internal NullableRepresentationFrame.Role ApplicationRole(TypeNode.Fqn owner, NullableRepresentationFrame.Role role) =>
-        ApplicationRoleFor(owner.DeclarationAssembly == null ? BindingAlias(owner.Name)
-            : owner.KotlinAssembly != null ? _references?.SelectedKotlinType(owner).Alias : null, role);
+        ApplicationRoleFor(BindingAlias(owner), role);
 
     static NullableRepresentationFrame.Role ApplicationRoleFor(string binding, NullableRepresentationFrame.Role role) =>
         IsElementStorageBinding(binding) ? role switch {
@@ -474,11 +478,27 @@ sealed partial class GenericRepresentationPolicy
             || !policy.UsesNativeOwnerSlots("kotlin.collections.Collection`1")
             || policy.UsesNativeOwnerSlots("Unrelated`1"))
             throw new InvalidOperationException("Native owner roles must use the selected alias identity, including exact metadata owners");
-        if (!policy.UsesElementArguments("MutableStorage") || !policy.UsesElementArguments("ReadOnlyStorage")
-            || policy.UsesElementArguments("kotlin.collections.Collection")
+        if (!policy.UsesElementArguments(new TypeNode.Fqn("MutableStorage"))
+            || !policy.UsesElementArguments(new TypeNode.Fqn("ReadOnlyStorage"))
+            || policy.UsesElementArguments(new TypeNode.Fqn("kotlin.collections.Collection"))
             || policy.ApplicationRole("ReadOnlyStorage", NullableRepresentationFrame.Role.Ordinary) != NullableRepresentationFrame.Role.Element
             || policy.ApplicationRole("ReadOnlyStorage", NullableRepresentationFrame.Role.Nullable) != NullableRepresentationFrame.Role.NullableElement)
             throw new InvalidOperationException("Mutable and readonly native list storage must share element frames, not all collection interfaces");
+        var arrayBacked = new ReferenceDotKtMetadata().Declare("Probe.Buffer`1", arity: 1, kotlin: true,
+            sourceName: "Probe.Buffer", alias: "System.Collections.Generic.List");
+        var nominal = new ReferenceDotKtMetadata().Declare("Probe.Buffer`1", arity: 1, kotlin: true,
+            sourceName: "Probe.Buffer");
+        using (var refs = ReferenceMetadataIndex.CatalogTestIndex(("ArrayBacked", arrayBacked), ("Nominal", nominal)))
+        {
+            var scopedPolicy = new GenericRepresentationPolicy(refs.Unscoped.Aliases, refs);
+            var buffer = new TypeNode.Fqn("Probe.Buffer", [new TypeNode.Fqn("System.String")]);
+            var selected = buffer with { KotlinAssembly = "ArrayBacked" };
+            if (!scopedPolicy.UsesElementArguments(selected)
+                || scopedPolicy.UsesElementArguments(buffer with { KotlinAssembly = "Nominal" })
+                || scopedPolicy.UsesElementArguments(buffer with { Assembly = "ArrayBacked" })
+                || scopedPolicy.ApplicationRole(selected, NullableRepresentationFrame.Role.Ordinary) != NullableRepresentationFrame.Role.Element)
+                throw new InvalidOperationException("An element representation policy borrowed a namesake's alias");
+        }
         var root = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"fileClass":"BindingRoles","methods":[
           {"name":"choose","declarationId":"choose","typeParams":[{"name":"T"}],"params":[

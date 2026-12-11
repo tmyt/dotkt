@@ -139,6 +139,35 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(actual.Recv.Value, left)
                 && ReferenceEquals(actual.Args.Value.Single(), right),
                 "the compiler-authored delegate target comparison changed with a same-named CLR type");
+            withNamesake.WithFixtureReference("ProjectedDelegateNamesake", new ReferenceDotKtMetadata()
+                .Declare("N.Host+Action", kotlin: true, sourceName: "System.Action"));
+            Require(withNamesake.IsClrDelegate(new TypeNode.Fqn("System.Action") { Assembly = core.GetName().Name }),
+                "a selected delegate read a namesake's unscoped physical-name mapping");
+
+            string WriteOwner(string assembly, string parameter, GenericParameterAttributes constraint)
+            {
+                var image = new PersistedAssemblyBuilder(new AssemblyName(assembly), core);
+                var owner = image.DefineDynamicModule(assembly).DefineType("N.ProtectedBox`1", TypeAttributes.Public);
+                owner.DefineGenericParameters(parameter)[0].SetGenericParameterAttributes(constraint);
+                owner.DefineMethod("Probe", MethodAttributes.Family, typeof(void), Type.EmptyTypes)
+                    .GetILGenerator().Emit(OpCodes.Ret);
+                owner.CreateType();
+                var path = Path.Combine(scratch.FullName, assembly + ".dll");
+                image.Save(path);
+                return path;
+            }
+            var first = WriteOwner("SelectedProtectedOwner", "Selected",
+                GenericParameterAttributes.ReferenceTypeConstraint);
+            var decoyOwner = WriteOwner("OtherProtectedOwner", "Other", GenericParameterAttributes.None);
+            using var owners = ReferenceMetadataIndex.Build([decoyOwner, first, core.Location]);
+            var exactOwner = new TypeNode.Fqn("N.ProtectedBox`1", [new TypeNode.Fqn("System.String")]) {
+                Assembly = "SelectedProtectedOwner",
+            };
+            var selectedMethod = owners.ResolveSelectedType(exactOwner).GetMethod("Probe", BindingFlags.Instance | BindingFlags.NonPublic);
+            var plan = PlanExactDispatch(null, owners, selectedMethod, exactOwner, isStatic: false);
+            Require(plan.Reference.Assembly == "SelectedProtectedOwner"
+                && plan.OwnerParameters is [{ Name.Value: "Selected" }],
+                "a protected method's owner parameter rows came from a different declaration");
         }
         finally { scratch.Delete(recursive: true); }
         Console.WriteLine("[typed exact CLR calls] self-test OK (real MethodDefs, open/closed signatures, argument copies, receiver-once, protected metadata and exact optional presence)");

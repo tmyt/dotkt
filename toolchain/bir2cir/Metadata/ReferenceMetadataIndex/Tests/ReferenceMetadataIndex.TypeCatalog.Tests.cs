@@ -100,6 +100,33 @@ sealed partial class ReferenceMetadataIndex
                 "exact type parameter rows were lost");
         }
 
+        var semantic = new ReferenceDotKtMetadata()
+            .Declare("N.SharedBox`1", arity: 1, kotlin: true, sourceName: "N.SharedBox");
+        var nativePlain = new ReferenceDotKtMetadata().Declare("N.SharedBox");
+        using (var index = CatalogTestIndex(("Semantic", semantic), ("Native", nativePlain)))
+        {
+            Require(Fails(() => index.Unscoped.Type("N.SharedBox"))
+                && Fails(() => index.Unscoped.SemanticTypeDefs.TryGetValue("N.SharedBox", out _))
+                && index.HasDotKtOwner("N.SharedBox", 1) && !index.HasDotKtOwner("N.SharedBox", 0),
+                "CLR arity-family syntax selected a different producer for a Kotlin spelling");
+        }
+        using (var index = CatalogTestIndex(("First", semantic), ("Second", semantic)))
+            Require(Fails(() => index.Unscoped.SemanticTypeDefs.TryGetValue("N.SharedBox", out _)),
+                "a shared metadata spelling was treated as a shared declaration identity");
+        semantic.Declare("N.SharedBox");
+        using (var index = CatalogTestIndex(("Semantic", semantic)))
+        {
+            var applied = new TypeNode.Fqn("N.SharedBox", [new TypeNode.Fqn("System.String")]) { KotlinAssembly = "Semantic" };
+            Require(index.SelectedTypeKey(applied) == new ReferenceTypeKey("Semantic", "N.SharedBox`1"),
+                "a scoped generic application selected its non-generic CLR namesake");
+        }
+        const string reserved = "DotKt.Runtime.CompilerServices.ThirdParty";
+        var thirdParty = new ReferenceDotKtMetadata().Declare(reserved, kotlin: true);
+        thirdParty.KotlinConstructorOwnerFrames[reserved] = new(0, []);
+        using (var index = CatalogTestIndex(("ThirdParty", thirdParty)))
+            Require(!index.Unscoped.ConstructorFrames.ContainsKey(reserved),
+                "an excluded compiler runtime namesake became a constructor fact");
+
         // The same holds for real framework arity siblings, and for signature keys.
         using (var framework = Build([typeof(object).Assembly.Location]))
         {
@@ -109,6 +136,10 @@ sealed partial class ReferenceMetadataIndex
                 && framework.OwnerArity("System.Action") == 0,
                 "System.Action and System.Action`1 were not distinct");
             Require(Fails(() => framework.OwnerArity("System.Func")), "an arity-free System.Func chose a generic sibling");
+            Require(framework.IsByRefLikeFqn(new TypeNode.Fqn("System.Span`1"))
+                && framework.IsValueType(new TypeNode.Fqn("System.Span`1"))
+                && framework.IsInterfaceType(new TypeNode.Fqn("System.Collections.Generic.IEnumerable`1")),
+                "an exact open CLR TypeDef was incorrectly filtered as arity zero");
             var text = new TypeNode.Fqn("kotlin.String");
             Require(framework.DeclaredAndAliasedTypes(text).Single() == new ReferenceTypeKey(core, "System.String")
                 && !framework.DeclaredAndAliasedTypes(text with { KotlinAssembly = "MissingProducer" }).Any(),

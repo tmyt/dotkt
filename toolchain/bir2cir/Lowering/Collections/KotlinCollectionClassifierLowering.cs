@@ -60,7 +60,10 @@ static partial class KotlinCollectionClassifierLowering
         var integer = new TypeNode.Fqn("System.Int32");
         var boolean = new TypeNode.Fqn("System.Boolean");
         var obj = new TypeNode.Fqn("System.Object");
-        BirClassReference ClassRef(string name) => new() { Type = new TypeNode.Fqn(name) };
+        BirClassReference ClassRef(string name) => new() {
+            Type = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(name)
+                ?? throw new InvalidOperationException($"The target framework has no collection type '{name}'")),
+        };
         BirCallStatic RuntimeCall(string helper, TypeNode result, IBirExpression value, params BirClassReference[] types) =>
             LocalRuntimeStaticCalls.Call(RuntimeOwner, helper, result,
                 new TypeNode[] { obj, integer }.Concat(Enumerable.Repeat<TypeNode>(runtimeType, types.Length)).ToArray(),

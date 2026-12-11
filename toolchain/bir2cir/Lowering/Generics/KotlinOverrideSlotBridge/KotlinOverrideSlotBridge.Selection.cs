@@ -684,7 +684,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 else if (accessorKind != null && selectedSpec.Assembly == null && selectedAccessorId == null)
                 {
-                    if (refs.TryExternalPropertyAccessor(selectedSpec.Name, member, accessorKind,
+                    if (refs.TryExternalPropertyAccessor(selectedSpec, member, accessorKind,
                             ps.Length, methodArity, implementationSignature, selectedArgs,
                             out var physicalOwner, out _, out var externalAccessor))
                     {
@@ -693,8 +693,8 @@ static partial class KotlinOverrideSlotBridge
                             : BirTypeLowering.LowerPhysicalType(descriptorOwner, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false));
                         var currentPhysicalOwner = refs.ExactReflectedOwner(
                             selectedSpec.Name, projectedOwner.Args?.Length ?? 0);
-                        if (physicalOwner != currentPhysicalOwner) continue;
-                        descriptorOwner = projectedOwner with { Name = physicalOwner };
+                        if (physicalOwner.Name != currentPhysicalOwner) continue;
+                        descriptorOwner = physicalOwner with { Args = projectedOwner.Args };
                         descriptorMember = externalAccessor;
                         if (phase == Phase.PhysicalBridges && refs.TryResolveClrOwner(selectedSpec.Name, out _, out _)
                             && refs.UsesNativeInterfaceSlots(descriptorOwner))

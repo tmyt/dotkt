@@ -161,7 +161,7 @@ static partial class MemberCallSubstitution
             return null;
         }
 
-        var memberOwner = ownerToken;
+        var memberOwner = owner;
         var companionMember = node.Method.OrDefault();
         var companionArguments = node.Args.OrEmpty();
         var methodArity = node.TypeArgs.OrEmpty().Length;
@@ -225,7 +225,8 @@ static partial class MemberCallSubstitution
             {
                 var chosen = distinct[0];
                 owner = chosen.Owner with { Args = chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray() };
-                ownerToken = memberOwner = chosen.Owner.Name;
+                ownerToken = owner.Name;
+                memberOwner = owner;
                 node.Method = chosen.Member;
                 inheritedBinding = chosen.Binding;
                 declarationSignature = inheritedSignature;
@@ -291,11 +292,11 @@ static partial class MemberCallSubstitution
                     foreach (var candidate in node.Overrides)
                         if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner
                             && candidate.Member.OrDefault() == property && candidate.Kind.OrDefault() == role
-                            && !_localPropertyOwners.Contains(propertyOwner.Name)
-                            && refs.TryExternalPropertyAccessor(propertyOwner.Name, property, kind, companionArguments.Length, methodArity,
+                            && (propertyOwner.DeclarationAssembly != null || !_localPropertyOwners.Contains(propertyOwner.Name))
+                            && refs.TryExternalPropertyAccessor(propertyOwner, property, kind, companionArguments.Length, methodArity,
                                 declarationSignature, Array.Empty<TypeNode>(), out var bclPropertyOwner, out var physicalProperty, out _))
-                            return ClrPropNode(node, ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, new TypeNode.Fqn(propertyOwner.Name))
-                                ?? new TypeNode.Fqn(bclPropertyOwner), physicalProperty, access,
+                            return ClrPropNode(node, ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, propertyOwner)
+                                ?? bclPropertyOwner, physicalProperty, access,
                                 propertyMember, companionArguments, kind);
             }
         }
@@ -327,7 +328,7 @@ static partial class MemberCallSubstitution
         }
         var name = node.Method.OrDefault();
         if (string.IsNullOrEmpty(name)) return null;
-        var ownerName = ReferenceMetadataIndex.BareOwnerFqn(memberOwner);
+        var ownerName = ReferenceMetadataIndex.BareOwnerFqn(memberOwner.Name);
         var arguments = node.Args.OrEmpty();
         var staticProperty = !instance ? node.Prop.OrDefault() : null;
         if (staticProperty != null) { node.PreserveIdentity(name, staticProperty); node.Prop = default; }
@@ -358,7 +359,7 @@ static partial class MemberCallSubstitution
                 name, arguments, marker, true), $"mapped companion property '{companionOwner}.{name}'");
         }
         var semanticProperty = node.HasIdentity(out var sourceProperty, out var sourceKind);
-        if (semanticProperty && refs.TryExternalPropertyAccessor(ownerName, sourceProperty, sourceKind, arguments.Length,
+        if (semanticProperty && refs.TryExternalPropertyAccessor(memberOwner, sourceProperty, sourceKind, arguments.Length,
             methodArity, declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out var physical, out _))
             return PreserveMapped(ClrPropNode(node, clrOwner, physical, sourceKind == "set" ? ClrPropWrite : ClrPropRead,
                 name, arguments, sourceKind, mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
@@ -650,8 +651,8 @@ static partial class MemberCallSubstitution
         TypeNode receiverType = null;
         if (context?.Receiver(arguments[0], false) is TypeNode.Fqn structured && ClrOwnerType(refs, structured) is { } physical)
             receiverType = physical;
-        else if (first is TypeNode.Fqn declared && ClrOwnerType(refs, new TypeNode.Fqn(ReferenceMetadataIndex.BareOwnerFqn(declared.Name))) is { } bare)
-            receiverType = bare;
+        else if (first is TypeNode.Fqn declared && ClrOwnerType(refs, declared) is { } projected)
+            receiverType = projected;
         receiverType ??= first != null ? CopyCallType(first) : InferArgType(arguments[0]);
         var call = new BirNativeInstance {
             Type = CopyCallType(receiverType), Method = intrinsic,
@@ -661,10 +662,10 @@ static partial class MemberCallSubstitution
         if (RetToken(node) is { } result) call.Ret = result;
         if (refs.DeclarationSourceParameters(node.DeclarationId.OrDefault()) is { Length: > 0 } source
             && source[0] is TypeNode.Fqn { Args.Length: > 0 } sourceReceiver
-            && refs.Unscoped.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
+            && refs.TryResolveClrOwner(sourceReceiver, out var sourceClrOwner, out _)
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
-            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
+            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, ProjectAliasApplication(refs, sourceReceiver, sourceClrOwner),
                 intrinsic, source.Skip(1).ToArray(), out var target))
         {
             var openOwner = ClrMemberResolution.ResolveOwnerType(physicalReceiver, refs);

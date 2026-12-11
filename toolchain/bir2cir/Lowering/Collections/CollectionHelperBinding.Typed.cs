@@ -11,7 +11,10 @@ static partial class CollectionHelperBinding
         IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured,
         IReadOnlySet<string> localDeclarationIds = null)
     {
-        bool IsInterface(string owner) => captured.Kinds.TryGetValue(owner, out var kind) ? kind == "interface"
+        bool HasAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
+            ? aliases.ContainsKey(owner.Name) : references?.TryResolveClrOwner(owner, out _, out _) == true;
+        bool IsInterface(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
+            && captured.Kinds.TryGetValue(owner.Name, out var kind) ? kind == "interface"
             : references != null && references.TryResolveClrOwner(owner, out _, out var referenceKind) && referenceKind == "interface";
         BirGraphValue Walk(BirGraphValue node, CollectionSourceContext context, TypeNode.Fqn lexicalBase = null)
         {
@@ -31,14 +34,14 @@ static partial class CollectionHelperBinding
             // receiver. Its selected public edge owns the aliased ABI, not
             // a method chosen by spelling on the receiver's physical type.
             var selectedAliasedSlot = !operation.DeclarationId.HasValue
-                && selectedPublicSlot?.Owner.OrDefault() is TypeNode.Fqn declaring && aliases.ContainsKey(declaring.Name)
+                && selectedPublicSlot?.Owner.OrDefault() is TypeNode.Fqn declaring && HasAlias(declaring)
                 ? selectedPublicSlot : null;
             bool PreserveAuthored() => rebindOverride && erasedQuery == null
                 && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
                 selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
                 references, localDeclarationIds);
-            var aliasedOwner = aliases.ContainsKey(owner.Name);
-            var interfaceOwner = aliasedOwner && IsInterface(owner.Name);
+            var aliasedOwner = HasAlias(owner);
+            var interfaceOwner = aliasedOwner && IsInterface(owner);
             // A selected class body is hoisted to the class alias helper. Its
             // override edge is not permission to substitute interface dispatch.
             if (aliasedOwner && !interfaceOwner && erasedQuery == null
@@ -58,7 +61,7 @@ static partial class CollectionHelperBinding
             }
             var arguments = operation.Args.Value;
             BirCallStatic call;
-            if (!aliases.ContainsKey(owner.Name))
+            if (!HasAlias(owner))
             {
                 if (operation.Method.OrDefault() != "iterator" || arguments.Length != 0) return operation;
                 var protocol = MemberCallSubstitution.ResolveIteratorProtocol(owner, captured.DeclaredIterators,
@@ -116,7 +119,7 @@ static partial class CollectionHelperBinding
             }
             else
             {
-                if (!IsInterface(owner.Name) || !(owner.Name.StartsWith("kotlin.collections.", StringComparison.Ordinal)
+                if (!IsInterface(owner) || !(owner.Name.StartsWith("kotlin.collections.", StringComparison.Ordinal)
                     || owner.Name == "kotlin.sequences.Sequence")) return operation;
                 var receiver = context.Receiver(operation.Recv.OrDefault());
                 var element = MemberCallSubstitution.CollectionElement(owner, receiver, context.Constraints, references);
