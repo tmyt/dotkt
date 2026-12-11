@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class CompanionExtensionBinding
 {
-    static void RewriteUses(BirGraphValue root, IReadOnlyDictionary<string, Binding> bindings, ReferenceMetadataIndex refs)
+    static void RewriteUses(BirGraphValue root, LocalIndex local, ReferenceMetadataIndex refs)
     {
         BirGraphValue Walk(BirGraphValue node)
         {
@@ -15,14 +15,14 @@ static partial class CompanionExtensionBinding
                     DefaultBirCarrier.Rewrite(attribute, expression => (IBirExpression)Walk((BirGraphValue)expression));
                 return node;
             }
-            node = RewriteUse(node, bindings, refs);
+            node = RewriteUse(node, local, refs);
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             return node;
         }
         Walk(root);
     }
 
-    static BirGraphValue RewriteUse(BirGraphValue node, IReadOnlyDictionary<string, Binding> bindings, ReferenceMetadataIndex refs)
+    static BirGraphValue RewriteUse(BirGraphValue node, LocalIndex local, ReferenceMetadataIndex refs)
     {
         var receiver = node switch {
             BirCallInline value => value.CompanionReceiver.OrDefault(),
@@ -59,8 +59,13 @@ static partial class CompanionExtensionBinding
             BirStaticFieldSet value => value.Name.OrDefault(), BirLateinitGet value => value.Name.OrDefault(), _ => null,
         };
         var id = node.DeclarationIdentityFact.OrDefault();
-        var plan = PlanUse(new(kind, id, TypeNode.ToJson(receiver), owner, name,
-            (node as BirCallStatic)?.Prop.OrDefault()), bindings, refs);
+        var field = node switch {
+            BirStaticFieldGet value => value.SourceFieldId.OrDefault(),
+            BirStaticFieldSet value => value.SourceFieldId.OrDefault(),
+            BirLateinitGet value => value.SourceFieldId.OrDefault(), _ => null,
+        };
+        var plan = PlanUse(new(kind, id, field, TypeNode.ToJson(receiver), owner, name,
+            (node as BirCallStatic)?.Prop.OrDefault()), local, refs);
         var target = plan.Target;
         switch (node)
         {

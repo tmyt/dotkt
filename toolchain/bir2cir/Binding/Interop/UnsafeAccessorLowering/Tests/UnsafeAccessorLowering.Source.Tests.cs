@@ -6,6 +6,13 @@ static partial class UnsafeAccessorLowering
 {
     static void RequireSourceAccess(bool value, string message)
     { if (!value) throw new InvalidOperationException("Typed lexical access: " + message); }
+    // Generated accessors bind [UnsafeAccessor] in the configured System.Runtime contract.
+    static readonly Lazy<ReferenceMetadataIndex> SourceTestReferences = new(() =>
+    {
+        var core = typeof(object).Assembly.Location;
+        return ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
+    });
+
     static BirExpressionStatement SourceTestStatement(IBirExpression expression)
         => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
     static IBirExpression SourceTestExpression(BirFunctionDeclaration method, int index)
@@ -68,7 +75,7 @@ static partial class UnsafeAccessorLowering
             Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("System.IDisposable") } } }, Methods = new[] { target } };
         var root = new BirFileDeclaration { FileClass = "Caller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { targetType } };
         var transitions = new SourceAccessTestTransitions();
-        ApplyAll(new[] { root }, null, transitions);
+        ApplyAll(new[] { root }, SourceTestReferences.Value, transitions);
         var rewritten = (BirCallStatic)SourceTestExpression(caller, 0);
         var repeated = (BirCallStatic)SourceTestExpression(caller, 1);
         var holder = (BirClassDefinition)transitions.Types.Single();
@@ -134,7 +141,7 @@ static partial class UnsafeAccessorLowering
             var root = new BirFileDeclaration { FileClass = "ForwarderConsumer", Methods = new[] { caller },
                 Types = new IBirTypeDeclaration[] { target } };
             var transitions = new SourceAccessTestTransitions();
-            ApplyAll([root], null, transitions);
+            ApplyAll([root], SourceTestReferences.Value, transitions);
             var first = SourceTestExpression(caller, 0) as BirNewBoundDelegate;
             var second = SourceTestExpression(caller, 1) as BirNewBoundDelegate;
             var load = SourceTestExpression(caller, 2) as BirByRefLoad;
@@ -178,7 +185,7 @@ static partial class UnsafeAccessorLowering
         var scope = new BirFileDeclaration { FileClass = "NamesakeConsumer", Methods = new[] { callSite },
             Types = new IBirTypeDeclaration[] { namesake } };
         var scopedTransitions = new SourceAccessTestTransitions();
-        ApplyAll([scope], null, scopedTransitions);
+        ApplyAll([scope], SourceTestReferences.Value, scopedTransitions);
         var firstForwarder = (BirNewBoundDelegate)SourceTestExpression(callSite, 0);
         var secondForwarder = (BirNewBoundDelegate)SourceTestExpression(callSite, 1);
         var nativeForwarder = scopedTransitions.Methods.Single(m => m.DeclarationId == firstForwarder.DeclarationId);
@@ -217,7 +224,7 @@ static partial class UnsafeAccessorLowering
                 Base = baseOwner, Ctors = new[] { first, second } },
         } };
         var transitions = new SourceAccessTestTransitions();
-        ApplyAll(new[] { root }, null, transitions);
+        ApplyAll(new[] { root }, SourceTestReferences.Value, transitions);
         RequireSourceAccess(ReferenceEquals(first.BaseArgs.Value[0], baseRead) && ReferenceEquals(second.ThisArgs.Value[0], thisRead)
             && transitions.Methods.Count == 0 && transitions.Types.Count == 0, "constructor delegation lost preceding-local family scope");
     }
@@ -247,7 +254,7 @@ static partial class UnsafeAccessorLowering
         var sameConstructors = (BirClassDefinition)storage.DeepClone();
         sameConstructors.Fields = default;
         var duplicate = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sameConstructors } };
-        ApplyAll(new[] { root, duplicate }, null, transitions);
+        ApplyAll(new[] { root, duplicate }, SourceTestReferences.Value, transitions);
         var load = (BirByRefLoad)SourceTestExpression(caller, 0);
         var store = (BirByRefStore)SourceTestExpression(caller, 1);
         var made = (BirCallStatic)SourceTestExpression(caller, 2);
@@ -280,7 +287,7 @@ static partial class UnsafeAccessorLowering
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Base", Methods = new[] { new BirFunctionDeclaration { Name = "read", DeclarationId = "base-read", Params = Array.Empty<BirParameter>(), Ret = integer } } }, child, carrier } };
         var transitions = new SourceAccessTestTransitions();
-        ApplyAll(new[] { root }, null, transitions);
+        ApplyAll(new[] { root }, SourceTestReferences.Value, transitions);
         var forwarder = child.Methods.Value.Single();
         var replacement = (BirCallInstance)((BirReturn)invoke.Body.Value[0]).Value.Value;
         var baseCall = (BirCallInstance)((BirReturn)forwarder.Body.Value[0]).Value.Value;
@@ -318,7 +325,7 @@ static partial class UnsafeAccessorLowering
             new BirInterfaceDefinition { Name = open.Name },
             new BirClassDefinition { Name = "Relocated", NestedIn = lexical.Name, Methods = new[] { use } },
         } };
-        ApplyAll([root], null, new SourceAccessTestTransitions());
+        ApplyAll([root], SourceTestReferences.Value, new SourceAccessTestTransitions());
         var forwards = declaration.Methods.Value.Select(method =>
             (BirCallInstance)((BirReturn)method.Body.Value.Single()).Value.Value).ToArray();
         RequireSourceAccess(forwards.Length == selections.Length && forwards.Zip(selections).All(pair =>

@@ -12,10 +12,9 @@ static partial class TypedPhysicalValueCoercion
         AttributeApplication dependency = null, methodGroup = null;
         AttributeApplication Bind(params TypeNode[] args)
         {
-            var attribute = ClrMemberResolution.BindFrameworkAttribute(
+            return ClrMemberResolution.BindFrameworkAttribute(
                 new AttributeApplication(new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute"),
                     args, [], true, "System.Runtime"), refs);
-            return attribute.MemberRef != null ? attribute : throw new InvalidOperationException("Cannot bind the virtual-target metadata dependency.");
         }
         foreach (var owner in file.Types)
         {

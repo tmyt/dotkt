@@ -63,7 +63,7 @@ static partial class UnsafeAccessorLowering
         } };
         var direct = new BirGraphValue[] { own, other, alias, field, bound, captured, functionCall };
         var snapshots = direct.Select(n => n.DeepClone()).ToArray();
-        ApplyAll(new[] { root }, null, new SourceAccessTestTransitions());
+        ApplyAll(new[] { root }, SourceTestReferences.Value, new SourceAccessTestTransitions());
         RequireSourceAccess(ReferenceEquals(SourceTestExpression(use, 0), own) && ReferenceEquals(SourceTestExpression(use, 1), other)
             && ReferenceEquals(((BirValueBlock)SourceTestExpression(use, 2)).Result.Value, alias)
             && ReferenceEquals(SourceTestExpression(use, 3), field) && ReferenceEquals(SourceTestExpression(use, 4), bound)

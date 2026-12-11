@@ -46,7 +46,40 @@ static partial class EnumValueLowering
         if (selectedField.Init.Value is not BirFieldGet { OwnerType.Value: TypeNode.Fqn { Name: "MappedRich" }, Name.Value: "display" })
             throw new InvalidOperationException("Typed enum property used an entry-specific dispatch owner instead of its selected declaration");
         ExplicitValuesSelfTest(refs, fields);
-        Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse and both codecs)");
+        MissingEntrySelfTest(fields);
+        Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse, both codecs and missing entries)");
+    }
+
+    // The owner's kind selects one trusted entry table; an entry missing from it fails instead of reading as an
+    // unlinked value or falling through to another kind's table.
+    static void MissingEntrySelfTest(IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich)
+    {
+        var core = typeof(object).Assembly.Location;
+        using var refs = ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
+        var explicitEnums = new Dictionary<string, BasicEnumMetadata> {
+            ["Sparse"] = new("System.Int32", new[] { new BasicEnumEntry("FIRST", 0, "4") }) };
+        BirEnumValue Lower(TypeNode.Fqn owner, string entry)
+        {
+            var value = new BirEnumValue { Type = owner, Entry = entry, Ordinal = 0 };
+            var file = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "selected", Init = value } } };
+            Apply(file, refs, rich, new HashSet<string>(StringComparer.Ordinal), explicitEnums, explicitEnums);
+            return value;
+        }
+        void Rejects(TypeNode.Fqn owner, string entry, string diagnostic)
+        {
+            try { Lower(owner, entry); }
+            catch (InvalidOperationException error) when (error.Message.Contains(diagnostic, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException($"Enum entry '{owner.Name}.{entry}' missing from its trusted table did not fail");
+        }
+        var native = new TypeNode.Fqn("System.DayOfWeek") { Assembly = "System.Runtime" };
+        if (Lower(native, "Friday") is not { Underlying.Value: "System.Int32", PhysicalValue.Value: "5" })
+            throw new InvalidOperationException("Native enum entry lost its literal constant");
+        Rejects(native, "Funday", "has no declaration in this module or its references");
+        Rejects(new TypeNode.Fqn("Unlinked.Enum") { Assembly = "System.Runtime" }, "First", "has no definition in 'System.Runtime'");
+        Rejects(new TypeNode.Fqn("Sparse"), "SECOND", "has no trusted entry 'SECOND'");
+        // A local rich enum's entries are emitted with its declaration and stay as semantic values here.
+        if (Lower(new TypeNode.Fqn("MappedRich"), "ANY") is not { Underlying.IsPresent: false, PhysicalValue.IsPresent: false })
+            throw new InvalidOperationException("Local rich enum entry was rebound through a reference table");
     }
 
     static void ExplicitValuesSelfTest(ReferenceMetadataIndex refs, IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich)

@@ -1,7 +1,19 @@
 {
   "fileClass": "LoweringProbeKt",
   "fields": [],
-  "types": [],
+  "types": [
+    {
+      "name": "LoweringProbeEnum",
+      "kind": "enum",
+      "entries": [
+        {
+          "name": "ONE",
+          "ordinal": 0
+        }
+      ],
+      "attrs": []
+    }
+  ],
   "refTypes": [],
   "methods": [
     {

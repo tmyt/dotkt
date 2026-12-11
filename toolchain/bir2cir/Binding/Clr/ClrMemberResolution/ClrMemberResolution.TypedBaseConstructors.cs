@@ -15,8 +15,8 @@ static partial class ClrMemberResolution
         {
             if (type.Base.OrDefault() is not TypeNode.Fqn baseFqn
                 || baseFqn.DeclarationAssembly == null && localTypes.Contains(baseFqn.Name)) continue;
-            var open = ResolveOwnerType(baseFqn, refs);
-            if (open == null) continue;
+            var open = ResolveOwnerType(baseFqn, refs) ?? throw new InvalidOperationException(
+                $"bir2cir: base type '{baseFqn.Name}' of '{type.Name.OrDefault()}' names no local or referenced type");
             foreach (var ctor in type.Ctors.OrEmpty())
             {
                 if (ctor.ThisArgs.HasValue || !ctor.BaseArgs.HasValue) continue;

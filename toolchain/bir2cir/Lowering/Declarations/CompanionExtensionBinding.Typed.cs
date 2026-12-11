@@ -17,9 +17,29 @@ static partial class CompanionExtensionBinding
         internal BirFieldDeclaration Field;
     }
 
+    sealed class Bindings
+    {
+        internal readonly Dictionary<string, Binding> Declarations = new(StringComparer.Ordinal);
+        internal readonly Dictionary<(string Field, string Kind), Binding> Storage = new();
+
+        internal void Declaration(string id, Binding binding, string owner, string name)
+        {
+            if (id == null) throw new InvalidOperationException($"companion-extension declaration '{owner}.{name}' has no declaration identity");
+            if (!Declarations.TryAdd(id, binding))
+                throw new InvalidOperationException($"duplicate companion-extension declaration identity '{id}' for '{owner}.{name}'");
+        }
+
+        internal void Field(string id, string kind, Binding binding, string owner, string name)
+        {
+            if (id == null) throw new InvalidOperationException($"companion-extension storage '{owner}.{name}' has no source field identity");
+            if (!Storage.TryAdd((id, kind), binding))
+                throw new InvalidOperationException($"duplicate companion-extension storage identity '{id}' ({kind}) for '{owner}.{name}'");
+        }
+    }
+
     public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
-        var bindings = new Dictionary<string, Binding>(StringComparer.Ordinal);
+        var bindings = new Bindings();
         var localTypes = roots.SelectMany(root => root.Types.OrEmpty()).Where(type => type.Name.HasValue)
             .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
         foreach (var root in roots)
@@ -51,11 +71,12 @@ static partial class CompanionExtensionBinding
                 else BindDeclaration(owner, field, bindings);
             foreach (var (receiver, group) in groups) MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs);
         }
-        foreach (var root in roots) RewriteUses(root, bindings, refs);
-        return new LocalIndex(bindings);
+        var local = new LocalIndex(bindings.Declarations, bindings.Storage);
+        foreach (var root in roots) RewriteUses(root, local, refs);
+        return local;
     }
 
-    static void BindDeclaration(string owner, BirGraphValue declaration, Dictionary<string, Binding> bindings)
+    static void BindDeclaration(string owner, BirGraphValue declaration, Bindings bindings)
     {
         var (receiver, name, kind) = declaration switch {
             BirFunctionDeclaration value => (value.CompanionReceiver, value.CompanionSourceName, value.CompanionMemberKind),
@@ -69,16 +90,22 @@ static partial class CompanionExtensionBinding
         var encodedReceiver = TypeNode.ToJson(receiver.Value);
         var physicalRoot = PhysicalRoot(encodedReceiver, sourceName);
         var physicalName = memberKind is "get" or "set" ? KotlinPropertyAccessors.PhysicalName(physicalRoot, memberKind) : physicalRoot;
-        var key = Key(owner, encodedReceiver, memberKind, sourceName);
-        if (bindings.TryGetValue(key, out var prior) && prior.PhysicalName != physicalName)
-            throw new InvalidOperationException($"inconsistent companion-extension physical identity for '{owner}.{sourceName}'");
-        if (prior == null) bindings.Add(key, new Binding(physicalName, owner));
-        if (declaration is BirFunctionDeclaration method) method.Name = physicalName;
-        else ((BirFieldDeclaration)declaration).Name = physicalName;
+        var binding = new Binding(physicalName, owner);
+        if (declaration is BirFunctionDeclaration method)
+        {
+            bindings.Declaration(method.DeclarationId.OrDefault(), binding, owner, sourceName);
+            method.Name = physicalName;
+        }
+        else
+        {
+            var field = (BirFieldDeclaration)declaration;
+            bindings.Field(field.SourceFieldId.OrDefault(), memberKind, binding, owner, sourceName);
+            field.Name = physicalName;
+        }
     }
 
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
-        ExtensionGroup declarations, Dictionary<string, Binding> bindings,
+        ExtensionGroup declarations, Bindings bindings,
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs)
     {
         var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
@@ -131,7 +158,7 @@ static partial class CompanionExtensionBinding
             var name = declaration.CompanionSourceName.OrDefault()
                 ?? throw new InvalidOperationException("companion extension declaration has no source name");
             var coreName = arity == 0 ? name : CoreName("function", name);
-            AddBinding(bindings, Key(semanticOwner, receiver, "function", name), new Binding(coreName, containerName), semanticOwner, name);
+            bindings.Declaration(declaration.DeclarationId.OrDefault(), new Binding(coreName, containerName), semanticOwner, name);
             var signature = Signature(declaration, name, markerSimple, specialName: false);
             signatures.Add(signature);
             declaration.Name = coreName;
@@ -165,6 +192,7 @@ static partial class CompanionExtensionBinding
         }
         foreach (var parts in partsByName.Values)
         {
+            var storageId = parts.Field?.SourceFieldId.OrDefault();
             if (parts.Field != null) MaterializeFieldBackedProperty(parts, semanticOwner, receiver);
             if (parts.Getter == null) throw new InvalidOperationException($"companion-extension property '{semanticOwner}.{parts.SourceName}' has no getter");
             var valueType = TypeNode.ToJson(parts.Getter.Ret.Value);
@@ -172,15 +200,17 @@ static partial class CompanionExtensionBinding
             var setterName = parts.Setter?.ExplicitClrName.OrDefault() ?? KotlinPropertyAccessors.PhysicalName(parts.SourceName, "set");
             var getCore = arity == 0 ? getterName : CoreName("get", parts.SourceName);
             var setCore = arity == 0 ? setterName : CoreName("set", parts.SourceName);
-            AddBinding(bindings, Key(semanticOwner, receiver, "get", parts.SourceName),
-                new Binding(getCore, containerName, valueType, parts.Getter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
+            var getBinding = new Binding(getCore, containerName, valueType, parts.Getter.DeclarationId.OrDefault());
+            bindings.Declaration(parts.Getter.DeclarationId.OrDefault(), getBinding, semanticOwner, parts.SourceName);
+            if (parts.Field != null) bindings.Field(storageId, "get", getBinding, semanticOwner, parts.SourceName);
             PrepareImplementationAccessor(parts.Getter, getCore, implementations);
             if (arity != 0) implementations.Add(WrapperImplementation(parts.Getter, getterName, getCore, containerName, parameters, frame));
             BirFunctionDeclaration setterSignature = null;
             if (parts.Setter != null)
             {
-                AddBinding(bindings, Key(semanticOwner, receiver, "set", parts.SourceName),
-                    new Binding(setCore, containerName, valueType, parts.Setter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
+                var setBinding = new Binding(setCore, containerName, valueType, parts.Setter.DeclarationId.OrDefault());
+                bindings.Declaration(parts.Setter.DeclarationId.OrDefault(), setBinding, semanticOwner, parts.SourceName);
+                if (parts.Field != null) bindings.Field(storageId, "set", setBinding, semanticOwner, parts.SourceName);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
                 if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
                 setterSignature = Signature(parts.Setter, setterName, markerSimple, specialName: true);
@@ -229,11 +259,4 @@ static partial class CompanionExtensionBinding
         Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(), Methods = Array.Empty<BirFunctionDeclaration>(),
         Properties = Array.Empty<BirPropertyDeclaration>(), Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(),
     };
-
-    static void AddBinding(Dictionary<string, Binding> bindings, string key, Binding binding, string owner, string name)
-    {
-        if (bindings.TryGetValue(key, out var prior) && prior != binding)
-            throw new InvalidOperationException($"inconsistent companion-extension physical identity for '{owner}.{name}'");
-        bindings[key] = binding;
-    }
 }

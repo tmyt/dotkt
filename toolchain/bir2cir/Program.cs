@@ -339,9 +339,8 @@ sealed class Pipeline
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize(_options.Release);
-        // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
-        // whole scan). Surface them here — a silent ref-scan miss otherwise surfaces as a distant EntryPointNotFound/NRE
-        // with no "ref scan failed" signal. An empty Diagnostics stays silent (the happy path prints nothing).
+        // A foreign (non-DotKt) reference type that cannot be read carries no Kotlin metadata; the scan records it in
+        // Diagnostics instead of aborting. Surface them here. An unreadable DotKt-authored type already failed the build.
         var diagnostics = refs.Diagnostics.ToList();
         foreach (var d in diagnostics) Console.Error.WriteLine($"bir2cir: WARNING ref-scan diagnostic: {d}");
         var module = LoadBirFiles(_options.Inputs, _options.RefBuild, _options.SubstituteStdlibBuild,

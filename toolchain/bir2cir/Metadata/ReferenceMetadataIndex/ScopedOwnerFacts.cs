@@ -22,6 +22,11 @@ sealed class ScopedOwnerFacts<T>
         value = default;
         if (key == null || !facts.TryGetValue(key, out var owners)) return false;
         if (assembly != null) return owners.TryGetValue(assembly, out value);
+        // Rule (#2390, system 10): two producers for one unscoped key is an ambiguity, and an ambiguity must fail,
+        // never read as a missing fact. It is not enforced here yet because the string-keyed existential and
+        // companion fact APIs (TryExistentialSemanticOwner/TryExistentialPhysicalOwner and their callers) carry no
+        // declaring assembly, so valid namesake programs reach this lookup unscoped. Enforcement lands with
+        // system 11's owner scoping (stack 9 -> 11), which threads the declaring assembly to every caller.
         if (owners.Count != 1) return false;
         foreach (var entry in owners)
         {

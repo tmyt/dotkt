@@ -78,7 +78,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
     readonly ScopedOwnerFacts<string> _companionCarrierByPhysicalOwner = new();
-    readonly Dictionary<string, string> _companionExtensionMembers = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _companionPhysicalOwnerBySemanticType = new();
     readonly ScopedOwnerFacts<string> _genericStaticCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _genericStaticCarriers = new();
@@ -1046,12 +1045,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
                 _companionCarrierByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
             }
-            foreach (var kv in asm.DotKt.CompanionExtensionMembers)
-            {
-                if (!_companionExtensionMembers.TryAdd(kv.Key, kv.Value) &&
-                    _companionExtensionMembers[kv.Key] != kv.Value)
-                    _companionExtensionMembers[kv.Key] = "";
-            }
             foreach (var kv in asm.DotKt.CompanionPhysicalOwnerBySemanticType)
             {
                 var semanticType = StripGenericArity(DottedFqn(kv.Key));
@@ -1388,13 +1381,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Local carriers are generated after the reference lookup's local type inventory was captured.
         if (receiver.DeclarationAssembly == null
             && _localCarrierBindings?.Values.Contains(receiver.Name, StringComparer.Ordinal) == true) return false;
-        if (CallerDefinition(receiver) is not { } definition) return false;
+        // A local receiver has no referenced TypeDef. Any other receiver must select exactly one; an ambiguous or
+        // missing receiver is broken linkage, never "not restricted".
+        var definition = CallerDefinition(receiver, out var ambiguous);
+        if (ambiguous) throw new InvalidOperationException(
+            $"bir2cir: suspend receiver '{receiver.Name}' selects more than one referenced type");
+        if (definition == null)
+        {
+            if (receiver.DeclarationAssembly == null && IsLocalEmittedType(receiver.Name)) return false;
+            throw new InvalidOperationException($"bir2cir: suspend receiver '{receiver.Name}' names no local or referenced type");
+        }
         // An existential is an ABI view of the annotated declaration, not a new source receiver.
         var scope = definition.Assembly.GetName().Name;
         if (_scopedExistentialDeclarations.TryGetValue((scope, ExactPhysicalMetadataName(definition)), out var owner))
         {
-            if (ResolveRefTypeIn(owner, scope) is not { } source) return false;
-            definition = source;
+            definition = ResolveRefTypeIn(owner, scope) ?? throw new InvalidOperationException(
+                $"bir2cir: existential '{receiver.Name}' names source declaration '{owner}' that '{scope}' does not declare");
         }
         if (_restrictedSuspensionReceivers.TryGetValue(definition, out var restricted)) return restricted;
         // Both TypeDefs matter: the selected receiver and the Kotlin annotation in the compile stdlib.
@@ -1436,9 +1438,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public int Count => _assemblies.Count;
     public IReadOnlyList<ReferenceAssembly> Assemblies => _assemblies;
 
-    // Every ref.dll scan diagnostic (a swallowed MetadataLoadContext load failure / partial-type-load / per-type skip).
-    // Surfaced to stderr in the driver so a silent ref-scan miss (which becomes a DISTANT EntryPointNotFound/NRE at
-    // ilemit or run time) is visible at the layer that produced it. See the driver's `Run` for the fail-loud print.
+    // Every foreign ref.dll scan diagnostic (a type of a non-DotKt reference that MetadataLoadContext cannot read).
+    // A DotKt-authored reference never reaches here: an unreadable trusted type fails the build in the reader.
     public IEnumerable<string> Diagnostics => _assemblies.SelectMany(a => a.DotKt.Diagnostics);
 
     // The ref.dll @ClrTypeAlias index (Kotlin FQN -> BCL), the SINGLE source of truth shared by both the member-call
@@ -1467,19 +1468,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
         && _methodImplsByBody.TryGetValue(new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, body.MetadataToken),
             out var rows) ? rows : [];
-
-    bool TryMethodImplMembers(TypeNode.Fqn owner, out List<MemberBinding> members)
-    {
-        if (ClrMemberResolution.ResolveOwnerType(owner, this) is { } definition)
-        {
-            var declaring = DeclaringReference.Of(definition);
-            members = _membersByPhysicalOwner.GetValueOrDefault(declaring.MetadataName)?
-                .Where(member => member.DeclaringReference == declaring).ToList();
-            return members is { Count: > 0 };
-        }
-        members = null;
-        return false;
-    }
 
     // A trusted class alias declares Kotlin meaning even when the physical class has additional
     // operational interfaces. Derive map-only storage from that declaration, not concrete CLR names
@@ -2691,6 +2679,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Single(method => method.MetadataToken == System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle));
     }
 
+    internal bool IsKotlinRichEnum(TypeNode.Fqn owner) => SelectedKotlinEnum(owner) is { } type && RichEnumFacts(type) != null;
+
     internal FieldInfo KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName) =>
         KotlinRichEnumEntryField(SelectedKotlinEnum(owner), entryName);
 
@@ -2986,17 +2976,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? ClrMemberReferences.MetadataDeclaration(this, field, ClrDefinitionType(definition))
             : ClrMemberReferences.FieldRefOf(this, null, field, definition, []));
         return true;
-    }
-
-    public bool TryCompanionExtensionMember(
-        string owner, string receiverJson, string kind, string sourceName, out string physicalName)
-    {
-        if (_companionExtensionMembers.TryGetValue(
-                CompanionExtensionKey(owner, receiverJson, kind, sourceName), out physicalName) &&
-            !string.IsNullOrEmpty(physicalName))
-            return true;
-        physicalName = null;
-        return false;
     }
 
     internal sealed record ReferencedFieldProjection(TypeNode.Fqn Owner, MemberBinding Slot, TypeNode DeclarationResult);
@@ -5057,12 +5036,26 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // A private generated method's explicit source-declaration association is independent of its erased signature.
     // Consume only that exact relation; same-name source overloads are never a bridge-selection fallback.
+    // A declaration selected without a Kotlin identity (a CLR MethodDef) has no DotKt bridge. A carried identity
+    // on a referenced owner must name a MethodDef that owner declares; anything else is broken linkage.
     public IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImpls(TypeNode.Fqn owner, string sourceDeclaration)
     {
-        if (sourceDeclaration == null || !_declarationById.TryGetValue(sourceDeclaration, out var source)
-            || !TryMethodImplMembers(owner, out var members) || !members.Contains(source)) return [];
+        if (sourceDeclaration == null) return [];
+        if (!_declarationById.TryGetValue(sourceDeclaration, out var source) || source.DeclaringReference is not { } declaring)
+            throw new InvalidOperationException($"bir2cir: selected declaration '{sourceDeclaration}' has no referenced MethodDef");
+        var definition = ClrMemberResolution.ResolveOwnerType(owner, this);
+        // An owner this module emits (the runtime stdlib compiling against its own reference twin) has its
+        // bridges generated from the local declaration, not imported from a referenced MethodDef.
+        if (definition == null && owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return [];
+        var selected = definition == null ? null : DeclaringReference.Of(definition);
+        if (selected != declaring)
+            throw new InvalidOperationException(
+                $"bir2cir: selected declaration '{sourceDeclaration}' ({declaring.AssemblyName}:{declaring.MetadataName}) is not declared by "
+                + $"its selected owner '{owner.Name}' ({(selected == null ? "unresolved" : selected.AssemblyName + ":" + selected.MetadataName)})");
+        var members = _membersByPhysicalOwner.GetValueOrDefault(declaring.MetadataName) ?? throw new InvalidOperationException(
+            $"bir2cir: selected declaration '{sourceDeclaration}' has no member rows on '{declaring.MetadataName}'");
         return ReferencedMethodImplRows(source, members.Where(member =>
-            member.SourceMethodDeclaration == sourceDeclaration
+            member.DeclaringReference == declaring && member.SourceMethodDeclaration == sourceDeclaration
             && member.ParamTypeNodes != null && member.ReturnTypeNode != null));
     }
 
@@ -6072,8 +6065,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
-    // owner + semantic receiver + member role + Kotlin source name -> exact MethodDef/FieldDef name.
-    public readonly Dictionary<string, string> CompanionExtensionMembers = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionPhysicalOwnerBySemanticType = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> GenericStaticCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionSemanticOwnerByCarrier = new(StringComparer.Ordinal);

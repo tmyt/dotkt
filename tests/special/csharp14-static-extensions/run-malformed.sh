@@ -14,6 +14,8 @@ DOTNET_BIN="$(readlink -f "$(command -v dotnet)")"
 DOTNET_REF_PACK="$(dirname "$DOTNET_BIN")/packs/Microsoft.NETCore.App.Ref"
 CORE_REF="$(find "$DOTNET_REF_PACK" -path '*/ref/net10.0/System.Runtime.dll' -print | sort -V | tail -1)"
 [[ -n "$CORE_REF" ]] || { echo "csharp14-malformed: System.Runtime reference assembly not found" >&2; exit 1; }
+# The trusted stdlib reference is read completely, so it needs its whole framework closure, not System.Runtime alone.
+FRAMEWORK_REFS="$(find "$(dirname "$CORE_REF")" -maxdepth 1 -name '*.dll' -print | sort | paste -sd ';')"
 
 BIR="$WORK/probe.bir.json"
 printf '%s\n' '{"fileClass":"CSharp14MalformedProbeKt","fields":[],"methods":[],"types":[]}' >"$BIR"
@@ -34,7 +36,7 @@ accept() {
         cat "$WORK/$stem.dll2klib.log" >&2
         return 1
     fi
-    if ! dotnet "$BIR2CIR_DLL" "$WORK/$stem-cir" --compile-refs "$CORE_REF;$STDLIB_REF_DLL;$dll" "$BIR" \
+    if ! dotnet "$BIR2CIR_DLL" "$WORK/$stem-cir" --compile-refs "$FRAMEWORK_REFS;$STDLIB_REF_DLL;$dll" "$BIR" \
         >"$WORK/$stem.bir2cir.log" 2>&1; then
         cat "$WORK/$stem.bir2cir.log" >&2
         return 1
@@ -44,7 +46,7 @@ accept() {
 accept_bir2cir() {
     local dll="$1"
     local stem="$(basename "$dll" .dll)"
-    if ! dotnet "$BIR2CIR_DLL" "$WORK/$stem-cir" --compile-refs "$CORE_REF;$STDLIB_REF_DLL;$dll" "$BIR" \
+    if ! dotnet "$BIR2CIR_DLL" "$WORK/$stem-cir" --compile-refs "$FRAMEWORK_REFS;$STDLIB_REF_DLL;$dll" "$BIR" \
         >"$WORK/$stem.bir2cir.log" 2>&1; then
         cat "$WORK/$stem.bir2cir.log" >&2
         return 1
@@ -60,7 +62,7 @@ reject() {
             echo "csharp14-malformed: dll2klib accepted $mode" >&2
             return 1
         fi
-    elif dotnet "$BIR2CIR_DLL" "$WORK/$mode-cir" --compile-refs "$CORE_REF;$STDLIB_REF_DLL;$dll" "$BIR" >"$log" 2>&1; then
+    elif dotnet "$BIR2CIR_DLL" "$WORK/$mode-cir" --compile-refs "$FRAMEWORK_REFS;$STDLIB_REF_DLL;$dll" "$BIR" >"$log" 2>&1; then
         echo "csharp14-malformed: bir2cir accepted $mode" >&2
         return 1
     fi

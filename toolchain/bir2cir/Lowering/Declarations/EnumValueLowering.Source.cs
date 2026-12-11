@@ -36,14 +36,28 @@ static partial class EnumValueLowering
             }
             if (node is BirEnumValue value && value.Entry.HasValue && value.Type.OrDefault() is TypeNode.Fqn entryOwner)
             {
-                if (entryOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(entryOwner.Name, out var metadata)) Stamp(value, metadata);
-                else if (refs.KotlinRichEnumEntryField(entryOwner, value.Entry.Value) is { } field)
+                // The owner's kind selects exactly one trusted entry table. A miss in that table fails;
+                // it never falls through to another kind's table or leaves the entry unlinked.
+                var entry = value.Entry.Value;
+                var local = entryOwner.DeclarationAssembly == null;
+                if (local && localExplicitEnums.TryGetValue(entryOwner.Name, out var metadata)) Stamp(value, metadata);
+                // This module's own rich or basic enum: the entry is emitted with its declaration.
+                else if (local && (localRichFields.ContainsKey(entryOwner.Name) || localBasicEnums.Contains(entryOwner.Name))) { }
+                else if (refs.IsKotlinRichEnum(entryOwner))
+                {
+                    var field = refs.KotlinRichEnumEntryField(entryOwner, entry) ?? throw new InvalidOperationException(
+                        $"bir2cir: Kotlin enum '{entryOwner.Name}' has no trusted entry '{entry}'");
                     return new BirStaticFieldGet { OwnerType = BirGraphValue.CopyType(entryOwner), Name = field.Name,
                         Ret = BirGraphValue.CopyType(entryOwner),
                         FieldRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(field)) };
+                }
                 else if (refs.TryKotlinBasicEnum(entryOwner, out metadata)) Stamp(value, metadata);
-                else if (refs.ResolveNetEnumConstant(entryOwner, value.Entry.Value) is { } physical)
-                { value.Underlying = physical.Underlying; value.PhysicalValue = physical.Value; }
+                else
+                {
+                    var physical = refs.ResolveNetEnumConstant(entryOwner, entry) ?? throw new InvalidOperationException(
+                        $"bir2cir: enum entry '{entryOwner.Name}.{entry}' has no declaration in this module or its references");
+                    value.Underlying = physical.Underlying; value.PhysicalValue = physical.Value;
+                }
             }
             if (node is BirEnumParse { Type.HasValue: true, Arg.HasValue: true } parse)
             {
@@ -126,7 +140,7 @@ static partial class EnumValueLowering
     static void Stamp(BirEnumValue value, BasicEnumMetadata metadata)
     {
         var physical = metadata.Entries.SingleOrDefault(entry => entry.Name == value.Entry.Value)
-            ?? throw new InvalidOperationException($"bir2cir: explicit enum '{((TypeNode.Fqn)value.Type.Value).Name}' has no entry '{value.Entry.Value}'");
+            ?? throw new InvalidOperationException($"bir2cir: enum '{((TypeNode.Fqn)value.Type.Value).Name}' has no trusted entry '{value.Entry.Value}'");
         value.Underlying = metadata.Underlying;
         value.PhysicalValue = physical.PhysicalValue;
     }
