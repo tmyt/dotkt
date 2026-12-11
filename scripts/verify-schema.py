@@ -1199,10 +1199,10 @@ class V:
                     implementation = o["inheritedImplementation"]
                     required = {"owner", "member", "kind", "arity", "typeParams"}
                     if (not isinstance(implementation, dict) or not required <= set(implementation)
-                            or not set(implementation) <= required | {"sig", "declarationId", "nativeMethodKey"}):
+                            or not set(implementation) <= required | {"sig", "declarationId", "nativeMethodKey", "nativeEvent"}):
                         self.err(
                             f, path + "/inheritedImplementation",
-                            "inheritedImplementation must contain the selected owner/member/kind/arity/typeParams and optional sig/declarationId/nativeMethodKey"
+                            "inheritedImplementation must contain the selected owner/member/kind/arity/typeParams and optional sig/declarationId/nativeMethodKey/nativeEvent"
                         )
                     else:
                         if "declarationId" in implementation and not (
