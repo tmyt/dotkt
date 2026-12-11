@@ -4386,7 +4386,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out string physicalMember, out BirTypeParameter[] declarationTypeParams, out bool returnsValue,
         out TypeNode[] signatureParameters, out MemberBinding selectedMethod,
         bool semanticConstraints = false, string selectedPhysicalMember = null, string selectedDeclarationId = null,
-        MethodInfo selectedNativeSlot = null, IReadOnlyList<string> reachedDeclarations = null)
+        MethodInfo selectedNativeSlot = null, IReadOnlyList<string> reachedDeclarations = null,
+        bool coldReachedDeclarations = false)
     {
         declaredRet = null;
         declaredParams = null;
@@ -4427,7 +4428,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         else if (!TryReachedOverrideSlot(owner, reachedDeclarations, isStatic, argCount, methodArity,
                      ownerTypeArguments, selectedShape, semanticConstraints, selectedPhysicalMember,
-                     out ret, out parameters, out declaration))
+                     coldReachedDeclarations, out ret, out parameters, out declaration))
             return false;
         declaredRet = ret.Node;
         declaredParams = parameters.Select(parameter => parameter.Node).ToArray();

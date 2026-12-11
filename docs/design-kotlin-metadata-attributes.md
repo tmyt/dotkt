@@ -462,7 +462,8 @@ The reader's discipline, in order:
   is stated in the queried owner's own frame. A Kotlin TypeDef on the way that owns a physical MethodDef for the
   selected declarations it only inherits (`KProperty1.invoke(Object)` for `Function1.invoke`) published it under
   their inherited-projection identity on that owner, and the walk stops at it: that MethodDef is the slot the owner
-  supplies. Paths that reach the declaration must agree on its frame; an
+  supplies. The cold entry of a suspend override seeks the cold MethodDef of the same selection — the declaration's
+  or the projection's identity plus `|cold` — and never the Task entry. Paths that reach the declaration must agree on its frame; an
   overridden declaration met on a transitive interface path yields to its override; unrelated selections are refused.
 - **a refusal is not a fallback.** Where the carrier is refused the slot yields nothing; the physical declaration is
   not substituted for it, because it is the same erasure spelled without the evidence that it was one.

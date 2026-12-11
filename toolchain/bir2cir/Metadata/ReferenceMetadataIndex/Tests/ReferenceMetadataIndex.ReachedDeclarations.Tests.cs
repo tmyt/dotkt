@@ -88,6 +88,36 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("The override-slot reader did not select the published inherited projection");
         if (!TypeNodeDataEquality.Equal(Read(viewLeaf, null, "base-read", "other-read"), new TypeNode.Nullable(Box(text))))
             throw new InvalidOperationException("A projection published for one selection answered for another");
+        // Suspend lowering gives a declaration and each published projection of it a cold MethodDef, identified by
+        // the Task entry's identity plus `|cold`. A cold selection reaches exactly those; the Task entry with the same
+        // source declaration is not its slot, and a cold selection never falls back to it.
+        Declare(baseName, "base-run", "Run");
+        Declare(baseName, "base-run|cold", "Run$dotkt_suspend");
+        Declare(baseName, "base-await", "Await");
+        MemberBinding Projection(string id, string name)
+        {
+            var binding = new MemberBinding(viewName, name, 0, null, true, false,
+                ParamTypeNodes: [], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
+                DeclarationPhysicalOwner: viewName, IsVirtual: true)
+                { SignatureParameters = [], PublishedPhysicalId = id };
+            index._publishedMethodById[id] = new() { [new DeclaringReference("Probe", viewName, Guid.Empty)] = binding };
+            return binding;
+        }
+        var runProjection = DeclarationIdentityBinding.InheritedProjectionId(viewName, ["base-run"]);
+        Projection(runProjection, "Run");
+        Projection(runProjection + "|cold", "Run$dotkt_suspend");
+        string Entry(TypeNode.Fqn queried, bool cold, params string[] declarations) =>
+            index.TrySelectedNullableGenericSlotByShape(queried, false, 0, 0, [], null, out _, out _, out _,
+                out _, out _, out _, out _, out var method, reachedDeclarations: declarations,
+                coldReachedDeclarations: cold)
+                ? method.PublishedPhysicalId ?? method.DeclarationId : null;
+        if (Entry(viewLeaf, cold: true, "base-run") != runProjection + "|cold"
+            || Entry(viewLeaf, cold: false, "base-run") != runProjection)
+            throw new InvalidOperationException("A suspend entry reached the other entry's published projection");
+        if (Entry(leaf, cold: true, "base-run") != "base-run|cold" || Entry(leaf, cold: false, "base-run") != "base-run")
+            throw new InvalidOperationException("A suspend entry reached the other entry of its source declaration");
+        if (Entry(leaf, cold: true, "base-await") != null)
+            throw new InvalidOperationException("A cold selection fell back to a declaration without a cold entry");
         try
         {
             Override();
@@ -100,6 +130,6 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("A lookup naming no selected declaration was answered");
         }
         catch (InvalidOperationException error) when (error.Message.Contains("names no selected declaration")) { }
-        Console.WriteLine("[reached declarations] self-test OK (frame composition, override dominance, conflicts, role, namesake, override slot, published projection, missing identity)");
+        Console.WriteLine("[reached declarations] self-test OK (frame composition, override dominance, conflicts, role, namesake, override slot, published projection, cold entries, missing identity)");
     }
 }

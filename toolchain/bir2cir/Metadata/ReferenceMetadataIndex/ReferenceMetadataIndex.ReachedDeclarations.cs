@@ -22,34 +22,43 @@ sealed partial class ReferenceMetadataIndex
     // The nearest selected declaration on every supertype path from `owner`. Paths that reach one must agree on the
     // declaration and its frame; two selected declarations on one TypeDef, or disagreeing paths, are refused. An empty
     // selection is not a lookup this reader can answer: the use or edge lost the frontend's choice.
+    //
+    // `cold` selects the cold entry of a suspend selection. Suspend lowering gives every suspend declaration and every
+    // published inherited projection of one a second MethodDef whose identity is the Task entry's plus `|cold`; a cold
+    // entry implements exactly that MethodDef, never the Task entry with the same source declaration.
     internal SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, IReadOnlyList<string> declarations,
-        out ReachedDeclaration reached)
+        out ReachedDeclaration reached, bool cold = false)
     {
         reached = null;
         if (declarations == null || declarations.Count == 0)
             throw new InvalidOperationException(
                 $"bir2cir: slot lookup on '{owner?.Name}' names no selected declaration; the use or override edge must carry the frontend's declaration identity");
         if (owner == null) return SlotLookup.NotDeclared;
-        var candidates = declarations.Select(id => _declarationById.GetValueOrDefault(id)).OfType<MemberBinding>()
-            .ToArray();
-        return FindReachedDeclaration(owner, candidates, declarations, out reached);
+        var candidates = declarations.Select(id => _declarationById.GetValueOrDefault(cold ? id + ColdEntrySuffix : id))
+            .OfType<MemberBinding>().ToArray();
+        return FindReachedDeclaration(owner, candidates, new ReachedSelection(declarations, cold), out reached);
     }
+
+    const string ColdEntrySuffix = "|cold";
+
+    // The selected source declarations, and whether the cold entry of their suspend lowering is the one sought.
+    sealed record ReachedSelection(IReadOnlyList<string> Sources, bool Cold);
 
     internal SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, MemberBinding[] candidates,
         out ReachedDeclaration reached) => FindReachedDeclaration(owner, candidates, null, out reached);
 
     SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, MemberBinding[] candidates,
-        IReadOnlyList<string> declarations, out ReachedDeclaration reached)
+        ReachedSelection selection, out ReachedDeclaration reached)
     {
         reached = null;
-        if (candidates.Length == 0 && declarations == null) return SlotLookup.NotDeclared;
+        if (candidates.Length == 0 && selection == null) return SlotLookup.NotDeclared;
         var path = new HashSet<string>(StringComparer.Ordinal)
             { NullableSlotWalkKey(owner.Name, owner.Args, owner.DeclarationAssembly != null ? owner : null) };
-        return FindReachedDeclaration(owner, candidates, declarations, path, out reached);
+        return FindReachedDeclaration(owner, candidates, selection, path, out reached);
     }
 
     SlotLookup FindReachedDeclaration(TypeNode.Fqn current, MemberBinding[] candidates,
-        IReadOnlyList<string> declarations, HashSet<string> path, out ReachedDeclaration reached)
+        ReachedSelection selection, HashSet<string> path, out ReachedDeclaration reached)
     {
         reached = null;
         var here = candidates.Where(candidate => SuppliesDeclaringFrame(current, candidate)).ToArray();
@@ -63,7 +72,7 @@ sealed partial class ReferenceMetadataIndex
         // for `Function1.invoke`). Its producer published that MethodDef under the projection identity of exactly
         // these selected declarations on exactly this owner, so it is the slot this owner supplies for them, nearer
         // than the ancestor that declares them in source.
-        var projections = InheritedProjectionsOn(current, declarations);
+        var projections = InheritedProjectionsOn(current, selection);
         if (projections.Length > 1) return SlotLookup.Refused;
         if (projections.Length == 1)
         {
@@ -77,7 +86,7 @@ sealed partial class ReferenceMetadataIndex
             // cyclic metadata; repeated on sibling paths it is visited on each and the answers are compared.
             var key = NullableSlotWalkKey(super.Name, super.Args, super.DeclarationAssembly != null ? super : null);
             if (!path.Add(key)) continue;
-            var found = FindReachedDeclaration(super, candidates, declarations, path, out var above);
+            var found = FindReachedDeclaration(super, candidates, selection, path, out var above);
             path.Remove(key);
             if (found == SlotLookup.Refused) return SlotLookup.Refused;
             if (found != SlotLookup.Declared) continue;
@@ -123,10 +132,11 @@ sealed partial class ReferenceMetadataIndex
 
     // The published projection MethodDefs of `declarations` that `current` itself declares. An aliased Kotlin owner
     // has no TypeDef of its own, so no MethodDef of its private carrier is a slot of the owner.
-    MemberBinding[] InheritedProjectionsOn(TypeNode.Fqn current, IReadOnlyList<string> declarations)
+    MemberBinding[] InheritedProjectionsOn(TypeNode.Fqn current, ReachedSelection selection)
     {
-        if (declarations is not { Count: > 0 } || IsAliasedOwner(current)) return [];
-        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(current), declarations);
+        if (selection is not { Sources.Count: > 0 } || IsAliasedOwner(current)) return [];
+        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(current), selection.Sources)
+            + (selection.Cold ? ColdEntrySuffix : "");
         if (!_publishedMethodById.TryGetValue(id, out var definitions)) return [];
         // The same declaring-frame test as for the selected declarations themselves, so a scoped owner names its
         // exact TypeDef and an unscoped one its recorded metadata name.
@@ -204,12 +214,13 @@ sealed partial class ReferenceMetadataIndex
     // first, in `owner`'s frame, with the same override discipline as a directly identified slot.
     bool TryReachedOverrideSlot(TypeNode.Fqn owner, IReadOnlyList<string> declarations, bool isStatic, int argCount,
         int methodArity, TypeNode[] ownerTypeArguments, string selectedShape, bool semanticConstraints,
-        string selectedPhysicalMember, out SlotFact ret, out SlotFact[] parameters, out MethodSlotIdentity declaration)
+        string selectedPhysicalMember, bool cold, out SlotFact ret, out SlotFact[] parameters,
+        out MethodSlotIdentity declaration)
     {
         ret = default;
         parameters = null;
         declaration = null;
-        if (FindReachedDeclaration(owner, declarations, out var reached) != SlotLookup.Declared) return false;
+        if (FindReachedDeclaration(owner, declarations, out var reached, cold) != SlotLookup.Declared) return false;
         var selected = reached.Declaration;
         if (selected.ParamTypeNodes?.Length != argCount || selected.IsStatic != isStatic
             || selected.MethodArity != methodArity) return false;

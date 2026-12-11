@@ -319,9 +319,10 @@ static partial class KotlinOverrideSlotBridge
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 var nativeKey = o.Row?.NativeMethodKey.OrDefault();
+                // The cold entry of a suspend override implements the cold MethodDef of the selected declaration.
+                var coldEntry = impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false;
                 var inheritedProjectionId = inheritedAliasTarget == null
-                    ? refs.PublishedInheritedProjection(owner, o.Row,
-                        cold: impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false)
+                    ? refs.PublishedInheritedProjection(owner, o.Row, cold: coldEntry)
                     : null;
                 if (inheritedProjectionId != null)
                 {
@@ -626,7 +627,8 @@ static partial class KotlinOverrideSlotBridge
                             // override marker. Match its cold/Task projection exactly, as the local-slot arm does;
                             // a cold entry is not another Kotlin method with the marker's source name.
                             physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot,
-                            reachedDeclarations: ReferenceMetadataIndex.DeclaredPropertyChain(o.Row));
+                            reachedDeclarations: ReferenceMetadataIndex.DeclaredPropertyChain(o.Row),
+                            coldReachedDeclarations: coldEntry);
                     if (!foundSlot) continue;
                     hasSelectedBody = (discovered ?? selectedAccessor) is { IsPublic: true, IsAbstract: false, IsStatic: false };
                     if (phase == Phase.PhysicalBridges && discovered != null)
