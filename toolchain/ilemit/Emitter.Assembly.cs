@@ -123,7 +123,6 @@ sealed partial class Emitter
                 var name = type.Name;
                 var generated = type.Generated.OrDefault();
                 if (generated && _types.ContainsKey(name)) continue;
-                if (ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name) && ResolvesExternally(name)) continue;
 
                 if (type.Kind == CirTypeKind.Delegate)
                 {
@@ -847,10 +846,7 @@ sealed partial class Emitter
         if (f.Args == null) return (f.Name, null);
         var args = f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray();
         if (_types.TryGetValue(f.Name, out var ti)) return (f.Name, ConstructedType(ti.TB, args));
-        // bir2cir may carry an exact nested generic TypeDef token whose outer segment already owns the CLR arity
-        // (`Outer`1+Nested`). Appending another suffix would name a different, absent TypeDef.
-        var reflectedName = f.Name.Contains('`') ? f.Name : f.Name + "`" + args.Length;
-        return (f.Name, ConstructedType(ResolveType(reflectedName), args));
+        return (f.Name, ConstructedType(UnscopedType(f.Name, args.Length), args));
     }
 
     void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs)

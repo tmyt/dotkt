@@ -4,16 +4,16 @@
     {
       "name": "Select", "static": true, "override": false, "virtual": false, "vis": "public", "localMethodDefinitionSlot": 0,
       "params": [{"name": "callback", "type": {"t": "mod", "req": false,
-        "m": {"t": "fqn", "name": "System.Action", "args": [{"t": "fqn", "name": "System.Int32"}]},
-        "of": {"t": "fqn", "name": "System.Func", "args": [{"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}}}],
+        "m": {"t": "fqn", "name": "System.Action`1", "assembly": "System.Runtime", "args": [{"t": "fqn", "name": "System.Int32"}]},
+        "of": {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [{"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}}}],
       "ret": {"t": "fqn", "name": "System.Int32"},
       "body": [{"k": "return", "value": {"k": "const", "type": {"t": "fqn", "name": "System.Int32"}, "value": {"a": "i32", "value": 1}}}]
     },
     {
       "name": "Select", "static": true, "override": false, "virtual": false, "vis": "public", "localMethodDefinitionSlot": 1,
       "params": [{"name": "callback", "type": {"t": "mod", "req": false,
-        "m": {"t": "fqn", "name": "System.Action", "args": [{"t": "fqn", "name": "System.String"}]},
-        "of": {"t": "fqn", "name": "System.Func", "args": [{"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}}}],
+        "m": {"t": "fqn", "name": "System.Action`1", "assembly": "System.Runtime", "args": [{"t": "fqn", "name": "System.String"}]},
+        "of": {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [{"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}}}],
       "ret": {"t": "fqn", "name": "System.Int32"},
       "body": [{"k": "return", "value": {"k": "const", "type": {"t": "fqn", "name": "System.Int32"}, "value": {"a": "i32", "value": 2}}}]
     },

@@ -474,22 +474,17 @@ sealed partial class Emitter
             // member-lookup-residual: metadata the output format obliges: an attribute the emitter stamps to DESCRIBE the assembly, not a call any program makes
             Bcl("System.Runtime.CompilerServices.CompilerGeneratedAttribute").GetConstructor(Type.EmptyTypes), Array.Empty<Type>());
 
-    // True when `name` is defined by the exact target compile-reference universe. The module under construction is a
-    // PersistedAssemblyBuilder and never self-matches. No runtime/TPA fallback participates in metadata identity.
-    bool ResolvesExternally(string name)
+    // An unscoped CIR type names a TypeDef of this output or an ECMA primitive token, nothing else: bir2cir writes
+    // the defining assembly onto every type that names a referenced declaration (docs/bir-cir-spec.md §2.2.1), so a
+    // name without one is never looked up in the compile references. A reference namesake of a local type therefore
+    // cannot capture its unscoped uses, and a referenced type that arrives unscoped is an earlier layer's drop.
+    Type UnscopedType(string name, int arity = 0)
     {
-        try { _target.ResolveType(name); return true; }
-        catch (NotSupportedException) { return false; }
-    }
-
-    readonly Dictionary<string, Type> _typeCache = new();
-
-    Type ResolveType(string name)
-    {
-        if (_typeCache.TryGetValue(name, out var c)) return c;
-        var t = _target.ResolveType(name);
-        _typeCache[name] = t;
-        return t;
+        if (arity == 0 && DotKt.Toolchain.ExactReferenceTypeName.IsPrimitiveName(name)) return _target.CoreType(name);
+        if (EmittedDefinition(name, arity) is { } local) return local.AsType;
+        throw new InvalidOperationException(
+            $"ilemit: unscoped CIR type '{name}'{(arity == 0 ? "" : "`" + arity)} names no TypeDef of '{_asmName}'. "
+            + "A referenced type must carry its defining assembly; an unscoped one is an earlier layer's drop");
     }
 
     // A generic call carries the complete open declaration as a memberRef. Resolve it exactly, then apply the call's

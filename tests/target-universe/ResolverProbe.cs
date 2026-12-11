@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -70,51 +69,47 @@ static class ResolverProbe
             var module = Emit("Extra", metadata => Type(metadata, "ModuleOnly", "Hidden", TypeAttributes.NotPublic), module: true);
             var multi = Emit("Multi", metadata => metadata.AddAssemblyFile(metadata.GetOrAddString(Path.GetFileName(module)), default, containsMetadata: true));
 
-            void Check(string[] paths, string[] queries, string[]? runtime = null)
+            // ilemit has no unscoped search: every external type names its assembly, and only the types the emitter
+            // must itself name come from the core assembly.
+            using (var scoped = new TargetReferenceUniverse([Core, first, second, forward, chain, multi, missingForward]))
             {
-                using var universe = new TargetReferenceUniverse(paths.Prepend(Core), runtime);
-                foreach (var query in queries)
-                {
-                    var expected = Capture(() => FullScan(universe.Assemblies, query));
-                    var actual = Capture(() => universe.ResolveType(query));
-                    Equal(expected, actual, query);
-                    Equal(actual, Capture(() => universe.ResolveType(query)), "cached " + query);
-                    if (actual.type != null && !universe.Owns(actual.type)) throw new Exception("Non-target type returned");
-                }
+                var value = scoped.ResolveType("Physical.Value", "First");
+                if (value.Assembly.GetName().Name != "First" || !scoped.Owns(value)
+                    || scoped.ResolveType("Physical.Value", "Forward") != value
+                    || scoped.ResolveType("Physical.Value", "Chain") != value
+                    || scoped.ResolveType("Physical.Value", "second").Assembly.GetName().Name != "Second"
+                    || scoped.ResolveType("Physical.Value", "First") != value)
+                    throw new Exception("A scoped TypeRef did not select its own (or forwarded) definition");
+                var outer = scoped.ResolveType("Physical.Outer", "First");
+                if (scoped.ResolveType("Physical.Outer+Inner", "First").DeclaringType != outer
+                    || scoped.ResolveType("Physical.Hidden", "First").IsPublic
+                    || scoped.ResolveType("ModuleOnly.Hidden", "Multi").Module.Name != Path.GetFileName(module))
+                    throw new Exception("Nested, non-public or module-defined scoped types were lost");
+                foreach (var (name, assembly) in new[] { ("Physical.Value", "MissingForward"), ("Physical.Value", "Absent"),
+                             ("Missing.Type", "First"), ("Physical.Outer+Missing", "First") })
+                    if (Capture(() => scoped.ResolveType(name, assembly)).error != typeof(InvalidOperationException))
+                        throw new Exception($"Unresolvable scoped type {assembly}:{name} was accepted");
+                if (scoped.CoreType("System.String") != scoped.CoreAssembly.GetType("System.String")
+                    || Capture(() => scoped.CoreType("Physical.Value")).error != typeof(InvalidOperationException))
+                    throw new Exception("A core type was searched for outside the core assembly");
             }
-            Check([first, forward, chain, multi], ["Physical.Value", "Physical.Outer+Inner", "Physical.Outer.Inner",
-                "Physical.Hidden", "Global", "Physical.Odd\\+Name", "ModuleOnly.Hidden", "Missing.Type",
-                "System.String[]", "System.Int32*", "System.Int32&", "system.String",
-                "System.Collections.Generic.List`1[[System.String, System.Private.CoreLib]]", "Physical.Outer+Missing"]);
-            Check([multi, first], ["Physical.Value", "ModuleOnly.Hidden"]);
-            Check([chain, forward, first], ["Physical.Value"]);
-            Check([first, second], ["Physical.Value"]);
-            Check([second, first], ["Physical.Value"], [second]);
-            Check([first, second], ["Physical.Value"], [first, second]);
-            Check([missingForward], ["Physical.Value"]);
             using (var exact = new TargetReferenceUniverse([Core, first, forward, chain]))
             {
-                var spaced = exact.ResolveType(" Owner");
-                if (spaced.Name != " Owner" || spaced == exact.ResolveType("Owner")
-                    || exact.ResolveType("Owner ").Name != "Owner "
-                    || exact.ResolveType("Physical. Owner").Name != " Owner"
+                var spaced = exact.ResolveType(" Owner", "First");
+                if (spaced.Name != " Owner" || spaced == exact.ResolveType("Owner", "First")
+                    || exact.ResolveType("Owner ", "First").Name != "Owner "
+                    || exact.ResolveType("Physical. Owner", "First").Name != " Owner"
                     || exact.ResolveType(" Owner+Inner", "Chain").DeclaringType != spaced)
                     throw new Exception("Exact whitespace in local or forwarded TypeDef names was lost");
                 var escaped = Capture(() => exact.ResolveType("Physical.Odd\\+Name ", "Chain"));
-                var array = Capture(() => exact.ResolveType("System.String[] "));
-                if (escaped.type != exact.ResolveType("Physical.Odd\\+Name ")
-                    || array.type != exact.ResolveType("System.String[]"))
-                    throw new Exception($"Exact forwarded name or display expression was lost: {escaped}, {array}");
+                if (escaped.type != exact.ResolveType("Physical.Odd\\+Name ", "First"))
+                    throw new Exception($"Exact forwarded escaped name was lost: {escaped}");
             }
             using (var owned = new TargetReferenceUniverse([Core, first, second]))
             {
-                if (owned.ResolveType("System.Int32").Assembly != owned.CoreAssembly
+                if (owned.CoreType("System.Int32").Assembly != owned.CoreAssembly
                     || owned.ResolveType("System.Int32", "First").Assembly.GetName().Name != "First")
-                    throw new Exception("An unscoped CLI primitive and a scoped nominal TypeRef must remain distinct");
-                if (owned.ResolveType("Physical.Value", "second").Assembly.GetName().Name != "Second")
-                    throw new Exception("Exact physical owner was lost");
-                if (Capture(() => owned.ResolveType("Physical.Value", "Absent")).error != typeof(InvalidOperationException))
-                    throw new Exception("Missing physical owner was accepted");
+                    throw new Exception("A core CLI primitive and a scoped nominal TypeRef must remain distinct");
             }
 
             // Compare the authoritative framework path API with the single-open metadata identity API.
@@ -146,17 +141,6 @@ static class ResolverProbe
                 if (CaptureCatalog(module, runtime)?.Contains("unreadable CLI metadata / assembly identity") != true)
                     throw new Exception("A netmodule cannot stand in for an assembly reference");
             }
-            var reader = pe.GetMetadataReader();
-            if (reader.GetHeapSize(HeapIndex.String) > ushort.MaxValue) throw new Exception("Unexpected fixture heap size");
-            var namespaceOffset = pe.PEHeaders.MetadataStartOffset + reader.GetTableMetadataOffset(TableIndex.TypeDef)
-                + reader.GetTableRowSize(TableIndex.TypeDef) + 4 + 2; // second TypeDef, after flags/name
-            var badNamespace = Mutate("BadNamespace", bytes =>
-                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(namespaceOffset, 2), 0x7fff));
-            string? namespaceError = null;
-            try { using var invalid = new TargetReferenceUniverse([Core, badNamespace]); }
-            catch (Exception error) { namespaceError = error.Message; }
-            if (namespaceError?.Contains(badNamespace, StringComparison.Ordinal) != true)
-                throw new Exception("Namespace-index error lost its reference path: " + namespaceError);
             var optionsPath = Path.Combine(directory.FullName, "options.json");
             const string optionsText = """
                 {"outputFileName":"Example.dll","OutputTYPE":"Library","deterministic":true,
@@ -172,7 +156,7 @@ static class ResolverProbe
                 JsonNode.Parse(JsonSerializer.Serialize(options, SdkAssemblyOptionsJsonContext.Default.SdkAssemblyOptions)))
                 || options.Versions().Identity != new Version(1, 2, 3, 4))
                 throw new Exception("Generated SDK option codec changed field/record/case semantics");
-            Console.WriteLine("PASS resolver candidates: full-scan parity, forwarding/chains, duplicate definers/runtime selection, nested/private/escaped/module types, exact owners and identity/corruption classifications");
+            Console.WriteLine("PASS scoped resolver: own/forwarded/chained definitions, nested/private/escaped/module types, core-only emitter types, exact owners and identity/corruption classifications");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -258,32 +242,5 @@ static class ResolverProbe
     {
         try { return (action(), null); }
         catch (Exception error) { return (null, error.GetType()); }
-    }
-
-    static void Equal((Type? type, Type? error) expected, (Type? type, Type? error) actual, string query)
-    {
-        if (expected != actual) throw new Exception($"Full-scan parity failed for {query}: {expected} != {actual}");
-    }
-
-    static Type FullScan(IReadOnlyList<Assembly> assemblies, string name)
-    {
-        var matches = new List<Type>();
-        foreach (var assembly in assemblies)
-        {
-            Type? type;
-            try { type = assembly.GetType(name, throwOnError: false, ignoreCase: false); }
-            catch (Exception error) { throw new InvalidOperationException("Full-scan lookup failed", error); }
-            if (type != null && matches.All(candidate => candidate.Assembly != type.Assembly)) matches.Add(type);
-        }
-        if (matches.Count == 0)
-        {
-            var dot = name.LastIndexOf('.');
-            if (dot > 0)
-                try { return FullScan(assemblies, name[..dot] + "+" + name[(dot + 1)..]); }
-                catch (NotSupportedException) { }
-            throw new NotSupportedException();
-        }
-        if (matches.Count == 1) return matches[0];
-        throw new InvalidOperationException();
     }
 }

@@ -84,19 +84,20 @@ static class FieldLinkProbe
             ["fromHandleRef"] = new JsonObject {
                 ["kind"] = "method", ["assembly"] = "System.Runtime",
                 ["declaringType"] = Type("System.Reflection.FieldInfo"), ["name"] = "GetFieldFromHandle",
-                ["genericArity"] = 0, ["callingConvention"] = "static", ["returnType"] = Type("System.Reflection.FieldInfo"),
-                ["parameterTypes"] = new JsonArray(Type("System.RuntimeFieldHandle"), Type("System.RuntimeTypeHandle")),
+                ["genericArity"] = 0, ["callingConvention"] = "static", ["returnType"] = Type("System.Reflection.FieldInfo", "System.Runtime"),
+                ["parameterTypes"] = new JsonArray(Type("System.RuntimeFieldHandle", "System.Runtime"),
+                    Type("System.RuntimeTypeHandle", "System.Runtime")),
             },
         };
         const string readOpenField = "ReadOpenField", readOpenFieldGeneric = "ReadOpenFieldGeneric";
-        methods.Add(Method(readOpenField, Ret((JsonObject)openFieldToken.DeepClone()), Type("System.Reflection.FieldInfo")));
-        var genericCaller = Method(readOpenFieldGeneric, Ret(openFieldToken), Type("System.Reflection.FieldInfo"));
+        methods.Add(Method(readOpenField, Ret((JsonObject)openFieldToken.DeepClone()), Type("System.Reflection.FieldInfo", "System.Runtime")));
+        var genericCaller = Method(readOpenFieldGeneric, Ret(openFieldToken), Type("System.Reflection.FieldInfo", "System.Runtime"));
         genericCaller["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
         methods.Add(genericCaller);
         methods.Add(Method("ReadClosedField", Ret(new JsonObject {
             ["k"] = "fieldInfo", ["owner"] = baseUse.DeepClone(), ["localFieldDefinitionSlot"] = baseSlot,
             ["fieldType"] = integer.DeepClone(), ["fromHandleRef"] = openFieldToken["fromHandleRef"]!.DeepClone(),
-        }), Type("System.Reflection.FieldInfo")));
+        }), Type("System.Reflection.FieldInfo", "System.Runtime")));
         var genericBase = Declaration("LocalFieldBase", Type("System.Object"), new JsonObject {
             ["name"] = "Value", ["static"] = true, ["vis"] = "public",
             ["type"] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 },
