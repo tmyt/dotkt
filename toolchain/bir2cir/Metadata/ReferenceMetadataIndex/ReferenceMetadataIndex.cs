@@ -3155,8 +3155,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declarationResult = null;
         physicalResult = null;
         if (sourceOwner == null || sourceMember == null) return false;
-        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
-            || !TryMembersByBirOwner(candidateOwner, out var members)) return false;
+        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)) return false;
+        // A referenced property call must have selected its accessor before
+        // it reaches the carrier. Its display name cannot choose a sibling.
+        if (declarationId == null && accessorKind is "get" or "set")
+            throw new InvalidOperationException($"bir2cir: referenced existential accessor '{sourceOwner.Name}.{sourceMember}' has no selected declaration");
+        if (!TryMembersByBirOwner(candidateOwner, out var members)) return false;
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
         semanticMembers ??= new List<MemberBinding>();
 
@@ -3174,9 +3178,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var declarations = semanticMembers.Where(m => !m.IsStatic
             && (declarationId != null
                 ? (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId
-                : accessorKind is "get" or "set"
-                    ? !m.IsPropertyBridge && m.SourcePropertyName == sourceMember && m.AccessorKind == accessorKind
-                    : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
+                : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
             && m.MethodArity == methodArity && m.ParamCount == paramCount
             && (declarationId != null || authoredSignature == null
                 || SourceParameters(m) is { } ps && ps.Length == authoredSignature.Count
@@ -4949,44 +4951,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Distinct(StringComparer.Ordinal).ToList();
         if (candidates.Count != 1) return false;
         physicalMethodName = candidates[0];
-        return true;
-    }
-
-    // Exact accessor identity carried by a referenced Kotlin declaration's PropertyInfo/MethodSemantics association.
-    // The reference assembly intentionally keeps the Kotlin declaration shape: an implementation such as
-    // ArrayDeque.size therefore retains its dedicated Kotlin accessor even though a separate MethodImpl maps that
-    // MethodDef to ICollection<T>.get_Count. Return the declaration's own associated MethodDef, never the interface
-    // slot it implements. The caller excludes directly @ClrTypeAlias-bound owners, whose CLR Property allocation is
-    // handled by the external-member path instead.
-    public bool TryKotlinPropertyAccessor(string ownerFqn, string propertyName, string accessorKind, int paramCount,
-        int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out string physicalMethodName, out bool isVirtual)
-    {
-        physicalMethodName = null;
-        isVirtual = false;
-        if (!TryKotlinPropertyAccessorBinding(new TypeNode.Fqn(ownerFqn), propertyName, accessorKind, paramCount,
-            methodArity, accessorSignature, ownerTypeArguments, out var selected)) return false;
-        physicalMethodName = selected.Name;
-        isVirtual = selected.IsVirtual;
-        return true;
-    }
-
-    internal bool TryKotlinPropertyAccessorBinding(TypeNode.Fqn owner, string propertyName, string accessorKind, int paramCount,
-        int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out MemberBinding selected)
-    {
-        selected = null;
-        if (!TryMembersByBirOwner(owner, out var list)) return false;
-        var declarations = list.Where(member => member.SourcePropertyName == propertyName
-                && !member.IsPropertyBridge && member.AccessorKind == accessorKind && member.ParamCount == paramCount
-                && member.MethodArity == methodArity)
-            .ToList();
-        if (accessorSignature == null && declarations.Count > 1) return false;
-        var candidates = declarations.Where(member => AccessorSignatureMatches(
-                member, accessorSignature, ownerTypeArguments))
-            .GroupBy(member => (member.Name, member.IsVirtual, member.MetadataToken)).ToList();
-        if (candidates.Count != 1) return false;
-        selected = candidates[0].First();
         return true;
     }
 
