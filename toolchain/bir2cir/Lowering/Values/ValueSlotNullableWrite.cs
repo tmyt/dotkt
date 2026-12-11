@@ -14,11 +14,11 @@ using DotKt.Bir;
 // On reads, stamp that same reflected physical slot onto `ret`/`sty`; a projected `T!` can physically be Nullable<T>
 // when the CLR declaration is `T? where T : struct`, and a bare frontend stamp would otherwise corrupt the receiving
 // local before any consumer can unwrap it. Reference slots are untouched (a `String!` platform reference has real
-// null). Runs after native interop binding
-// (so the `clrPropSet` nodes exist) and BEFORE
+// null). The slot is read from the accessor each access carries (its producer's selection), never found by name.
+// Runs after native interop binding and BEFORE
 // BirTypeLowering (owner args + the `nullableValue` elem are still pure-Kotlin `kotlin.*`, lowered downstream exactly
 // as PrimitiveOperatorLowering's `nullableValue` is). A lexical source walk ensures a
-// `{local q}` source resolves its declared static type. Non-ref build only (clrPropSet is a NetInteropBinding product).
+// `{local q}` source resolves its declared static type. Non-ref build only.
 static partial class ValueSlotNullableWrite
 {
     // Preserve complete owner arguments while peeling platform/nullability/reference wrappers.
