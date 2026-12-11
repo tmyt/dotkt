@@ -21,7 +21,7 @@ static partial class MemberCallSubstitution
 
     internal static IBirExpression TransformStaticField(BirStaticFieldGet node, ReferenceMetadataIndex refs)
     {
-        if (node.Name.OrDefault() != "INSTANCE" || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
+        if (!node.ObjectValue.OrDefault() || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
             || string.IsNullOrEmpty(owner.Name) || !refs.TryResolveClrOwner(owner, out _, out _)) return null;
         return new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() };
     }
@@ -201,22 +201,22 @@ static partial class MemberCallSubstitution
     // A spread enumerates into the selected destination vector. Establish its
     // adapters only after carrier projection; the operand keeps its own ABI.
     internal static void BindSpreadOperands(BirGraphValue root, CollectionHelperBinding.CollectionSourceContext context,
-        ValueTypeOracle isValue)
+        ValueTypeOracle isValue, ReferenceMetadataIndex refs)
     {
         if (root is IBirExecutablePayload) return;
         var nested = context.Extend(root);
-        root.VisitChildren(child => BindSpreadOperands(child, nested, isValue));
+        root.VisitChildren(child => BindSpreadOperands(child, nested, isValue, refs));
         if (root is BirSpreadConcat spread)
         {
             var element = spread.Elem.OrDefault();
             if (element is TypeNode.Fqn f && (isValue(f) || f.Name is "System.String" or "kotlin.String" or "string"))
-                NormalizeSpreadParts(spread, element, nested, isValue);
+                NormalizeSpreadParts(spread, element, nested, isValue, refs);
             else spread.LogicalSpreadOperands = true;
         }
     }
 
     static void NormalizeSpreadParts(BirSpreadConcat spread, TypeNode target, CollectionHelperBinding.CollectionSourceContext context,
-        ValueTypeOracle isValue)
+        ValueTypeOracle isValue, ReferenceMetadataIndex refs)
     {
         foreach (var part in spread.Parts.OrEmpty())
         {
@@ -227,7 +227,7 @@ static partial class MemberCallSubstitution
             {
                 if (source is TypeNode.Fqn { Name: "System.Collections.Generic.IEnumerable", Args.Length: 1 } enumerable
                     && enumerable.Args[0].Equals(target)) continue;
-                part.E = ValueElementIterableCoercion.CastElements(operand, target);
+                part.E = ValueElementIterableCoercion.CastElements(operand, target, ValueElementIterableCoercion.BindEnumerableCast(refs));
             }
             else
             {

@@ -7,6 +7,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.startCoroutine
 
 private object ScopeMarker : AbstractCoroutineContextElement(Key) {
@@ -22,8 +23,10 @@ private fun <T> runWithContext(receiver: T, completionContext: CoroutineContext,
     return answer
 }
 
+suspend fun readSuspendScope(): Int = if (coroutineContext[ScopeMarker.Key] === ScopeMarker) 42 else -1
+
 internal fun verifySuspendReceiverScope() {
-    check(runWithContext(SuspendReceiver(), ScopeMarker) { 42 } == 42)
+    check(runWithContext(SuspendReceiver(), ScopeMarker) { readSuspendScope() } == 42)
     check(runWithContext(ForeignSuspendReceiver(), ScopeMarker) { 44 } == 44)
     check(sequence { yield(43) }.single() == 43)
     check(runWithContext(RestrictedReceiver(), EmptyCoroutineContext) { 45 } == 45)

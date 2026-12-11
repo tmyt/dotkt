@@ -1326,12 +1326,13 @@ data class BirFieldGet(
 
 data class BirStaticFieldGet(
     val ownerType: TypeNode,
-    val name: String,
     val companionCall: Boolean? = null,
     val ret: TypeNode? = null,
+    val name: String? = null,
     val companionReceiver: TypeNode? = null,
     val sty: TypeNode? = null,
     val sourceFieldId: String? = null,
+    val objectValue: Boolean? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null,
@@ -1349,8 +1350,10 @@ data class BirStaticFieldGet(
         }
         output.append(",\"ownerType\":")
         ownerType.writeJson(output)
-        output.append(",\"name\":")
-        TypeNodeJson.writeString(name, output)
+        name?.let { value ->
+            output.append(",\"name\":")
+            TypeNodeJson.writeString(value, output)
+        }
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
             TypeNodeJson.writeString(value.toJson(), output)
@@ -1362,6 +1365,10 @@ data class BirStaticFieldGet(
         sourceFieldId?.let { value ->
             output.append(",\"sourceFieldId\":")
             TypeNodeJson.writeString(value, output)
+        }
+        objectValue?.let { value ->
+            output.append(",\"objectValue\":")
+            output.append(value)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")

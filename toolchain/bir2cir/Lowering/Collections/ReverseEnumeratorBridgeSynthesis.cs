@@ -386,7 +386,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             ? new TypeNode.Fqn(owner)
             : new TypeNode.Fqn(owner, Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
 
-    static TypeNode Constructed(string name, TypeNode arg) => new TypeNode.Fqn(name, new[] { arg });
+    static TypeNode.Fqn Constructed(string name, TypeNode arg) => new(name, new[] { arg });
 
     static TypeNode Tv0 => new TypeNode.Tv("type", 0);
     const string NonGenericCurrentName = "dotkt$NonGenericCurrent";

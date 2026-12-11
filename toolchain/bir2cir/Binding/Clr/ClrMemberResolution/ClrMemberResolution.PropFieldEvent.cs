@@ -56,33 +56,6 @@ static partial class ClrMemberResolution
         throw new InvalidOperationException($"bir2cir: no readable/writable property, accessor method, or field '{name}' on .NET type '{open}' (clrProp{(write ? "Set" : "Get")})");
     }
 
-    static NativeStorageSelection SelectNativeFieldStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name, bool write)
-    {
-        // Same-emission storage wins over a stale reference twin, even when the
-        // earlier reference assembly exposes an inaccessible backing field.
-        if (owner is not TypeNode.Fqn ownerFqn || bindingLocalTypes.Contains(ownerFqn.Name)) return null;
-        var open = ResolveOwnerType(ownerFqn, refs: bindingReferences);
-        if (open == null || name == null) return null;
-        var accessor = FindPropAccessor(open, name, write, BindingFlags.Public | BindingFlags.Instance);
-        if (accessor == null)
-        {
-            var widest = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-                | BindingFlags.Static | BindingFlags.FlattenHierarchy;
-            var direct = FindFieldMember(open, name, widest);
-            if (direct == null && FindPropAccessor(open, name, write, widest) == null)
-                throw new InvalidOperationException(
-                    $"bir2cir: '{ownerFqn.Name}.{name}' is neither a field nor a property accessor on the referenced owner — "
-                    + "a cross-assembly property's storage is reachable only through its accessors");
-            return direct == null ? null : new(ownerFqn, null, null,
-                ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, direct, open, ownerFqn.Args), null, write);
-        }
-        var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor,
-            MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
-        var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
-        return new(target, "accessor", reference.Name, reference,
-            Dispatch(accessor, open, false), write);
-    }
-
     internal static (Type Open, MethodInfo Accessor) SelectedEventAccessor(ReferenceMetadataIndex refs, TypeNode declaringOwner,
         bool isStatic, string key)
     {
@@ -134,31 +107,16 @@ static partial class ClrMemberResolution
 
     // UnsafeAccessor binds a field on its declaring TypeDef, unlike ordinary inherited
     // field lookup. Reuse the exact MemberRef projection, including constructed bases.
-    internal static MemberRefNode ResolveFieldForUnsafeAccessor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string name, bool isStatic, out BirTypeParameter[] ownerParameters, out bool isPublic,
-        string publishedId = null)
+    internal static MemberRefNode ResolveFieldForUnsafeAccessor(ReferenceMetadataIndex refs,
+        TypeNode.Fqn owner, string publishedId, bool isStatic, out BirTypeParameter[] ownerParameters, out bool isPublic)
     {
-        ownerParameters = null;
-        var selected = SelectUnsafeAccessorField(bindingLocalTypes, refs, owner, name, isStatic, publishedId);
-        isPublic = selected?.IsPublic ?? false;
-        if (selected == null) return null;
-        ownerParameters = selected.DeclaringType.GetGenericArguments()
-            .Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray();
-        return selected.Reference;
-    }
-
-    sealed record UnsafeFieldSelection(MemberRefNode Reference, Type DeclaringType, bool IsPublic);
-    static UnsafeFieldSelection SelectUnsafeAccessorField(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string name, bool isStatic, string publishedId = null)
-    {
-        var open = ResolveOwnerType(owner, refs: refs);
-        if (open == null) return null;
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy
-            | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        var field = (publishedId == null ? open.GetField(name, flags) : refs.ReadPublishedField(open, publishedId, isStatic))
-            ?? throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{name}' has no referenced FieldDef");
+        var open = refs.ResolveSelectedType(owner);
+        var field = refs.ReadPublishedField(open, publishedId, isStatic);
         var declaration = ClrMemberReferences.OpenFieldDeclarationOf(field);
-        return new(ClrMemberReferences.FieldRefOf(refs, bindingLocalTypes, field, open, owner.Args), declaration.DeclaringType, declaration.IsPublic);
+        ownerParameters = declaration.DeclaringType.GetGenericArguments()
+            .Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray();
+        isPublic = declaration.IsPublic;
+        return ClrMemberReferences.FieldRefOf(refs, null, field, open, owner.Args);
     }
 
     // ---- property get / set --------------------------------------------------------------------

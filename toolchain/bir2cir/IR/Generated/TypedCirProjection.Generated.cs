@@ -1197,7 +1197,7 @@ sealed partial class TypedCirProjection
 
     internal CirStaticField ProjectCirStaticField(BirStaticFieldGet value)
     {
-        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.CompanionReceiver.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.NativeFieldKey.IsPresent || value.PendingStdlibSingleton.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
+        if (value._nativeFieldAddress.IsPresent || value._nativeLocation.IsPresent || value.CompanionCall.IsPresent || value.CompanionReceiver.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberType.IsPresent || value.MemberVisibility.IsPresent || value.NativeFieldKey.IsPresent || value.ObjectValue.IsPresent || value.PendingStdlibSingleton.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.SourceFieldId.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirStaticFieldGet");
         return new CirStaticField
         {

@@ -24,7 +24,6 @@ static partial class ClrMemberResolution
         var interfaceType = new TypeNode.Fqn("System.Collections.Generic.IList`1", new TypeNode[] { text });
         var tokenType = new TypeNode.Fqn("System.Threading.CancellationToken");
         var locals = new HashSet<string>(StringComparer.Ordinal) { "Consumer", "System.String" };
-        var canonical = new HashSet<string>(StringComparer.Ordinal) { "System.String" };
         var ids = new HashSet<string>(StringComparer.Ordinal) { "local-method" };
         using var pe = new PEReader(System.IO.File.OpenRead(typeof(object).Assembly.Location));
         string Key(MethodInfo method) => RawSignatureTypeProvider<object>.MethodKey(pe.GetMetadataReader(),
@@ -62,6 +61,7 @@ static partial class ClrMemberResolution
                 NativeMethodKey = Key(typeof(List<>).GetProperty("Item")!.GetMethod!),
                 Sig = new TypeNode[] { declarationInteger }, Args = new IBirExpression[] { index },
                 Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = false };
+            var keylessInstance = item with { NativeMethodKey = default };
             var generic = new BirCallStatic { Owner = new TypeNode.Fqn("System.Array"), Method = "Empty",
                 NativeMethodKey = Key(typeof(Array).GetMethod("Empty")!),
                 TypeArgs = new TypeNode[] { text }, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
@@ -74,14 +74,13 @@ static partial class ClrMemberResolution
             var keylessDelegate = direct with { MemberRef = default };
             var boundReceiver = new BirLocal { Name = "text", Sty = text };
             var startsWith = typeof(string).GetMethod("StartsWith", new[] { typeof(string) })!;
-            var selectedBound = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals,
-                startsWith, MemberRefNode.Kinds.Method, typeof(string), null));
+            var selectedBound = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, startsWith,
+                MemberRefNode.Kinds.Method, typeof(string), null));
             var bound = new BirNewBoundDelegate { OwnerType = text, Method = "StartsWith", Sig = new TypeNode[] { declarationText },
                 MemberRef = selectedBound, Recv = OptionalField<IBirExpression>.Of(boundReceiver),
                 FuncType = new TypeNode.Fn(false, new TypeNode.Fqn("System.Boolean"), new TypeNode[] { text }) };
             var keylessBound = bound with { MemberRef = default };
-            var localBound = (BirNewBoundDelegate)bound.DeepClone();
-            localBound.MemberRef = default;
+            var localBound = (BirNewBoundDelegate)keylessBound.DeepClone();
             localBound.LocalMethodDefinition = new MethodDefinitionIdentity();
             var argument = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Consumer"), Method = "local",
                 DeclarationId = "local-method", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
@@ -90,8 +89,6 @@ static partial class ClrMemberResolution
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "token", Sty = tokenType }),
                 Sig = new TypeNode[] { new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Action") },
                 Args = new IBirExpression[] { argument } };
-            var stale = new BirCallStatic { Owner = new TypeNode.Fqn("Consumer"), Method = "local", DeclarationId = "referenced-wrapper",
-                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             var selectedLocal = new BirCallStatic { Owner = text, Method = "local", DeclarationId = "local-method",
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             var concat = typeof(string).GetMethod("Concat", new[] { typeof(object), typeof(object) })!;
@@ -103,14 +100,15 @@ static partial class ClrMemberResolution
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) }),
                 Method = "get_Item", Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
-            var root = File(call, item, generic, direct, bound, registration, stale, selectedLocal, exact, unselected,
-                localBound, keyless, keylessDelegate, keylessBound);
+            var root = File(call, item, generic, direct, bound, registration, selectedLocal, exact, unselected,
+                localBound, keyless, keylessDelegate, keylessInstance, keylessBound);
             var methods = root.Methods.Value; var body = methods[0].Body.Value; var callArguments = call.Args.Value;
             var saved = new byte[] { 1, 2, 4 }; methods[0].InlineBir = saved;
-            ResolveReferencedStaticCalls(root, refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Consumer.kt");
+            ResolveReferencedStaticCalls(root, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Consumer.kt");
             Require(!localBound.MemberRef.IsPresent, "reference binding overwrote a selected local delegate target");
-            Require(!keyless.MemberRef.IsPresent && !keylessDelegate.MemberRef.IsPresent && !keylessBound.MemberRef.IsPresent,
-                "an operand without a selected declaration linked by descriptor");
+            Require(!keyless.MemberRef.IsPresent && !keylessDelegate.MemberRef.IsPresent
+                && !keylessInstance.MemberRef.IsPresent && !keylessBound.MemberRef.IsPresent,
+                "operand without a selected declaration linked by descriptor");
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
             Require(call.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text }),
                 "source snapshot selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));
@@ -124,7 +122,7 @@ static partial class ClrMemberResolution
             // Resolve the independently owned clone after the original file
             // released its token. The exact selection survives either file.
             clone.Sig = new TypeNode[] { declarationObject, declarationObject };
-            ResolveReferencedStaticCalls(File(clone), refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Clone.kt");
+            ResolveReferencedStaticCalls(File(clone), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Clone.kt");
             Require(clone.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text })
                 && !clone.DotktKotlinSigId.IsPresent, "a cross-file clone lost the selected overload after file release");
             Require(item.MemberRef.Value.DeclaringType.Value == receiver.Sty.Value
@@ -151,13 +149,23 @@ static partial class ClrMemberResolution
                     Assembly = typeof(Action).Assembly.GetName().Name,
                 },
                 "selected delegate slot changed: " + argument.DotktDelegateSlot.OrDefault());
-            Require(!stale.DeclarationId.IsPresent && !stale.MemberRef.IsPresent
-                && selectedLocal.DeclarationId.Value == "local-method" && !selectedLocal.MemberRef.IsPresent
+            Require(selectedLocal.DeclarationId.Value == "local-method" && !selectedLocal.MemberRef.IsPresent
                 && ReferenceEquals(exact.MemberRef.Value, exactMember) && ReferenceEquals(exact.Sig.Value, exactSignature)
                 && !unselected.MemberRef.IsPresent && ReferenceEquals(root.Methods.Value, methods)
                 && ReferenceEquals(methods[0].Body.Value, body) && ReferenceEquals(methods[0].InlineBir.Value, saved)
                 && ReferenceEquals(call.Args.Value, callArguments),
                 "local/source-bound priority, constrained ID guard or continuing graph identity changed");
+            bool rejectedMismatchedOwner = false;
+            try
+            {
+                ResolveReferencedStaticCalls(File(stale), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            }
+            catch (InvalidOperationException) when (stale.DeclarationId.OrDefault() == "referenced-wrapper"
+                && !stale.MemberRef.HasValue)
+            {
+                rejectedMismatchedOwner = true;
+            }
+            Require(rejectedMismatchedOwner, "a local namesake discarded an unresolved declaration identity");
 
             var constrainedReceiver = new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) };
             var constrainedIndex = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
@@ -176,18 +184,29 @@ static partial class ClrMemberResolution
                 PropertyName = "element", PropertyAccessor = "get",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
-            var ordinaryProperty = Property(false);
+            var ordinaryProperty = Property(false) with { Method = "unused-display-label" };
             var superProperty = Property(true);
-            var selectedProperty = Property(false) with { Method = "unused-display-label" };
-            var missingProperty = Property(false) with { DeclarationId = default };
-            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, selectedProperty, missingProperty);
+            var keylessProperty = Property(false) with { DeclarationId = default };
+            var delegateReceiver = new BirLocal { Name = "list", Sty = listType };
+            var selectedDelegate = new BirNewBoundDelegate { OwnerType = listType, Method = "element",
+                DeclarationId = selectedPropertyId, Recv = delegateReceiver, Sig = new TypeNode[] { integer },
+                FuncType = new TypeNode.Fn(false, text, new TypeNode[] { integer }) };
+            ResolveReferencedStaticCalls(File(selectedDelegate), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            Require(selectedDelegate.DotktDeclarationIdentityBound.Value && !selectedDelegate.DeclarationId.IsPresent
+                && selectedDelegate.MemberRef.Value.Name.Value == "get_Item"
+                && selectedDelegate.MemberRef.Value.DeclaringType.Value == interfaceType
+                && selectedDelegate.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
+                && ReferenceEquals(selectedDelegate.Recv.Value, delegateReceiver),
+                "selected bound delegate did not bind its exact MethodDef through the live receiver");
+            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, keylessProperty);
             DeclarationIdentityBinding.BindReferenced(selectedRoot, refs, ids, preserveForScalarResolution: true);
             Require(selectedConstrained.Method.Value == "get_Item" && !selectedConstrained.Prop.IsPresent
                 && !selectedConstrained.PropertyName.IsPresent && !selectedConstrained.PropertyAccessor.IsPresent
                 && selectedConstrained.DeclarationId.Value == selectedPropertyId
                 && inheritedSelection.DeclarationId.Value == selectedPropertyId,
                 "selected constrained property retained its semantic role or lost its scalar-resolution identity");
-            ResolveReferencedStaticCalls(selectedRoot, refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Selected.kt");
+            locals.Add(((TypeNode.Fqn)interfaceType).Name);
+            ResolveReferencedStaticCalls(selectedRoot, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Selected.kt");
             Require(selectedConstrained.MemberRef.Value.Name.Value == "get_Item"
                 && selectedConstrained.MemberRef.Value.DeclaringType.Value == interfaceType
                 && selectedConstrained.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
@@ -203,17 +222,17 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(inheritedSelection.Recv.Value, selectedReceiver)
                 && ReferenceEquals(inheritedSelection.Args.Value[0], selectedIndex),
                 "selected interface MethodDef was not projected through the constructed implementing receiver");
-            foreach (var property in new[] { ordinaryProperty, superProperty, selectedProperty })
-                Require(property.MemberRef.Value.Name.Value == "get_Item" && property.Method.Value == "get_Item"
-                    && property.PropertyName.Value == "element" && property.PropertyAccessor.Value == "get"
+            foreach (var property in new[] { ordinaryProperty, superProperty })
+                Require(property.DotktDeclarationIdentityBound.OrDefault()
+                    && property.MemberRef.OrDefault()?.Name.OrDefault() == "get_Item" && property.Method.Value == "get_Item"
+                    && property.PropertyName.OrDefault() == "element" && property.PropertyAccessor.OrDefault() == "get"
                     && !property.Prop.IsPresent && property.Virtual.Value == !property.Super.Value
                     && property.MemberRef.Value.DeclaringType.Value == interfaceType,
                     "source property association changed its selected physical accessor or super dispatch");
-            Require(selectedProperty.DotktDeclarationIdentityBound.OrDefault(),
-                "a source property association replaced an already selected accessor identity");
-            Require(!missingProperty.MemberRef.IsPresent && missingProperty.Method.OrDefault() == "element",
-                "an accessor without a selected declaration linked by descriptor");
-            ResolveReferencedStaticCalls(File(sibling), refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Sibling.kt");
+            Require(!keylessProperty.MemberRef.IsPresent && keylessProperty.Method.Value == "element"
+                && keylessProperty.Prop.Value == "get" && !keylessProperty.Virtual.Value,
+                "an unselected property changed its dispatch through a name lookup");
+            ResolveReferencedStaticCalls(File(sibling), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Sibling.kt");
             Require(!sibling.DotktKotlinSigId.IsPresent && signatures.Read(sibling) == null,
                 "a sibling file lost its own snapshot lifetime");
             Console.WriteLine("[source final referenced calls] shared exact selection, snapshots, current owners, delegate slots and physical frames: OK");

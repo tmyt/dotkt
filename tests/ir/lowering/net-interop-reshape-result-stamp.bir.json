@@ -11,7 +11,8 @@
           "name": "v",
           "type": {
             "t": "fqn",
-            "name": "System.Numerics.Vector3"
+            "name": "System.Numerics.Vector3",
+            "assembly": "System.Numerics.Vectors"
           }
         }
       ],
@@ -49,13 +50,15 @@
             "k": "field",
             "ownerType": {
               "t": "fqn",
-              "name": "System.Numerics.Vector3"
+              "name": "System.Numerics.Vector3",
+              "assembly": "System.Numerics.Vectors"
             },
             "recv": {
               "k": "local",
               "name": "v"
             },
-            "name": "X",
+            "name": "not-the-selected-name",
+            "nativeFieldKey": "WA==:instance:primitive:12|[\"System.Numerics.Vectors, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Numerics.Vector3\"]",
             "ret": {
               "t": "fqn",
               "name": "System.Single"

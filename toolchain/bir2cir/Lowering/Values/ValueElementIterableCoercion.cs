@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 
 // KOTLIN COVARIANCE OVER A VALUE ELEMENT, AT AN OBJECT-ELEMENTED `Iterable` SLOT.
@@ -38,28 +37,6 @@ static partial class ValueElementIterableCoercion
     // `System.Collections.IEnumerable` the same way); BirTypeLowering passes a resolved BCL FQN through unchanged.
     static readonly TypeNode CastResultTn =
         new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { new TypeNode.Fqn("object") });
-
-    // A fully stated Enumerable.Cast<T> physical adapter. Besides this pass's nullable-value Iterable seam,
-    // spread normalization uses it to expose the exact IEnumerable<TTarget> element contract.
-    // The non-generic source slot is what makes value arrays legal: enumeration boxes each value before Cast<T>.
-    internal static JsonObject CastElements(JsonNode source, TypeNode target)
-    {
-        var result = CastResultType(target);
-        return new JsonObject
-        {
-            ["k"] = "clrGenericStatic",
-            ["type"] = TypeJson.Fqn("System.Linq.Enumerable"),
-            ["method"] = "Cast",
-            // typeArgs is a document type slot (ilemit MapType-resolves it) -> a structured Type node.
-            // resolvedMemberParams is Enumerable.Cast<TResult>(IEnumerable)'s exact declared parameter.
-            ["typeArgs"] = new JsonArray { TypeJson.Write(target) },
-            ["resolvedMemberParams"] = new JsonArray { TypeJson.Fqn("System.Collections.IEnumerable") },
-            ["args"] = new JsonArray { source.DeepClone() },
-            // The adapter changes the operand's static type; stamp the exact value it produces so suspend planning
-            // and every later structural consumer see IEnumerable<TTarget>, not the input array.
-            ["sty"] = TypeJson.Write(result),
-        };
-    }
 
     static TypeNode CastResultType(TypeNode target) => target is TypeNode.Fqn { Args: null, Name: "object" }
         ? CastResultTn : new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new[] { target });

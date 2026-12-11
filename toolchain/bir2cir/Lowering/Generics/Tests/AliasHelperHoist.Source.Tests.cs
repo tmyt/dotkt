@@ -188,7 +188,7 @@ static partial class AliasHelperHoist
             || call.Method.OrDefault() != "SelectedRead"
             || call.Owner.OrDefault() is not TypeNode.Fqn { Assembly: assemblyName })
             throw new InvalidOperationException("External alias helper was left as an unbound frontend declaration");
-        ClrMemberResolution.ResolveReferencedStaticCalls(call, refs, null, null, null, _ => null, _ => { });
+        ClrMemberResolution.ResolveReferencedStaticCalls(call, refs, null, null, _ => null, _ => { });
         if (call.MemberRef.OrDefault()?.Name.OrDefault() != "SelectedRead")
             throw new InvalidOperationException($"Referenced-call binding replaced the selected alias helper with '{call.MemberRef.OrDefault()?.Name.OrDefault()}'");
         if (call.Sig.OrEmpty() is not [_, TypeNode.Nullable { Of: TypeNode.Fqn { Name: "kotlin.String" } }]

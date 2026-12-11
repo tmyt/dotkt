@@ -34,6 +34,7 @@ class PublishedCallableVisibilityTests {
         check(publicEntry() == 7)
         check(publicDefault() == 7)
         check(publicDefault(17) == 17)
+        check(InheritedVisibilityBase().readProtectedDefault() == 13)
     }
 
     @TestAttribute

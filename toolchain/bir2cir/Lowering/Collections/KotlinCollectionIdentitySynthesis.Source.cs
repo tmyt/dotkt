@@ -29,9 +29,9 @@ static partial class KotlinCollectionIdentitySynthesis
             if (!mutable && bottom.Any(edge => edge.Name is Collection or List or Set))
                 selected = selected.Concat(new[] { bottom.Any(edge => edge.Name == List)
                     ? BottomCollectionNativeViews.BottomList : BottomCollectionNativeViews.BottomCollection }).ToArray();
-            foreach (var identity in selected)
-                if (!interfaces.OfType<TypeNode.Fqn>().Any(type => type.Name == identity))
-                    interfaces.Add(new TypeNode.Fqn(identity));
+            foreach (var identity in selected.Select(refs.CompilerRuntimeDeclaration))
+                if (!interfaces.OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(identity, type)))
+                    interfaces.Add(identity);
             if (interfaces.Count != definition.Node.Interfaces.OrEmpty().Length)
                 definition.Node.Interfaces = interfaces.ToArray();
         }

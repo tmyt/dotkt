@@ -102,7 +102,8 @@ static partial class ReifiedNullabilityWitnessLowering
                         if (slot.SourceIndex != index) continue;
                         witnesses[physical] = slot.Representation is NullableRepresentationFrame.Role.Nullable
                             or NullableRepresentationFrame.Role.NullableStorage or NullableRepresentationFrame.Role.NullableElement
-                            ? KotlinRuntimeTypeWitness.NullableValue(value, demand.Reflected?.Indices(identity).Contains(index) == true ? helpers : null) : SourceCopy(value);
+                            ? KotlinRuntimeTypeWitness.NullableValue(value, refs,
+                                demand.Reflected?.Indices(identity).Contains(index) == true ? helpers : null) : SourceCopy(value);
                     }
                 }
                 method.Params = parameters.ToArray();
@@ -126,12 +127,12 @@ static partial class ReifiedNullabilityWitnessLowering
             if (node == null || node is IBirExecutablePayload) return node;
             IBirExpression LowerShape(IBirExpression shape) => (IBirExpression)Walk((BirGraphValue)shape, witnesses);
             if (node is BirReflectedType operation)
-                return (BirGraphValue)Reflect(operation.Operand.Value, witnesses, values, helpers,
+                return (BirGraphValue)Reflect(operation.Operand.Value, witnesses, values, refs, helpers,
                     ReflectedKotlinType.Projections(operation, helpers, LowerShape));
             if (node is BirReflectedParameter parameter)
                 return (BirGraphValue)ReflectedKotlinType.Declared(parameter, helpers, LowerShape);
             Func<int, TypeNode, IBirExpression> Capture(int[] reflected) =>
-                (index, argument) => SourceWitnessFor(argument, witnesses, values, reflected?.Contains(index) == true ? helpers : null);
+                (index, argument) => SourceWitnessFor(argument, witnesses, values, refs, reflected?.Contains(index) == true ? helpers : null);
             int[] ReflectedFrame(BirGraphValue body, TypeNode[] args, bool dense = false) =>
                 demand.Reflected?.MaterializedFrameIndices(body, args, frames.Reflected, dense);
             if (node is BirNewClosure { SynthClass.HasValue: true, TypeArgs.HasValue: true } closure
@@ -179,7 +180,8 @@ static partial class ReifiedNullabilityWitnessLowering
                 return helpers.Bind(new BirCallStatic {
                     Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt"),
                     Method = "reifiedKClass", Sig = new TypeNode[] { native, new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }, Ret = native,
-                    Args = new IBirExpression[] { literal, KotlinRuntimeTypeWitness.ReflectedValue(SourceWitnessFor(literalVariable, witnesses, values)) },
+                    Args = new IBirExpression[] { literal, KotlinRuntimeTypeWitness.ReflectedValue(
+                        SourceWitnessFor(literalVariable, witnesses, values, refs), refs) },
                 });
             }
             var tested = node switch {
@@ -190,10 +192,10 @@ static partial class ReifiedNullabilityWitnessLowering
             };
             if (KotlinTypeWitness.Variable(tested) != null)
             {
-                var witness = SourceWitnessFor(tested, witnesses, values);
-                var flags = OptionalField<IBirExpression>.Of(KotlinRuntimeTypeWitness.FlagsValue(witness));
-                var classifier = OptionalField<IBirExpression>.Of(KotlinRuntimeTypeWitness.ClassifierValue(witness));
-                var predicate = OptionalField<IBirExpression>.Of(KotlinRuntimeTypeWitness.PredicateValue(witness));
+                var witness = SourceWitnessFor(tested, witnesses, values, refs);
+                var flags = OptionalField<IBirExpression>.Of(KotlinRuntimeTypeWitness.FlagsValue(witness, refs));
+                var classifier = OptionalField<IBirExpression>.Of(KotlinRuntimeTypeWitness.ClassifierValue(witness, refs));
+                var predicate = OptionalField<IBirExpression>.Of(KotlinRuntimeTypeWitness.PredicateValue(witness, refs));
                 switch (node)
                 {
                     case BirCast cast:
@@ -202,7 +204,7 @@ static partial class ReifiedNullabilityWitnessLowering
                         test.KotlinTypeWitness = flags; test.KotlinRuntimeTypeWitness = classifier; test.KotlinClassifierPredicate = predicate; break;
                     case BirIsInstance test:
                         test.KotlinTypeWitness = flags; test.KotlinRuntimeTypeWitness = classifier; test.KotlinClassifierPredicate = predicate;
-                        test.NullWitness = OptionalField<IBirExpression>.Of(KotlinTypeWitness.AllowsNullValue(KotlinRuntimeTypeWitness.FlagsValue(witness))); break;
+                        test.NullWitness = OptionalField<IBirExpression>.Of(KotlinTypeWitness.AllowsNullValue(KotlinRuntimeTypeWitness.FlagsValue(witness, refs))); break;
                 }
             }
             if (node is BirCallStatic or BirCallInstance or BirConstrainedCall && node.DeclarationIdentityFact.HasValue)
@@ -213,13 +215,13 @@ static partial class ReifiedNullabilityWitnessLowering
                 {
                     if (!node.ApplicationTypeArguments.HasValue)
                         throw new InvalidOperationException($"bir2cir: nullable-sensitive call '{id}' has no type arguments");
-                    PrepareSourceWitnesses(node, node.ApplicationTypeArguments.Value, indices, witnesses, values, $"nullable-sensitive call '{id}'",
+                    PrepareSourceWitnesses(node, node.ApplicationTypeArguments.Value, indices, witnesses, values, refs, $"nullable-sensitive call '{id}'",
                         demand.Reflected?.Indices(id), helpers);
                 }
             }
             if (node is BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } constructed }
                 && plan.Types.TryGetValue(constructed.Name, out var construction))
-                PrepareSourceWitnesses(node, constructed.Args ?? Array.Empty<TypeNode>(), construction.Indices, witnesses, values,
+                PrepareSourceWitnesses(node, constructed.Args ?? Array.Empty<TypeNode>(), construction.Indices, witnesses, values, refs,
                     $"generated type '{constructed.Name}'", frames.Reflected?.Types.GetValueOrDefault(constructed.Name), helpers);
             return node;
         }
@@ -260,30 +262,33 @@ static partial class ReifiedNullabilityWitnessLowering
 
     static IBirExpression SourceCopy(IBirExpression value) => (IBirExpression)((BirGraphValue)value).DeepClone();
 
-    static IBirExpression Reflect(TypeNode type, SourceWitnessFrame witnesses, ValueRepresentationLowering values, SourceHelperBinder helpers,
-        IBirExpression[] projections = null) =>
+    static IBirExpression Reflect(TypeNode type, SourceWitnessFrame witnesses, ValueRepresentationLowering values, ReferenceMetadataIndex refs,
+        SourceHelperBinder helpers, IBirExpression[] projections = null) =>
         ReflectedKotlinType.Value(type, helpers, (tv, nullable) => witnesses?.Parameters?.IsDeclared(tv) == true
             ? witnesses.Parameters.Value(tv, nullable, helpers)
-            : ReflectedKotlinType.Read(SourceWitnessFor(tv, witnesses, values), nullable, helpers), projections: projections);
+            : ReflectedKotlinType.MarkNullable(KotlinRuntimeTypeWitness.ReflectedValue(
+                SourceWitnessFor(tv, witnesses, values, refs), refs), nullable, helpers), projections: projections);
 
-    static IBirExpression SourceWitnessFor(TypeNode type, SourceWitnessFrame witnesses, ValueRepresentationLowering values, SourceHelperBinder reflection = null) => type switch {
-        TypeNode.Nullable nullable => KotlinRuntimeTypeWitness.NullableValue(SourceWitnessFor(nullable.Of, witnesses, values, reflection), reflection),
-        TypeNode.Oblivious oblivious => SourceWitnessFor(oblivious.Of, witnesses, values, reflection),
+    static IBirExpression SourceWitnessFor(TypeNode type, SourceWitnessFrame witnesses, ValueRepresentationLowering values,
+        ReferenceMetadataIndex refs, SourceHelperBinder reflection = null) => type switch {
+        TypeNode.Nullable nullable => KotlinRuntimeTypeWitness.NullableValue(SourceWitnessFor(nullable.Of, witnesses, values, refs, reflection), refs, reflection),
+        TypeNode.Oblivious oblivious => SourceWitnessFor(oblivious.Of, witnesses, values, refs, reflection),
         TypeNode.Tv tv when reflection != null && witnesses?.Parameters?.IsDeclared(tv) == true =>
-            SourceDeclaredWitness(tv, witnesses, values, reflection),
+            SourceDeclaredWitness(tv, witnesses, values, refs, reflection),
         TypeNode.Tv { Scope: "method" } variable when witnesses?.Method != null && witnesses.Method.TryGetValue(variable.I, out var value) => SourceCopy(value),
         TypeNode.Tv { Scope: "type" } variable when witnesses?.Type != null && witnesses.Type.TryGetValue(variable.I, out var value) => SourceCopy(value),
         TypeNode.Tv variable => throw new InvalidOperationException($"bir2cir: nullable-witness demand reached unbound {variable.Scope} type parameter {variable.I} (method {witnesses?.Parameters?.Method?.Identity}, owner {witnesses?.Parameters?.Type?.Owner}, reflected={reflection != null})"),
-        _ => KotlinRuntimeTypeWitness.KnownValue(type, values, reflection == null ? null : Reflect(type, witnesses, values, reflection)),
+        _ => KotlinRuntimeTypeWitness.KnownValue(type, values, reflection == null ? null : Reflect(type, witnesses, values, refs, reflection)),
     };
 
-    static IBirExpression SourceDeclaredWitness(TypeNode.Tv tv, SourceWitnessFrame frame, ValueRepresentationLowering values, SourceHelperBinder helpers)
+    static IBirExpression SourceDeclaredWitness(TypeNode.Tv tv, SourceWitnessFrame frame, ValueRepresentationLowering values,
+        ReferenceMetadataIndex refs, SourceHelperBinder helpers)
     {
-        var reflected = Reflect(tv, frame, values, helpers);
+        var reflected = Reflect(tv, frame, values, refs, helpers);
         var slots = tv.Scope == "method" ? frame.Method : frame.Type;
         return slots != null && slots.TryGetValue(tv.I, out var witness)
-            ? KotlinRuntimeTypeWitness.CreateValue(KotlinRuntimeTypeWitness.FlagsValue(witness),
-                KotlinRuntimeTypeWitness.ClassifierValue(witness), KotlinRuntimeTypeWitness.PredicateValue(witness), reflected)
+            ? KotlinRuntimeTypeWitness.CreateValue(KotlinRuntimeTypeWitness.FlagsValue(witness, refs),
+                KotlinRuntimeTypeWitness.ClassifierValue(witness, refs), KotlinRuntimeTypeWitness.PredicateValue(witness, refs), reflected)
             : KotlinRuntimeTypeWitness.KnownValue(tv, values, reflected);
     }
 
@@ -293,7 +298,8 @@ static partial class ReifiedNullabilityWitnessLowering
     };
 
     static void PrepareSourceWitnesses(BirGraphValue call, TypeNode[] arguments, int[] indices,
-        SourceWitnessFrame witnesses, ValueRepresentationLowering values, string context, int[] reflected = null, SourceHelperBinder helpers = null)
+        SourceWitnessFrame witnesses, ValueRepresentationLowering values, ReferenceMetadataIndex refs, string context,
+        int[] reflected = null, SourceHelperBinder helpers = null)
     {
         if (SourcePending(call).HasValue) throw new InvalidOperationException($"bir2cir: {context} was assigned nullable witnesses twice");
         var shapes = ReflectedKotlinType.TakeCallShapes(call);
@@ -302,14 +308,14 @@ static partial class ReifiedNullabilityWitnessLowering
             var type = arguments[index];
             var position = reflected == null ? -1 : Array.IndexOf(reflected, index);
             if (position < 0 || shapes == null)
-                return SourceWitnessFor(type, witnesses, values, position < 0 ? null : helpers);
+                return SourceWitnessFor(type, witnesses, values, refs, position < 0 ? null : helpers);
             var shape = shapes[position];
             if (KotlinTypeWitness.Variable(type) is not { } variable ||
                 (variable.Scope == "method" ? witnesses?.Method : witnesses?.Type)?.ContainsKey(variable.I) != true)
                 return KotlinRuntimeTypeWitness.KnownValue(type, values, shape);
-            var scalar = SourceWitnessFor(type, witnesses, values);
-            return KotlinRuntimeTypeWitness.CreateValue(KotlinRuntimeTypeWitness.FlagsValue(scalar),
-                KotlinRuntimeTypeWitness.ClassifierValue(scalar), KotlinRuntimeTypeWitness.PredicateValue(scalar), shape);
+            var scalar = SourceWitnessFor(type, witnesses, values, refs);
+            return KotlinRuntimeTypeWitness.CreateValue(KotlinRuntimeTypeWitness.FlagsValue(scalar, refs),
+                KotlinRuntimeTypeWitness.ClassifierValue(scalar, refs), KotlinRuntimeTypeWitness.PredicateValue(scalar, refs), shape);
         }).ToArray();
         switch (call)
         {

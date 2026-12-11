@@ -58,8 +58,26 @@ static partial class ClrMemberResolution
         method.PendingOverrideNativeKey = default;
     }
 
+    static MemberRefNode SelectedObjectField(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+        TypeNode.Fqn owner, bool metadataBuild)
+    {
+        var definition = refs.ResolveSelectedType(owner);
+        var facts = ReferenceMetadataReader.TypeFacts(definition);
+        var field = facts?.Companion != null
+            ? ReferenceMetadataReader.SelectedCompanionSingleton(definition)
+            : refs.ReadPublishedField(definition, facts?.SingletonFieldId
+                ?? throw new InvalidOperationException($"The selected object '{owner.Name}' has no published singleton storage"),
+                isStatic: true);
+        if (field.DeclaringType != definition || field.IsLiteral)
+            throw new InvalidOperationException($"The singleton storage selected by '{owner.Name}' is not a field on that declaration");
+        return metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(refs, field,
+                new TypeNode.Fqn(definition.FullName, owner.Args is { Length: > 0 } arguments ? arguments : null))
+            : ClrMemberReferences.FieldRefOf(refs, localTypes, field, definition, owner.Args ?? []);
+    }
+
     static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
-        BirGraphValue node, Func<string, BirStaticFieldGet> stdlibSingleton)
+        BirGraphValue node, Func<string, BirStaticFieldGet> stdlibSingleton, bool metadataBuild = false)
     {
         if (node is BirStaticFieldGet pending && pending.PendingStdlibSingleton.OrDefault() is { } classifier)
         {
@@ -69,6 +87,21 @@ static partial class ClrMemberResolution
             pending.FieldRef = singleton.FieldRef;
             pending.LocalFieldDefinition = singleton.LocalFieldDefinition;
             pending.PendingStdlibSingleton = default;
+            return;
+        }
+        if (node is BirStaticFieldGet objectRead && objectRead.ObjectValue.OrDefault())
+        {
+            objectRead.ObjectValue = default;
+            if (objectRead.LocalFieldDefinition == null)
+            {
+                var owner = objectRead.OwnerType.OrDefault() as TypeNode.Fqn
+                    ?? throw new InvalidOperationException("Singleton load has no selected object classifier");
+                var reference = BirMemberReference.FromPhysical(
+                    SelectedObjectField(bindingLocalTypes, bindingReferences, owner, metadataBuild));
+                StampSelectedField(objectRead, ExactDeclaringOwner(reference), reference);
+                objectRead.Name = reference.Name;
+                LocalFieldDefinitions.ConsumePublishedFieldId(objectRead);
+            }
             return;
         }
         // Local storage has already been selected by its producer. Neither a
@@ -107,42 +140,12 @@ static partial class ClrMemberResolution
                 WriteNativeStorage(write, property);
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), property.WrittenSlot);
                 break;
-            case BirFieldGet read:
-                if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, read.OwnerType.OrDefault(), read.Name.OrDefault(), false) is { } field)
-                    WriteNativeStorage(read, field);
-                break;
-            case BirFieldSetExpression write:
-                if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, write.OwnerType.OrDefault(), write.Name.OrDefault(), true) is { } fieldWrite)
-                {
-                    WriteNativeStorage(write, fieldWrite);
-                    MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), fieldWrite.WrittenSlot);
-                }
-                break;
-            case BirSetField write:
-                if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, write.OwnerType.OrDefault(), write.Name.OrDefault(), true) is { } statementWrite)
-                {
-                    WriteNativeStorage(write, statementWrite);
-                    MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), statementWrite.WrittenSlot);
-                }
-                break;
             case BirEventAdd add:
                 ResolveNativeEventSource(bindingLocalTypes, bindingReferences, add);
                 break;
             case BirEventRemove remove:
                 ResolveNativeEventSource(bindingLocalTypes, bindingReferences, remove);
                 break;
-            case BirStaticFieldGet read:
-                if (!read.FieldRef.IsPresent && read.OwnerType.OrDefault() is TypeNode.Fqn readOwner
-                    && read.Name.OrDefault() is string readName && StaticFieldReference(bindingLocalTypes, bindingReferences, readOwner, readName) is { } readRef)
-                    read.FieldRef = BirMemberReference.FromPhysical(readRef);
-                break;
-            case BirStaticFieldSet write:
-                if (!write.FieldRef.IsPresent && write.OwnerType.OrDefault() is TypeNode.Fqn writeOwner
-                    && write.Name.OrDefault() is string writeName && StaticFieldReference(bindingLocalTypes, bindingReferences, writeOwner, writeName) is { } writeRef)
-                    write.FieldRef = BirMemberReference.FromPhysical(writeRef);
-                break;
-            // clrStaticField has only the already-authored FieldRef, with no
-            // unresolved owner/name producer in the current owning vocabulary.
         }
     }
 
@@ -198,33 +201,4 @@ static partial class ClrMemberResolution
         if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
     }
 
-    static void WriteNativeStorage(BirFieldGet node, NativeStorageSelection selected)
-    {
-        node.OwnerType = selected.Owner;
-        if (selected.Member != null) node.Member = selected.Member;
-        if (selected.Accessor != null) node.Accessor = selected.Accessor;
-        node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
-        node.ResolvedMemberReturn = selected.DeclaredReturn;
-        if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
-    }
-
-    static void WriteNativeStorage(BirFieldSetExpression node, NativeStorageSelection selected)
-    {
-        node.OwnerType = selected.Owner;
-        if (selected.Member != null) node.Member = selected.Member;
-        if (selected.Accessor != null) node.Accessor = selected.Accessor;
-        node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
-        node.ResolvedMemberReturn = selected.DeclaredReturn;
-        if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
-    }
-
-    static void WriteNativeStorage(BirSetField node, NativeStorageSelection selected)
-    {
-        node.OwnerType = selected.Owner;
-        if (selected.Member != null) node.Member = selected.Member;
-        if (selected.Accessor != null) node.Accessor = selected.Accessor;
-        node.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
-        node.ResolvedMemberReturn = selected.DeclaredReturn;
-        if (selected.Dispatch != null) node.Dispatch = selected.Dispatch;
-    }
 }

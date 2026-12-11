@@ -35,15 +35,14 @@ static partial class KotlinOverrideSlotBridge
     {
         var providers = new Dictionary<IBirTypeDeclaration, BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
         var pending = new List<(IBirTypeDeclaration Owner, SourceInsertBinding Binding, BirBranch Branch)>();
-        var localContract = context.Index.Declarations.GetValueOrDefault(InsertContract)?.Methods.OrEmpty()
-            .Single(method => method.Name.OrDefault() == TryInsertMember);
-        var (signature, result) = localContract == null
-            ? context.References.CollectionSlotSignature(InsertContract, TryInsertMember)
-            : (localContract.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), localContract.Ret.Value);
+        ReferenceMetadataIndex.RuntimeInstanceSlot selected = null;
         foreach (var owner in context.Index.Declarations.Values)
         {
             if (owner.Kind.OrDefault() != "class" ||
                 !context.SourceInserts.ContainsKey(owner) && !owner.Methods.OrEmpty().Any(IsIndexedSourceInsert)) continue;
+            selected ??= context.References.CompilerRuntimeInstanceSlot(InsertContract, TryInsertMember, parameters: 3);
+            var (signature, result) = selected.Signature(
+                context.Index.Declarations.GetValueOrDefault(InsertContract)?.Methods.OrEmpty() ?? []);
             var name = "dotkt$trySourceInsert";
             for (var suffix = 0; owner.Methods.OrEmpty().Any(method => method.Name.OrDefault() == name); suffix++)
                 name = "dotkt$trySourceInsert$" + suffix;
@@ -70,10 +69,10 @@ static partial class KotlinOverrideSlotBridge
             });
             RoundtripMetadata.PublishPhysicalDeclaration(method,
                 DeclarationIdentityBinding.PhysicalOnlyId(owner.Name.Value, "list-source-insert"));
-            owner.Interfaces = owner.Interfaces.OrEmpty().Append(new TypeNode.Fqn(InsertContract)).ToArray();
+            owner.Interfaces = owner.Interfaces.OrEmpty().Append(selected.Owner).ToArray();
             context.Append(owner, method);
-            context.Attach(owner, method, SourceImplDescriptor(new TypeNode.Fqn(InsertContract), TryInsertMember,
-                0, signature, result, null, false, null), true);
+            context.Attach(owner, method, selected.Bind(SourceImplDescriptor(selected.Owner, TryInsertMember,
+                0, signature, result, null, false, null)), true);
             providers.Add(owner, method);
         }
         return () => {
@@ -85,13 +84,13 @@ static partial class KotlinOverrideSlotBridge
                 branch.Cond = OptionalField<IBirExpression>.Of(RenderGuard(self, binding, context));
             }
             foreach (var (owner, method) in providers)
-                if (Parent(owner, context, providers) is { } parent)
+                if (Parent(owner, context, providers, selected) is { } parent)
                     ((BirReturn)method.Body.Value[^1]).Value = OptionalField<IBirExpression>.Of(parent);
         };
     }
 
     static IBirExpression Parent(IBirTypeDeclaration owner, FinalSourceContext context,
-        Dictionary<IBirTypeDeclaration, BirFunctionDeclaration> providers)
+        Dictionary<IBirTypeDeclaration, BirFunctionDeclaration> providers, ReferenceMetadataIndex.RuntimeInstanceSlot slot)
     {
         for (var application = owner.Base.OrDefault() as TypeNode.Fqn; application != null;)
         {
@@ -105,7 +104,7 @@ static partial class KotlinOverrideSlotBridge
                     ? (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(next, application.Args ?? []) : null;
                 continue;
             }
-            if (context.References.CompilerInterfaceBaseTarget(application, InsertContract, TryInsertMember) is not { } target)
+            if (context.References.CompilerInterfaceBaseTarget(application, slot) is not { } target)
                 return null;
             var call = Invoke(target.Owner, target.Method.Name);
             call.MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(context.References,

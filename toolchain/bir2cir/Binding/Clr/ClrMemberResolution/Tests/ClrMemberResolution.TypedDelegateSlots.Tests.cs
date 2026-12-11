@@ -1,10 +1,30 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
+using System.Reflection;
+using System.Reflection.Emit;
 
 static partial class ClrMemberResolution
 {
-    internal static void SelfTestTypedDelegateSlots() => TypedDelegateValueSelfTest(refs =>
+    static void WithDelegateConstructionReferences(Action<ReferenceMetadataIndex> test)
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-delegate-slots-");
+        try
+        {
+            var scope = ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false);
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+            assembly.DefineDynamicModule(scope).DefineType("DotKt.Runtime.CompilerServices.KotlinCallbackEntry",
+                TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract).CreateType();
+            var path = Path.Combine(directory.FullName, scope + ".dll");
+            assembly.Save(path);
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            test(refs);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    internal static void SelfTestTypedDelegateSlots() => WithDelegateConstructionReferences(refs =>
     {
         var declarations = new PhysicalDelegateDeclarations();
         {
@@ -43,7 +63,7 @@ static partial class ClrMemberResolution
             var singleton = new BirFieldDeclaration { Name = "selectedSingleton", Type = unit, Static = true, ObjectSingleton = true };
             var unitFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Name = UnitFqn, Fields = new[] {
-                    new BirFieldDeclaration { Name = SingletonInstance, Type = unit, Static = true }, singleton } },
+                    new BirFieldDeclaration { Name = "INSTANCE", Type = unit, Static = true }, singleton } },
             } };
             var localOwners = new HashSet<string> { UnitFqn };
             var stdlibSingleton = BindStdlibSingletons([unitFile], localOwners, refs, ownsStdlib: true);

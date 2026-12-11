@@ -11,6 +11,8 @@ static partial class ExactMutableViewDispatch
         static bool BooleanConstant(IBirExpression expression, bool expected) => expression is BirConstant constant
             && constant.Type.OrDefault() == Bool && constant.Value.OrDefault() is BirLiteral.BooleanLiteral literal
             && literal.Value == expected;
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location], runtimeStdlibBuild: true);
+        refs.SetLocalEmittedTypes(new HashSet<string> { KotlinCollectionIdentitySynthesis.MutableSetIdentity });
         foreach (var family in new[] { 4, 5, 6 })
         foreach (var isVoid in new[] { false, true })
         {
@@ -33,7 +35,7 @@ static partial class ExactMutableViewDispatch
                 Owner = new TypeNode.Fqn("probe.Calls"), Method = name, Ret = resultType,
                 Args = new[] { (IBirExpression)recv }.Concat(args).ToArray(),
             };
-            var block = Wrap(receiver, view, family, resultType, new IBirExpression[] { first, second },
+            var block = Wrap(refs, receiver, view, family, resultType, new IBirExpression[] { first, second },
                 (recv, args) => Branch("direct", recv, args), (recv, args) => Branch("fallback", recv, args),
                 new TypeNode.Fqn("probe.AuthoredSlot"));
             var statements = block.Stmts.Value;
@@ -66,7 +68,8 @@ static partial class ExactMutableViewDispatch
             {
                 var native = (BirConditional)((BirConditional)eligible.Then.Value).Then.Value;
                 Require(native.Type.Value == Bool && BooleanConstant(native.Else.Value, false)
-                    && native.Cond.Value is BirIsInstance collection && collection.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1" }
+                    && native.Cond.Value is BirIsInstance collection
+                    && collection.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", DeclarationAssembly: not null }
                     && native.Then.Value is BirConditional alternatives && alternatives.Type.Value == Bool
                     && alternatives.Cond.Value is BirIsInstance set && set.Type.Value == view
                     && BooleanConstant(alternatives.Then.Value, true)

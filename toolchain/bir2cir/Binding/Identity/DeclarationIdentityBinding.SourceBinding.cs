@@ -41,6 +41,24 @@ static partial class DeclarationIdentityBinding
                 case BirConstrainedCall call when !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.DeclarationId.HasValue && !call.LocalMethodDefinitionSlot.HasValue:
                     RequireSelectedNativeOwner(call.Iface.OrDefault(), call.Method.OrDefault()); break;
+                case BirFieldGet field:
+                    RequireFieldSelection(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey, field.MemberRef.HasValue); break;
+                case BirFieldSetExpression field:
+                    RequireFieldSelection(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey, field.MemberRef.HasValue); break;
+                case BirSetField field:
+                    RequireFieldSelection(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey, field.MemberRef.HasValue); break;
+                case BirStaticFieldGet field when !field.ObjectValue.OrDefault():
+                    RequireFieldSelection(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey, field.FieldRef.HasValue); break;
+                case BirStaticFieldSet field:
+                    RequireFieldSelection(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey, field.FieldRef.HasValue); break;
+                case BirLateinitGet field:
+                    RequireFieldSelection(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        default, field.FieldRef.HasValue); break;
                 case BirEventGet read:
                     RequireEventSelection(read.Type.OrDefault(), read.Name.OrDefault(), read.EventDeclarationId, read.NativeEvent.HasValue);
                     break;
@@ -62,6 +80,13 @@ static partial class DeclarationIdentityBinding
                 if (type is not TypeNode.Fqn owner || local.HasValue == native
                     || local.HasValue && (owner.DeclarationAssembly != null || string.IsNullOrEmpty(local.Value)))
                     throw new InvalidOperationException($"bir2cir: {path}: event '{(type as TypeNode.Fqn)?.Name}.{name}' must have exactly one selected declaration");
+            }
+
+            void RequireFieldSelection(TypeNode type, string name, OptionalField<string> id, OptionalField<string> key, bool reference)
+            {
+                if (type is not TypeNode.Fqn { DeclarationAssembly: not null } owner || reference
+                    || key.HasValue || owner.KotlinAssembly != null && id.HasValue) return;
+                throw new InvalidOperationException($"bir2cir: {path}: imported field '{owner.Name}.{name}' has no selected declaration");
             }
 
             void MissingSelection(TypeNode.Fqn owner, string method) => throw new InvalidOperationException(

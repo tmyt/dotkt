@@ -11,7 +11,7 @@ static partial class ExternalGenericConstraintValidation
             new Dictionary<string, LocalTypeFacts>(StringComparer.Ordinal));
         var integer = new TypeNode.Fqn("System.Int32");
         var text = new TypeNode.Fqn("System.String");
-        var enumeration = new TypeNode.Fqn("System.DayOfWeek");
+        var enumeration = ReferenceMetadataIndex.ClrDefinitionType(typeof(DayOfWeek));
         var objectType = new TypeNode.Fqn("System.Object");
         BirTypeParameter Parameter(string name, params string[] flags) => new() {
             Name = name, SpecialConstraints = flags, Constraints = Array.Empty<TypeNode>(),
@@ -91,7 +91,7 @@ static partial class ExternalGenericConstraintValidation
         Reject(integer, Parameter("T", "class"), "reference type");
         Accept(integer, Parameter("T", "struct"));
         Reject(new TypeNode.Nullable(integer), Parameter("T", "struct"), "non-nullable CLR value type");
-        var enumDeclaration = Parameter("T") with { Constraints = new TypeNode[] { new TypeNode.Fqn("System.Enum") } };
+        var enumDeclaration = Parameter("T") with { Constraints = new TypeNode[] { ReferenceMetadataIndex.ClrDefinitionType(typeof(Enum)) } };
         Accept(enumeration, enumDeclaration);
         Reject(integer, enumDeclaration, "enum type");
         Accept(objectType, Parameter("T", "new"));

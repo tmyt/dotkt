@@ -260,18 +260,13 @@ static class ReferenceMetadataReader
             foreach (var kotlinOwner in kotlinAbiOwners.Concat(implementationTypes))
                 metadata.DotKtOwners.Add(StripGenericArity(DottedFqn(kotlinOwner.FullName ?? kotlinOwner.Name)));
 
-            var singletonCompanionCarriers = new Dictionary<string, string>(StringComparer.Ordinal);
             var companionSourcePaths = new Dictionary<Type, string>();
             var companionRepresentations = dotKtAuthored
-                ? ProjectCompanionAssociations(types, singletonCompanionCarriers,
+                ? ProjectCompanionAssociations(types, metadata.SingletonCompanionCarrierBySemanticOwner,
                     metadata.CompanionCarrierByPhysicalOwner,
-                    metadata.CompanionSourceNameByPhysicalOwner,
                     metadata.CompanionPhysicalOwnerBySemanticType,
                     metadata.CompanionSemanticOwnerByCarrier, companionSourcePaths)
                 : new Dictionary<Type, bool>();
-            foreach (var companion in singletonCompanionCarriers)
-                metadata.SingletonCompanionCarrierBySemanticOwner.Add(companion.Key, companion.Value);
-
             var semanticOwnerByStaticCarrier = new Dictionary<string, string>(StringComparer.Ordinal);
             if (dotKtAuthored)
                 foreach (var carrierType in types)
@@ -326,7 +321,7 @@ static class ReferenceMetadataReader
                 }
             }
 
-            var representationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            var representationAliases = new Dictionary<string, ClrAliasBinding>(StringComparer.Ordinal);
             foreach (var type in types)
             {
                 try
@@ -439,13 +434,6 @@ static class ReferenceMetadataReader
                     var declarationKind = TypeKind(type);
                     metadata.TypeKinds[typeDeclarationIdentity] = declarationKind;
                     metadata.PhysicalTypeKinds[exactPhysicalOwner] = declarationKind;
-                    if (type.IsValueType || !type.IsAbstract && !type.IsInterface &&
-                        MetadataDeclaredMembers.HasPublicParameterlessConstructor(type))
-                    {
-                        metadata.PublicParameterlessConstructibleOwners.Add(
-                            typeDeclarationIdentity);
-                        metadata.PublicParameterlessConstructiblePhysicalOwners.Add(exactPhysicalOwner);
-                    }
                     // Both spellings: the reflection name nests with `+`, every bir2cir type token is DOTTED, and a
                     // NESTED `ref struct` (`Span<T>.Enumerator`, `MemoryExtensions.SpanSplitEnumerator`) is exactly
                     // the shape a spill of `for (x in span)` would mint a field of.
@@ -506,12 +494,12 @@ static class ReferenceMetadataReader
                         metadata.AliasesByTypeDef.Add(exactPhysicalOwner, classAlias);
                         if (representationSource != ownerFqn)
                             representationAliases.Add(representationSource, classAlias);
-                        metadata.Aliases[ownerFqn] = classAlias;
-                        metadata.Aliases[DottedFqn(ownerFqn)] = classAlias;
+                        metadata.Aliases[ownerFqn] = classAlias.Name;
+                        metadata.Aliases[DottedFqn(ownerFqn)] = classAlias.Name;
                         metadata.AliasKinds[ownerFqn] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(ownerFqn)] = TypeKind(type);
-                        metadata.Aliases[representationSource] = classAlias;
-                        metadata.Aliases[DottedFqn(representationSource)] = classAlias;
+                        metadata.Aliases[representationSource] = classAlias.Name;
+                        metadata.Aliases[DottedFqn(representationSource)] = classAlias.Name;
                         metadata.AliasKinds[representationSource] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(representationSource)] = TypeKind(type);
                     }
@@ -907,10 +895,18 @@ static class ReferenceMetadataReader
         }
     }
 
+    internal static FieldInfo SelectedCompanionSingleton(Type carrier)
+    {
+        if (!ModuleFacts.GetValue(carrier.Module, ReadModuleFacts).Companions.TryGetValue(carrier.MetadataToken, out var association))
+            throw new InvalidOperationException($"Selected companion '{carrier}' has no validated singleton FieldDef");
+        var token = MetadataTokens.GetToken(association.Singleton);
+        return carrier.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Single(field => field.MetadataToken == token);
+    }
+
     static Dictionary<Type, bool> ProjectCompanionAssociations(
         Type[] types, Dictionary<string, string> singletonCompanionCarriers,
         Dictionary<string, string> companionCarriersByPhysicalOwner,
-        Dictionary<string, string> companionSourceNamesByPhysicalOwner,
         Dictionary<string, string> companionPhysicalOwnerBySemanticType,
         Dictionary<string, string> companionSemanticOwnerByCarrier,
         Dictionary<Type, string> companionSourcePaths)
@@ -941,7 +937,6 @@ static class ReferenceMetadataReader
                 companionPhysicalOwnerBySemanticType.Add(semanticOwner + ".<companion:" + facts.Name + ">", physicalCarrier);
                 singletonCompanionCarriers.Add(semanticOwner, physicalCarrier);
                 companionCarriersByPhysicalOwner.Add(physicalOwner, physicalCarrier);
-                companionSourceNamesByPhysicalOwner.Add(physicalOwner, facts.Name);
             }
         }
         return result;
@@ -1643,11 +1638,15 @@ static class ReferenceMetadataReader
     }
 
     // The class-level CLR binding: @ClrTypeAlias (the type-identity binding); a class-level @ClrIntrinsic is also
-    // accepted for any not-yet-renamed bound class. Returns the single ctor-arg (the .NET FQN), or null if not CLR-bound.
-    static string ClrAliasOf(IList<CustomAttributeData> attrs)
+    // accepted for any not-yet-renamed bound class. Preserve the declaration's
+    // target authority alongside the CLR spelling used for representation.
+    static ClrAliasBinding ClrAliasOf(IList<CustomAttributeData> attrs)
     {
         var a = attrs.FirstOrDefault(x => x.AttributeType.FullName is "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic");
-        return a != null && a.ConstructorArguments.Count > 0 ? a.ConstructorArguments[0].Value as string : null;
+        if (a == null || a.ConstructorArguments.Count == 0 || a.ConstructorArguments[0].Value is not string name)
+            return null;
+        var assembly = a.ConstructorArguments.Count > 1 ? a.ConstructorArguments[1].Value as string : null;
+        return new(name, string.IsNullOrEmpty(assembly) ? null : assembly);
     }
 
     // The member-level CLR binding: @ClrIntrinsic("Name"). Returns the BCL member name (the call is
@@ -2095,20 +2094,22 @@ static class ReferenceMetadataReader
     internal static TypeNode NativeDeclarationType(Type type) =>
         DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, nativeNames: true);
 
-    internal static TypeNode SelectedDeclarationTypeNode(Type type, ReferenceMetadataIndex references) =>
-        DeclarationTypeNode(type, nominalDelegates: false, preserveNestedIdentity: true, references: references);
+    internal static TypeNode SelectedDeclarationTypeNode(Type type, ReferenceMetadataIndex references,
+        bool linkScopes = true) =>
+        DeclarationTypeNode(type, nominalDelegates: false, preserveNestedIdentity: true,
+            references: references, linkScopes: linkScopes);
 
     static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates, bool preserveNestedIdentity, bool nativeNames = false,
-        ReferenceMetadataIndex references = null)
+        ReferenceMetadataIndex references = null, bool linkScopes = true)
     {
-        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames, references);
+        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames, references, linkScopes);
         string Name(Type def) => nativeNames || preserveNestedIdentity && def.IsNested ? ExactPhysicalMetadataName(def)
             : DottedFqn(StripGenericArity(def.FullName ?? def.Name));
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
             references == null ? new TypeNode.Fqn(Name(definition), arguments)
             : new TypeNode.Fqn(ExactPhysicalMetadataName(definition), arguments) {
                 Assembly = references.IsCoreSignaturePrimitive(definition) ? null
-                    : references.LinkAssemblyName(definition.Assembly.GetName().Name),
+                    : linkScopes ? references.LinkAssemblyName(definition.Assembly.GetName().Name) : definition.Assembly.GetName().Name,
             };
         bool IsCore(Type definition) => references == null || references.ResolvesToCoreType(
             definition.FullName, definition.Assembly.GetName().Name);

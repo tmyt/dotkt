@@ -4,6 +4,10 @@ using DotKt.Cir;
 
 sealed partial class KotlinIteratorValueBinding
 {
+    readonly ReferenceMetadataIndex _references;
+
+    internal KotlinIteratorValueBinding(ReferenceMetadataIndex references) => _references = references;
+
     internal TypeNode.Tv Element(BirGraphValue node)
     {
         if (node is not BirCallInstance call) return null;
@@ -23,8 +27,9 @@ sealed partial class KotlinIteratorValueBinding
     internal BirValueBlock Bind(BirCallInstance read)
     {
         var previous = Operation(read) == "previous";
-        var capability = new TypeNode.Fqn("DotKt.Runtime.CompilerServices."
-            + (previous ? "KotlinListIteratorValueSlot" : "KotlinIteratorValueSlot"));
+        var member = previous ? "dotktPreviousValue" : "dotktNextValue";
+        var slot = _references.CompilerRuntimeInstanceSlot("DotKt.Runtime.CompilerServices."
+            + (previous ? "KotlinListIteratorValueSlot" : "KotlinIteratorValueSlot"), member, 0);
         var name = CallEvalLowering.FreshBindingId();
         BirLocal Local() => new() { Name = name };
         var receiver = read.Recv.HasValue ? read.Recv.Value
@@ -39,9 +44,9 @@ sealed partial class KotlinIteratorValueBinding
             Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = ObjectType,
                 Init = OptionalField<IBirExpression>.Of(receiver) } },
             Result = new BirConditional {
-                Type = ObjectType, Cond = new BirIsInstance { Type = BirGraphValue.CopyType(capability), E = Local() },
-                Then = new BirCallInstance { OwnerType = capability, Virtual = true,
-                    Method = previous ? "dotktPreviousValue" : "dotktNextValue", Recv = Local(),
+                Type = ObjectType, Cond = new BirIsInstance { Type = BirGraphValue.CopyType(slot.Owner), E = Local() },
+                Then = new BirCallInstance { OwnerType = BirGraphValue.CopyType(slot.Owner), Virtual = true,
+                    Method = member, DeclarationId = slot.Identity, Recv = Local(),
                     Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
                     Ret = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },
                 Else = direct,

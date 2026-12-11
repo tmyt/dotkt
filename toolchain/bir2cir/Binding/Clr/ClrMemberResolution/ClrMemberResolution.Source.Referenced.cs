@@ -5,12 +5,11 @@ using DotKt.Cir;
 static partial class ClrMemberResolution
 {
     internal static void ResolveReferencedStaticCalls(BirGraphValue root, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTypes, IReadOnlySet<string> externalCanonicalTypes,
+        IReadOnlySet<string> localTypes,
         IReadOnlySet<string> localDeclarationIds, Func<BirCallStatic, TypeNode[]> readSourceSignature,
         Action<BirGraphValue> releaseSourceSignatures, string file = null)
     {
         localTypes = localTypes ?? new HashSet<string>();
-        externalCanonicalTypes ??= new HashSet<string>();
         localDeclarationIds ??= new HashSet<string>();
         void Walk(BirGraphValue node, string context)
         {
@@ -23,10 +22,10 @@ static partial class ClrMemberResolution
                 LocalRuntimeStaticCalls.BindReferenceIfExternal(runtime, refs);
                 return;
             }
-            var input = ReadSourceReferencedCall(node, readSourceSignature);
+            var input = ReadSourceReferencedCall(node, refs, readSourceSignature);
             if (input != null)
                 WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs,
-                    localTypes, externalCanonicalTypes, localDeclarationIds));
+                    localTypes, localDeclarationIds));
         }
         Walk(root, file ?? "<unknown>");
         releaseSourceSignatures(root);
@@ -45,7 +44,18 @@ static partial class ClrMemberResolution
         return $"{fallback}: {name}";
     }
 
-    static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node,
+    static string ReferencedInstanceIdentity(BirCallInstance call, ReferenceMetadataIndex refs)
+    {
+        if (call.DeclarationId.HasValue) return call.DeclarationId.Value;
+        if (call.MemberRef.IsPresent || call.NativeMethodKey.HasValue || !call.Overrides.HasValue
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn { KotlinAssembly: not null } owner) return null;
+        // The current dispatch view can publish a physical implementation of
+        // the already selected override set. Resolve this only after receiver
+        // representation is known: it is not a reusable Kotlin declaration ID.
+        return refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(call.Overrides.Value));
+    }
+
+    static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node, ReferenceMetadataIndex refs,
         Func<BirCallStatic, TypeNode[]> readSourceSignature) => node switch {
         BirCallStatic call => new(call.Tag, call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(),
             call.Method.OrDefault(), call.Sig.OrDefault(), call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
@@ -53,7 +63,7 @@ static partial class ClrMemberResolution
                 || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue), readSourceSignature(call),
             call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), false, call.NativeMethodKey.OrDefault()),
         BirCallInstance call => new(call.Tag, call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(), call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
+            call.TypeArgs.OrEmpty().Length, ReferencedInstanceIdentity(call, refs), call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
                 || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue),
             null, call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), call.Super.OrDefault(), call.NativeMethodKey.OrDefault()),
         BirConstrainedCall call when call.DeclarationId.HasValue => new(call.Tag, call.Iface.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
@@ -91,10 +101,10 @@ static partial class ClrMemberResolution
                     if (plan.SetVirtual) call.Virtual = true;
                     break;
             }
-        if (plan.ClearIdentity && node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) &&
+        if (plan.IdentityBound && node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) &&
             node.ApplicationTypeArguments.OrEmpty().Length != 0 && node.DeclarationIdentityFact.OrDefault() is string id)
             node.SelectedGenericCallable = id;
-        if (plan.ClearIdentity)
+        if (plan.IdentityBound)
             switch (node)
             {
                 case BirCallStatic call: call.DeclarationId = default; break;

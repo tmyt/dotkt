@@ -35,9 +35,8 @@ static partial class ClrMemberResolution
                 return () => LocalFieldDefinitions.Select(new BirStaticFieldGet { OwnerType = owner, Name = storage.Name }, storage);
             }
 
-            var selected = StaticFieldReference(bindingLocalTypes, references,
-                references.SelectedStdlibKotlinType(classifier, []), SingletonInstance, metadataBuild)
-                ?? throw new InvalidOperationException($"The selected stdlib does not declare singleton storage for '{classifier}'");
+            var selected = SelectedObjectField(bindingLocalTypes, references,
+                references.SelectedStdlibKotlinType(classifier, []), metadataBuild);
             var declaring = ((TypeNode.Fqn)selected.DeclaringType) with { Assembly = selected.Assembly };
             return () => new BirStaticFieldGet { OwnerType = declaring,
                 Name = selected.Name, FieldRef = BirMemberReference.FromPhysical(selected) };

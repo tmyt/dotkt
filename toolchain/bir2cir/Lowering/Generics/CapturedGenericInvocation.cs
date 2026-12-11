@@ -12,6 +12,21 @@ static partial class CapturedGenericInvocation
     const string ResultKey = "_capturedGenericResult";
     const string TargetKey = "_capturedGenericTarget";
     const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
+    static TypeNode.Fqn RuntimeTypeAlias(ReferenceMetadataIndex refs) =>
+        refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionType", []) with { Args = null };
+    static TypeNode.Fqn RuntimeMethodAlias(ReferenceMetadataIndex refs) =>
+        refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionMethod", []) with { Args = null };
+    static TypeNode.Nullable RuntimeNullableAny(ReferenceMetadataIndex refs) =>
+        new(refs.SelectedStdlibKotlinType("kotlin.Any", []) with { Args = null });
+
+    static BirMemberReference BindRuntimeHelper(ReferenceMetadataIndex refs, string name, TypeNode[] signature)
+    {
+        var scope = refs.CompileStdlibName ??
+            throw new InvalidOperationException("Captured invocation requires its selected compile stdlib");
+        var owner = new TypeNode.Fqn(RuntimeOwner) { Assembly = scope };
+        return ClrMemberResolution.BindGeneratedStatic(refs, owner, name, 0, signature);
+    }
+
     static int _next;
     static readonly Dictionary<string, TypeNode[]> _parameterWitnesses = new(StringComparer.Ordinal);
     static readonly Dictionary<string, NullableRepresentationFrame> _methodWitnessFrames = new(StringComparer.Ordinal);

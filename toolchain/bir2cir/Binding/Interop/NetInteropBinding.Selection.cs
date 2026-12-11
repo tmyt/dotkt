@@ -6,7 +6,6 @@ static partial class NetInteropBinding
     enum NativeCallKind { Restricted, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
         bool ClearProperty = false, MethodInfo EnumApi = null);
-    sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted, FieldInfo EnumEntry = null);
     sealed record Signatures(TypeNode[] Declaration, TypeNode[] Declared, TypeNode[] Generic, TypeNode[] Operator);
 
     static Signatures SelectSignatures(TypeNode[] arguments, TypeNode[] shapes, TypeNode[] signature)
@@ -101,38 +100,6 @@ static partial class NetInteropBinding
         }
         if (!isStatic && method == "compareTo" && DeclaresPublicMethodNamed(native, "CompareTo") && comparableCall) method = "CompareTo";
         return new(ownerType, native, method, isStatic, NativeCallKind.Method);
-    }
-
-    static FieldSelection SelectField(ReferenceMetadataIndex refs, TypeNode ownerType, string name, string method,
-        bool companionCall, string visibility)
-    {
-        var owner = UnwrapFqn(ownerType);
-        if (owner == null) return null;
-        var bare = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
-        bool? companionStatic = companionCall && refs.TryCompanionIsStatic(owner, out var resolvedStatic) ? resolvedStatic : null;
-        var native = companionStatic != null ? refs.ResolveRefType(owner)
-            : refs.ResolveNetType(owner);
-        if (native == null && method == "invoke" && refs.IsClrDelegate(owner)) native = ClrMemberResolution.ResolveOwnerType(owner, refs);
-        if (companionCall && companionStatic == null)
-        {
-            native ??= refs.HasDotKtOwner(bare) ? refs.ResolveRefType(owner) : null;
-            if (ReferenceMetadataIndex.KotlinRichEnumEntryField(native, name) is not { } field)
-                throw new InvalidOperationException($"DotKt companion field owner '{bare}' has no trusted companion carrier");
-            return new(CloseStaticOwner(ownerType, native), field.Name, true, false, field);
-        }
-        if (native == null)
-        {
-            if (companionCall) throw new InvalidOperationException($"companion field owner '{bare}' is absent from the selected references");
-            return null;
-        }
-        if (name == null || !MemberIsPropertyOrField(native, name)) return null;
-        if (visibility is "private" or "protected" or "internal")
-        {
-            var close = companionStatic == true || MemberIsStaticPropertyOrField(native, name);
-            return new(close ? CloseStaticOwner(ownerType, native) : ownerType, name, close, true);
-        }
-        var isStatic = companionStatic ?? (native.IsAbstract && native.IsSealed || MemberIsStaticPropertyOrField(native, name));
-        return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, name, isStatic, false);
     }
 
     static bool CompanionEventStatic(ReferenceMetadataIndex refs, TypeNode owner)

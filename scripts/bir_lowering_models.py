@@ -552,6 +552,10 @@ def outputs(root, definitions):
         # participates in the owning source-type rewrite callbacks.
         def source_type_slot(field, value):
             return is_type_slot(value) and (key != "memberRef" or field == "declaringType")
+        def rewrite_source_type(field, value, prop, prefix):
+            if key == "memberRef" and field == "declaringType":
+                return "RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), rewrite)"
+            return rewrite_type(value, prop + ".Value", prefix=prefix)
         model += ["    public override void RewriteOwnTypeFieldsInPlace(",
                   "        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)", "    {"]
         for field, value in fields:
@@ -559,7 +563,7 @@ def outputs(root, definitions):
                 prop = member(field)
                 role = value.get("x-dotkt-frame-role", "Lexical")
                 prefix = f"{json.dumps(field)}, BirGenericFrameRole.{role}, "
-                expression = rewrite_type(value, prop + ".Value", prefix=prefix)
+                expression = rewrite_source_type(field, value, prop, prefix)
                 model += [f"        if ({prop}.HasValue) {prop} = OptionalField<{cs(value)}>.Of({expression});"]
         model += ["    }"]
         model += ["    public override void RewriteOwnFieldsInPlace(",
@@ -570,7 +574,7 @@ def outputs(root, definitions):
             role = value.get("x-dotkt-frame-role", "Lexical")
             prefix = f"{json.dumps(field)}, BirGenericFrameRole.{role}, "
             if source_type_slot(field, value):
-                expression = rewrite_type(value, prop + ".Value", prefix=prefix)
+                expression = rewrite_source_type(field, value, prop, prefix)
                 model += [f"        if ({prop}.HasValue) {prop} = OptionalField<{cs(value)}>.Of({expression});"]
             elif is_child(value):
                 body = slots(value, prop + ".Value", target=prop, optional=True, prefix=prefix)

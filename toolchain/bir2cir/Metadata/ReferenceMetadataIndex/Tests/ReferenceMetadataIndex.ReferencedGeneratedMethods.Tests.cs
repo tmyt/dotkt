@@ -1,12 +1,8 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
-using DotKt.Toolchain;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -50,7 +46,10 @@ sealed partial class ReferenceMetadataIndex
                 dual.AddInterfaceImplementation(ifaceType.MakeGenericType(typeof(string)));
                 dual.AddInterfaceImplementation(ifaceType.MakeGenericType(typeof(int)));
                 dual.CreateType();
-                var owner = module.DefineType(targetName, TypeAttributes.Public);
+                var parent = module.DefineType("GeneratedLookup.Parent", TypeAttributes.Public);
+                parent.DefineMethod("ParentOnly", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [leftArgument])
+                    .GetILGenerator().Emit(OpCodes.Ret);
+                var owner = module.DefineType(targetName, TypeAttributes.Public, parent.CreateType());
                 void Define(string name, Type parameter) =>
                     owner.DefineMethod(name, MethodAttributes.Public | MethodAttributes.Static, typeof(void), [parameter])
                         .GetILGenerator().Emit(OpCodes.Ret);
@@ -68,21 +67,32 @@ sealed partial class ReferenceMetadataIndex
                         .GetILGenerator().Emit(OpCodes.Ret);
                 arrayTarget.CreateType();
             });
-            using var index = Build([typeof(object).Assembly.Location, left, right, target]);
+            var namesake = Emit("GeneratedLookupNamesake", module => {
+                var owner = module.DefineType(targetName, TypeAttributes.Public);
+                owner.DefineMethod("NamesakeOnly", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [leftArgument])
+                    .GetILGenerator().Emit(OpCodes.Ret);
+                owner.CreateType();
+            });
+            using var index = Build([typeof(object).Assembly.Location, left, right, target, namesake]);
             var targetOwner = new TypeNode.Fqn(targetName) { Assembly = "GeneratedLookupTarget" };
             string Select(string method, string scope)
             {
                 TypeNode parameter = new TypeNode.Array(new TypeNode.Fqn(argumentName) { Assembly = scope });
-                return index.TryResolveStaticMemberSignature(targetOwner, method, 0, true, [parameter],
+                return index.TrySelectGeneratedStatic(targetOwner, method, 0, [parameter],
                     out var selected, out _)
                     ? selected.GetParameters()[0].ParameterType.GetElementType().Assembly.GetName().Name : null;
             }
             if (Select("Choose", leftScope) != leftScope || Select("Choose", rightScope) != rightScope
                 || Select("Choose", null) != null || Select("LeftOnly", rightScope) != null
-                || Select("LeftOnly", null) != null)
+                || Select("LeftOnly", null) != null || Select("ParentOnly", leftScope) != null
+                || Select("NamesakeOnly", leftScope) != null)
                 throw new InvalidOperationException("Generated method lookup conflated scoped CLR parameter definitions");
-            bool Matches(string method, TypeNode parameter) => index.TryResolveStaticMemberSignature(
-                targetOwner, method, 0, true, [parameter], out _, out _);
+            TypeNode[] exactParameter = [new TypeNode.Array(new TypeNode.Fqn(argumentName) { Assembly = rightScope })];
+            var generated = ClrMemberResolution.BindGeneratedStatic(index, targetOwner, "Choose", 0, exactParameter);
+            if (generated.Assembly.Value != targetOwner.Assembly || generated.ParameterTypes.Value.Single() != exactParameter[0])
+                throw new InvalidOperationException("Generated method binding lost its scoped provider or selected signature");
+            bool Matches(string method, TypeNode parameter) => index.TrySelectGeneratedStatic(
+                targetOwner, method, 0, [parameter], out _, out _);
             var intType = new TypeNode.Fqn("System.Int32");
             var guidType = new TypeNode.Fqn("System.Guid") { Assembly = typeof(Guid).Assembly.GetName().Name };
             (string Method, TypeNode Type, bool Match)[] cases = [
@@ -99,33 +109,31 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("A general rank-one array and an SZ array describe different CLR slots");
             var arrayElement = new TypeNode.Tv("type", 0);
             var arrayOwner = new TypeNode.Fqn("GeneratedLookup.ArrayTarget`1", [arrayElement]) { Assembly = "GeneratedLookupTarget" };
+            if (index.TrySelectGeneratedStatic(arrayOwner with { Assembly = null }, "Choose", 0,
+                    [new TypeNode.Array(arrayElement)], out _, out _))
+                throw new InvalidOperationException("Generated static method lookup inferred scope for its unique provider");
             foreach (var rank in new[] { 1, 2 })
             {
                 var parameter = new TypeNode.Array(arrayElement, rank, SzArray: rank == 1);
-                if (!index.TryResolveStaticMemberSignature(arrayOwner, "Choose", 0, true, [parameter],
+                if (!index.TrySelectGeneratedStatic(arrayOwner, "Choose", 0, [parameter],
                         out var method, out _)
                     || method.GetParameters()[0].ParameterType is not { IsArray: true } array
                     || array.GetArrayRank() != rank || array.IsSZArray != parameter.SzArray)
                     throw new InvalidOperationException("Generated descriptor lookup lost the shape of an open CLR array");
             }
 
-            const string interfaceName = "GeneratedLookup.IFace`1";
-            var openSlot = index.ResolveRefType(interfaceName).GetMethod("Accept")!;
-            using var targetImage = new PEReader(File.OpenRead(target));
-            var slotKey = RawSignatureTypeProvider<object>.MethodKey(targetImage.GetMetadataReader(),
-                (MethodDefinitionHandle)MetadataTokens.Handle(openSlot.MetadataToken));
             foreach (var argument in new[] { intType, new TypeNode.Fqn("System.String") })
             {
-                var missing = new BirCallInstance { OwnerType = new TypeNode.Fqn("GeneratedLookup.Dual"),
+                var receiverType = new TypeNode.Fqn("GeneratedLookup.Dual") { Assembly = targetOwner.Assembly };
+                var unselected = new BirCallInstance { OwnerType = receiverType,
                     Method = "Accept", Sig = new TypeNode[] { argument } };
-                ClrMemberResolution.ResolveReferencedStaticCalls(missing, index, null, null, null, _ => null, _ => { });
-                if (missing.MemberRef.HasValue)
-                    throw new InvalidOperationException("An unselected generated receiver call linked by signature");
-                var call = missing with {
-                    OwnerType = new TypeNode.Fqn(interfaceName, [argument]) { Assembly = "GeneratedLookupTarget" },
-                    NativeMethodKey = slotKey,
-                };
-                ClrMemberResolution.ResolveReferencedStaticCalls(call, index, null, null, null, _ => null, _ => { });
+                ClrMemberResolution.ResolveReferencedStaticCalls(unselected, index, null, null, _ => null, _ => { });
+                if (unselected.MemberRef.HasValue)
+                    throw new InvalidOperationException("An unselected instance operand matched a closed interface by signature");
+                var face = new TypeNode.Fqn("GeneratedLookup.IFace`1", [argument]) { Assembly = targetOwner.Assembly };
+                var call = unselected with { OwnerType = face,
+                    NativeMethodKey = index.NativeMethodKeyOf(index.ResolveSelectedType(face).GetMethod("Accept")) };
+                ClrMemberResolution.ResolveReferencedStaticCalls(call, index, null, null, _ => null, _ => { });
                 if (!call.MemberRef.HasValue
                     || call.MemberRef.Value.DeclaringType.OrDefault() is not TypeNode.Fqn { Args.Length: 1 } declaring
                     || declaring.Args[0] != argument
@@ -134,7 +142,7 @@ sealed partial class ReferenceMetadataIndex
                 var selectedReference = call.MemberRef.Value;
                 // Later lowering may leave a closed descriptor here. The linked slot is already final.
                 call.Sig = new TypeNode[] { argument };
-                ClrMemberResolution.ResolveReferencedStaticCalls(call, index, null, null, null, _ => null, _ => { });
+                ClrMemberResolution.ResolveReferencedStaticCalls(call, index, null, null, _ => null, _ => { });
                 if (!ReferenceEquals(call.MemberRef.Value, selectedReference))
                     throw new InvalidOperationException("A later pass replaced the selected generated MethodDef reference");
             }

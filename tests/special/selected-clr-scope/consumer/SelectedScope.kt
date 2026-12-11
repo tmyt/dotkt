@@ -11,11 +11,16 @@ import ScopeCase.ISelectedDefault
 import ScopeCase.ISource
 import ScopeCase.Node
 import ScopeCase.NodeSource
+import ScopeCase.SelectedSingleton
 import ScopeCase.Slot
 import ScopeCase.Transform
 import ScopeCase.Witness
 import ScopeCase.increment
 import ScopeCase.authored
+import ScopeCase.authoredCompanion
+import ScopeCase.inlineAuthoredCompanion
+import ScopeCase.defaultSingleton
+import ScopeCase.producerSingleton
 import ScopeCase.readDefault
 import ScopeCase.readPayload
 import ScopeCase.scopeSelection
@@ -24,6 +29,12 @@ import kotlin.clr.ClrPointer
 import kotlin.reflect.KClassifier
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
+import scope.overrideowner.SelectedBound
+import scope.overrideowner.SelectedReader
+
+fun selectedRegex(): Regex = Regex("a+").also {
+    check(it.matches("aa") && !it.matches("ab"))
+}
 
 private fun <T> captureWitness(input: Witness<T>): Any = input
 
@@ -31,6 +42,17 @@ fun readCapturedWitness(input: Witness<*>): Any = captureWitness(input)
 
 class Inherited : Node(), IValue {
     override fun Read(): Int = 42
+}
+
+private open class ScopedOverrideValue : SelectedBound()
+private class ScopedOverrideReader : SelectedReader<ScopedOverrideValue> {
+    override fun <A : ScopedOverrideValue> read(item: A): A = item
+}
+
+private fun checkScopedOverride() {
+    val value = ScopedOverrideValue()
+    val reader: SelectedReader<ScopedOverrideValue> = ScopedOverrideReader()
+    check(reader.read(value) === value)
 }
 
 interface TextReader {
@@ -170,9 +192,14 @@ fun main() {
     check(increment("abc") == 3)
     val fromLibrary = authored()
     check(fromLibrary.value == "library" && Authored("use").read() == "use")
+    check(Authored.Companion === authoredCompanion() && Authored.Companion.tag() == "companion")
+    check(Authored.Companion === inlineAuthoredCompanion())
     check(readDefault() == "default")
     check(readPayload() == 41)
+    check(SelectedSingleton === producerSingleton() && SelectedSingleton.INSTANCE == 73)
+    check(SelectedSingleton === defaultSingleton())
     check(scopeSelection().select("selected") == "selected")
+    checkScopedOverride()
     check(ScopeCase.Payload("local").value == "local")
     val authoredBase: Authored<String> = AuthoredInherited()
     check(authoredBase.value == "override" && authoredBase.read() == "derived")
