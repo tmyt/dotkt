@@ -1594,7 +1594,7 @@ internal object BirMessagePack {
 
     private fun writeBirDefaultCarrier(value: BirDefaultCarrier, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.refTypes == null) 0 else 1))
+        packer.packMapHeader(3)
         packer.packString("k")
         packer.packString("defaultCarrier")
         packer.packString("expr")
@@ -1604,14 +1604,6 @@ internal object BirMessagePack {
         packer.packArrayHeader(value.lifted.size)
         for (item0 in value.lifted) {
             writeBirFunctionDeclaration(item0, packer, depth + 1 + 1)
-        }
-        value.refTypes?.let { child ->
-            packer.packString("refTypes")
-            checkDepth(depth + 1)
-            packer.packArrayHeader(child.size)
-            for (item0 in child) {
-                writeBirRefTypeDeclaration(item0, packer, depth + 1 + 1)
-            }
         }
     }
 
@@ -2987,7 +2979,7 @@ internal object BirMessagePack {
 
     private fun writeBirInlineCapture(value: BirInlineCapture, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.outer == null) 0 else 1) + (if (value.value == null) 0 else 1) + (if (value.sharedCellType == null) 0 else 1) + (if (value.sharedCellTypeParams == null) 0 else 1) + (if (value.sharedCellStorageId == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.outer == null) 0 else 1) + (if (value.value == null) 0 else 1) + (if (value.sharedCellType == null) 0 else 1) + (if (value.sharedCellTypeParams == null) 0 else 1) + (if (value.sharedCellStorageId == null) 0 else 1) + (if (value.sharedCellConstructorId == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -3014,6 +3006,10 @@ internal object BirMessagePack {
         }
         value.sharedCellStorageId?.let { child ->
             packer.packString("sharedCellStorageId")
+            MessagePackText.write(packer, child)
+        }
+        value.sharedCellConstructorId?.let { child ->
+            packer.packString("sharedCellConstructorId")
             MessagePackText.write(packer, child)
         }
     }

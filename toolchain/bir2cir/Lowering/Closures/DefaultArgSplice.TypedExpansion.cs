@@ -14,11 +14,11 @@ static partial class DefaultArgSplice
     {
         readonly ReferenceMetadataIndex refs;
         readonly List<BirFunctionDeclaration> hoist;
-        readonly BirFileDeclaration destination;
+        readonly string owner;
         readonly string diagnosticContext;
-        internal TypedDefaultExpansion(ReferenceMetadataIndex refs, List<BirFunctionDeclaration> hoist, BirFileDeclaration destination, string diagnosticContext)
+        internal TypedDefaultExpansion(ReferenceMetadataIndex refs, List<BirFunctionDeclaration> hoist, string owner, string diagnosticContext)
         {
-            this.refs = refs; this.hoist = hoist; this.destination = destination; this.diagnosticContext = diagnosticContext;
+            this.refs = refs; this.hoist = hoist; this.owner = owner; this.diagnosticContext = diagnosticContext;
         }
         internal void ExpandNode(BirGraphValue node)
         {
@@ -56,7 +56,7 @@ static partial class DefaultArgSplice
             {
                 var binding = Binding(arguments[index]);
                 if (binding?.Expr.OrDefault() is not BirDefaultArgument || !defaults.TryGetValue(index, out var expression)) continue;
-                var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, destination, semantic, methods, owners, label, index);
+                var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, owner, semantic, methods, owners, label, index);
                 if (fill == null) continue;
                 binding.Expr = OptionalField<IBirExpression>.Of(fill);
                 binding.Stable = ValueStability.IsReReadable(((BirGraphNode)fill).Tag,
@@ -65,7 +65,7 @@ static partial class DefaultArgSplice
             for (var index = arguments.Count; index < count; index++)
             {
                 if (!defaults.TryGetValue(index, out var expression)) break;
-                var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, destination, semantic, methods, owners, label, index);
+                var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, owner, semantic, methods, owners, label, index);
                 if (fill == null) break;
                 arguments.Add(fill);
             }

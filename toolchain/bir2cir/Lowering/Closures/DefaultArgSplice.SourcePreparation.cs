@@ -18,7 +18,7 @@ static partial class DefaultArgSplice
             var hoist = new List<BirFunctionDeclaration>();
             var materialized = new List<MaterializedOccurrence>();
             var owner = file.FileClass.OrDefault();
-            var expansion = new TypedDefaultExpansion(refs, hoist, file, "source default preparation");
+            var expansion = new TypedDefaultExpansion(refs, hoist, owner, "source default preparation");
             var position = file.Pos.OrDefault();
             var fileContext = new CaptureContext("<file>", position?.F.OrDefault(), position?.L.HasValue == true ? position.L.Value : null);
             void Walk(BirGraphValue node, CaptureContext context)
@@ -52,7 +52,7 @@ static partial class DefaultArgSplice
                         var firstHelper = hoist.Count;
                         var expression = parameter.Default.HasValue ? Clone(parameter.Default.Value)
                             : MaterializeDefault(ParameterDefault(parameter)
-                                ?? throw new InvalidOperationException("Omitted inline argument has no default"), hoist, file);
+                                ?? throw new InvalidOperationException("Omitted inline argument has no default"), hoist, owner);
                         if (sameModule && bindLocalDefault != null)
                         {
                             bindLocalDefault((BirGraphValue)expression);

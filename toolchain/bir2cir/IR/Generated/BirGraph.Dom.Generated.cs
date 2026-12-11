@@ -1787,7 +1787,6 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "body": break;
                 case "lifted": break;
-                case "refTypes": break;
                 case "declarationId": break;
                 case "retSuspendFnTypePre": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInlinePayload at {source.GetPath()}");
@@ -1807,7 +1806,6 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
-            RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
@@ -1931,14 +1929,12 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "defaultCarrier") throw new FormatException(); break;
                 case "expr": break;
                 case "lifted": break;
-                case "refTypes": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirDefaultCarrier at {source.GetPath()}");
             }
         return new BirDefaultCarrier
         {
             Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!)),
             Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
-            RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
         };
     }
 
@@ -3436,6 +3432,7 @@ internal static class BirGraphDom
                 case "sharedCellType": break;
                 case "sharedCellTypeParams": break;
                 case "sharedCellStorageId": break;
+                case "sharedCellConstructorId": break;
                 case "suspendFnTypePre": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInlineCapture at {source.GetPath()}");
             }
@@ -3448,6 +3445,7 @@ internal static class BirGraphDom
             SharedCellType = Field<TypeNode>(fields, "sharedCellType", value => TypeNode.Read(value) ?? throw new FormatException()),
             SharedCellTypeParams = Field<BirTypeParameter[]>(fields, "sharedCellTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             SharedCellStorageId = Field<string>(fields, "sharedCellStorageId", value => value!.GetValue<string>()),
+            SharedCellConstructorId = Field<string>(fields, "sharedCellConstructorId", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }

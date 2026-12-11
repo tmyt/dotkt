@@ -22,18 +22,12 @@ static partial class DefaultArgSplice
         return SubstituteTokens((IBirExpression)expression, dispatch, extension, null, arguments);
     }
 
-    // The destination file receives the helpers and storage cells this
-    // evaluation site owns; its file class owns the relocated helpers.
-    internal static IBirExpression MaterializeDefault(IBirExpression source, List<BirFunctionDeclaration> hoist, BirFileDeclaration destination)
+    internal static IBirExpression MaterializeDefault(IBirExpression source, List<BirFunctionDeclaration> hoist, string localOwner)
     {
-        var localOwner = destination.FileClass.OrDefault();
         var parsed = (IBirExpression)ObjectSlotRename.Apply((BirGraphValue)Clone(source));
         AssertPlanned((BirGraphValue)parsed, false);
         if (parsed is BirDefaultCarrier carrier)
         {
-            // Realize the carried cells jointly across the expression and its
-            // lifts before either is unwrapped, relocated or given caller operands.
-            LocalFieldDefinitions.RealizeDefaultCells(carrier, destination, "$dfltcell" + FreshDefaultIdentity());
             var methods = carrier.Lifted.OrEmpty();
             parsed = carrier.Expr.OrDefault();
             if (parsed == null) return null;
@@ -87,9 +81,9 @@ static partial class DefaultArgSplice
 
     static IBirExpression SpliceOne(IBirExpression source, IBirExpression dispatch, IBirExpression extension,
         IBirExpression enclosing, IReadOnlyList<IBirExpression> arguments, List<BirFunctionDeclaration> hoist,
-        BirFileDeclaration destination, string semanticOwner, TypeNode[] methodArguments, TypeNode[] ownerArguments, string method, int slot)
+        string localOwner, string semanticOwner, TypeNode[] methodArguments, TypeNode[] ownerArguments, string method, int slot)
     {
-        var expression = MaterializeDefault(source, hoist, destination);
+        var expression = MaterializeDefault(source, hoist, localOwner);
         if (expression == null) return null;
         if (semanticOwner == null) throw new InvalidOperationException(MissingDefaultOwner(method));
         expression = (IBirExpression)Rehome((BirGraphValue)expression, semanticOwner, FreshDefaultIdentity());

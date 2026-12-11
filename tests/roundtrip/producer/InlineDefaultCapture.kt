@@ -54,8 +54,8 @@ class CapturedEnclosing<T>(val value: T) {
     }
 }
 
-// Each omitted default below allocates mutable captured storage of its own;
-// the consuming call site owns that storage, never the producer's.
+// Each omitted default below allocates a fresh instance of the producer's cell
+// at the consuming call site, so no two evaluations share a captured local.
 fun capturedCellLambdaDefault(counter: () -> Int = run {
     var next = 10
     val increment: () -> Int = { ++next }
@@ -94,3 +94,54 @@ inline fun inlineCapturedCellDefault(value: Int = run {
 }): Int = value
 
 fun sameFileCapturedCells(): Int = inlineCapturedCell() * 100 + inlineCapturedCellDefault()
+
+// An object literal and a lambda that capture the same local share one cell,
+// so every module that evaluates these bodies must name the producer's cell.
+fun sharedCellDefault(value: Int = run {
+    var count = 1
+    val step = object { fun bump() { count += 10 } }
+    val twice = { count *= 2 }
+    step.bump()
+    twice()
+    step.bump()
+    count
+}): Int = value
+
+fun nestedSharedCellDefault(value: Int = run {
+    var count = 2
+    val outer = object {
+        fun go(): Int {
+            val inner = object { fun add() { count += 7 } }
+            val read = { inner.add(); count * 3 }
+            return read()
+        }
+    }
+    outer.go() + count
+}): Int = value
+
+inline fun inlineSharedCell(finish: (Int) -> Int): Int {
+    var count = 3
+    val step = object { fun add() { count += 1 } }
+    val scale = { count *= 5 }
+    step.add()
+    scale()
+    return finish(count)
+}
+
+inline fun runDeferredCell(crossinline block: () -> Unit) {
+    val deferred = { block() }
+    deferred()
+}
+
+inline fun inlineDeferredSharedCell(finish: (Int) -> Int): Int {
+    var total = 1
+    val step = object { fun add() { total += 4 } }
+    runDeferredCell { total *= 3; step.add() }
+    return finish(total)
+}
+
+inline fun inlineDeferredCell(finish: (Int) -> Int): Int {
+    var total = 2
+    runDeferredCell { total *= 5 }
+    return finish(total)
+}

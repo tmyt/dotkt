@@ -128,8 +128,6 @@ sealed partial class InlineExpansion
             Fail("executable parameter storage vector does not match the selected signature");
         var typeArguments = call.TypeArgs.OrEmpty();
         if (typeArguments.Length < ga) Fail("fewer typeArgs than generic arity");
-        if (!selected.SameModule)
-            LocalFieldDefinitions.RealizeInlineCells(payload, Pass.File, "$spcell" + Pass.NextSpliceIdentity());
         var body = SourceScopeBinding.InlineBody(payload.Body.Value);
         if (!selected.SameModule)
         {
