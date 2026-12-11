@@ -61,6 +61,8 @@ static partial class SuspendColdLowering
 
         TypeNode continuationStar;
         internal TypeNode ContinuationStar => continuationStar ??= ResolveContinuationStar();
+        internal TypeNode.Fqn ContinuationOf(TypeNode argument) =>
+            References.CompilerRuntimeDeclaration(ContinuationFqn) with { Args = [BirGraphValue.CopyType(argument)] };
         internal bool ContinuationBaseIsLocal => References.OwnsStdlibRuntimeDeclaration(ContinuationImplFqn);
         internal HashSet<IBirTypeDeclaration> ConsumedIntrinsicClosures { get; } = new(ReferenceEqualityComparer.Instance);
         internal IReadOnlyDictionary<string, BirTypeParameter[]> LambdaOwnerParameters { get; private set; }
@@ -135,11 +137,15 @@ static partial class SuspendColdLowering
 
         TypeNode ResolveContinuationStar()
         {
-            const string continuation = "kotlin.coroutines.Continuation";
-            var carrier = ExistentialOwners.GetValueOrDefault(continuation);
-            if (carrier == null) References.TryExistentialPhysicalOwner(continuation, out carrier);
-            return new TypeNode.Fqn(carrier ?? throw new InvalidOperationException(
-                "suspend lowering requires the trusted Continuation<*> existential ABI"));
+            var continuation = References.CompilerRuntimeDeclaration(ContinuationFqn);
+            if (continuation.DeclarationAssembly == null)
+            {
+                if (ExistentialOwners.TryGetValue(continuation.Name, out var local))
+                    return new TypeNode.Fqn(local);
+            }
+            else if (References.TryReferenceExistentialCarrier(continuation, out var imported))
+                return imported;
+            throw new InvalidOperationException("suspend lowering requires the trusted Continuation<*> existential ABI");
         }
 
         // Stage0 is unconditional, including a module containing only suspend-lambda values.

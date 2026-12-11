@@ -4,7 +4,6 @@ using DotKt.Cir;
 
 static partial class SuspendLambdaLowering
 {
-    static readonly TypeNode ContAnyTn = new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { new TypeNode.Fqn("kotlin.Any") });
     const string SuspendLambdaFqn = "kotlin.coroutines.clr.internal.SuspendLambda";
     const string RestrictedSuspendLambdaFqn = "kotlin.coroutines.clr.internal.RestrictedSuspendLambda";
 
@@ -113,8 +112,9 @@ static partial class SuspendLambdaLowering
                     if (application.Args is { } applied) parameter = SupertypeGraph.SubstOwnerTvs(parameter, applied);
                     signature.Add(parameter);
                 }
-                arguments.Add(new BirConstant { Type = BirGraphValue.CopyType(ContAnyTn), Value = new BirLiteral.NullLiteral() });
-                signature.Add(BirGraphValue.CopyType(ContAnyTn));
+                var completionType = module.ContinuationOf(new TypeNode.Fqn("kotlin.Any"));
+                arguments.Add(new BirConstant { Type = completionType, Value = new BirLiteral.NullLiteral() });
+                signature.Add(BirGraphValue.CopyType(completionType));
                 // Body and construction values have moved. Do not retire their
                 // registered descendants with the consumed lambda declaration.
                 lambda.CapValues = default;
