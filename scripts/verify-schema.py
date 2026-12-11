@@ -1433,6 +1433,11 @@ class V:
                             not isinstance(getter, str) or not getter or site not in ("field", "delegate")):
                         self.err(f, p, "a backing annotation association needs a BIR field, getter ID, and field or delegate site")
                     continue
+                if key == "canonicalGetterId":
+                    if (role != "field" or not f.endswith(".bir.json") or not isinstance(val, str) or not val
+                            or o.get("annotationBackingGetter") != val or o.get("annotationBackingRole") != "field"):
+                        self.err(f, p, "a default-getter relation needs a BIR field whose backing getter is that getter")
+                    continue
                 if key == "projectedDeclaringOwner":
                     if (role != "override" or not f.endswith(".bir.json")
                             or not isinstance(o.get("nativeMethodKey"), str) or not o["nativeMethodKey"]):

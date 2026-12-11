@@ -385,8 +385,8 @@ static partial class MemberCallSubstitution
         if (hasExact && bindingExact.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
-        if (ownerKind != "interface" && node.HasIdentity(out var rule3Property, out var rule3Kind)
-            && refs.TryRule3PropertyAccessor(ownerName, rule3Property, rule3Kind, out var helperAccessor))
+        if (ownerKind != "interface" && node.HasIdentity(out _, out var rule3Kind)
+            && refs.TryRule3PropertyAccessor(selectedId, rule3Kind, out var helperAccessor))
             return Rule3HelperCall(node, refs, owner, helperAccessor, arguments, instance);
         if (ownerKind != "interface" && refs.IsRule3Member(ownerName, name)) return Rule3HelperCall(node, refs, owner, name, arguments, instance);
         if (ownerKind != "interface" && instance)
@@ -395,7 +395,8 @@ static partial class MemberCallSubstitution
                     && refs.TryResolveClrOwner(ancestor, out _, out var ancestorKind) && ancestorKind != "interface")
                 {
                     var accessorKind = candidate.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
-                    if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor.Name, candidate.Member.Value, accessorKind, out var inheritedAccessor))
+                    if (accessorKind != null
+                        && refs.TryRule3PropertyAccessor(candidate.DeclarationId.OrDefault(), accessorKind, out var inheritedAccessor))
                         return Rule3HelperCall(node, refs, ancestor with { Args = null }, inheritedAccessor, arguments, true);
                     if (accessorKind == null && refs.IsRule3Member(ancestor.Name, candidate.Member.Value))
                         return Rule3HelperCall(node, refs, ancestor with { Args = null }, candidate.Member.Value, arguments, true);

@@ -4955,18 +4955,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         TryMembersByBirOwner(ownerFqn, out var list) &&
         list.Any(m => m.Name == memberName && m.Intrinsic == null && m.PropertyName == null && !m.Conv && !m.IsAbstract);
 
-    public bool TryRule3PropertyAccessor(string ownerFqn, string propertyName, string accessorKind,
-        out string physicalMethodName)
+    // The hoisted rule-3 accessor of the selected Kotlin property accessor
+    // declaration. The declaration names it; its property name never does.
+    public bool TryRule3PropertyAccessor(string declarationId, string accessorKind, out string physicalMethodName)
     {
         physicalMethodName = null;
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
-        var candidates = list.Where(member => member.SourcePropertyName == propertyName
-            && !member.IsPropertyBridge && member.AccessorKind == accessorKind
-            && member.Intrinsic == null && member.PropertyName == null
-            && !member.Conv && !member.IsAbstract).Select(member => member.Name)
-            .Distinct(StringComparer.Ordinal).ToList();
-        if (candidates.Count != 1) return false;
-        physicalMethodName = candidates[0];
+        if (declarationId == null || !_declarationById.TryGetValue(declarationId, out var member)
+            || member.IsPropertyBridge || member.AccessorKind != accessorKind || member.Intrinsic != null
+            || member.PropertyName != null || member.Conv || member.IsAbstract) return false;
+        physicalMethodName = member.Name;
         return true;
     }
 
