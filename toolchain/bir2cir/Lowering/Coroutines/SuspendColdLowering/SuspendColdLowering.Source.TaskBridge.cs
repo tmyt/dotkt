@@ -14,8 +14,8 @@ static partial class SuspendColdLowering
             var isUnit = view == null && IsUnitTn(_resultType) && !_resultNullable && !_m.DotktValueReturn.OrDefault();
             var result = view ?? (IsUnitTn(_resultType) ? UnitTn : _taskResultType);
             var resultSlot = BirTypeLowering.AsReadonlyResultSlot(result);
-            var taskType = CoreTaskType(_refs, resultSlot);
-            var taskReturn = isUnit ? CoreTaskType(_refs) : taskType;
+            var taskType = new TypeNode.Fqn(_taskBcl, new[] { resultSlot });
+            var taskReturn = isUnit ? new TypeNode.Fqn(_taskBcl) : taskType;
             var method = new BirFunctionDeclaration {
                 Name = _name, Static = _memberAbstract ? false : !_isMember,
                 Override = _memberOverride, Virtual = _memberAbstract || _memberVirtual,
@@ -27,7 +27,7 @@ static partial class SuspendColdLowering
             };
             if (!_memberAbstract || view != null)
             {
-                var tcs = CoreTaskCompletionSourceType(_refs, resultSlot);
+                var tcs = new TypeNode.Fqn(_tcsBcl, new[] { resultSlot });
                 bool text = StringCharSequenceBridge.CanRestoreMaterializedValue(view == null ? _resultType : AnyTn, result);
                 if (text) ProjectedRootResult = result is TypeNode.Nullable nullable ? nullable.Of : result;
                 else UsesGenericTaskRoot = true;
@@ -209,11 +209,11 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration DrainMain(BirFunctionDeclaration cold)
         {
-            var tcs = CoreTaskCompletionSourceType(_refs, UnitTn);
-            var task = CoreTaskType(_refs, UnitTn);
+            var tcs = new TypeNode.Fqn(_tcsBcl, new[] { UnitTn });
+            var task = new TypeNode.Fqn(_taskBcl, new[] { UnitTn });
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
             // This drain is compiler-authored: its awaitable protocol is selected from the configured core assembly.
-            var plan = _refs.BindAwaitProtocol(_refs.CoreAwaitProtocol(TaskBclFqn + "`1"));
+            var plan = _refs.BindAwaitProtocol(_refs.CoreAwaitProtocol(_taskBcl + "`1"));
             var awaiter = CloseAwaitTemplate(plan.Direct.AwaiterTemplate, task, Array.Empty<TypeNode>());
             var body = BridgePrelude(tcs, root);
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });

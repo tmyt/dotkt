@@ -22,22 +22,10 @@ static partial class SuspendColdLowering
 
     const string ContinuationImplFqn = "kotlin.coroutines.clr.internal.ContinuationImpl";
     const string SuspendLambdaFqn = "kotlin.coroutines.clr.internal.SuspendLambda";
-    // The CLR Task ABI is a physical lowering decision owned here. Its runtime types are compiler-authored picks:
-    // each is selected from the configured core assembly (CoreRuntimeType) and carried scoped, so a same-named type in
-    // another reference is never a candidate. No kotlin.clr alias declaration participates in the bridge.
+    // The CLR Task ABI is a physical lowering decision owned here. These identities are resolved and validated
+    // against the exact compile-reference universe; no kotlin.clr alias declaration participates in the bridge.
     const string TaskBclFqn = "System.Threading.Tasks.Task";
     const string TaskCompletionSourceBclFqn = "System.Threading.Tasks.TaskCompletionSource";
-
-    static TypeNode.Fqn CoreRuntimeType(ReferenceMetadataIndex refs, string metadataName, params TypeNode[] args) =>
-        ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(metadataName) ?? throw new InvalidOperationException(
-            $"bir2cir: suspend-lowering: the core assembly does not define '{metadataName}'"))
-        with { Args = args.Length == 0 ? null : args };
-
-    static TypeNode.Fqn CoreTaskType(ReferenceMetadataIndex refs, TypeNode result = null) => result == null
-        ? CoreRuntimeType(refs, TaskBclFqn) : CoreRuntimeType(refs, TaskBclFqn + "`1", result);
-
-    static TypeNode.Fqn CoreTaskCompletionSourceType(ReferenceMetadataIndex refs, TypeNode result) =>
-        CoreRuntimeType(refs, TaskCompletionSourceBclFqn + "`1", result);
     // One module-private sink is synthesized into each app assembly that needs a Task bridge or suspend-main drain.
     // It implements the Kotlin Continuation protocol but completes a CLR TaskCompletionSource<T>.
     const string RootContinuationFqn = "kotlin.coroutines.clr.internal.RootContinuation";

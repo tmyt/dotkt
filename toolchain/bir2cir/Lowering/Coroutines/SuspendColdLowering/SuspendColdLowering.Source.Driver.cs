@@ -87,7 +87,7 @@ static partial class SuspendColdLowering
         }
         void PublishRoot(BirFileDeclaration host, TypeNode projected)
         {
-            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(module.References, projected));
+            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(TaskCompletionSourceBclFqn, projected));
             host.Types = host.Types.OrEmpty().Append(sink).ToArray();
             module.Transitions.PublishTypes(host, new IBirTypeDeclaration[] { sink });
         }
