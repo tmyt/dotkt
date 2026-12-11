@@ -1,5 +1,7 @@
 import NUnit.Framework.TestAttribute
 import roundtrip.defaultcapture.*
+import capturedcellbridge.nestedCapturedCellDefault
+import capturedcellbridge.relayedCapturedCells
 
 private fun importedEarlyDefault(): Int {
     inlineDefaultCall({ return 53 })
@@ -50,6 +52,18 @@ class InlineDefaultCaptureTests {
         check(inlineDefaultCall({ 61 }) == 61)
         check(capturedCellDefault() == 42)
         check(capturedCellDefault(7) == 7)
+        check(capturedCellLambdaDefault() == 1112)
+        check(capturedCellLambdaDefault({ 3 }) == 303)
+        check(capturedGenericCellDefault("seed") == "seed")
+        check(capturedGenericCellDefault(4) == 4)
+        check(CapturedCellConstructorDefault().value == 5)
+        check(inlineCapturedCell() == 9)
+        check(inlineCapturedCellDefault() == 9)
+        check(inlineCapturedCellDefault(4) == 4)
+        check(sameFileCapturedCells() == 909)
+        check(sameModuleCapturedCells() == 9)
+        check(relayedCapturedCells() == 4209)
+        check(nestedCapturedCellDefault() == 1154)
         check(CapturedEnclosing(7).Member("member").defaults() == "member:7")
     }
 

@@ -716,7 +716,8 @@
     },
     "birDefaultCarrier": {
       "type": "object", "x-dotkt-model": { "name": "BirDefaultCarrier", "domain": "birCore", "role": "expression" },
-      "properties": { "k": { "const": "defaultCarrier" }, "expr": { "$ref": "#/$defs/birExpressionNode" }, "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } } },
+      "properties": { "k": { "const": "defaultCarrier" }, "expr": { "$ref": "#/$defs/birExpressionNode" }, "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
+        "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" }, "description": "Selected storage recipes owned by the default payload; each consumer realizes its own cells." } },
       "required": ["k", "expr", "lifted"], "additionalProperties": false
     },
     "birLocalFunction": {

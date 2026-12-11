@@ -77,12 +77,10 @@ static class LocalFieldDefinitions
         var published = new Dictionary<string, (FieldDefinitionIdentity Identity, string Id)>(StringComparer.Ordinal);
         foreach (var (key, value) in fields)
         {
+            // An executable carries the recipe of every cell it names, so a
+            // producer cell's storage is never published.
             var id = value switch {
                 BirFieldDeclaration field => field.DeclarationId.OrDefault() ?? field.ExecutableFieldId.OrDefault(),
-                // An executable can refer to a producer cell instead of carrying a cell recipe.
-                // Synthesis gives its backing FieldDef this same declaration identity object.
-                BirRefTypeDeclaration { Name.HasValue: true } cell =>
-                    DeclarationIdentityBinding.PhysicalOnlyId(cell.Name.Value, "cell-storage"),
                 _ => null,
             };
             if (id != null) published.Add(key, (IdentityOf(value), id));
@@ -158,6 +156,7 @@ static class LocalFieldDefinitions
             case BirStaticFieldGet read: read.SourceFieldId = id; break;
             case BirStaticFieldSet write: write.SourceFieldId = id; break;
             case BirLateinitGet read: read.SourceFieldId = id; break;
+            case BirInlineCapture capture: capture.SharedCellStorageId = id; break;
             default: throw new InvalidOperationException("bir2cir: invalid executable field operand");
         }
     }
@@ -174,27 +173,71 @@ static class LocalFieldDefinitions
             payload.RefTypes = selected.Select(field => (BirRefTypeDeclaration)cells[field].DeepClone()).ToArray();
     }
 
+    // A default expression owns the cells its own body allocates. Select their
+    // recipes from the source registry by the exact storage and cell type the
+    // body names, so every consumer realizes storage of its own.
+    internal static BirRefTypeDeclaration[] CaptureDefaultCells(BirGraphValue body,
+        IReadOnlyCollection<BirRefTypeDeclaration> registry)
+    {
+        if (registry.Count == 0) return Array.Empty<BirRefTypeDeclaration>();
+        var byId = registry.Where(cell => cell.SourceFieldId.HasValue)
+            .ToDictionary(cell => cell.SourceFieldId.Value, StringComparer.Ordinal);
+        var byName = registry.ToDictionary(cell => cell.Name.Value, StringComparer.Ordinal);
+        var selected = new List<BirRefTypeDeclaration>();
+        void Select(BirRefTypeDeclaration cell) { if (!selected.Contains(cell)) selected.Add(cell); }
+        Visit(body, node => {
+            if (SourceId(node).OrDefault() is { } id && byId.TryGetValue(id, out var storage)) Select(storage);
+            node.VisitOwnTypeFields((_, type) => SourceDeclarationSignature.RewriteType(type, classifier => {
+                if (classifier is { DeclarationAssembly: null, ProducerRelative: not true }
+                    && byName.TryGetValue(classifier.Name, out var cell)) Select(cell);
+                return classifier;
+            }));
+        });
+        return selected.Select(cell => (BirRefTypeDeclaration)cell.DeepClone()).ToArray();
+    }
+
     // A splice allocates new physical storage for its own source locals. The
     // transported IDs identify recipes within that payload, never fields in the
     // consumer or a same-named RefCell in the producer's metadata.
     internal static void RealizeInlineCells(BirInlinePayload payload, BirFileDeclaration destination, string suffix)
     {
         if (!payload.RefTypes.HasValue) return;
-        var cells = payload.RefTypes.Value;
+        RealizeCells(payload.RefTypes.Value, InlineRoots(payload), destination, suffix);
+    }
+
+    internal static void RealizeDefaultCells(BirDefaultCarrier carrier, BirFileDeclaration destination, string suffix)
+    {
+        if (!carrier.RefTypes.HasValue) return;
+        var cells = carrier.RefTypes.Value;
+        carrier.RefTypes = default;
+        RealizeCells(cells, carrier.Lifted.OrEmpty().Cast<BirGraphValue>().Prepend((BirGraphValue)carrier.Expr.Value),
+            destination, suffix);
+    }
+
+    // Each realized cell and its operands take a storage ID unique to this
+    // splice: a later inline publication of the destination body then carries
+    // the realized recipe like any other cell of its own.
+    static void RealizeCells(BirRefTypeDeclaration[] cells, IEnumerable<BirGraphValue> roots,
+        BirFileDeclaration destination, string suffix)
+    {
         var byId = cells.ToDictionary(cell => cell.SourceFieldId.Value, StringComparer.Ordinal);
         var names = cells.ToDictionary(cell => cell.Name.Value, cell => cell.Name.Value + suffix, StringComparer.Ordinal);
         foreach (var cell in cells)
         {
             cell.Name = names[cell.Name.Value];
             cell.LocalFieldDefinition = new FieldDefinitionIdentity();
-            cell.SourceFieldId = default;
+            cell.SourceFieldId = cell.SourceFieldId.Value + suffix;
         }
         TypeNode Rewrite(TypeNode type) => SourceDeclarationSignature.RewriteType(type, classifier =>
             classifier is { DeclarationAssembly: null, ProducerRelative: not true }
                 && names.TryGetValue(classifier.Name, out var name) ? classifier with { Name = name } : classifier);
-        foreach (var root in InlineRoots(payload).Concat(cells))
+        foreach (var root in roots.Concat(cells))
             Visit(root, node => {
-                if (SourceId(node).OrDefault() is { } id && byId.TryGetValue(id, out var cell)) SelectSource(node, cell);
+                if (SourceId(node).OrDefault() is { } id && byId.TryGetValue(id, out var cell))
+                {
+                    SelectSource(node, cell);
+                    WriteSourceId(node, cell.SourceFieldId);
+                }
                 node.RewriteOwnTypeFieldsInPlace((_, _, type) => Rewrite(type));
             });
         destination.RefTypes = destination.RefTypes.OrEmpty().Concat(cells).ToArray();

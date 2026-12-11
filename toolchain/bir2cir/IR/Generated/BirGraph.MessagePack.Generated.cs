@@ -10089,11 +10089,12 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         ulong seen = 0;
         OptionalField<IBirExpression> field0 = default;
         OptionalField<BirFunctionDeclaration[]> field1 = default;
+        OptionalField<BirRefTypeDeclaration[]> field2 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 2); if (IrMessagePack.ReadString(ref reader) != "defaultCarrier") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 3); if (IrMessagePack.ReadString(ref reader) != "defaultCarrier") throw new FormatException(); break;
                 case "expr":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
@@ -10101,6 +10102,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 case "lifted":
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<BirFunctionDeclaration[]>.Null : OptionalField<BirFunctionDeclaration[]>.Of(ReadArray<BirFunctionDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirFunctionDeclaration(ref reader)));
+                    break;
+                case "refTypes":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<BirRefTypeDeclaration[]>.Null : OptionalField<BirRefTypeDeclaration[]>.Of(ReadArray<BirRefTypeDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirRefTypeDeclaration(ref reader)));
                     break;
                 default: throw new FormatException();
             }
@@ -10110,13 +10115,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         {
             Expr = field0,
             Lifted = field1,
+            RefTypes = field2,
         };
     }
 
     internal static void WriteBirDefaultCarrier(ref MessagePackWriter writer, BirDefaultCarrier value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Expr.IsPresent ? 1 : 0) + (value.Lifted.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Expr.IsPresent ? 1 : 0) + (value.Lifted.IsPresent ? 1 : 0) + (value.RefTypes.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("defaultCarrier");
         if (value.Expr.IsPresent)
@@ -10139,6 +10145,20 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 foreach (var item0 in value.Lifted.Value)
                 {
                     WriteBirFunctionDeclaration(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
+        if (value.RefTypes.IsPresent)
+        {
+            writer.Write("refTypes");
+            if (value.RefTypes.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.RefTypes.Value.Length);
+                foreach (var item0 in value.RefTypes.Value)
+                {
+                    WriteBirRefTypeDeclaration(ref writer, item0, depth + 1 + 1);
                 }
             }
         }

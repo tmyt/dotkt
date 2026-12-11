@@ -1933,12 +1933,14 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "defaultCarrier") throw new FormatException(); break;
                 case "expr": break;
                 case "lifted": break;
+                case "refTypes": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirDefaultCarrier at {source.GetPath()}");
             }
         return new BirDefaultCarrier
         {
             Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!)),
             Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
+            RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
         };
     }
 

@@ -1867,7 +1867,8 @@ data class BirParameter(
 
 data class BirDefaultCarrier(
     val expr: BirExpression,
-    val lifted: List<BirFunctionDeclaration>
+    val lifted: List<BirFunctionDeclaration>,
+    val refTypes: List<BirRefTypeDeclaration>? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"defaultCarrier\"")
@@ -1880,6 +1881,15 @@ data class BirDefaultCarrier(
             item0.writeJson(output)
         }
         output.append(']')
+        refTypes?.let { value ->
+            output.append(",\"refTypes\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
+        }
         output.append('}')
     }
 }

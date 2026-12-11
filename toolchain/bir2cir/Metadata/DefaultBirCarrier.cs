@@ -12,15 +12,32 @@ static class DefaultBirCarrier
 
     internal static BirFileDeclaration FreezeSourceDefaults(BirFileDeclaration root)
     {
+        var cells = root.RefTypes.OrEmpty();
         return (BirFileDeclaration)root.Rewrite(node =>
         {
             if (node is not BirParameter { DefaultBir.HasValue: true } parameter) return node;
             var source = parameter.DefaultBir.Value;
             return parameter with {
                 DefaultBir = default,
-                Attrs = parameter.Attrs.OrEmpty().Append(Create(source.Index.Value, (BirGraphValue)source.Body.Value)).ToArray(),
+                Attrs = parameter.Attrs.OrEmpty().Append(Create(source.Index.Value, WithOwnedCells((BirGraphValue)source.Body.Value, cells))).ToArray(),
             };
         });
+    }
+
+    // The cells a default allocates belong to each evaluation site; the payload
+    // carries their recipes instead of naming the producer's physical cells.
+    static BirGraphValue WithOwnedCells(BirGraphValue body, IReadOnlyCollection<BirRefTypeDeclaration> registry)
+    {
+        var owned = LocalFieldDefinitions.CaptureDefaultCells(body, registry);
+        if (owned.Length == 0) return body;
+        if (body is BirDefaultCarrier carrier)
+        {
+            var owner = (BirDefaultCarrier)carrier.DeepClone();
+            owner.RefTypes = owned;
+            return owner;
+        }
+        return new BirDefaultCarrier { Expr = OptionalField<IBirExpression>.Of((IBirExpression)body),
+            Lifted = Array.Empty<BirFunctionDeclaration>(), RefTypes = owned };
     }
 
     internal static BirAttribute Create(int index, BirGraphValue body) => new()
@@ -87,5 +104,29 @@ static class DefaultBirCarrier
             || !ReferenceEquals(arguments, attribute.Args.Value)
             || ((BirConstant)arguments[0]).Value.Value is not BirLiteral.IntegerLiteral { Value: 2 })
             throw new InvalidOperationException("Default carrier rewriting changed source ownership or argument position");
+
+        // A default that allocates a captured cell carries that cell's recipe;
+        // an unrelated cell of the same file stays behind.
+        var cellType = new TypeNode.Fqn("dotkt$Default$Ref$0");
+        var allocation = new BirValueBlock {
+            Stmts = new IBirStatement[] { new BirVariable { Name = "count", Type = cellType,
+                Init = new BirNew { Type = cellType, Args = new IBirExpression[] { new BirConstant {
+                    Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(40) } },
+                    ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Int") } } } },
+            Result = new BirFieldGet { OwnerType = cellType, Recv = new BirLocal { Name = "count" }, Name = "v", SourceFieldId = "cell-0" },
+        };
+        var cells = new[] {
+            new BirRefTypeDeclaration { Name = cellType.Name, Elem = new TypeNode.Fqn("kotlin.Int"),
+                TypeParams = Array.Empty<BirTypeParameter>(), SourceFieldId = "cell-0" },
+            new BirRefTypeDeclaration { Name = "dotkt$Default$Ref$1", Elem = new TypeNode.Fqn("kotlin.String"),
+                TypeParams = Array.Empty<BirTypeParameter>(), SourceFieldId = "cell-1" },
+        };
+        var cellInput = new BirFileDeclaration { RefTypes = cells, Methods = new[] { new BirFunctionDeclaration { Params = new[] {
+            new BirParameter { Name = "value", Type = new TypeNode.Fqn("kotlin.Int"),
+                DefaultBir = new BirDefaultBody { Index = 0, Body = allocation } } } } } };
+        if (OfParameter(FreezeSourceDefaults(cellInput).Methods.Value[0].Params.Value[0]) is not BirDefaultCarrier {
+                Expr.Value: BirValueBlock, Lifted.Value.Length: 0,
+                RefTypes.Value: [BirRefTypeDeclaration { Name.Value: "dotkt$Default$Ref$0", SourceFieldId.Value: "cell-0" }] })
+            throw new InvalidOperationException("A default payload must carry exactly the cells it allocates");
     }
 }

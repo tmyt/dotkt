@@ -4521,6 +4521,7 @@ internal static partial class BirGraphJson
         ulong seen = 0;
         OptionalField<IBirExpression> field0 = default;
         OptionalField<BirFunctionDeclaration[]> field1 = default;
+        OptionalField<BirRefTypeDeclaration[]> field2 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -4528,7 +4529,7 @@ internal static partial class BirGraphJson
             if (!reader.Read()) throw new FormatException();
             switch (key)
             {
-                case "k": Seen(ref seen, 1UL << 2); if (ReadString(ref reader) != "defaultCarrier") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 3); if (ReadString(ref reader) != "defaultCarrier") throw new FormatException(); break;
                 case "expr":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
@@ -4536,6 +4537,10 @@ internal static partial class BirGraphJson
                 case "lifted":
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirFunctionDeclaration[]>.Null : OptionalField<BirFunctionDeclaration[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirFunctionDeclaration(ref reader)));
+                    break;
+                case "refTypes":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirRefTypeDeclaration[]>.Null : OptionalField<BirRefTypeDeclaration[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirRefTypeDeclaration(ref reader)));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -4545,6 +4550,7 @@ internal static partial class BirGraphJson
         {
             Expr = field0,
             Lifted = field1,
+            RefTypes = field2,
         };
     }
 

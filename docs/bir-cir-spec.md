@@ -1417,6 +1417,10 @@ Metadata-only reference builds skip this physical value-flow pass; their retaine
 the inert annotation, which has no emitter semantics. These facts do not narrow user storage or
 public declaration signatures, which may legally carry other generic instantiations, including value-type elements.
 
+**`defaultCarrier.refTypes`** holds the recipes of the cells the default expression and its lifts allocate. bir2cir
+selects them when it freezes the default, wrapping a bare expression in a carrier when it has any; each consumer
+realizes them as cells of its own file before unwrapping the carrier, rebinding every carried storage operand.
+
 **`defaultCarrier.lifted` is unchanged.** A carrier's lifted method declarations remain a RAW TOKEN payload parsed out
 of the `KotlinDefaultAttribute(index, codec, byte[] content)` payload, not plan vocabulary: they are declarations re-hoisted into the
 consuming file class, and nothing about them is a call-site value. Only the carrier's `expr` is token-substituted, and

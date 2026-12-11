@@ -6,6 +6,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Bind every compiler-generated CLR call, construction, delegate and base delegation to the exact declaration selected when it is created, so homonyms, reordered overloads, same-named types in two references and `new`-hidden members can no longer redirect it; an operand that carries no selection now fails compilation instead of being matched by name or applicability (#2390).
+- Give each call site its own storage cell for a mutable local captured inside an imported default argument, including a default relayed through another module's inline body or default, instead of constructing the producer's generated cell (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).

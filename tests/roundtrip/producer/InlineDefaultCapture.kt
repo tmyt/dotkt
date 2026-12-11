@@ -53,3 +53,44 @@ class CapturedEnclosing<T>(val value: T) {
         fun defaults(local: U = own, enclosing: T = value): String = "$local:$enclosing"
     }
 }
+
+// Each omitted default below allocates mutable captured storage of its own;
+// the consuming call site owns that storage, never the producer's.
+fun capturedCellLambdaDefault(counter: () -> Int = run {
+    var next = 10
+    val increment: () -> Int = { ++next }
+    increment
+}): Int = counter() * 100 + counter()
+
+fun <T> capturedGenericCellDefault(seed: T, latest: () -> T = run {
+    var last = seed
+    val replace = { value: T -> last = value }
+    replace(seed)
+    val read: () -> T = { last }
+    read
+}): T = latest()
+
+class CapturedCellConstructorDefault(val value: Int = run {
+    var total = 2
+    val step = object { fun add() { total += 3 } }
+    step.add()
+    total
+})
+
+inline fun inlineCapturedCell(): Int {
+    var total = 5
+    val step = { total += 2 }
+    step()
+    step()
+    return total
+}
+
+inline fun inlineCapturedCellDefault(value: Int = run {
+    var total = 1
+    val step = object { fun triple() { total *= 3 } }
+    step.triple()
+    step.triple()
+    total
+}): Int = value
+
+fun sameFileCapturedCells(): Int = inlineCapturedCell() * 100 + inlineCapturedCellDefault()

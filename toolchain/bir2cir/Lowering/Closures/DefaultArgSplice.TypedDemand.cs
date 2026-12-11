@@ -38,7 +38,7 @@ static partial class DefaultArgSplice
         var root = (BirFileDeclaration)source.DeepClone();
         var hoist = new List<BirFunctionDeclaration>();
         var owner = root.FileClass.OrDefault();
-        var expansion = new TypedDefaultExpansion(refs, hoist, owner, "nullable-witness demand");
+        var expansion = new TypedDefaultExpansion(refs, hoist, root, "nullable-witness demand");
         void Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
@@ -61,7 +61,7 @@ static partial class DefaultArgSplice
                 {
                     var parameter = payload.Params.Value[parameterIndex];
                     var expression = parameter.Default.HasValue ? Clone(parameter.Default.Value)
-                        : ParameterDefault(parameter) is { } carrier ? MaterializeDefault(carrier, hoist, owner)
+                        : ParameterDefault(parameter) is { } carrier ? MaterializeDefault(carrier, hoist, root)
                         : throw new InvalidOperationException("bir2cir: omitted inline argument has no default carrier");
                     expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                     expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),
