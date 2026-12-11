@@ -26,7 +26,8 @@ static partial class ExistentialReceiverBinding
 
     internal sealed record Member(string Name, string SourceName, string AccessorKind,
         TypeNode[] Parameters, TypeNode Return, int GenericArity, string DeclarationId = null,
-        TypeNode[] SignatureParameters = null, string SourceDeclarationId = null, MethodDefinitionIdentity LocalDefinition = null)
+        TypeNode[] SignatureParameters = null, string SourceDeclarationId = null, MethodDefinitionIdentity LocalDefinition = null,
+        IReadOnlyCollection<(string Owner, string Member)> ClrProperties = null)
     {
         public int ParamCount => Parameters.Length;
     }
@@ -34,13 +35,15 @@ static partial class ExistentialReceiverBinding
     sealed record SlotSelection(TypeNode.Fqn Owner, string Method, string Identity,
         TypeNode[] Parameters, TypeNode[] Signature, TypeNode Result, MethodDefinitionIdentity LocalDefinition);
 
-    // The use's selected declaration (its id, or the exact local MethodDef) names the slot. The receiver graph only
-    // locates the carrier that publishes it; a name, signature or nearest-level preference never selects one.
+    // The use's selected declaration (its id, the exact local MethodDef, or for a substituted CLR property node the
+    // property on its declaring CLR type) names the slot. The receiver graph only locates the carrier that publishes
+    // it; a name, signature or nearest-level preference never selects one.
     static SlotSelection SelectSlot(Index index, ReferenceMetadataIndex refs, TypeNode.Fqn receiverType,
         TypeNode.Fqn authoredOwner, string sourceMethod, string accessorKind, int pc, int ga,
-        string selectedId, MethodDefinitionIdentity selectedDefinition = null)
+        string selectedId, MethodDefinitionIdentity selectedDefinition = null,
+        (string Owner, string Member)? selectedClrProperty = null)
     {
-        if (selectedId == null && selectedDefinition == null)
+        if (selectedId == null && selectedDefinition == null && selectedClrProperty == null)
             throw new InvalidOperationException($"bir2cir: existential receiver call '{receiverType.Name}.{sourceMethod}' has no selected declaration");
         string physicalMethod = null;
         string physicalDeclarationId = null;
@@ -64,9 +67,10 @@ static partial class ExistentialReceiverBinding
                     if (owner.DeclarationAssembly == null && index.Members.TryGetValue(owner.Name, out var members))
                         candidates.AddRange(members
                             .Where(m => selectedDefinition != null ? m.LocalDefinition == selectedDefinition
-                                : m.DeclarationId == selectedId || m.SourceDeclarationId == selectedId)
+                                : selectedId != null ? m.DeclarationId == selectedId || m.SourceDeclarationId == selectedId
+                                : m.AccessorKind == accessorKind && m.ClrProperties?.Contains(selectedClrProperty.Value) == true)
                             .Select(member => (owner, member)));
-                    else if (selectedDefinition == null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
+                    else if (selectedDefinition == null && selectedId != null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
                         candidates.Add((referencedOwner, referencedSlot));
                     if (owner.DeclarationAssembly == null && index.Bases.TryGetValue(owner.Name, out var parents)) next.AddRange(parents);
                     else if (refs.TryReferenceTypeShape(owner, out _, out _, out var baseType, out var interfaces))

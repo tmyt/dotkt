@@ -100,6 +100,15 @@ static partial class ExistentialReceiverBinding
             "a selected declaration reaching two physical contracts was guessed or collapsed by return-insensitive identity");
         Need(Throws(() => SelectSlot(ambiguous, refs, new TypeNode.Fqn("Ambiguous"), null, "same", null, 0, 0, null, null)),
             "an existential receiver use without a selected declaration was searched by name");
+        var clr = new Index();
+        clr.Members["ClrCarrier"] = new() {
+            new("$star$get_value$0", "value", "get", Array.Empty<TypeNode>(), any, 0, ClrProperties: new[] { ("Native.IBox`1", "value") }),
+            new("$star$get_label$1", "value", "get", Array.Empty<TypeNode>(), any, 0, ClrProperties: new[] { ("Native.IOther", "value") }),
+        };
+        Need(SelectSlot(clr, refs, new TypeNode.Fqn("ClrCarrier"), null, "value", "get", 0, 0, null, null, ("Native.IBox`1", "value"))?.Method
+                == "$star$get_value$0"
+            && SelectSlot(clr, refs, new TypeNode.Fqn("ClrCarrier"), null, "value", "get", 0, 0, null, null, ("Native.IMissing", "value")) == null,
+            "a substituted CLR property was not selected by its declaring CLR type, or was searched by its name");
         var exact = RuntimeMethodDefinitions.IdentityOf(getter);
         var previous = index.Members["ParentCarrier"][1];
         index.Members["ParentCarrier"].Insert(0, previous with { LocalDefinition = new MethodDefinitionIdentity() });

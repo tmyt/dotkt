@@ -6,7 +6,8 @@ static partial class ExistentialReceiverBinding
 {
     internal static Index Collect(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> sourceDeclarations = null,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy = null)
+        IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy = null,
+        IReadOnlyDictionary<MethodDefinitionIdentity, (string Owner, string Member)[]> clrPropertySlots = null)
     {
         var index = new Index { SourceHierarchy = sourceHierarchy ?? SupertypeGraph.CollectSource(roots) };
         if (sourceDeclarations != null) index.SourceDeclarations = sourceDeclarations;
@@ -35,7 +36,8 @@ static partial class ExistentialReceiverBinding
                         BirGraphValue.CopyType(method.Ret.OrDefault()), method.TypeParams.OrEmpty().Length, identity,
                         method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
                         identity == null ? null : index.SourceDeclarations.GetValueOrDefault(identity),
-                        RuntimeMethodDefinitions.IdentityOf(method)));
+                        RuntimeMethodDefinitions.IdentityOf(method),
+                        clrPropertySlots?.GetValueOrDefault(RuntimeMethodDefinitions.IdentityOf(method))));
                 }
                 index.Members[name] = members;
                 index.SemanticOwnerByPhysical[name] = semantic;
@@ -135,9 +137,14 @@ static partial class ExistentialReceiverBinding
         if (physicalReceiver == null || !IsCarrier(physicalReceiver)) return node;
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
         var selectedId = FBoundStarProjectionErasure.SelectedSourceDeclaration(node);
+        // A substituted CLR property node carries no Kotlin declaration: its selection is the property it names on
+        // its declaring CLR type.
+        (string Owner, string Member)? clrProperty = selectedId == null && node switch {
+            BirPropertyGet get => get.Type.OrDefault(), BirPropertySet set => set.Type.OrDefault(), _ => null,
+        } is TypeNode.Fqn declaringClr ? (declaringClr.Name, method) : null;
         var selected = SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
             accessor, count, methodArguments.Length, selectedId,
-            authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null);
+            authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, clrProperty);
         if (selected == null)
         {
             // When the base and subclass come from different compilations there need not be a

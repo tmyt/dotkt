@@ -72,6 +72,9 @@ static partial class FBoundStarProjectionErasure
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceSlot>> slots = new();
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceInnerFactory>> factories = new();
         internal Dictionary<string, string> PhysicalDeclarationSources { get; } = new(StringComparer.Ordinal);
+        // A property accessor slot whose source declaration overrides accessors of CLR properties: the declaring CLR
+        // type and property each one selects. A substituted CLR property node names its property only this way.
+        internal Dictionary<MethodDefinitionIdentity, (string Owner, string Member)[]> ClrPropertySlots { get; } = new();
 
         internal IReadOnlyDictionary<DeclarationBinding, SourceSlot> Slots(Owner owner) =>
             MutableSlots(owner);
@@ -94,6 +97,16 @@ static partial class FBoundStarProjectionErasure
             if (owner.Needed && row.Declaration.DeclarationId.OrDefault() is string original
                 && row.Slot.DeclarationId.OrDefault() is string physical)
                 PhysicalDeclarationSources[physical] = original;
+            if (owner.Needed && KotlinPropertyAccessors.TryIdentity(row.Declaration, out _, out var accessor)
+                && (accessor == "get" ? "getter" : accessor == "set" ? "setter" : null) is { } kind)
+            {
+                var properties = row.Declaration.Overrides.OrEmpty()
+                    .Where(edge => edge.NativeMethodKey.HasValue && edge.Kind.OrDefault() == kind && edge.Member.HasValue)
+                    .Select(edge => edge.Owner.OrDefault() is TypeNode.Fqn declaring ? (declaring.Name, edge.Member.Value)
+                        : throw new InvalidOperationException($"bir2cir: CLR accessor override of '{owner.Name}.{row.Declaration.Name.OrDefault()}' has no declaring type"))
+                    .Distinct().ToArray();
+                if (properties.Length != 0) ClrPropertySlots[RuntimeMethodDefinitions.IdentityOf(row.Slot)] = properties;
+            }
         }
         internal void Add(Owner owner, SourceInnerFactory row) => MutableFactories(owner).Add(row.Constructor, row);
         internal void ReleaseSourceRows() { slots.Clear(); factories.Clear(); }
