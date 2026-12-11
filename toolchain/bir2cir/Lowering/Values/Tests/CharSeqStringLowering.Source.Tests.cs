@@ -118,28 +118,34 @@ static partial class CharSeqStringLowering
             Recv = new BirLocal { Name = "input", Sty = cs }, Args = Array.Empty<IBirExpression>() };
         var exempt = Method("parameterTarget", new IBirStatement[] { Use(exemptBody), new BirReturn { Value = ReadSource("input") } }, cs,
             new[] { new BirParameter { Name = "input", Type = cs } });
+        exempt.DeclarationId = "parameterTarget-id";
+        // An overload spelled like the referenced target is a different declaration and is lowered as usual.
+        var homonymTarget = Method("parameterTarget", new IBirStatement[] { new BirReturn { Value = ReadSource("other") } }, cs,
+            new[] { new BirParameter { Name = "other", Type = cs }, new BirParameter { Name = "count", Type = integer } });
+        homonymTarget.DeclarationId = "parameterTarget-overload";
         var returnTarget = Method("returnTarget", new IBirStatement[] { new BirReturn {
             Value = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("ret") },
         } }, cs);
         var nullableTarget = Method("nullableReturn", new IBirStatement[] { new BirReturn {
             Value = new BirConstant { Type = nullableCs, Value = new BirLiteral.NullLiteral() },
         } }, nullableCs);
-        var parameterTarget = new BirNewDelegate { Method = "parameterTarget",
+        var parameterTarget = new BirNewDelegate { Method = "parameterTarget", DeclarationId = "parameterTarget-id",
             FuncType = new TypeNode.Fn(false, cs, new[] { cs }),
             DotktDelegateSlot = new TypeNode.Fqn("System.Func`2", new[] { cs, cs }) };
-        var returnedDelegate = new BirNewDelegate { Method = "returnTarget",
+        var returnedDelegate = new BirNewDelegate { Method = "returnTarget", DeclarationId = "returnTarget-id",
             FuncType = new TypeNode.Fn(false, cs, Array.Empty<TypeNode>()),
             DotktDelegateSlot = new TypeNode.Fqn("System.Func`1", new[] { cs }) };
-        var nullableReturn = new BirNewDelegate { Method = "nullableReturn",
+        var nullableReturn = new BirNewDelegate { Method = "nullableReturn", DeclarationId = "nullableReturn-id",
             FuncType = new TypeNode.Fn(false, nullableCs, Array.Empty<TypeNode>()),
             DotktDelegateSlot = new TypeNode.Fqn("System.Func`1", new[] { nullableCs }) };
         var closure = new BirNewClosure { ClosureType = SourceType("ReturnClosure"), Method = "invoke",
             FuncType = new TypeNode.Fn(false, cs, Array.Empty<TypeNode>()), Captures = Array.Empty<IBirExpression>(),
             DotktDelegateSlot = new TypeNode.Fqn("System.Func`1", new[] { cs }) };
+        // A type spelled like the referenced target is not that declaration; its function return still collapses.
         var exemptType = new BirParameter { Name = "nestedContract", Type = new TypeNode.Fqn("parameterTarget", new TypeNode[] {
             new TypeNode.Fn(false, cs, Array.Empty<TypeNode>()),
         }) };
-        var delegateRoot = new BirFileDeclaration { FileClass = "DelegateFixtureKt", Methods = new[] { exempt, returnTarget, nullableTarget,
+        var delegateRoot = new BirFileDeclaration { FileClass = "DelegateFixtureKt", Methods = new[] { exempt, homonymTarget, returnTarget, nullableTarget,
             Method("delegates", new IBirStatement[] { Use(parameterTarget), Use(returnedDelegate), Use(nullableReturn), Use(closure) },
                 parameters: new[] { exemptType }) },
             Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "ReturnClosure", Kind = "class", Generated = true,
@@ -152,12 +158,14 @@ static partial class CharSeqStringLowering
         Require(exempt.StructurallyEquals(exemptBefore) && ReferenceEquals(exempt.Body.Value[0], exemptStatement)
             && ReferenceEquals(((BirExpressionStatement)exempt.Body.Value[0]).Expr.Value, exemptBody),
             "a CharSequence-parameter delegate target must retain its entire original subtree");
-        Require(returnedTargets.Statics.SetEquals(new[] { "parameterTarget", "returnTarget" })
+        Require(returnedTargets.Statics.SetEquals(new[] { "parameterTarget-id", "returnTarget-id" })
             && returnedTargets.Closures.Count == 1 && returnedTargets.Closures["ReturnClosure"] == "invoke" && StringType(returnTarget.Ret.Value)
             && StringType(((BirClassDefinition)delegateRoot.Types.Value[0]).Methods.Value[0].Ret.Value)
             && parameterTarget.FuncType.Value is TypeNode.Fn { Ret: TypeNode.Fqn { Name: "kotlin.String" } }
-            && ((TypeNode.Fn)((TypeNode.Fqn)exemptType.Type.Value).Args[0]).Ret == cs,
+            && StringType(((TypeNode.Fn)((TypeNode.Fqn)exemptType.Type.Value).Args[0]).Ret),
             "return-target facts must be collected before structural function-return collapse; nullable returns stay separate");
+        Require(StringType(homonymTarget.Params.Value[0].Type.Value) && StringType(homonymTarget.Ret.Value),
+            "a declaration spelled like a CharSequence-parameter target is not that target");
 
         var nested = new TypeNode.Fn(false, new TypeNode.Nullable(new TypeNode.Array(cs)), new[] { cs },
             Recv: cs, Clr: "System.Func`2", Ctx: new TypeNode[] {

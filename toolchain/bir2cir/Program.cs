@@ -1085,7 +1085,7 @@ sealed class Pipeline
             var source = captured[sourcePosition];
             // The coroutine ABI is monomorphic except for exact lexical and
             // enclosing receiver frames. Consume outer facts only after erasure.
-            ContinuationErasure.Apply(source, refs);
+            ContinuationErasure.Apply(source, refs, SelectsStdlibDeclaration);
             ContinuationErasure.ConsumeExactOuterSource(source);
             GenericDowncastRealignment.Apply(source, genericDowncastHierarchy);
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);

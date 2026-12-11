@@ -4969,28 +4969,25 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Whether the owner is an @JvmInline value class erased to a primitive CLR form (so `new T(arg)` is the inline BOX).
     public bool IsInlineValueClass(string ownerFqn) => _inlineBacking.ContainsKey(ownerFqn);
 
-    // A rule-3 hoist candidate: owner.member exists, is concrete (non-abstract) and carries NEITHER @ClrIntrinsic NOR
-    // @ClrProperty, so its real Kotlin body is hoisted by bir2cir's AliasHelperHoist to the static helper `dotkt$ClrH_<owner>`. A @ClrProperty
-    // accessor (setLength/capacity/nativeSetCapacity/ticks) is a BOUND stub — its call substitutes to clrPropGet/clrPropSet
-    // (Rule 2p) — so it must NOT hoist its throwing TODO body into the helper (the same exclusion @ClrIntrinsic gets).
-    public bool IsRule3Member(string ownerFqn, string memberName) =>
-        TryMembersByBirOwner(ownerFqn, out var list) &&
-        list.Any(m => m.Name == memberName && m.Intrinsic == null && m.PropertyName == null && !m.Conv && !m.IsAbstract);
-
-    public bool TryRule3PropertyAccessor(string ownerFqn, string propertyName, string accessorKind,
-        out string physicalMethodName)
+    // A rule-3 declaration: the selected declaration on the alias owner is concrete and carries NEITHER @ClrIntrinsic
+    // NOR @ClrProperty NOR a conversion, so its real Kotlin body is hoisted by bir2cir's AliasHelperHoist to the static
+    // helper `dotkt$ClrH_<owner>`. A @ClrProperty accessor (setLength/capacity/nativeSetCapacity/ticks) is a BOUND stub —
+    // its call substitutes to clrPropGet/clrPropSet (Rule 2p) — so it must NOT hoist its throwing TODO body into the
+    // helper (the same exclusion @ClrIntrinsic gets). The role belongs to the selected declaration identity: a homonym
+    // overload or accessor on the same owner says nothing about it. `physicalName` is the declaration's helper member.
+    public bool TryRule3Declaration(string id, string ownerFqn, out string physicalName)
     {
-        physicalMethodName = null;
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
-        var candidates = list.Where(member => member.SourcePropertyName == propertyName
-            && !member.IsPropertyBridge && member.AccessorKind == accessorKind
-            && member.Intrinsic == null && member.PropertyName == null
-            && !member.Conv && !member.IsAbstract).Select(member => member.Name)
-            .Distinct(StringComparer.Ordinal).ToList();
-        if (candidates.Count != 1) return false;
-        physicalMethodName = candidates[0];
+        physicalName = null;
+        if (id == null || ownerFqn == null || !_declarationById.TryGetValue(id, out var binding)
+            || BareOwnerFqn(binding.Owner) != BareOwnerFqn(ownerFqn)
+            || binding.IsPropertyBridge || binding.Intrinsic != null || binding.PropertyName != null
+            || binding.Conv || binding.IsAbstract)
+            return false;
+        physicalName = binding.Name;
         return true;
     }
+
+    public bool IsRule3Declaration(string id, string ownerFqn) => TryRule3Declaration(id, ownerFqn, out _);
 
     // Exact accessor identity carried by a referenced Kotlin declaration's PropertyInfo/MethodSemantics association.
     // The reference assembly intentionally keeps the Kotlin declaration shape: an implementation such as

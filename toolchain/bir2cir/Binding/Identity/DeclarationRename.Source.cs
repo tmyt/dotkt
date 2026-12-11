@@ -90,13 +90,14 @@ static partial class DeclarationRename
 
     static bool IsRule3Alias(BirCallInstance call, ReferenceMetadataIndex refs)
     {
-        // Match the existing rule-3 authority exactly. In particular an aliased
-        // interface must not suppress the physical CLR slot rename.
+        // Match the rule-3 authority exactly: the call's selected declaration, not
+        // another overload of its spelling. An aliased interface must not suppress
+        // the physical CLR slot rename.
         var owner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
         var member = call.Method.OrDefault();
         return owner != null && member != null
             && refs.TryResolveClrOwner(owner, out _, out var kind) && kind != "interface"
-            && refs.IsRule3Member(ReferenceMetadataIndex.BareOwnerFqn(owner), member);
+            && refs.IsRule3Declaration(call.DeclarationId.OrDefault(), ReferenceMetadataIndex.BareOwnerFqn(owner));
     }
 
     // The nearest Kotlin accessor can have a different CLR name from the native

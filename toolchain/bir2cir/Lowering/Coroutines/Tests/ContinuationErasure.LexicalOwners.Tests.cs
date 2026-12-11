@@ -49,7 +49,7 @@ static partial class ContinuationErasure
                     }) } } } };
             var source = new BirFileDeclaration { FileClass = "LexicalAbiProbe", Types = new IBirTypeDeclaration[] { sourceOwner, sourceChild } };
             GenericSelfInstantiation.ApplyAll(new[] { source });
-            Apply(source, names);
+            Apply(source, names, NoStdlibDeclaration);
             var body = method.Body.Value;
             BirGraphValue Access(int index) => body[index] is BirExpressionStatement statement ? (BirGraphValue)statement.Expr.Value : (BirGraphValue)body[index];
             TypeNode Owner(BirGraphValue access) {
@@ -105,7 +105,7 @@ static partial class ContinuationErasure
             TypeParams = new[] { new BirTypeParameter { Name = "Outer" }, new BirTypeParameter { Name = "Actual" } },
             Fields = new[] { field }, Ctors = new[] { new BirConstructor { Params = new[] { parameter } } }, Methods = new[] { method } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
-        Apply(file, names);
+        Apply(file, names, NoStdlibDeclaration);
         foreach (var exact in new[] { field.Type.Value, parameter.Type.Value, call.OwnerType.Value, receiver.Ret.Value, receiver.Sty.Value, alias.Type.Value })
             EqualSourceType(exact, nested, "exact captured frame");
         EqualSourceType(ordinary.Type.Value, new TypeNode.Fqn("probe.Frame", new TypeNode[] { new TypeNode.Fqn(ResultFqn, AnyArg) }), "ordinary captured value");

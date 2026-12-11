@@ -89,7 +89,7 @@ static partial class AliasHelperHoist
             // Inline value object slots read their wrapper's erased data field;
             // neither those nor native-array object slots use this helper ABI.
             if (UsesNativeArrayObjectSlot(owner, objectSlot) || inlineValue && objectSlot) continue;
-            if (refs.IsRule3Member(owner, method.Name.Value))
+            if (refs.IsRule3Declaration(method.DeclarationId.OrDefault(), owner))
                 methods.Add(HoistMethod(method, declaration.TypeParams.OrDefault(),
                     receiver ??= ReceiverType(declaration.Name.Value, frame, representations)));
         }

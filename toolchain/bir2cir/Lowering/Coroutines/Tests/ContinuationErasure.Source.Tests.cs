@@ -20,11 +20,24 @@ static partial class ContinuationErasure
             Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
                 Type = new TypeNode.Nullable(original), Value = new BirLiteral.NullLiteral() } } },
         });
-        BirCallStatic ResultCall(string method, bool resultReceiver = true) => new() {
+        // The fixture stdlib selects `<owner>.<name>/<parameters>/<static>` ids; any other id is a user declaration.
+        RangeConstructionLowering.SelectsStdlibDeclaration stdlib = (id, owner, name, parameters, isStatic) =>
+            id == $"{owner}.{name}/{parameters}/{isStatic}";
+        BirCallStatic ResultCall(string method, bool resultReceiver = true, string selected = null) => new() {
             Owner = new TypeNode.Fqn("kotlin.ResultKt"), Method = method, TypeArgs = new TypeNode[] { integer },
             Args = new IBirExpression[] { new BirLocal { Name = resultReceiver ? "result" : "other" } }, Ret = unit, Sty = unit,
+            DeclarationId = selected ?? method switch {
+                "getOrThrow" => "kotlin.ResultKt.getOrThrow/1/True",
+                "getOrElse" => "kotlin.ResultKt.getOrElse/2/True",
+                "getOrNull" => "kotlin.Result.getOrNull/0/False",
+                _ => "user." + method,
+            },
         };
         var promoted = ResultCall("getOrThrow"); var notResult = ResultCall("getOrThrow", false);
+        // A user extension spelled like the accessor keeps its declared return; the selected
+        // accessor is promoted whatever its call spelling.
+        var homonym = ResultCall("getOrThrow", selected: "user.getOrThrow");
+        var renamed = ResultCall("getOrThrow$physical", selected: "kotlin.ResultKt.getOrThrow/1/True");
         var exception = ResultCall("exceptionOrNull"); exception.Ret = new TypeNode.Fqn("kotlin.Throwable");
         var nullStamp = ResultCall("getOrNull"); nullStamp.Sty = OptionalField<TypeNode>.Null;
         var absentStamp = ResultCall("getOrElse"); absentStamp.Sty = default;
@@ -42,6 +55,7 @@ static partial class ContinuationErasure
                 new BirExpressionStatement { Expr = promoted }, new BirExpressionStatement { Expr = notResult },
                 new BirExpressionStatement { Expr = exception }, new BirExpressionStatement { Expr = nullStamp },
                 new BirExpressionStatement { Expr = absentStamp }, new BirExpressionStatement { Expr = lambda },
+                new BirExpressionStatement { Expr = homonym }, new BirExpressionStatement { Expr = renamed },
             } };
         var bounds = method.MethodTypeParameterBoundsPre.Value; var boundBytes = bounds.FrozenText;
         var retainedReturn = new BirFunctionDeclaration { Name = "retained", Params = Array.Empty<BirParameter>(), Ret = original, NullableGenericRet = sourceFact };
@@ -56,7 +70,7 @@ static partial class ContinuationErasure
             new BirExpressionStatement { Expr = factory }, new BirExpressionStatement { Expr = physicalFactory }, new BirExpressionStatement { Expr = staticContainer } } };
         var file = new BirFileDeclaration { Methods = new[] { method, retainedReturn, plain }, Fields = new[] { field, normalField }, Properties = new[] { property } };
         var statements = method.Body.Value; var parameters = method.Params.Value; var methods = file.Methods.Value;
-        Apply(file, names);
+        Apply(file, names, stdlib);
         var erased = new TypeNode.Fqn(Cont, new TypeNode[] { any });
         EqualSourceType(ordinary.Type.Value, erased, "ordinary parameter ABI");
         EqualSourceType(lambdaParameter.Type.Value, erased, "lambda parameter ABI");
@@ -73,6 +87,11 @@ static partial class ContinuationErasure
         EqualSourceType(promoted.Ret.Value, any, "resume Result receiver return");
         EqualSourceType(promoted.Sty.Value, any, "resume Result receiver stamp");
         EqualSourceType(notResult.TypeArgs.Value[0], integer, "ordinary receiver application");
+        EqualSourceType(homonym.TypeArgs.Value[0], any, "homonym Result receiver application");
+        EqualSourceType(homonym.Ret.Value, unit, "homonym Result receiver return");
+        EqualSourceType(homonym.Sty.Value, unit, "homonym Result receiver stamp");
+        EqualSourceType(renamed.Ret.Value, any, "selected Result accessor return");
+        EqualSourceType(renamed.Sty.Value, any, "selected Result accessor stamp");
         EqualSourceType(exception.TypeArgs.Value[0], any, "non-T-returning Result receiver application");
         EqualSourceType(exception.Ret.Value, new TypeNode.Fqn("kotlin.Throwable"), "non-T-returning Result receiver return");
         EqualSourceType(fieldCall.TypeArgs.Value[0], any, "named declaration initializer protocol");

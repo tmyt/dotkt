@@ -500,7 +500,8 @@ static partial class StringCharSequenceBridge
     static void SourceRetypeLiftedRets(BirFileDeclaration file, CharSeqStringLowering.CharSeqRetLambdas returns)
     {
         foreach (var method in file.Methods.OrEmpty())
-            if (returns.Statics.Contains(method.Name.OrDefault()) && IsStringTokT(method.Ret.OrDefault()))
+            if (method.DeclarationId.OrDefault() is { } selected && returns.Statics.Contains(selected)
+                && IsStringTokT(method.Ret.OrDefault()))
                 method.Ret = new TypeNode.Fqn(CharSeq);
         foreach (var type in file.Types.OrEmpty())
             if (type.Name.OrDefault() is { } closureName && returns.Closures.ContainsKey(closureName))
@@ -513,7 +514,7 @@ static partial class StringCharSequenceBridge
     {
         if (_retLambdas == null) return;
         var target = node switch {
-            BirNewDelegate value => _retLambdas.Statics.Contains(value.Method.OrDefault()),
+            BirNewDelegate value => value.DeclarationId.OrDefault() is { } selected && _retLambdas.Statics.Contains(selected),
             BirNewClosure value => value.ClosureType.OrDefault() is TypeNode.Fqn type && _retLambdas.Closures.ContainsKey(type.Name),
             _ => false,
         };

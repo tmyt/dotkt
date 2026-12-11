@@ -66,14 +66,15 @@ static partial class MemberStrip
             // substitutes to the BCL), so it is dropped. But a GENUINE rule-3 member — concrete + intrinsic-less in
             // the ref.dll (String.compareTo's ordinal body overriding the culture-sensitive Comparable.compareTo@ClrIntrinsic)
             // — carries a REAL Kotlin body that must be PRESERVED and hoisted (else the call would resolve to the
-            // semantically-wrong BCL slot). IsRule3Member is exactly that ref.dll signal, so exempt it from the override-drop.
+            // semantically-wrong BCL slot). IsRule3Declaration is exactly that ref.dll signal for this declaration's own
+            // identity, so exempt it from the override-drop.
             // An abstract Kotlin class obligation is not an external throwing stub. Its inherited native
             // binding annotation names a slot to implement; only an aliased owner supplies that implementation.
             var abstractKotlinDeclaration = !alias && method.Abstract.OrDefault();
             var drop = !abstractKotlinDeclaration && intrinsic
                 || (alias && method.Overrides.HasValue
                     && DeclarationRename.ResolveSlot(method, refs) != null
-                    && !refs.IsRule3Member(owner.Name, name));
+                    && !refs.IsRule3Declaration(method.DeclarationId.OrDefault(), owner.Name));
             if (drop)
             {
                 if (strippedPropertyAssociations != null

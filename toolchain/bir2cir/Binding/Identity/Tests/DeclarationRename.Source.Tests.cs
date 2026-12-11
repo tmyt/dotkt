@@ -32,10 +32,15 @@ static partial class DeclarationRename
         var propertyCall = (BirCallInstance)call.DeepClone();
         propertyCall.PropertyName = "value"; propertyCall.PropertyAccessor = "get";
         var aliasCall = (BirCallInstance)call.DeepClone(); aliasCall.OwnerType = new TypeNode.Fqn("AliasClass");
+        // The same spelling on the alias owner is a different declaration: only the selected rule-3 one keeps its name.
+        var homonymAliasCall = (BirCallInstance)aliasCall.DeepClone();
+        aliasCall.DeclarationId = "AliasClass-rule3";
         var interfaceCall = (BirCallInstance)aliasCall.DeepClone(); interfaceCall.OwnerType = new TypeNode.Fqn("AliasInterface");
+        interfaceCall.DeclarationId = "AliasInterface-rule3";
         ordinary.Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = propertyCall },
             new BirExpressionStatement { Expr = aliasCall }, new BirExpressionStatement { Expr = interfaceCall },
+            new BirExpressionStatement { Expr = homonymAliasCall },
         };
         var interfaceMethod = Method("source");
         var missingFlags = Method("source"); missingFlags.Override = default; missingFlags.Vis = default;
@@ -81,6 +86,7 @@ static partial class DeclarationRename
         Check(ordinary.RoundtripMemberOrigin.OrDefault() is { Name.Value: "source", SourceDeclaration.HasValue: false },
             "renaming must retain the selected source spelling without inferring it from the new name");
         Check(call.Method.Value == "Physical" && propertyCall.Method.Value == "source" && aliasCall.Method.Value == "source"
+            && homonymAliasCall.Method.Value == "Physical"
             && interfaceCall.Method.Value == "Physical" && interfaceMethod.Name.Value == "Physical"
             && !interfaceMethod.Override.Value && interfaceMethod.Vis.Value == "protected"
             && !missingFlags.Override.IsPresent && !missingFlags.Vis.IsPresent
@@ -126,8 +132,9 @@ sealed partial class ReferenceMetadataIndex
             index._ownerAlias[owner] = "System.String";
             index._ownerAliasKind[owner] = owner == "AliasInterface" ? "interface" : "class";
             index._membersByOwner[owner] = new List<MemberBinding> {
-                new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }),
+                new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }, DeclarationId: owner + "-rule3"),
             };
+            index._declarationById[owner + "-rule3"] = index._membersByOwner[owner][0];
         }
         index._membersByOwner["System.Exception"] = new List<MemberBinding> {
             new("System.Exception", "get_Message", 0, null, false, false, ParamTypeNodes: Array.Empty<TypeNode>(),

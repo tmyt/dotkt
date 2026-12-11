@@ -88,6 +88,8 @@ static partial class CharSeqStringLowering
     {
         // These facts describe the original callable contract, before either a
         // declaration or a structured function-type return is collapsed.
+        // Function references name their target by its selected declaration: a CharSequence-parameter target keeps
+        // its whole original subtree, and a CharSequence-returning one has its lifted return restored later.
         var exempt = new HashSet<string>(StringComparer.Ordinal);
         var statics = new HashSet<string>(StringComparer.Ordinal);
         var closures = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -96,8 +98,12 @@ static partial class CharSeqStringLowering
             if (node is IBirExecutablePayload) return;
             if (node is BirNewDelegate target && target.Method.HasValue)
             {
-                if (FuncTypeHasCharSeqParam(target.FuncType.OrDefault())) exempt.Add(target.Method.Value);
-                if (FuncTypeHasCharSeqRet(target.FuncType.OrDefault())) statics.Add(target.Method.Value);
+                var hasParameter = FuncTypeHasCharSeqParam(target.FuncType.OrDefault());
+                var hasReturn = FuncTypeHasCharSeqRet(target.FuncType.OrDefault());
+                if ((hasParameter || hasReturn) && !target.DeclarationId.HasValue)
+                    throw new InvalidOperationException($"bir2cir: function reference '{target.Method.Value}' selects no declaration");
+                if (hasParameter) exempt.Add(target.DeclarationId.Value);
+                if (hasReturn) statics.Add(target.DeclarationId.Value);
             }
             if (node is BirNewClosure closure && FuncTypeHasCharSeqRet(closure.FuncType.OrDefault())
                 && closure.ClosureType.OrDefault() is TypeNode.Fqn owner)
@@ -167,7 +173,6 @@ static partial class CharSeqStringLowering
     };
 
     // This is a direct owning-record name read, not declaration resolution.
-    // The old exemption applied to any untagged named record, not just methods.
     static OptionalField<string> SourceRecordName(BirGraphValue node) => node switch {
         IBirTypeDeclaration value => value.Name,
         EventPropertySourceFacts value => value.Name,
@@ -205,7 +210,9 @@ static partial class CharSeqStringLowering
         IReadOnlySet<string> exempt)
     {
         if (node is IBirExecutablePayload) return node;
-        if (node is not BirGraphNode && SourceRecordName(node) is { HasValue: true } name && exempt.Contains(name.Value))
+        // Only the referenced declaration itself is exempt; a parameter, field, type or overload spelled
+        // the same is not that function.
+        if (node is BirFunctionDeclaration { DeclarationId.HasValue: true } function && exempt.Contains(function.DeclarationId.Value))
             return node;
         var childEnv = env.WithDecl(node);
         node.VisitSourceChildren(slot => slot.Replace(WalkSource(slot.Value, childEnv, localFns, exempt)), region => {
@@ -234,18 +241,13 @@ static partial class CharSeqStringLowering
         // particular Fn/FnPtr own a ret field; lowering that return is distinct
         // from globally rewriting their argument/receiver classifiers. Encoded
         // frozen facts are deliberately absent from this generated field API.
-        node.RewriteOwnTypeFieldsInPlace((_, _, type) => LowerFunctionReturns(type, exempt));
+        node.RewriteOwnTypeFieldsInPlace((_, _, type) => LowerFunctionReturns(type));
         return TransformSource(node, env, localFns);
     }
 
-    static TypeNode LowerFunctionReturns(TypeNode type) => LowerFunctionReturns(type, null);
-
-    static TypeNode LowerFunctionReturns(TypeNode type, IReadOnlySet<string> exempt)
+    static TypeNode LowerFunctionReturns(TypeNode type)
     {
-        // A structured Fqn is also an untagged named object in the original
-        // walk. Preserve that same subtree exemption, not just graph records.
-        if (type is TypeNode.Fqn named && exempt?.Contains(named.Name) == true) return type;
-        TypeNode Walk(TypeNode value) => LowerFunctionReturns(value, exempt);
+        TypeNode Walk(TypeNode value) => LowerFunctionReturns(value);
         TypeNode Return(TypeNode value)
         {
             var result = Walk(value);
