@@ -2742,14 +2742,17 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
         foreach (var pair in accessorPairs)
         {
-            // This MethodDef only fills an inherited event's ordinary CLR property slot. Publish the inherited event
-            // view, still selected at its native owner, and name the getter this class allocated for that slot, so a
-            // downstream implementation of the slot binds it by identity.
+            // This MethodDef only fills an inherited event's ordinary CLR property slot. When a base class supplies the
+            // event, publish its inherited event view, still selected at its native owner, and name the getter this
+            // class allocated for that slot, so a downstream implementation of the slot binds it by identity. An event
+            // reached only through interfaces stays with the interface views the frontend already sees; publishing a
+            // class-level view of it would redeclare an interface member.
             if (!pair.Getter.IsNil && KotlinPropertyAccessorCarrier(pair.Getter)?.Inherited == true)
             {
-                if (!propertyNames.Contains(pair.Name))
+                if (!propertyNames.Contains(pair.Name)
+                    && InheritedEventGetterView(def, pair.Name, pair.Getter, names, signatures, typeContext) is { } view)
                 {
-                    result.Property.Add(InheritedEventGetterView(def, pair.Name, pair.Getter, names, signatures, typeContext));
+                    result.Property.Add(view);
                     propertyNames.Add(pair.Name);
                 }
                 continue;
@@ -3419,14 +3422,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         return null;
     }
 
-    private Property InheritedEventGetterView(TypeDefinition definition, string name, MethodDefinitionHandle getter,
+    private Property? InheritedEventGetterView(TypeDefinition definition, string name, MethodDefinitionHandle getter,
         NameTable names, SignatureDecoder signatures, GenericContext context)
     {
+        var owner = _md.GetString(definition.Name);
         var identity = KlibCallableIdentity(getter)
-            ?? throw new InvalidDataException($"inherited event getter '{name}' has no declaration identity");
+            ?? throw new InvalidDataException($"inherited event getter '{owner}.{name}' has no declaration identity");
         var view = InheritedVisibleClassMember(definition, name, names, signatures, context, sourceEvent: true);
-        if (view is null || !view.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrEventDeclaration")))
-            throw new InvalidDataException($"inherited event getter '{name}' reaches no inherited event");
+        if (view is null) return null;
+        if (!view.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrEventDeclaration")))
+            throw new InvalidDataException($"inherited event getter '{owner}.{name}' reaches a base property, not an event");
         view.Flags = Flags.AsOpen(view.Flags);
         view.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, identity, ""));
         return view;
