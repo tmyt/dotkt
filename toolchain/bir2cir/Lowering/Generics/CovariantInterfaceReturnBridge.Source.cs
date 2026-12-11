@@ -196,7 +196,7 @@ static partial class CovariantInterfaceReturnBridge
                 if (semanticOwner.Assembly != null && edge.NativeMethodKey.HasValue) continue;
                 // Native metadata MethodImpls have no forwarding body; the final slot pass binds
                 // them in the emitted owner's frame, including a covariant return.
-                if (metadataBuild && !refs.HasDotKtOwner(semanticOwner.Name)) continue;
+                if (metadataBuild && !refs.HasDotKtOwner(semanticOwner)) continue;
                 var sourceMember = edge.Member.Value;
                 var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
                 var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Value.Slot(semanticOwner),

@@ -1337,9 +1337,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal IEnumerable<MemberBinding> ValueMembers => _declarationById.Values.Where(member => member.ValueAdapter != null);
 
-    internal bool UsesObjectValueSlots(string owner) => Unscoped.Fact(owner, null, key =>
+    bool ObjectValueSlotsOf(ReferenceTypeKey key) =>
         ClrAliasOf(key) is { Name: "System.Object", Assembly: null }
-        && Catalog(key).ValueRepresentations.Values.Any(binding => binding.SourceTypeDef == key.MetadataName));
+        && Catalog(key).ValueRepresentations.Values.Any(binding => binding.SourceTypeDef == key.MetadataName);
+
+    internal bool UsesObjectValueSlots(string owner) => Unscoped.Fact(owner, null, ObjectValueSlotsOf);
+
+    internal bool UsesObjectValueSlots(TypeNode.Fqn owner) => owner.DeclarationAssembly != null
+        ? SelectedTypeKey(owner) is { } key && ObjectValueSlotsOf(key)
+        : Unscoped.Fact(owner.Name, StatedArity(owner), ObjectValueSlotsOf);
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
         && _methodImplsByBody.TryGetValue(new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, body.MetadataToken),
@@ -2788,6 +2794,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // arbitrary CLR library opted into a compiler-private ABI convention merely because its generic shape looks alike.
     public bool HasDotKtOwner(string ownerFqn) => HasDotKtOwner(ownerFqn, null);
     bool HasDotKtOwner(string ownerFqn, int? arity) => Unscoped.Fact(ownerFqn, arity, IsKotlinAbiType);
+    internal bool HasDotKtOwner(TypeNode.Fqn owner) => owner.DeclarationAssembly != null
+        ? SelectedTypeKey(owner) is { } key && IsKotlinAbiType(key)
+        : HasDotKtOwner(owner.Name, StatedArity(owner));
 
     // A compiler-owned companion access starts in the selected stdlib. Keep
     // both PE rows from the validated association; the field label is output only.

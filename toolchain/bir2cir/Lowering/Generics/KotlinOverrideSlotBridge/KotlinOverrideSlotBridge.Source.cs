@@ -132,7 +132,7 @@ static partial class KotlinOverrideSlotBridge
             // only when the actual physical return is assignable; Kotlin variance alone is no proof.
             else if (!supIsInterface && phase == Phase.PhysicalBridges && canForwardClassReturn(
                     PhysicalSlotType(SupertypeGraph.SubstOwnerTvs(declRet, ownArgs)),
-                    referencedSlot && !refs.HasDotKtOwner(descriptorSpec.Name)
+                    referencedSlot && !refs.HasDotKtOwner(descriptorSpec)
                         ? slotRet : PhysicalSlotType(slotRet)))
                 retFit = Fit.Bridge;
             else

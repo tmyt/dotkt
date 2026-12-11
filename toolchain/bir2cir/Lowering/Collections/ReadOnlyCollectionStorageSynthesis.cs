@@ -20,7 +20,11 @@ static partial class ReadOnlyCollectionStorageSynthesis
         IReadOnlyDictionary<string, SupertypeGraph.Def> definitions, ReferenceMetadataIndex refs)
     {
         var mapStorage = refs.KotlinMapStorageDefinitions();
-        var native = reached.Distinct().ToDictionary(type => type, type => refs.ResolveForeignProjectionType(type));
+        // The reached hierarchy is the linked graph. Its physical edges may
+        // refer to TypeDefs present only in the runtime image; only semantic
+        // edges still need their Kotlin-to-CLR representation selected.
+        var native = reached.Distinct().ToDictionary(type => type,
+            type => type.Assembly != null ? refs.LinkedSlotDefinition(type) : refs.ResolveForeignProjectionType(type));
         bool IsFace(TypeNode.Fqn type, string name, int arity = 1) =>
             type.Args?.Length == arity && native[type] is { } definition && definition == refs.CoreType($"{name}`{arity}");
         var storageRoots = reached.Where(type =>

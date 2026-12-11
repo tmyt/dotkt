@@ -187,7 +187,7 @@ static partial class ClrMemberResolution
             if (wantedShape != null)
             {
                 var declaredTypeParams = method.GetGenericArguments()
-                    .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(physicalOwner.Name))).ToArray();
+                    .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(physicalOwner))).ToArray();
                 if (KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declaredTypeParams, selectionArgs, refs.WitnessConstraintKey)
                     != wantedShape)
                     continue;

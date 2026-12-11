@@ -61,7 +61,7 @@ static partial class FBoundStarProjectionErasure
         return OrdinaryKotlinParameterPolicy(method.Generated.OrDefault(), generated, alias,
             method.Attrs.OrEmpty().Any(attribute =>
                 attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
-            method.Overrides.OrEmpty().Select(edge => (edge.Owner.OrDefault() as TypeNode.Fqn)?.Name),
+            method.Overrides.OrEmpty().Select(edge => edge.Owner.OrDefault() as TypeNode.Fqn),
             name => context.Preparation.Bindings.SourceDefinitions.TryGetValue(name, out var binding)
                 ? SourceParameterOwnerHasAlias(((IBirTypeDeclaration)binding.Source).Attrs.OrEmpty()) : null,
             context.References);
