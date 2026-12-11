@@ -25,9 +25,9 @@ static partial class PropertyReferenceFunctionLowering
     }
 
     public static BirFileDeclaration Apply(BirFileDeclaration root,
-        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields)
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields, ReferenceMetadataIndex refs = null)
     {
-        new SourcePass(root, moduleFields).Apply();
+        new SourcePass(root, moduleFields, refs).Apply();
         return root;
     }
 
@@ -41,13 +41,15 @@ static partial class PropertyReferenceFunctionLowering
         readonly List<BirClassDefinition> adapters = new();
         readonly HashSet<string> typeNames = new(StringComparer.Ordinal);
         readonly string scope;
+        readonly ReferenceMetadataIndex refs;
         int nextAdapter;
 
         internal SourcePass(BirFileDeclaration file,
-            IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields)
+            IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields, ReferenceMetadataIndex refs = null)
         {
             this.file = file;
             fields = moduleFields;
+            this.refs = refs;
             scope = string.Concat((file.FileClass.OrDefault() ?? "File")
                 .Select(c => char.IsLetterOrDigit(c) ? c : '_'));
         }

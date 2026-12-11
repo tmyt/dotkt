@@ -17,7 +17,7 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(string tcsBcl, TypeNode projectedResult, ReferenceMetadataIndex refs)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
@@ -25,6 +25,11 @@ static partial class SuspendColdLowering
         var result = new TypeNode.Fqn("kotlin.Result", new TypeNode[] { variable });
         var throwable = new TypeNode.Fqn("kotlin.Throwable");
         var nullableThrowable = new TypeNode.Nullable(throwable);
+        // The completion reads the stdlib Result it receives. Select those declarations here; a stdlib self-build
+        // declares Result locally and binds the reads to its own source members.
+        var stdlibResult = refs?.CompileStdlibName == null ? null : refs.SelectedStdlibKotlinType(result.Name, result.Args);
+        OptionalField<string> ResultMember(string name, string accessor) => stdlibResult == null ? default
+            : OptionalField<string>.Of(refs.SelectedStdlibProtocolMethod(stdlibResult, name, 0, accessor));
         const string fieldName = "$tcs", exceptionName = "$exception";
         const int failure = 9101, kotlinCancellation = 9102, fault = 9103, done = 9104;
         var sink = new BirFieldDeclaration { Name = fieldName, Type = tcs, Vis = "private", Attrs = Array.Empty<BirAttribute>() };
@@ -42,13 +47,15 @@ static partial class SuspendColdLowering
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,
                 Init = new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                    Method = "exceptionOrNull", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable } },
+                    Method = "exceptionOrNull", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable,
+                    DeclarationId = ResultMember("exceptionOrNull", null) } },
             new BirBlock { Body = new IBirStatement[] {
                 Branch(new BirBinaryOperation { Op = "===", Lhs = Local(exceptionName),
                     Rhs = new BirConstant { Type = nullableThrowable, Value = new BirLiteral.NullLiteral() } }, failure),
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
                     new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                        Method = "value", Prop = "get", Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
+                        Method = "value", Prop = "get", Args = Array.Empty<IBirExpression>(), Ret = AnyTn,
+                        DeclarationId = ResultMember("value", "get") }, variable))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
                 Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, new BirPropertyGet {

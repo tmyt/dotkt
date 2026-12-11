@@ -652,7 +652,7 @@ sealed class Pipeline
         for (var sourceIndexInModule = 0; sourceIndexInModule < captured.Length; sourceIndexInModule++)
         {
             var source = captured[sourceIndexInModule];
-            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields);
+            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields, refs);
             LocalStaticOwnerBinding.Apply(source, localStatics);
             // Resolve physical value slots before erasure, retaining the
             // original native-slot/iterable/array/nullable-test dependency order.
@@ -1062,7 +1062,8 @@ sealed class Pipeline
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
             new SourceModuleIndex(captured, refs.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
-            carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy);
+            carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy,
+            carrierRealization.Declarations.ClrPropertySlots);
         if (!referenceBuild) CollectionBclSlotSynthesis.RecordContracts(captured, refs);
         var annotationProjection = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild,
             isValue: isValueFqn, localTypes: physicalPreparation.EmittedLocalTypes);

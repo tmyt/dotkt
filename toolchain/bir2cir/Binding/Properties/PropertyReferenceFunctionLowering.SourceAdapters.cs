@@ -65,6 +65,12 @@ static partial class PropertyReferenceFunctionLowering
                 Method = "invoke", Sig = Enumerable.Range(0, plan.Arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray(),
                 Args = arguments,
             };
+            // The adapter calls the property interface's function slot. It selects that declaration of the configured
+            // stdlib here; downstream binding only consumes the selection. A stdlib self-build declares the interface
+            // locally and has no referenced stdlib to select from.
+            if (refs?.CompileStdlibName != null)
+                call.DeclarationId = refs.SelectedStdlibProtocolMethod(
+                    refs.SelectedStdlibKotlinType(plan.Interface.Name, plan.Interface.Args), "invoke", plan.Arity);
             IBirExpression result = call;
             if (!plan.Interface.Args[^1].Equals(plan.Return) && plan.Return is TypeNode.Tv)
                 result = new BirCast { Type = BirGraphValue.CopyType(plan.Return), E = Of(call) };

@@ -32,6 +32,15 @@ static partial class DeclarationIdentityBinding
     internal static string PhysicalOnlyId(string declarationId, string role) =>
         declarationId + PhysicalOnlySuffix + "|" + role;
 
+    // The source declarations an owner's inherited projection was published for; false for any other identity.
+    internal static bool TryInheritedProjectionSources(string id, string owner, out string[] sourceIds)
+    {
+        var suffix = PhysicalOnlySuffix + "|inherited-slot:" + owner;
+        sourceIds = id != null && id.EndsWith(suffix, StringComparison.Ordinal)
+            ? id[..^suffix.Length].Split('|') : null;
+        return sourceIds is { Length: > 0 };
+    }
+
     internal static string InheritedProjectionId(string owner, IEnumerable<string> sourceIds)
     {
         var identities = sourceIds.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();

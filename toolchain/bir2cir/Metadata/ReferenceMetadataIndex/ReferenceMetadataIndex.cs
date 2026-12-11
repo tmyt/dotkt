@@ -1922,6 +1922,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var seenTypes = new HashSet<Type>();
         var frontier = new List<Type> { sourceType };
         MethodInfo selected = null;
+        // A selected MethodDef is declared by one open TypeDef, but the receiver can reach several applications of
+        // it (IRead<A> and IRead<B>). The application is part of the selection: it is taken from the whole
+        // supertype closure and must be unique, never from whichever level a breadth-first walk reaches first.
+        var selections = new List<MethodInfo>();
         while (frontier.Count > 0)
         {
             var candidates = new List<MethodInfo>();
@@ -1955,16 +1959,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     // star-member shape as unsupported instead of guessing a namesake.
                 }
             }
-            if (!hasSelection)
+            if (hasSelection)
             {
-                var exact = candidates.Where(m => m.GetParameters()
-                    .Select(p => DeclarationTypeNode(p.ParameterType))
-                    .SequenceEqual(callSignature)).ToList();
-                candidates = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
-                    .Select((p, i) => ForeignStarDeclarationDescribesCall(
-                        DeclarationTypeNode(p.ParameterType), callSignature[i], ownerArgs))
-                    .All(x => x)).ToList();
+                selections.AddRange(candidates);
+                frontier = next;
+                continue;
             }
+            var exact = candidates.Where(m => m.GetParameters()
+                .Select(p => DeclarationTypeNode(p.ParameterType))
+                .SequenceEqual(callSignature)).ToList();
+            candidates = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
+                .Select((p, i) => ForeignStarDeclarationDescribesCall(
+                    DeclarationTypeNode(p.ParameterType), callSignature[i], ownerArgs))
+                .All(x => x)).ToList();
             if (candidates.Count > 1) return false;
             if (candidates.Count == 1)
             {
@@ -1972,6 +1979,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 break;
             }
             frontier = next;
+        }
+        if (hasSelection)
+        {
+            var applications = selections.DistinctBy(method => (method.DeclaringType, method.Module, method.MetadataToken)).ToArray();
+            if (applications.Length > 1)
+                throw new InvalidOperationException($"bir2cir: star member `{sourceOwner.Name}.{sourceName}` selects a declaration "
+                    + "reached through several applications: " + string.Join(", ", applications.Select(method => method.DeclaringType?.ToString())));
+            selected = applications.SingleOrDefault();
         }
         if (selected == null) return false;
 
@@ -3072,38 +3087,32 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return new(owner, slot, selectedSlot, Reference(methods.Invoker));
     }
 
-    public bool TryManagedReferenceContract(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,
-        int methodArity, IReadOnlyList<TypeNode> signature, int parameterCount, string declarationId,
+    // Select the managed-reference contract of the declaration the use selected. The contract records that
+    // declaration; no member name or signature takes part, and two contracts for it are an ambiguity.
+    public bool TryManagedReferenceContract(TypeNode.Fqn sourceOwner, int methodArity, int parameterCount, string declarationId,
         out TypeNode.Fqn owner, out MemberBinding member, out ManagedReferenceMethods methods)
     {
         owner = null;
         member = null;
         methods = null;
+        if (declarationId == null) throw new ArgumentNullException(nameof(declarationId));
         if (sourceOwner.Args == null) return false;
         var matches = new List<(TypeNode.Fqn, MemberBinding, ManagedReferenceMethods)>();
         foreach (var contract in SelectedReferenceContracts(sourceOwner))
         {
-            if (declarationId != null && declarationId != contract.Declaration) continue;
+            if (declarationId != contract.Declaration) continue;
             var candidate = ManagedReferenceSlot(contract.Owner, contract.Methods);
-            if (candidate.MethodArity != methodArity || candidate.ParamCount != parameterCount) continue;
-            if (declarationId == null)
-            {
-                if (accessorKind is "get" or "set"
-                    ? candidate.SourcePropertyName != sourceMember || candidate.AccessorKind != accessorKind
-                    : candidate.SourceMethodName != sourceMember) continue;
-                var source = candidate.KotlinParameterTypes ?? candidate.ParamTypeNodes;
-                if (signature == null || source == null || source.Length != signature.Count
-                    || !source.Select((parameter, index) => ForeignStarDeclarationDescribesCall(
-                        candidate.NullableGenericParams?[index] ?? parameter,
-                        signature[index], sourceOwner.Args)).All(match => match)) continue;
-            }
+            if (candidate.MethodArity != methodArity || candidate.ParamCount != parameterCount)
+                throw new InvalidOperationException($"Managed-reference contract of '{declarationId}' does not have the selected call shape");
             if (contract.Slots.Any(index => index >= sourceOwner.Args.Length))
                 throw new InvalidOperationException("Managed-reference contract application has an incomplete owner frame");
             matches.Add((contract.Owner with {
                 Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
             }, candidate, contract.Methods));
         }
-        if (matches.Count != 1) return false;
+        if (matches.Count > 1)
+            throw new InvalidOperationException($"Declaration '{declarationId}' has {matches.Count} managed-reference contracts on '{sourceOwner.Name}'");
+        if (matches.Count == 0) return false;
         (owner, member, methods) = matches[0];
         return true;
     }
@@ -3145,16 +3154,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 && member.MethodArity == arity && member.ParamCount == parameterCount && member.ParamTypeNodes != null
                 && member.ReturnTypeNode != null && MemberIsOn(member, application))
             {
-                if (slot != null) return false;
+                if (slot != null)
+                    throw new InvalidOperationException($"Declaration '{id}' has existential slots on several applications reached from '{receiver.Name}'");
                 slot = member; owner = BindingOwner(member) ?? application;
             }
         }
         return slot != null;
     }
 
-    public bool TryStarProjectionMember(TypeNode.Fqn sourceOwner, string sourceMember, string accessorKind,
-        int methodArity,
-        IReadOnlyList<TypeNode> authoredSignature, int paramCount, string declarationId,
+    // Bind a use of a referenced Kotlin declaration through its owner's existential carrier. The use carries the
+    // selected declaration; the carrier slot is the one published for exactly that declaration. Neither step reads a
+    // member name or compares signatures, and a declaration with two slots is an ambiguity, not an absence.
+    // A use of an inherited member through a view that redeclares nothing carries the override closure it inherits
+    // (and possibly no single declaration). The view's own declaration for it is the inherited projection the owner
+    // published for declarations of that closure; one member family has one such projection.
+    public bool TryStarProjectionMember(TypeNode.Fqn sourceOwner, string accessorKind, int methodArity, int paramCount,
+        string declarationId, IReadOnlyCollection<string> inheritedClosure,
         out TypeNode.Fqn erasedOwner, out string erasedMember, out TypeNode[] erasedSignature,
         out TypeNode declarationResult, out TypeNode physicalResult, out (string Source, string Slot) selection)
     {
@@ -3164,106 +3179,54 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         erasedSignature = null;
         declarationResult = null;
         physicalResult = null;
-        if (sourceOwner == null || sourceMember == null) return false;
+        if (declarationId == null && inheritedClosure is not { Count: > 0 })
+            throw new ArgumentNullException(nameof(declarationId));
+        if (sourceOwner == null) return false;
         if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
             || !TryMembersByBirOwner(candidateOwner, out var members)) return false;
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
-        semanticMembers ??= new List<MemberBinding>();
+        var view = ReflectedKotlinType.SourceName(sourceOwner);
+        bool ProjectsClosure(string key) => inheritedClosure is { Count: > 0 }
+            && DeclarationIdentityBinding.TryInheritedProjectionSources(key, view, out var sources)
+            && sources.Any(inheritedClosure.Contains);
+        var declarations = (semanticMembers ?? new List<MemberBinding>())
+            .Where(m => !m.IsStatic && (m.DeclarationId ?? m.PublishedPhysicalId) is { } key
+                && (key == declarationId || ProjectsClosure(key))).ToList();
+        if (declarations.Count > 1)
+            throw new InvalidOperationException($"Declaration '{declarationId ?? string.Join(",", inheritedClosure)}' is published {declarations.Count} times on '{sourceOwner.Name}'");
+        if (declarations.Count == 0) return false;
+        var declaration = declarations[0];
+        declarationId = declaration.DeclarationId ?? declaration.PublishedPhysicalId;
+        if (declaration.MethodArity != methodArity || declaration.ParamCount != paramCount
+            || accessorKind != null && declaration.AccessorKind != accessorKind)
+            throw new InvalidOperationException($"Declaration '{declarationId}' on '{sourceOwner.Name}' does not have the selected call shape");
 
-        // Both selection steps describe the Kotlin declaration. A projected physical parameter such as
-        // Sink$star cannot identify an authored Sink<T> signature before the existential slot is selected.
-        static TypeNode[] SourceParameters(MemberBinding member)
-        {
-            var parameters = member.DeclarationSemanticParams
-                ?? member.KotlinParameterTypes ?? member.ParamTypeNodes;
-            return member.DeclarationSemanticParams != null || parameters == null ? parameters
-                : parameters.Select((parameter, index) =>
-                    member.NullableGenericParams?[index] ?? parameter).ToArray();
-        }
-
-        var declarations = semanticMembers.Where(m => !m.IsStatic
-            && (declarationId != null
-                ? (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId
-                : accessorKind is "get" or "set"
-                    ? !m.IsPropertyBridge && m.SourcePropertyName == sourceMember && m.AccessorKind == accessorKind
-                    : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
-            && m.MethodArity == methodArity && m.ParamCount == paramCount
-            && (declarationId != null || authoredSignature == null
-                || SourceParameters(m) is { } ps && ps.Length == authoredSignature.Count
-                && (ps.SequenceEqual(authoredSignature)
-                    || ps.Select((p, i) => ForeignStarDeclarationDescribesCall(
-                        p, authoredSignature[i], sourceOwner.Args ?? Array.Empty<TypeNode>())).All(x => x))))
-            .ToList();
-        if (declarations.Count != 1) return false;
-
-        // Select the actual MethodDef on the trusted existential owner through its explicit source identity. Its Name
-        // is already the final physical link target; neither the source declaration's allocated name nor an ordinal is
-        // sufficient to derive it. In particular, an explicit @ClrName changes the source MethodDef but not the
-        // compiler-owned dependent-slot spelling.
-        // A declaration-id-selected call can reach this late binding after Kotlin property-call syntax has already
-        // been allocated away. The selected declaration still carries the authoritative accessor role; use it to
-        // select the corresponding existential MethodDef rather than treating the accessor as an ordinary method.
-        var selectedAccessorKind = accessorKind ?? declarations[0].AccessorKind;
-        var selectedSourceMember = selectedAccessorKind is "get" or "set"
-            ? declarations[0].SourcePropertyName ?? sourceMember
-            : declarations[0].DeclarationSourceName ?? declarations[0].SourceMethodName ?? sourceMember;
-        // Earlier physical lowering may deliberately give the ordinary declaration and its existential slot distinct
-        // CLR descriptors. Compare their preserved Kotlin descriptors instead: EraseParams copied that exact source
-        // fact onto every synthesized slot before changing its physical type. This remains exact for same-name overloads
-        // without reconstructing the representation change from a generated name or accepting a merely unique sibling.
-        var declarationParameters = SourceParameters(declarations[0]);
-        bool DescribesSelectedDeclaration(MemberBinding candidate) => declarationParameters == null
-            || (candidate.KotlinParameterTypes ?? candidate.ParamTypeNodes) is { } candidateParameters
-                && candidateParameters.Length == declarationParameters.Length
-                && candidateParameters.Select((p, i) => SourceDeclarationDescribesCall(
-                    declarationParameters[i], candidate.NullableGenericParams?[i] ?? p)).All(x => x);
-        bool DescribesSelectedPhysicalDeclaration(MemberBinding candidate) => declarations[0].ParamTypeNodes is { } declarationPhysical
-            && candidate.ParamTypeNodes is { } candidatePhysical
-            && candidatePhysical.Length == declarationPhysical.Length
-            && candidatePhysical.SequenceEqual(declarationPhysical);
-
-        var shapedCandidates = members.Where(m => !m.IsStatic && m.ParamCount == paramCount
-            && m.MethodArity == methodArity).ToList();
-        List<MemberBinding> candidates;
-        if (selectedAccessorKind is "get" or "set")
-        {
-            candidates = shapedCandidates.Where(m => !m.IsPropertyBridge
-                && m.SourcePropertyName == selectedSourceMember && m.AccessorKind == selectedAccessorKind
-                && DescribesSelectedDeclaration(m)).ToList();
-        }
-        else if ((declarations[0].DeclarationId ?? declarations[0].PublishedPhysicalId) is string selectedIdentity)
-        {
-            // The selected source and its allocated existential MethodDef share an authored edge, even when
-            // intrinsic/indexer lowering gave them different names. A known declaration ID is never a name lookup.
-            // Source metadata and the physical slot can use different classifier vocabularies. Their explicit
-            // declaration association, not another signature match across those vocabularies, owns this edge.
-            candidates = shapedCandidates.Where(m => m.SourcePropertyName == null
-                && m.SourceMethodDeclaration == selectedIdentity).ToList();
-        }
-        else
-        {
-            // Generated declarations without a Kotlin declaration ID retain their explicit source-method name or
-            // unchanged physical descriptor. This role is distinct from selected source declarations above.
-            var carriedCandidates = shapedCandidates.Where(m => m.SourcePropertyName == null
-                && m.SourceMethodName == selectedSourceMember && DescribesSelectedDeclaration(m)).ToList();
-            candidates = carriedCandidates.Count != 0
-                ? carriedCandidates
-                : shapedCandidates.Where(m => m.SourcePropertyName == null && m.SourceMethodName == null
-                    && m.Name == declarations[0].Name && DescribesSelectedPhysicalDeclaration(m)).ToList();
-        }
-        if (candidates.Count != 1) return false;
-        erasedOwner = BindingOwner(candidates[0]) ?? candidateOwner;
-        erasedMember = candidates[0].Name;
-        erasedSignature = candidates[0].SignatureParameters ?? candidates[0].ParamTypeNodes ?? Array.Empty<TypeNode>();
-        selection = (declarations[0].DeclarationId ?? declarations[0].PublishedPhysicalId,
-            candidates[0].DeclarationId ?? candidates[0].PublishedPhysicalId);
-        declarationResult = declarations[0].NullableGenericRet
-            ?? declarations[0].SuspendReturnType
-            ?? declarations[0].KotlinReturnType
-            ?? declarations[0].ReturnTypeNode;
+        // The carrier slot of a source declaration is published under its existential slot identity; a method slot
+        // also names its source declaration. Either association is exact, and both must agree on one MethodDef.
+        if (!TryExistentialSemanticOwner(candidateOwner, out var semanticOwner))
+            throw new InvalidOperationException($"Existential carrier '{candidateOwner.Name}' has no semantic owner");
+        var slotIdentity = FBoundStarProjectionErasure.ExistentialSlotIdentity(declarationId, semanticOwner);
+        var candidates = members.Where(m => !m.IsStatic
+            && ((m.PublishedPhysicalId ?? m.DeclarationId) == slotIdentity
+                || m.SourcePropertyName == null && m.SourceMethodDeclaration == declarationId)).Distinct().ToList();
+        if (candidates.Count > 1)
+            throw new InvalidOperationException($"Declaration '{declarationId}' has {candidates.Count} existential slots on '{candidateOwner.Name}'");
+        if (candidates.Count == 0) return false;
+        var slot = candidates[0];
+        if (slot.ParamCount != paramCount || slot.MethodArity != methodArity)
+            throw new InvalidOperationException($"Existential slot '{candidateOwner.Name}.{slot.Name}' does not have the shape of '{declarationId}'");
+        erasedOwner = BindingOwner(slot) ?? candidateOwner;
+        erasedMember = slot.Name;
+        erasedSignature = slot.SignatureParameters ?? slot.ParamTypeNodes ?? Array.Empty<TypeNode>();
+        selection = (declarationId, slot.DeclarationId ?? slot.PublishedPhysicalId
+            ?? throw new InvalidOperationException($"Existential slot '{candidateOwner.Name}.{slot.Name}' has no published identity"));
+        declarationResult = declaration.NullableGenericRet
+            ?? declaration.SuspendReturnType
+            ?? declaration.KotlinReturnType
+            ?? declaration.ReturnTypeNode;
         // Selection happens while calls still have Kotlin suspend semantics. The Task MethodDef is the metadata
         // owner, not the value produced by the later cold-entry call; use its explicit logical result carrier.
-        physicalResult = ProjectedInvocationResult(candidates[0]);
+        physicalResult = ProjectedInvocationResult(slot);
         return true;
     }
 

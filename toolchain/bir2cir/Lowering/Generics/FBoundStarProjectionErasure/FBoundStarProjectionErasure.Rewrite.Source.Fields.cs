@@ -88,7 +88,7 @@ static partial class FBoundStarProjectionErasure
         (Owner Owner, SourceSlot Slot)? canonical = null;
         var definition = field.LocalFieldDefinition?.CanonicalGetter;
         if (definition != null && state.Owners.TryGetValue(owner.Name, out var start) && start.Needed)
-            canonical = FindDeclaringSourceOwner(start, name, "get", 0, 0, null, null, definition, state.Demand, state.Declarations);
+            canonical = FindDeclaringSourceOwner(start, 0, 0, null, definition, state.Demand, state.Declarations);
         if (canonical is not { } selectedGetter || selectedGetter.Owner.Name != owner.Name
             || selectedGetter.Slot.Declaration.Virtual.OrDefault() && !generatedEquals)
         {

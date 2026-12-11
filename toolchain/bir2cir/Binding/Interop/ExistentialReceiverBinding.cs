@@ -26,7 +26,8 @@ static partial class ExistentialReceiverBinding
 
     internal sealed record Member(string Name, string SourceName, string AccessorKind,
         TypeNode[] Parameters, TypeNode Return, int GenericArity, string DeclarationId = null,
-        TypeNode[] SignatureParameters = null, string SourceDeclarationId = null, MethodDefinitionIdentity LocalDefinition = null)
+        TypeNode[] SignatureParameters = null, string SourceDeclarationId = null, MethodDefinitionIdentity LocalDefinition = null,
+        IReadOnlyCollection<(string Owner, string Member)> ClrProperties = null)
     {
         public int ParamCount => Parameters.Length;
     }
@@ -34,10 +35,16 @@ static partial class ExistentialReceiverBinding
     sealed record SlotSelection(TypeNode.Fqn Owner, string Method, string Identity,
         TypeNode[] Parameters, TypeNode[] Signature, TypeNode Result, MethodDefinitionIdentity LocalDefinition);
 
+    // The use's selected declaration (its id, the exact local MethodDef, or for a substituted CLR property node the
+    // property on its declaring CLR type) names the slot. The receiver graph only locates the carrier that publishes
+    // it; a name, signature or nearest-level preference never selects one.
     static SlotSelection SelectSlot(Index index, ReferenceMetadataIndex refs, TypeNode.Fqn receiverType,
         TypeNode.Fqn authoredOwner, string sourceMethod, string accessorKind, int pc, int ga,
-        TypeNode[] authoredSignature, string selectedId, MethodDefinitionIdentity selectedDefinition = null)
+        string selectedId, MethodDefinitionIdentity selectedDefinition = null,
+        (string Owner, string Member)? selectedClrProperty = null)
     {
+        if (selectedId == null && selectedDefinition == null && selectedClrProperty == null)
+            throw new InvalidOperationException($"bir2cir: existential receiver call '{receiverType.Name}.{sourceMethod}' has no selected declaration");
         string physicalMethod = null;
         string physicalDeclarationId = null;
         TypeNode[] physicalParameters = null;
@@ -60,13 +67,10 @@ static partial class ExistentialReceiverBinding
                     if (owner.DeclarationAssembly == null && index.Members.TryGetValue(owner.Name, out var members))
                         candidates.AddRange(members
                             .Where(m => selectedDefinition != null ? m.LocalDefinition == selectedDefinition
-                                : m.ParamCount == pc && m.GenericArity == ga
-                                && (selectedId != null || m.SourceName == sourceMethod) && m.AccessorKind == accessorKind
-                                && (selectedId == null || m.DeclarationId == selectedId
-                                    || m.SourceDeclarationId == selectedId)
-                                && (selectedId != null || SignatureMatches(m.Parameters, authoredSignature)))
+                                : selectedId != null ? m.DeclarationId == selectedId || m.SourceDeclarationId == selectedId
+                                : m.AccessorKind == accessorKind && m.ClrProperties?.Contains(selectedClrProperty.Value) == true)
                             .Select(member => (owner, member)));
-                    else if (selectedDefinition == null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
+                    else if (selectedDefinition == null && selectedId != null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
                         candidates.Add((referencedOwner, referencedSlot));
                     if (owner.DeclarationAssembly == null && index.Bases.TryGetValue(owner.Name, out var parents)) next.AddRange(parents);
                     else if (refs.TryReferenceTypeShape(owner, out _, out _, out var baseType, out var interfaces))
@@ -84,8 +88,15 @@ static partial class ExistentialReceiverBinding
                 if (candidates.Take(i).Any(existing => existing.Owner == candidates[i].Owner
                         && SamePhysicalSlot(existing.Slot, candidates[i].Slot)))
                     candidates.RemoveAt(i);
+            if (candidates.Count > 1)
+                throw new InvalidOperationException($"bir2cir: existential receiver call '{receiverType.Name}.{sourceMethod}' "
+                    + $"reaches {candidates.Count} distinct slots of its selected declaration");
             if (candidates.Count == 1)
             {
+                var slot = candidates[0].Slot;
+                if (slot.ParamCount != pc || slot.GenericArity != ga || slot.AccessorKind != accessorKind && accessorKind != null)
+                    throw new InvalidOperationException($"bir2cir: existential slot '{candidates[0].Owner.Name}.{slot.Name}' "
+                        + $"does not have the shape of its selected call '{sourceMethod}'");
                 physicalOwner = candidates[0].Owner;
                 physicalMethod = candidates[0].Slot.Name;
                 physicalDeclarationId = candidates[0].Slot.DeclarationId;
@@ -109,8 +120,7 @@ static partial class ExistentialReceiverBinding
             // That selected declaration, not the receiver classifier, owns the existential slot.
             if (refs.SelectedReferenceMemberOwner(selectedId) is { } selectedOwner)
                 semanticOwner = selectedOwner;
-            if (refs.TryStarProjectionMember(semanticOwner, sourceMethod, accessorKind,
-                    ga, authoredSignature, pc, selectedId,
+            if (selectedId != null && refs.TryStarProjectionMember(semanticOwner, accessorKind, ga, pc, selectedId, null,
                     out var erasedOwner, out var erasedMethod, out var erasedSignature, out _,
                     out var erasedResult, out var selection)
                 && IsReachableReferenceCarrier(referencedReceiver, erasedOwner, refs))
@@ -126,8 +136,10 @@ static partial class ExistentialReceiverBinding
             if (selectedId != null && !SameReferenceDeclaration(semanticOwner, sourceOwner, refs) &&
                 refs.TryInheritedStarSlot(referencedReceiver, selectedId, ga, pc, out declaringOwner, out var inherited, out _))
             {
+                // A referenced existential slot is physical-only: its published id is its declaration identity.
                 slot = new Member(inherited.Name, sourceMethod, accessorKind, inherited.ParamTypeNodes,
-                    refs.ProjectedInvocationResult(inherited), ga, inherited.DeclarationId,
+                    refs.ProjectedInvocationResult(inherited), ga, inherited.DeclarationId ?? inherited.PublishedPhysicalId
+                        ?? throw new InvalidOperationException($"bir2cir: existential slot '{declaringOwner.Name}.{inherited.Name}' has no published identity"),
                     SignatureParameters: inherited.SignatureParameters);
                 return true;
             }
@@ -136,15 +148,6 @@ static partial class ExistentialReceiverBinding
 
         return physicalMethod == null ? null : new(physicalOwner, physicalMethod, physicalDeclarationId,
             physicalParameters, physicalSignature, physicalResult, localDefinition);
-    }
-
-    static bool SignatureMatches(IReadOnlyList<TypeNode> declaration, IReadOnlyList<TypeNode> call)
-    {
-        if (call == null) return true;
-        return declaration.Count == call.Count
-            && declaration.Select((parameter, index) =>
-                    ReferenceMetadataIndex.AccessorDeclarationDescribesCall(parameter, call[index]))
-                .All(match => match);
     }
 
     static bool SamePhysicalSlot(Member left, Member right) =>
