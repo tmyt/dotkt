@@ -957,7 +957,7 @@ internal sealed class MetadataAttributes
         if (name == "System.Reflection.AssemblyMetadataAttribute")
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
         if (name == "kotlin.clr.ClrTypeAlias")
-            return new(name, StringValue: reader.ReadSerializedString());
+            return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
         if (name == "System.Runtime.CompilerServices.ExtensionMarkerAttribute")
         {
             var marker = reader.ReadSerializedString()

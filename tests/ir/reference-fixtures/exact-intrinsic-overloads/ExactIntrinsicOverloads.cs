@@ -53,7 +53,7 @@ namespace DotKt.Tests
         void transform<T>(int value);
     }
 
-    [kotlin.clr.ClrTypeAlias("DotKt.Tests.IntrinsicPhysicalSlots")]
+    [kotlin.clr.ClrTypeAlias("DotKt.Tests.IntrinsicPhysicalSlots", "DotKt.Tests.ExactIntrinsicOverloads")]
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface IntrinsicDerivedSurface : IntrinsicBaseSurface
     {
@@ -92,7 +92,7 @@ namespace DotKt.Tests
         void select(string value);
     }
 
-    [kotlin.clr.ClrTypeAlias("DotKt.Tests.GenericPhysicalSlots")]
+    [kotlin.clr.ClrTypeAlias("DotKt.Tests.GenericPhysicalSlots", "DotKt.Tests.ExactIntrinsicOverloads")]
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface GenericDerivedSurface<T> : GenericBaseSurface<T>
     {

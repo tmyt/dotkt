@@ -74,9 +74,10 @@ static partial class ClrMemberResolution
             var keylessDelegate = direct with { MemberRef = default };
             var boundReceiver = new BirLocal { Name = "text", Sty = text };
             var startsWith = typeof(string).GetMethod("StartsWith", new[] { typeof(string) })!;
+            var selectedBound = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, startsWith,
+                MemberRefNode.Kinds.Method, typeof(string), null));
             var bound = new BirNewBoundDelegate { OwnerType = text, Method = "StartsWith", Sig = new TypeNode[] { declarationText },
-                MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, startsWith,
-                    MemberRefNode.Kinds.Method, typeof(string), null)), Recv = OptionalField<IBirExpression>.Of(boundReceiver),
+                MemberRef = selectedBound, Recv = OptionalField<IBirExpression>.Of(boundReceiver),
                 FuncType = new TypeNode.Fn(false, new TypeNode.Fqn("System.Boolean"), new TypeNode[] { text }) };
             var keylessBound = bound with { MemberRef = default };
             var localBound = (BirNewBoundDelegate)keylessBound.DeepClone();
@@ -88,8 +89,6 @@ static partial class ClrMemberResolution
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "token", Sty = tokenType }),
                 Sig = new TypeNode[] { new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Action") },
                 Args = new IBirExpression[] { argument } };
-            var stale = new BirCallStatic { Owner = new TypeNode.Fqn("Consumer"), Method = "local", DeclarationId = "referenced-wrapper",
-                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             var selectedLocal = new BirCallStatic { Owner = text, Method = "local", DeclarationId = "local-method",
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             var concat = typeof(string).GetMethod("Concat", new[] { typeof(object), typeof(object) })!;
@@ -141,7 +140,7 @@ static partial class ClrMemberResolution
             Require(direct.MemberRef.Value.Name.Value == "Concat" && direct.DotktDeclarationIdentityBound.HasValue
                 && !direct.DotktDeclarationIdentityBound.Value && !direct._resolvedMethodTypeParams.IsPresent,
                 "static delegate declaration or optional false presence changed");
-            Require(bound.MemberRef.Value.Name.Value == "StartsWith" && !bound.ArgTypes.IsPresent
+            Require(ReferenceEquals(bound.MemberRef.OrDefault(), selectedBound) && !bound.ArgTypes.IsPresent
                 && ReferenceEquals(bound.Recv.Value, boundReceiver), "bound delegate declaration or receiver ownership changed");
             Require(argument.DeclarationId.Value == "local-method" && ReferenceEquals(registration.Args.Value[0], argument),
                 "local delegate identity or argument ownership changed");
@@ -156,6 +155,8 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(methods[0].Body.Value, body) && ReferenceEquals(methods[0].InlineBir.Value, saved)
                 && ReferenceEquals(call.Args.Value, callArguments),
                 "local/source-bound priority, constrained ID guard or continuing graph identity changed");
+            var stale = new BirCallStatic { Owner = new TypeNode.Fqn("Consumer"), Method = "local",
+                DeclarationId = "referenced-wrapper", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             bool rejectedMismatchedOwner = false;
             try
             {
@@ -185,7 +186,7 @@ static partial class ClrMemberResolution
                 PropertyName = "element", PropertyAccessor = "get",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
-            var ordinaryProperty = Property(false);
+            var ordinaryProperty = Property(false) with { Method = "unused-display-label" };
             var superProperty = Property(true);
             var keylessProperty = Property(false) with { DeclarationId = default };
             var delegateReceiver = new BirLocal { Name = "list", Sty = listType };

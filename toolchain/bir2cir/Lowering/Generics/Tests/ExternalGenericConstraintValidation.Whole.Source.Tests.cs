@@ -25,8 +25,8 @@ static partial class ExternalGenericConstraintValidation
             var integer = new TypeNode.Fqn("System.Int32"); var text = new TypeNode.Fqn("System.String");
             var ownerVariable = new TypeNode.Tv("type", 0); var ownVariable = new TypeNode.Tv("type", 1);
             var methodVariable = new TypeNode.Tv("method", 0);
-            var nullable = typeof(Nullable<>).FullName;
-            TypeNode.Fqn Application(TypeNode argument) => new(nullable, new[] { argument });
+            var nullable = ReferenceMetadataIndex.ClrDefinitionType(typeof(Nullable<>));
+            TypeNode.Fqn Application(TypeNode argument) => nullable with { Args = [argument] };
             BirTypeParameter Parameter(string name) => new() { Name = name, SpecialConstraints = new[] { "struct" } };
             var reflected = typeof(ExternalGenericConstraintValidation).GetMethod(nameof(WholeSourceConstraintSignature),
                 BindingFlags.Static | BindingFlags.NonPublic);

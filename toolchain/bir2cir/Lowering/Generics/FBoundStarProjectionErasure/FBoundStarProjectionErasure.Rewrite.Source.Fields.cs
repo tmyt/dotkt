@@ -80,9 +80,7 @@ static partial class FBoundStarProjectionErasure
     static BirGraphValue BindStarFieldThroughCanonicalGetterSource(BirGraphValue node, SourceRewriteState state)
     {
         if (node is not BirFieldGet field || field.Outer.OrDefault() || field._nativeFieldAddress.OrDefault()) return node;
-        var copyDefault = field.DataClassCopyDefault.OrDefault();
         var generatedEquals = field.GeneratedEqualsFieldRead.OrDefault();
-        field.DataClassCopyDefault = default;
         field.GeneratedEqualsFieldRead = default;
         if (field.Name.OrDefault() is not string name || field.OwnerType.OrDefault() is not TypeNode.Fqn { Args: { } } owner) return node;
         (Owner Owner, SourceSlot Slot)? canonical = null;
@@ -91,19 +89,15 @@ static partial class FBoundStarProjectionErasure
             canonical = FindDeclaringSourceOwner(start, name, "get", 0, 0, null, null, definition, state.Demand, state.Declarations);
         if (canonical is not { } selectedGetter || selectedGetter.Owner.Name != owner.Name
             || selectedGetter.Slot.Declaration.Virtual.OrDefault() && !generatedEquals)
-        {
-            if (!copyDefault) return node;
-            canonical = null;
-            definition = null;
-        }
-        var result = field.MemberType.OrDefault() ?? field.Sty.OrDefault() ?? canonical?.Slot.Declaration.Ret.OrDefault();
+            return node;
+        var result = field.MemberType.OrDefault() ?? field.Sty.OrDefault() ?? selectedGetter.Slot.Declaration.Ret.OrDefault();
         if (!field.Recv.HasValue || result == null) return node;
         var receiver = field.Recv.Value;
         // Tentative binding must not stamp the live field receiver when the
         // getter selection fails. A local read has no declaration children.
         if (generatedEquals && receiver is BirLocal read && state.Owners.TryGetValue(owner.Name, out var equalityOwner) && equalityOwner.Needed)
             receiver = read with { Sty = new TypeNode.Fqn(equalityOwner.ErasedName) };
-        if (canonical is { } selectedSlot && KotlinPropertyAccessors.TryIdentity(selectedSlot.Slot.Declaration, out var property, out _))
+        if (KotlinPropertyAccessors.TryIdentity(selectedGetter.Slot.Declaration, out var property, out _))
             name = property;
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(owner), Method = name, LocalMethodDefinition = definition,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
@@ -112,7 +106,7 @@ static partial class FBoundStarProjectionErasure
         var bound = BindInheritedStarMemberSource(call, state, alignResult: false);
         if (bound is not BirCallInstance selected || selected.OwnerType.OrDefault() is not TypeNode.Fqn physical
             || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;
-        if (canonical is { } slot && slot.Slot.Declaration.Ret.OrDefault() is TypeNode getterResult)
+        if (selectedGetter.Slot.Declaration.Ret.OrDefault() is TypeNode getterResult)
         {
             var physicalResult = EraseOwnerTv(getterResult, state.Owners, state.References);
             selected.Ret = BirGraphValue.CopyType(physicalResult);

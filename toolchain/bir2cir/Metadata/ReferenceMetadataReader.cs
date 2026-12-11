@@ -321,7 +321,7 @@ static class ReferenceMetadataReader
                 }
             }
 
-            var representationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            var representationAliases = new Dictionary<string, ClrAliasBinding>(StringComparer.Ordinal);
             foreach (var type in types)
             {
                 try
@@ -434,13 +434,6 @@ static class ReferenceMetadataReader
                     var declarationKind = TypeKind(type);
                     metadata.TypeKinds[typeDeclarationIdentity] = declarationKind;
                     metadata.PhysicalTypeKinds[exactPhysicalOwner] = declarationKind;
-                    if (type.IsValueType || !type.IsAbstract && !type.IsInterface &&
-                        MetadataDeclaredMembers.HasPublicParameterlessConstructor(type))
-                    {
-                        metadata.PublicParameterlessConstructibleOwners.Add(
-                            typeDeclarationIdentity);
-                        metadata.PublicParameterlessConstructiblePhysicalOwners.Add(exactPhysicalOwner);
-                    }
                     // Both spellings: the reflection name nests with `+`, every bir2cir type token is DOTTED, and a
                     // NESTED `ref struct` (`Span<T>.Enumerator`, `MemoryExtensions.SpanSplitEnumerator`) is exactly
                     // the shape a spill of `for (x in span)` would mint a field of.
@@ -501,12 +494,12 @@ static class ReferenceMetadataReader
                         metadata.AliasesByTypeDef.Add(exactPhysicalOwner, classAlias);
                         if (representationSource != ownerFqn)
                             representationAliases.Add(representationSource, classAlias);
-                        metadata.Aliases[ownerFqn] = classAlias;
-                        metadata.Aliases[DottedFqn(ownerFqn)] = classAlias;
+                        metadata.Aliases[ownerFqn] = classAlias.Name;
+                        metadata.Aliases[DottedFqn(ownerFqn)] = classAlias.Name;
                         metadata.AliasKinds[ownerFqn] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(ownerFqn)] = TypeKind(type);
-                        metadata.Aliases[representationSource] = classAlias;
-                        metadata.Aliases[DottedFqn(representationSource)] = classAlias;
+                        metadata.Aliases[representationSource] = classAlias.Name;
+                        metadata.Aliases[DottedFqn(representationSource)] = classAlias.Name;
                         metadata.AliasKinds[representationSource] = TypeKind(type);
                         metadata.AliasKinds[DottedFqn(representationSource)] = TypeKind(type);
                     }
@@ -1645,11 +1638,15 @@ static class ReferenceMetadataReader
     }
 
     // The class-level CLR binding: @ClrTypeAlias (the type-identity binding); a class-level @ClrIntrinsic is also
-    // accepted for any not-yet-renamed bound class. Returns the single ctor-arg (the .NET FQN), or null if not CLR-bound.
-    static string ClrAliasOf(IList<CustomAttributeData> attrs)
+    // accepted for any not-yet-renamed bound class. Preserve the declaration's
+    // target authority alongside the CLR spelling used for representation.
+    static ClrAliasBinding ClrAliasOf(IList<CustomAttributeData> attrs)
     {
         var a = attrs.FirstOrDefault(x => x.AttributeType.FullName is "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic");
-        return a != null && a.ConstructorArguments.Count > 0 ? a.ConstructorArguments[0].Value as string : null;
+        if (a == null || a.ConstructorArguments.Count == 0 || a.ConstructorArguments[0].Value is not string name)
+            return null;
+        var assembly = a.ConstructorArguments.Count > 1 ? a.ConstructorArguments[1].Value as string : null;
+        return new(name, string.IsNullOrEmpty(assembly) ? null : assembly);
     }
 
     // The member-level CLR binding: @ClrIntrinsic("Name"). Returns the BCL member name (the call is

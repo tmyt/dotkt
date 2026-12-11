@@ -31,7 +31,7 @@ static partial class KotlinCollectionIdentitySynthesis
     const string ListIdentity = "DotKt.Runtime.CompilerServices.KotlinListClassifier";
     const string MutableListIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableListClassifier";
     const string SetIdentity = "DotKt.Runtime.CompilerServices.KotlinSetClassifier";
-    const string MutableSetIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier";
+    internal const string MutableSetIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier";
     internal const string IterableIdentity = "DotKt.Runtime.CompilerServices.KotlinIterableClassifier";
     internal const string MutableIterableIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier";
 

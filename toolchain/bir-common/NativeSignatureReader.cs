@@ -12,8 +12,10 @@ namespace DotKt.Bir;
 public sealed class NativeSignatureReader
 {
     readonly NodeFactory _linkNodes;
+    readonly Func<TypeNode, TypeNode>? _project;
 
-    public NativeSignatureReader(Func<string, string, TypeNode.Fqn>? nominal = null) => _linkNodes = new(nominal);
+    public NativeSignatureReader(Func<string, string, TypeNode.Fqn>? nominal = null,
+        Func<TypeNode, TypeNode>? project = null) => (_linkNodes, _project) = (new(nominal), project);
 
     public static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type)
     {
@@ -229,7 +231,9 @@ public sealed class NativeSignatureReader
         var reader = pe.GetMetadataReader();
         var signature = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
             .DecodeSignature(new Provider<TypeNode>(_linkNodes), reader);
-        var result = new Signature(signature.ReturnType, signature.ParameterTypes.ToArray());
+        var result = _project is null
+            ? new Signature(signature.ReturnType, signature.ParameterTypes.ToArray())
+            : new Signature(_project(signature.ReturnType), signature.ParameterTypes.Select(_project).ToArray());
         _methods.Add(key, result);
         return result;
     }

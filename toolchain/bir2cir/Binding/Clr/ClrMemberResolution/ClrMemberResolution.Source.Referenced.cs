@@ -22,7 +22,7 @@ static partial class ClrMemberResolution
                 LocalRuntimeStaticCalls.BindReferenceIfExternal(runtime, refs);
                 return;
             }
-            var input = ReadSourceReferencedCall(node, readSourceSignature);
+            var input = ReadSourceReferencedCall(node, refs, readSourceSignature);
             if (input != null)
                 WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs,
                     localTypes, localDeclarationIds));
@@ -44,7 +44,18 @@ static partial class ClrMemberResolution
         return $"{fallback}: {name}";
     }
 
-    static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node,
+    static string ReferencedInstanceIdentity(BirCallInstance call, ReferenceMetadataIndex refs)
+    {
+        if (call.DeclarationId.HasValue) return call.DeclarationId.Value;
+        if (call.MemberRef.IsPresent || call.NativeMethodKey.HasValue || !call.Overrides.HasValue
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn { KotlinAssembly: not null } owner) return null;
+        // The current dispatch view can publish a physical implementation of
+        // the already selected override set. Resolve this only after receiver
+        // representation is known: it is not a reusable Kotlin declaration ID.
+        return refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(call.Overrides.Value));
+    }
+
+    static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node, ReferenceMetadataIndex refs,
         Func<BirCallStatic, TypeNode[]> readSourceSignature) => node switch {
         BirCallStatic call => new(call.Tag, call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(),
             call.Method.OrDefault(), call.Sig.OrDefault(), call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
@@ -52,7 +63,7 @@ static partial class ClrMemberResolution
                 || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue), readSourceSignature(call),
             call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), false, call.NativeMethodKey.OrDefault()),
         BirCallInstance call => new(call.Tag, call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(), call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
+            call.TypeArgs.OrEmpty().Length, ReferencedInstanceIdentity(call, refs), call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
                 || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue),
             null, call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), call.Super.OrDefault(), call.NativeMethodKey.OrDefault()),
         BirConstrainedCall call when call.DeclarationId.HasValue => new(call.Tag, call.Iface.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),

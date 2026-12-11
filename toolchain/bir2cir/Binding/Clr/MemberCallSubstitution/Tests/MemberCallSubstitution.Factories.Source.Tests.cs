@@ -142,7 +142,7 @@ static partial class MemberCallSubstitution
             metadata.PhysicalTypeBySemanticName[namesake] = selectedTypeDef;
             metadata.PhysicalTypeKinds[selectedTypeDef] = "class";
             Require(TransformNew(imported, refs) == null, "a scoped TypeDef without an alias used the global alias table");
-            metadata.AliasesByTypeDef[selectedTypeDef] = "System.Text.StringBuilder";
+            metadata.AliasesByTypeDef[selectedTypeDef] = new("System.Text.StringBuilder");
             Require(TransformNew(imported, refs) is BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } physicalOwner }
                 && physicalOwner.Assembly == builderAssembly.GetName().Name,
                 "the explicitly selected alias was lost in the presence of a local namesake");

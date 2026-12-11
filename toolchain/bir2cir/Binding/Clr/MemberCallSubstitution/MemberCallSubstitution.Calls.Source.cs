@@ -63,7 +63,7 @@ static partial class MemberCallSubstitution
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
         var frame = representation.Frame;
-        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
+        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0, representation.AliasBinding)
                 is not { IsInterface: true }) return null;
         ExactClrMemberBinding selected = null;
         (string Declaration, TypeNode.Fqn Owner) selectedSlot = default;
@@ -84,7 +84,7 @@ static partial class MemberCallSubstitution
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
             BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
-                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null));
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null), representation.AliasBinding);
         return (receiver, selected);
     }
 
@@ -237,17 +237,23 @@ static partial class MemberCallSubstitution
         {
             var signature = node.Sig.OrDefault() ?? node.ArgTypes.OrDefault();
             if (signature != null && (signature.Length != companionArguments.Length || signature.Any(type => type == null))) signature = null;
-            if (TryResolveLocalPropertyAccessor(_localPropertyAccessors, ReferenceMetadataIndex.BareOwnerFqn(ownerToken),
+            if (owner.DeclarationAssembly == null && TryResolveLocalPropertyAccessor(_localPropertyAccessors, ReferenceMetadataIndex.BareOwnerFqn(ownerToken),
                 localProperty, localKind, methodArity, companionArguments.Length, signature,
-                owner.Args ?? Array.Empty<TypeNode>(), out var accessor)) return null;
-            if (refs.TryKotlinPropertyAccessor(ReferenceMetadataIndex.BareOwnerFqn(ownerToken), localProperty, localKind,
-                companionArguments.Length, methodArity, signature, owner.Args ?? Array.Empty<TypeNode>(), out accessor, out var virtualAccessor))
+                owner.Args ?? Array.Empty<TypeNode>(), out _)) return null;
+            if (selectedId == null && owner.KotlinAssembly != null && !node.Instance.NativeMethodKey.HasValue
+                && !node.Instance.MemberRef.HasValue && node.Instance.LocalMethodDefinition == null)
             {
-                node.PreserveIdentity(localProperty, localKind);
-                node.Prop = default;
-                node.Method = accessor;
-                if (virtualAccessor) node.Virtual = true;
-                return null;
+                // An inherited view can own a physical MethodDef without
+                // owning a Kotlin declaration. Bind the projection published
+                // on this exact TypeDef for the selected source lineage.
+                var role = localKind == "get" ? "getter" : "setter";
+                var selectedSlots = node.Overrides.Where(edge => edge.Kind.OrDefault() == role)
+                    .Select(edge => edge.DeclarationId.OrDefault()).OfType<string>().ToArray();
+                if (refs.PublishedInheritedProjection(owner, selectedSlots) is { } entry)
+                {
+                    node.DeclarationId = entry;
+                    return null;
+                }
             }
         }
         {
@@ -568,7 +574,7 @@ static partial class MemberCallSubstitution
         if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
         var selected = refs.SelectedKotlinType(owner);
         return selected.Alias == null ? null : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame));
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame), selected.AliasBinding);
     }
 
     static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,

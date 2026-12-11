@@ -84,7 +84,7 @@ sealed partial class ReferenceMetadataIndex
         var first = new ReferenceDotKtMetadata();
         first.PhysicalTypeBySemanticName[semantic] = firstExact;
         first.NullableFrames[firstExact] = new(1, [0], physicalOrder: [1, 0]);
-        first.AliasesByTypeDef[firstExact] = "System.Collections.Generic.List";
+        first.AliasesByTypeDef[firstExact] = new("System.Collections.Generic.List");
         first.Aliases[semantic] = "System.Collections.Generic.IList";
         var second = new ReferenceDotKtMetadata();
         second.PhysicalTypeBySemanticName[semantic] = secondExact;

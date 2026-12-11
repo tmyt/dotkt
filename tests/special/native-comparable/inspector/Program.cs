@@ -20,7 +20,7 @@ var delegates = Discover("DelegateReferenceCatalog");
 var companions = Discover("CompanionReferenceCatalog");
 var inners = Discover("InnerReferenceCatalog");
 using var publicTypes = (IDisposable)Discover("PublicTypeCatalog");
-var views = Discover("SourceInterfaceViews");
+var views = tool.GetType("SourceInterfaceViews", true)!.GetMethod("Discover")!.Invoke(null, [snapshots, publicTypes])!;
 var cases = new List<(int Input, string Name, int Expected)> {
     (0, "DateTime", 1), (0, "IComparable`1", 0),
     (1, "NativeOrder", 1), (1, "InheritedOrder", 1), (1, "ExplicitOrder", 1),
