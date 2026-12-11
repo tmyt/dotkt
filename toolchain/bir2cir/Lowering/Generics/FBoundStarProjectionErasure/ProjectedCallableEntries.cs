@@ -908,12 +908,14 @@ sealed partial class ProjectedCallableEntries
                 if (splitUse && slot.Value is BirMemberReference member && member.DeclaringType.HasValue)
                 {
                     var declaringType = member.DeclaringType.Value;
-                    if ((material || ownerMaterial) && declaringType is TypeNode.Fqn { DeclarationAssembly: null } head
-                        && member.Assembly.HasValue)
+                    // A MemberRef's scope is already selected. Its declaring TypeSpec can omit that scope on the
+                    // embedded name, so the head is read in the MemberRef's assembly, never as a bare spelling;
+                    // closing the use rewrites only the head's arguments.
+                    if (declaringType is TypeNode.Fqn { DeclarationAssembly: null } head && member.Assembly.HasValue)
                     {
-                        // A MemberRef's scope is already selected. Its declaring
-                        // TypeSpec can omit that scope on the embedded name.
-                        member.DeclaringType = Related(head with { Assembly = member.Assembly.Value }) ?? Close(declaringType);
+                        var scoped = head with { Assembly = member.Assembly.Value };
+                        member.DeclaringType = (material || ownerMaterial ? Related(scoped) : null)
+                            ?? (Close(scoped) is TypeNode.Fqn closed ? head with { Args = closed.Args } : declaringType);
                     }
                     else member.DeclaringType = Close(declaringType);
                 }
@@ -1179,7 +1181,8 @@ sealed partial class ProjectedCallableEntries
         var target = ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, null);
         var signature = target.ParameterTypes.Select(t =>
             FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(t, [], arguments)).ToArray();
-        return new BirCallStatic { Owner = target.DeclaringType, Method = target.Name, TypeArgs = arguments,
+        // The MemberRef's declaring head is spelled in its own reference; the call's owner is that selected TypeDef.
+        return new BirCallStatic { Owner = references.ScopedTypeNode(factory.Declaration.DeclaringType), Method = target.Name, TypeArgs = arguments,
             Args = creation.Args, Sig = signature, Ret = target.ReturnType, MemberRef = BirMemberReference.FromPhysical(target) };
     }
 

@@ -123,6 +123,7 @@ static partial class UnsafeAccessorLowering
             };
             caller.File.Types = caller.File.Types.OrEmpty().Append(holder).ToArray();
             context.Transitions.PublishTypes(caller.File, new IBirTypeDeclaration[] { holder });
+            context.Holders.Add(holderName);
             definition = new(entryName, holderName, declarationSignature, ownerCount, methodFrame?.Length ?? 0, wrapperIdentity);
         }
         context.Accessors.Add(cacheKey, definition);

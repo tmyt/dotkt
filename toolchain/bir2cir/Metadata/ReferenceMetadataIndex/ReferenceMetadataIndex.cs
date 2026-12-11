@@ -190,7 +190,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? (binding.KotlinParameterTypes, binding.KotlinReturnType) : default;
 
     internal TypeNode DeclarationSignatureSlot(ParameterInfo parameter) =>
-        ReadDeclarationSignatureSlot(parameter, _nativeSignatures, type => SelectedDeclarationTypeNode(type, this));
+        ReadDeclarationSignatureSlot(parameter, _nativeSignatures, type => SelectedRowTypeNode(type, this));
 
     static TypeNode ReadDeclarationSignatureSlot(ParameterInfo parameter, NativeSignatureReader signatures,
         Func<System.Type, TypeNode> declare)
@@ -1164,7 +1164,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var declaration = identity != null
             ? SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(type).Where(value => !value.IsStatic), identity)
             : SelectedNativeConstructor(type, nativeKey);
-        return CallableDefaultsOf(declaration, _universe.CoreType, type => SelectedDeclarationTypeNode(type, this));
+        return CallableDefaultsOf(declaration, _universe.CoreType, type => SelectedRowTypeNode(type, this));
     }
 
     internal Dictionary<int, IBirExpression> DefaultValuesForInheritedKotlinMethod(TypeNode.Fqn owner, string identity)
@@ -1172,7 +1172,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner?.DeclarationAssembly == null)
             throw new InvalidOperationException($"Inherited Kotlin default has no selected declaring assembly for '{owner?.Name}'");
         var declaration = SelectMethodDeclaration(ResolveSelectedType(owner), identity);
-        return CallableDefaultsOf(declaration, _universe.CoreType, type => SelectedDeclarationTypeNode(type, this));
+        return CallableDefaultsOf(declaration, _universe.CoreType, type => SelectedRowTypeNode(type, this));
     }
 
     internal Dictionary<int, IBirExpression> DefaultValuesForNativeMethod(
@@ -1188,7 +1188,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         parameterNames = declaration.GetParameters()
             .Select(parameter => string.IsNullOrEmpty(parameter.Name) ? $"arg{parameter.Position}" : parameter.Name)
             .ToArray();
-        return CallableDefaultsOf(declaration, _universe.CoreType, type => SelectedDeclarationTypeNode(type, this));
+        return CallableDefaultsOf(declaration, _universe.CoreType, type => SelectedRowTypeNode(type, this));
     }
 
     // A PE row token identifies a MethodDef only in its defining module.
@@ -1873,11 +1873,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (!hasSelection)
             {
                 var exact = candidates.Where(m => m.GetParameters()
-                    .Select(p => SelectedDeclarationTypeNode(p.ParameterType, this))
+                    .Select(p => SelectedRowTypeNode(p.ParameterType, this))
                     .SequenceEqual(callSignature)).ToList();
                 candidates = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
                     .Select((p, i) => ForeignStarDeclarationDescribesCall(
-                        SelectedDeclarationTypeNode(p.ParameterType, this), callSignature[i], ownerArgs))
+                        SelectedRowTypeNode(p.ParameterType, this), callSignature[i], ownerArgs))
                     .All(x => x)).ToList();
             }
             if (candidates.Count > 1) return false;
@@ -2054,7 +2054,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 Underlying = physicalType.GetEnumUnderlyingType().FullName,
                 PhysicalValue = EnumConstantText(raw),
             };
-        var type = semanticType ?? TypeNodeOf(physicalType, type => SelectedDeclarationTypeNode(type, this)) ?? LinkFieldSignature(field, required: true);
+        var type = semanticType ?? TypeNodeOf(physicalType, type => SelectedRowTypeNode(type, this)) ?? LinkFieldSignature(field, required: true);
         var value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
         if (value == null)
             throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has no representable Constant value");
@@ -2873,7 +2873,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!slot.IsPublic || slot.IsStatic || slot.MethodArity != 0 || slot.ParamCount != (setter ? 1 : 0)
             || slot.ParamTypeNodes == null || slot.ReturnTypeNode == null)
             throw new InvalidOperationException("The selected existential field accessor has an invalid declaration shape");
-        var result = setter ? new TypeNode.Fqn("kotlin.Unit") : SlotFacts(source)?.Exact ?? SelectedDeclarationTypeNode(source.FieldType, this);
+        var result = setter ? new TypeNode.Fqn("kotlin.Unit") : SlotFacts(source)?.Exact ?? SelectedRowTypeNode(source.FieldType, this);
         return result == null ? null : new(BindingOwner(slot) ?? carrier, slot, result);
     }
 
@@ -5247,12 +5247,28 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // twin — alias so that reference resolves to DotKt.Private.Stdlib (same type shapes).
         var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true);
         var assemblies = new List<ReferenceAssembly>();
-        var nativeSignatures = new NativeSignatureReader();
-        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
+        if (catalog.Entries.Count == 0)
+            return new ReferenceMetadataIndex(assemblies, catalog, new NativeSignatureReader(), metadataBuild, runtimeStdlibBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
         // Each scanned row names a referenced TypeDef by the assembly a consumer links it through.
         var scan = new ReferenceMetadataReader.ScanScope(mlc.CoreAssembly,
             name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName);
+        // A decoded native signature names its TypeRefs under the same rule: compiler vocabulary (the compile stdlib
+        // and the target platform beside the core assembly) keeps its spelling, and every other leaf keeps the
+        // assembly its blob scopes it to.
+        var coreDirectory = Path.GetDirectoryName(Path.GetFullPath(mlc.CoreAssembly.Location));
+        var platform = new HashSet<string>(catalog.Entries
+            .Where(entry => string.Equals(Path.GetDirectoryName(Path.GetFullPath(entry.Path)), coreDirectory, StringComparison.Ordinal))
+            .Select(entry => entry.Identity.Name), StringComparer.OrdinalIgnoreCase) { mlc.CoreAssembly.GetName().Name };
+        var nativeSignatures = new NativeSignatureReader(nominal: (scope, name) =>
+        {
+            var defining = scope.StartsWith("module:", StringComparison.Ordinal) ? null : new AssemblyName(scope).Name;
+            var link = defining == null ? null : scan.LinkName(defining);
+            var vocabulary = defining == null || platform.Contains(defining) || catalog.CompileStdlibName is { } stdlib
+                && string.Equals(ManagedReferenceCatalog.PhysicalAssemblyName(link),
+                    ManagedReferenceCatalog.PhysicalAssemblyName(scan.LinkName(stdlib)), StringComparison.OrdinalIgnoreCase);
+            return new TypeNode.Fqn(name) { Assembly = vocabulary ? null : link };
+        });
         foreach (var entry in catalog.Entries)
         {
             var reference = entry.Path;

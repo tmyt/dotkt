@@ -148,9 +148,9 @@ sealed partial class ReferenceMetadataIndex
         var thirdParty = new ReferenceDotKtMetadata().Declare(reserved, kotlin: true);
         thirdParty.KotlinConstructorOwnerFrames[reserved] = new(0, []);
         using (var index = CatalogTestIndex(("ThirdParty", thirdParty)))
-            // A third-party namesake in the compiler runtime namespace is not compiler vocabulary: its unscoped
-            // spelling names no declaration the vocabulary admits, so reading it is a dropped scope, not a fact.
-            Require(Dropped(() => _ = index.Vocabulary.ConstructorFrames.ContainsKey(reserved)),
+            // The compiler runtime namespace is the compile stdlib's: a third-party namesake there is never what an
+            // unscoped compiler spelling names, so it supplies no fact.
+            Require(!index.Vocabulary.ConstructorFrames.ContainsKey(reserved),
                 "an excluded compiler runtime namesake became a constructor fact");
 
         // The same holds for real framework arity siblings, and for signature keys.

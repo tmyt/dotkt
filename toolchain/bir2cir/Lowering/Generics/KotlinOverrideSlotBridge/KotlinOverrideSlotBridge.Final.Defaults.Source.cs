@@ -214,7 +214,7 @@ static partial class KotlinOverrideSlotBridge
                     selectedMethod.DeclaringType,kotlinArguments);
                 var parameterTypes = target.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,kotlinArguments)).ToArray();
                 var returnType = SupertypeGraph.SubstOwnerTvs(target.ReturnType,kotlinArguments);
-                var callOwner = (TypeNode.Fqn)target.DeclaringType;
+                var callOwner = (TypeNode.Fqn)refs.SelectedOwner(target);
                 var isCallable = selectedMethod.IsPublic && !selectedMethod.IsAbstract;
                 if (!HasFinalSourceCollision(definition,declaration,selectedMethod.Name,arity,parameterTypes,returnType,
                         context,isCallable)) continue;

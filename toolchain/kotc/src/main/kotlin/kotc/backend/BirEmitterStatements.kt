@@ -156,7 +156,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	else BirSetLocal(captureLocalName[node.symbol.owner] ?: localSlotName(node.symbol.owner), expr(node.value)))
 	is IrSetField -> {
 		val ownerClass = node.symbol.owner.parent as? IrClass
-		val clr = ownerClass?.let { clrName(it) }
+		val projectedOwner = ownerClass?.let(::importedTypeHead)
 		val receiver = node.receiver?.let { expr(it) } ?: BirThis()
 		// #89: a STATIC backing field (top-level property -> file class; companion property -> enclosing class) ->
 		// a `staticFieldSet`, NO receiver. Reached from the property's OWN custom setter body writing `field`.
@@ -167,7 +167,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 			val access = BirStaticFieldSet(TypeNode.Fqn(staticOwner), node.symbol.owner.name.asString(), expr(node.value))
 			BirExpressionStatement(memberFieldStamped(node.symbol.owner, access))
 		} else {
-			val ownerType = clr?.let { TypeNode.Fqn(it) } ?: ownerSpec(ownerClass, node.receiver?.type)
+			val ownerType = projectedOwner ?: ownerSpec(ownerClass, node.receiver?.type)
 			val access = BirSetField(ownerType, receiver, node.symbol.owner.name.asString(), expr(node.value))
 			memberFieldStamped(node.symbol.owner, access)
 		}

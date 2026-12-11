@@ -133,7 +133,7 @@ static partial class SuspendColdLowering
                 if (!plan.ConfiguredGetAwaiterExtension)
                     return new BirNativeInstance { Type = configuredType, Method = "GetAwaiter", Recv = configured,
                         ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType };
-                var owner = new TypeNode.Fqn(plan.ConfiguredGetAwaiterExtOwner);
+                var owner = plan.ConfiguredGetAwaiterExtOwner;
                 if (!plan.ConfiguredGetAwaiterExtGeneric)
                     return new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { configuredType },
                         Args = new IBirExpression[] { configured }, Ret = awaiterType };
@@ -143,11 +143,11 @@ static partial class SuspendColdLowering
             }
             if (plan.GetAwaiterExtension)
             {
-                var owner = new TypeNode.Fqn(plan.GetAwaiterExtOwner);
+                var owner = plan.GetAwaiterExtOwner;
                 if (plan.GetAwaiterExtGeneric)
                 {
-                    var open = awaitableType is TypeNode.Fqn named ? new TypeNode.Fqn(named.Name,
-                        named.Args?.Select((_, index) => (TypeNode)new TypeNode.Tv("method", index)).ToArray()) : awaitableType;
+                    var open = awaitableType is TypeNode.Fqn named ? named with { Args =
+                        named.Args?.Select((_, index) => (TypeNode)new TypeNode.Tv("method", index)).ToArray() } : awaitableType;
                     return new BirGenericStatic { Type = owner, Method = "GetAwaiter", TypeArgs = CopyCallTypes(methodTypeArgs),
                         ResolvedMemberParams = new[] { open }, Args = new[] { task }, Ret = awaiterType };
                 }

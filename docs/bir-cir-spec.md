@@ -280,6 +280,8 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   classifier path stay semantic; the metadata reader supplies the producer's authority when exposing
   the type to lowering or projecting it into a KLIB. A consumer's local namesake cannot claim it.
   The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
+  A projected method plan's facet bounds are physical constraints: there an application module marks
+  every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
@@ -1091,10 +1093,19 @@ the target platform. bir2cir reads unscoped owner facts (aliases, frames, carrie
 existential associations) only from those two configured sources. A spelling that only another
 reference declares has lost its scope upstream, and reading it fails ("the producer dropped its assembly
 scope"). When two admitted sources disagree, reading also fails ("the consumer must carry the
-declaration's assembly"). It never answers "absent". Before CIR projection, bir2cir writes the
-vocabulary's defining assembly onto the node (`CirVocabularyScope`). In CIR, ilemit resolves an
-unscoped `fqn` only to an emitted TypeDef of the output or to a core-assembly primitive. Anything else is
-an earlier layer's drop and fails; ilemit has no unscoped search of the compile references.
+declaration's assembly"). It never answers "absent" for such a spelling. The compiler runtime namespace
+(`DotKt.Runtime.CompilerServices`) is the compile stdlib's alone: the compiler authors those spellings for
+its own runtime and for the module-private carriers it synthesizes, so another reference's namesake there is
+never read, and a spelling the compile stdlib does not declare has no reference fact. A type read from
+reference metadata is scoped the same way: a scanned row, and a semantic hierarchy edge, names a TypeDef by
+its exact metadata name in the assembly the consumer reaches it through, except that a TypeDef of the compile
+stdlib is spelled as the vocabulary it is. The physical hierarchy keeps every edge exact and scoped. A
+`memberRef`'s declaring head is read the same way: in the `memberRef`'s own `assembly`, or as the
+vocabulary when it names the compile stdlib's own TypeDef for that vocabulary. Before CIR projection,
+bir2cir writes the vocabulary's defining assembly onto the node (`CirVocabularyScope`). In CIR, ilemit
+resolves an unscoped `fqn` only to an emitted TypeDef of the output or to a core-assembly primitive.
+Anything else is an earlier layer's drop and fails; ilemit has no unscoped search of the compile
+references.
 
 Kotlin callable IDs are minted in the declaring compilation's domain, not
 globally from the package and signature alone. The SDK and command-line

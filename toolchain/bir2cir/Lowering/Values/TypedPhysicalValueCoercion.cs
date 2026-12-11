@@ -874,7 +874,7 @@ static partial class TypedPhysicalValueCoercion
         {
             if (ExprType(Graph(constrained.Recv.OrDefault()), scope, index) is TypeNode.Tv receiverVariable)
                 constrained.RecvType = receiverVariable;
-            if ((Member(node)?.DeclaringType.OrDefault() ?? constrained.Iface.OrDefault()) is TypeNode.Fqn referenceOwner
+            if ((Member(node).SelectedOwner() ?? constrained.Iface.OrDefault()) is TypeNode.Fqn referenceOwner
                 && index.ExactReferenceOwner(referenceOwner))
             {
                 constrained.RecvType = referenceOwner;
@@ -917,8 +917,8 @@ static partial class TypedPhysicalValueCoercion
         if (resultUsed && index.References != null && node.FunctionTypeStamp is {} callable &&
             (callable is TypeNode.Fn { Suspend: false } || callable is TypeNode.Fqn f && index.References.IsClrDelegate(f)) &&
             (node is BirNewClosure { DelegateCtorRef.HasValue: true } ||
-             node is BirNewDelegate direct && !IsForeignOwner(direct.MemberRef.OrDefault()?.DeclaringType.OrDefault() ?? direct.CalleeOwner.OrDefault(), index) ||
-             node is BirNewBoundDelegate bound && !IsForeignOwner(bound.MemberRef.OrDefault()?.DeclaringType.OrDefault() ?? bound.CalleeOwner.OrDefault(), index)))
+             node is BirNewDelegate direct && !IsForeignOwner(direct.MemberRef.OrDefault().SelectedOwner() ?? direct.CalleeOwner.OrDefault(), index) ||
+             node is BirNewBoundDelegate bound && !IsForeignOwner(bound.MemberRef.OrDefault().SelectedOwner() ?? bound.CalleeOwner.OrDefault(), index)))
         {
             if (index.DelegateAdapters.PublishesResult(node)) return result;
             var raw = Cast(ArrayRuntimeCall(node is BirNewClosure ? "recordKotlinClosure" : "recordKotlinCallable",
@@ -954,7 +954,7 @@ static partial class TypedPhysicalValueCoercion
             var target = invoke.InvokeRef.Value;
             if (!invoke.SourceClrBoundary && index.References != null && invoke.FuncType.OrDefault() is {} view &&
                 MayHoldArray(Close(target.ReturnType.Value, OwnerArgs(target), []), index) &&
-                SelectedDeclaringApplication(target) is TypeNode.Fqn slot)
+                target.SelectedOwner() is TypeNode.Fqn slot)
                 invoke.Recv = Field(Cast(ArrayRuntimeCall("kotlinCallbackEntry", Object, [Object, new TypeNode.Fqn("System.Type")],
                     invoke.Recv.Value, new BirClassReference { Type = slot }), view));
             var signature = target.ParameterTypes.Value.Select(t => Close(t, OwnerArgs(target), [])).ToArray();
@@ -1425,22 +1425,18 @@ static partial class TypedPhysicalValueCoercion
                 BirNativeInstance value => value.Type.OrDefault(),
                 BirPropertyGet value => value.Type.OrDefault(),
                 BirPropertySet value => value.Type.OrDefault(),
-                _ => SelectedDeclaringApplication(member),
+                _ => member.SelectedOwner(),
             };
             if (target != null) SetReceiver(node, CoerceExpression(receiver, target, scope, index));
         }
     }
-
-    static TypeNode SelectedDeclaringApplication(BirMemberReference member) =>
-        member.DeclaringType.OrDefault() is TypeNode.Fqn declaring && member.Assembly.OrDefault() is { Length: > 0 } assembly
-            ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault();
 
     static void CoerceDelegateArguments(BirDelegateInvoke node, Scope scope, Index index)
     {
         if (!node.InvokeRef.HasValue || !node.Args.HasValue)
             throw new InvalidOperationException("bir2cir: delegate invocation has no resolved argument contract");
         var invoke = node.InvokeRef.Value;
-        if (node.Recv.HasValue) node.Recv = Field(CoerceExpression(node.Recv.Value, SelectedDeclaringApplication(invoke), scope, index, node.FuncType.OrDefault()));
+        if (node.Recv.HasValue) node.Recv = Field(CoerceExpression(node.Recv.Value, invoke.SelectedOwner(), scope, index, node.FuncType.OrDefault()));
         var targets = invoke.ParameterTypes.OrDefault()
             ?? throw new InvalidOperationException("bir2cir: delegate invocation has no parameter types");
         var args = node.Args.Value;

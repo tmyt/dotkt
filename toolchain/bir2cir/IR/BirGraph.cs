@@ -431,3 +431,13 @@ internal static partial class BirGraphJson
         return false;
     }
 }
+
+internal static class BirMemberReferenceOwners
+{
+    // A memberRef names its declaring TypeDef in the memberRef's own assembly; the wire keeps that assembly beside the
+    // head rather than on it. A consumer that reads the head as an owner reads this scoped application, never a bare
+    // spelling that another reference could answer.
+    internal static TypeNode? SelectedOwner(this BirMemberReference? member) =>
+        member?.DeclaringType.OrDefault() is TypeNode.Fqn declaring && member.Assembly.OrDefault() is { Length: > 0 } assembly
+            ? declaring with { Assembly = assembly } : member?.DeclaringType.OrDefault();
+}

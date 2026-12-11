@@ -98,9 +98,10 @@ static partial class UnsafeAccessorLowering
             if (!declaration.IsNested || !VisibleReferenced(caller, declaration.DeclaringType)) return false;
             if (declaration.IsNestedPublic) return true;
             if (!declaration.IsNestedFamily && !declaration.IsNestedFamORAssem) return false;
-            // This is the exact referenced TypeDef identity, including its declared generic arity, not a new
-            // operand construction. Another assembly's internal/private type cannot gain family permission.
-            var enclosing = new TypeNode.Fqn(declaration.DeclaringType.FullName);
+            // This is the exact referenced TypeDef identity in its own assembly, including its declared generic
+            // arity, not a new operand construction. Another assembly's internal/private type cannot gain family
+            // permission.
+            var enclosing = _refs.ScopedTypeNode(declaration.DeclaringType);
             return Contexts(caller).Any(context =>
                 Derives(_self(context), enclosing));
         }

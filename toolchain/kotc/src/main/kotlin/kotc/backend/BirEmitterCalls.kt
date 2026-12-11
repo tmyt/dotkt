@@ -1139,9 +1139,9 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val receiver = dispatchReceiver(call)
 		if (receiver != null) {
 			val semanticOwner = ownerSpec(declaringClass, receiver.type)
-			val operationOwner = declaringClass?.let(::clrName)?.let { physicalName ->
-				TypeNode.Fqn(physicalName, (semanticOwner as? TypeNode.Fqn)?.args)
-			} ?: semanticOwner
+			// The projected CLR owner keeps the defining assembly of the frontend-selected declaration.
+			val operationOwner = declaringClass?.let(::importedTypeHead)
+				?.copy(args = (semanticOwner as? TypeNode.Fqn)?.args) ?: semanticOwner
 			val arguments = regularArgs(call)
 			val argumentTypes = regularParams(callee).take(arguments.size)
 				.map { birType(it.type) }

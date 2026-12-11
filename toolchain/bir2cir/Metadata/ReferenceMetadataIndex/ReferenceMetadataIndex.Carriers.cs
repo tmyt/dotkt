@@ -36,6 +36,18 @@ sealed partial class ReferenceMetadataIndex
         && FindSelectedStdlibKotlinType(vocabulary) is { } selected
         && SameNominalTypeDefinition(selected, scoped);
 
+    // A selected TypeDef as an owner node: scoped to its reference, except that the compile stdlib's own TypeDef for
+    // a vocabulary spelling is that vocabulary, as a scanned row spells it.
+    internal TypeNode.Fqn VocabularyOrScoped(TypeNode.Fqn scoped) =>
+        scoped with { Assembly = null, KotlinAssembly = null } is var vocabulary
+        && IsSelectedStdlibVocabulary(vocabulary, scoped) ? vocabulary : scoped;
+
+    // A MemberRef's declaring head omits on the wire the scope its assembly states beside it. A consumer that reads
+    // the head as an owner reads it in that assembly, never as a bare spelling another reference could answer.
+    internal TypeNode SelectedOwner(MemberRefNode reference) =>
+        reference.DeclaringType is TypeNode.Fqn { Assembly: null, KotlinAssembly: null } head
+            ? VocabularyOrScoped(head with { Assembly = reference.Assembly }) : reference.DeclaringType;
+
     internal TypeNode.Fqn TrySelectStdlibType(TypeNode.Fqn type) =>
         type.ProducerRelative != true &&
         FindSelectedStdlibKotlinType(type with { Assembly = null, KotlinAssembly = null }) is { } selected
@@ -77,8 +89,8 @@ sealed partial class ReferenceMetadataIndex
             ReferenceMetadataIndex references)
         {
             if (Reference != null)
-                return (Reference.GetParameters().Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, references)).ToArray(),
-                    SelectedDeclarationTypeNode(Reference.ReturnType, references));
+                return (Reference.GetParameters().Select(parameter => SelectedRowTypeNode(parameter.ParameterType, references)).ToArray(),
+                    SelectedRowTypeNode(Reference.ReturnType, references));
             var declaration = localMethods.Single(method => method.DeclarationId.OrDefault() == Identity);
             return (declaration.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                 declaration.Ret.OrDefault());

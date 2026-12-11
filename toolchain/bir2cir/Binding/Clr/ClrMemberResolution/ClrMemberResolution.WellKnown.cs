@@ -190,7 +190,7 @@ static partial class ClrMemberResolution
                 + $"{distinct.Count} declarations with the requested parameter vector");
         if (distinct.Count == 0) return null;
         var selected = distinct[0];
-        declarationOwner = selected.Reference.DeclaringType as TypeNode.Fqn;
+        declarationOwner = refs.SelectedOwner(selected.Reference) as TypeNode.Fqn;
         if (declarationOwner == null) return null;
         declarationMember = selected.Reference.Name;
         declarationParams = selected.Parameters;

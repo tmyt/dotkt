@@ -255,20 +255,26 @@ static class ClrDeclarationMatching
         // inside a native signature. Compare that projection through its explicit
         // frame, then retain the winning CLR declaration's COMPLETE signature.
         // Never reconstruct companion arguments from the source projection.
-        TypeNode ProjectFrame(TypeNode type) => type switch {
-            TypeNode.Fqn { Args: { } args } named => new TypeNode.Fqn(
-                references.Vocabulary.PhysicalTypeNames.GetOwnerOrDefault(named) ?? named.Name,
-                (references.Vocabulary.NullableFrames.TryGetOwner(named, out var frame)
-                    && args.Length == frame.PhysicalArity ? frame.OrdinaryArguments(args) : args)
-                    .Select(ProjectFrame).ToArray()),
-            TypeNode.ByRef reference => new TypeNode.ByRef(ProjectFrame(reference.Of)),
-            TypeNode.Array array => new TypeNode.Array(ProjectFrame(array.Elem), array.Rank, array.SzArray),
-            TypeNode.Nullable nullable => new TypeNode.Nullable(ProjectFrame(nullable.Of)),
-            TypeNode.Oblivious oblivious => new TypeNode.Oblivious(ProjectFrame(oblivious.Of)),
+        // The facts belong to the parameter's own TypeDef: `declaration` is the same signature read scoped, node for
+        // node, so each lookup names that TypeDef rather than a spelling another reference could answer.
+        TypeNode ProjectFrame(TypeNode type, TypeNode declaration) => (type, declaration) switch {
+            (TypeNode.Fqn { Args: { } args } named, TypeNode.Fqn { Args: { } declared } owner) =>
+                references.Vocabulary.NullableFrames.TryGetOwner(owner, out var frame) && args.Length == frame.PhysicalArity
+                    ? Framed(named, owner, frame.OrdinaryArguments(args), frame.OrdinaryArguments(declared))
+                    : Framed(named, owner, args, declared),
+            (TypeNode.ByRef reference, TypeNode.ByRef declared) => new TypeNode.ByRef(ProjectFrame(reference.Of, declared.Of)),
+            (TypeNode.Array array, TypeNode.Array declared) =>
+                new TypeNode.Array(ProjectFrame(array.Elem, declared.Elem), array.Rank, array.SzArray),
+            (TypeNode.Nullable nullable, TypeNode.Nullable declared) => new TypeNode.Nullable(ProjectFrame(nullable.Of, declared.Of)),
+            (TypeNode.Oblivious oblivious, TypeNode.Oblivious declared) =>
+                new TypeNode.Oblivious(ProjectFrame(oblivious.Of, declared.Of)),
             _ => type,
         };
+        TypeNode Framed(TypeNode.Fqn named, TypeNode.Fqn owner, TypeNode[] args, TypeNode[] declared) => new TypeNode.Fqn(
+            references.Vocabulary.PhysicalTypeNames.GetOwnerOrDefault(owner) ?? named.Name,
+            args.Zip(declared, ProjectFrame).ToArray());
         var physical = MemberSigOf(references, p);
-        var projected = ProjectFrame(physical);
+        var projected = ProjectFrame(physical, MemberSigOf(references, p, scoped: true));
         if (projected != physical && SignatureValueTypes.Of(a) == SignatureValueTypes.Of(projected))
             return MatchKind.Exact;
         // An unmanaged pointer has its own recursive signature identity. Handle it before the concrete-type fast

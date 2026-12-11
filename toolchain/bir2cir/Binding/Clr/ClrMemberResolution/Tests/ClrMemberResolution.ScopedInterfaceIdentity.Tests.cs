@@ -76,8 +76,8 @@ static partial class ClrMemberResolution
                 if (selected.Owner.Value != hiddenA.Owner || selected.Member.Value != "Ping")
                     throw new InvalidOperationException("An unused same-name peer rejected a unique interface slot");
                 if (!TryResolveAliasedInterfaceSlotByShape(null, refs, Join("IOnlyA"), "Ping", 0, [], null,
-                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner with { Assembly = null })
-                    throw new InvalidOperationException("Ordinary unique selection changed its existing public owner shape");
+                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner)
+                    throw new InvalidOperationException("Ordinary unique selection lost its selected owner's assembly");
                 foreach (var owner in new[] { "IDirect", "IJoin" })
                 {
                     try {

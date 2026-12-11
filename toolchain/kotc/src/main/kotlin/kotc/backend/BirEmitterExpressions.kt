@@ -459,7 +459,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	is IrGetField -> {
 		val staticOwner = staticBackingFieldOwner(node.symbol.owner)
 		val ownerClass = node.symbol.owner.parent as? IrClass
-		val clr = ownerClass?.let { clrName(it) }
+		val projectedOwner = ownerClass?.let(::importedTypeHead)
 		val recvJson = node.receiver?.let { expr(it) } ?: kotc.bir.BirThis()
 		val fldName = node.symbol.owner.name.asString()
 		val property = node.symbol.owner.correspondingPropertySymbol?.owner
@@ -482,8 +482,8 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		// bir2cir to clrPropGet System.Exception.Message off the @ClrProperty binding (layer purity — no BCL member name
 		// in kotc). A direct backing-FIELD read reaching here is only kotlin.Throwable's own generated getter body in the
 		// stdlib ref build, where `message` is a real field — the plain `field` path below serves it.
-		else if (clr != null)
-			kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(clr), recv = recvJson, name = fldName)
+		else if (projectedOwner != null)
+			kotc.bir.BirFieldGet(ownerType = projectedOwner, recv = recvJson, name = fldName)
 		// A `lateinit var` backing-field read -> throw if still uninitialized (null) — proper lateinit semantics.
 		else if (node.symbol.owner.correspondingPropertySymbol?.owner?.let { isLateinitProperty(it) } == true)
 			kotc.bir.BirLateinitGet(ownerType = ownerSpec(ownerClass, node.receiver?.type), recv = recvJson, name = fldName)

@@ -51,10 +51,11 @@ for method in declarations(document):
         assert identity.get("reflectedWitness", []) == ([1] if name == "orderedWitnessCheck" else []), (name, identity)
         assert len(identity["signature"]["params"]) == expected[name], (name, identity)
         assert len(method["params"]) == expected[name] + len(witnesses), (name, method["params"])
+        # CIR names platform vocabulary by its exact TypeDef in its defining assembly.
         if witnesses:
             assert method["params"][-1]["type"] == {
-                "t": "fqn", "name": "System.ValueTuple", "args": [
-                    {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type"},
+                "t": "fqn", "name": "System.ValueTuple`4", "assembly": "System.Runtime", "args": [
+                    {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type", "assembly": "System.Runtime"},
                     {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [
                         {"t": "fqn", "name": "System.Object"},
                         {"t": "fqn", "name": "System.Object"},
@@ -63,7 +64,7 @@ for method in declarations(document):
                 ],
             }
         assert method["ret"] == {
-            "t": "fqn", "name": "System.Threading.Tasks.Task",
+            "t": "fqn", "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
             "args": [{"t": "fqn", "name": "System.Boolean"}],
         }, method["ret"]
 

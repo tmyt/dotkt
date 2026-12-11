@@ -1044,7 +1044,12 @@ sealed class Pipeline
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
         {
-            UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions);
+            var holders = UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions);
+            if (holders.Count > 0)
+            {
+                inventory.EmittedTypeFqns.UnionWith(holders);
+                refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
+            }
             foreach (var source in captured)
             {
                 NullableTvErasureCallRealign.CollectNewSyntheticTypes(source, nullableDeclarations);
@@ -1525,7 +1530,8 @@ sealed class Pipeline
             .ToDictionary(type => type.Name.Value, type => type.RoundtripTypeFacts.Companion, StringComparer.Ordinal);
         foreach (var root in physicalDocuments)
         {
-            RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, externalCanonicalTypes, publishedCompanions,
+            RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, emittedLocalTypes,
+                externalCanonicalTypes, publishedCompanions,
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
@@ -1627,8 +1633,10 @@ sealed class Pipeline
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
+            // Dispatch delegates were synthesized outside the source roots; their signatures take the same scope.
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
-                typeVariance.Apply(source, declarations[index], _options.Release), ProjectPhysicalType);
+                typeVariance.Apply(source, declarations[index], _options.Release),
+                type => vocabularyScope.Apply(ProjectPhysicalType(type)));
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));

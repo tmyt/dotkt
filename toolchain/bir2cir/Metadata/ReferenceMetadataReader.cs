@@ -90,16 +90,23 @@ static class ReferenceMetadataReader
 
     // The reflection walk has already resolved every edge and nested argument. Record those TypeDefs,
     // including for an entry whose starting type was written as an ECMA primitive token.
-    static TypeNode.Fqn SelectedHierarchyView(Type type, ScanScope scope, bool nominalDelegates) =>
-        DeclarationTypeNode(type, nominalDelegates, scan: scope) as TypeNode.Fqn;
+    static TypeNode.Fqn SelectedHierarchyView(Type type, ScanScope scope, bool nominalDelegates, bool stdlibVocabulary = false) =>
+        DeclarationTypeNode(type, nominalDelegates, scan: scope, stdlibVocabulary: stdlibVocabulary) as TypeNode.Fqn;
 
     // How a scanned row names a TypeDef it references: by exact metadata name, scoped to the assembly a consumer
-    // reaches it through. A core signature primitive keeps no scope; the selected core image is its identity. A row
-    // never records a bare spelling, so no consumer can re-resolve one in a different reference.
+    // reaches it through. A core signature primitive keeps no scope; the selected core image is its identity. A
+    // TypeDef of the compile stdlib is compiler vocabulary: the row spells it by its Kotlin name, unscoped, and the
+    // vocabulary rule reads that spelling in the compile stdlib. No other leaf is a bare spelling, so no consumer can
+    // re-resolve one in a different reference.
     internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null)
     {
         // Hierarchy edges record the image that defines the TypeDef.
-        internal static ScanScope Defining(Assembly core) => new(core, name => name);
+        internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
+
+        // The compile stdlib is one declaration image whichever of its twin names a scope links it through.
+        internal bool IsCompileStdlib(Type definition) => CompileStdlib != null && string.Equals(
+            ManagedReferenceCatalog.PhysicalAssemblyName(LinkName(definition.Assembly.GetName().Name)),
+            ManagedReferenceCatalog.PhysicalAssemblyName(LinkName(CompileStdlib)), StringComparison.OrdinalIgnoreCase);
 
         // A Kotlin function carrier is a delegate family only in the image that owns it: System's in the core
         // image, the compiler runtime's in the compile stdlib. A scope without a compile stdlib projects every family.
@@ -110,7 +117,12 @@ static class ReferenceMetadataReader
 
     // A scanned row's type, scoped by its reference set.
     internal static TypeNode ScanTypeNode(Type type, ScanScope scan) =>
-        DeclarationTypeNode(type, nominalDelegates: false, scan: scan ?? throw new ArgumentNullException(nameof(scan)));
+        DeclarationTypeNode(type, nominalDelegates: false, scan: scan ?? throw new ArgumentNullException(nameof(scan)),
+            stdlibVocabulary: true);
+
+    // A declaration row's type read through the reference index, under the same rule as a scanned row.
+    internal static TypeNode SelectedRowTypeNode(Type type, ReferenceMetadataIndex references) =>
+        DeclarationTypeNode(type, nominalDelegates: false, references: references, stdlibVocabulary: true);
 
     internal static string CompanionExtensionKey(string owner, string receiverJson, string kind, string sourceName)
     {
@@ -235,7 +247,7 @@ static class ReferenceMetadataReader
             var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
-            var hierarchyScope = ScanScope.Defining(mlc.CoreAssembly);
+            var hierarchyScope = ScanScope.Defining(mlc.CoreAssembly, scan.CompileStdlib);
             // A load context can return an existing assembly. Never seed
             // that assembly's handles with rows from a different image.
             if (moduleVersion != Guid.Empty && asm.ManifestModule.ModuleVersionId == moduleVersion)
@@ -426,11 +438,14 @@ static class ReferenceMetadataReader
                     if (IsByRefLikeType(type))
                         metadata.ByRefLikePhysicalOwners.Add(exactPhysicalOwner);
                     var sourceFacts = dotKtAuthored ? TypeFacts(type)?.Hierarchy : null;
+                    // A semantic edge to a compile-stdlib TypeDef is that Kotlin vocabulary, as in a scanned row: an
+                    // alias such as MutableCollection must reach its CLR representation, not the facade TypeDef.
                     var semanticTypeShape = new ReferenceTypeShape(
                         type.IsGenericType ? type.GetGenericArguments().Length : 0,
                         TypeKind(type),
-                        SelectedHierarchyView(type.BaseType, hierarchyScope, nominalDelegates: false),
-                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyScope, nominalDelegates: false))
+                        SelectedHierarchyView(type.BaseType, hierarchyScope, nominalDelegates: false, stdlibVocabulary: true),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyScope, nominalDelegates: false,
+                                stdlibVocabulary: true))
                             .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
                     metadata.TypeShapes.Add(exactPhysicalOwner, semanticTypeShape);
@@ -2043,15 +2058,20 @@ static class ReferenceMetadataReader
     // CLR owner space and position; every other nominal leaf names its exact TypeDef with the assembly that scopes it,
     // read either through the reference index or, while the index is being scanned, through the scan's scope.
     static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates,
-        ReferenceMetadataIndex references = null, bool linkScopes = true, ScanScope scan = null)
+        ReferenceMetadataIndex references = null, bool linkScopes = true, ScanScope scan = null, bool stdlibVocabulary = false)
     {
         if (references == null && scan == null)
             throw new InvalidOperationException($"bir2cir: reference type '{type}' was decoded without an assembly scope");
-        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, references, linkScopes, scan);
+        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, references, linkScopes, scan, stdlibVocabulary);
+        bool IsCompileStdlib(Type definition) => references == null ? scan.IsCompileStdlib(definition)
+            : references.CompileStdlibName is { } stdlib && string.Equals(references.LinkAssemblyName(definition.Assembly.GetName().Name),
+                references.LinkAssemblyName(stdlib), StringComparison.OrdinalIgnoreCase);
         bool IsCorePrimitive(Type definition) => references != null ? references.IsCoreSignaturePrimitive(definition)
             : definition.Assembly == scan.CoreAssembly && ExactReferenceTypeName.IsPrimitiveName(definition.FullName);
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
-            new(ExactPhysicalMetadataName(definition), arguments) {
+            stdlibVocabulary && IsCompileStdlib(definition)
+            ? new(DottedFqn(StripGenericArity(definition.FullName ?? definition.Name)), arguments)
+            : new(ExactPhysicalMetadataName(definition), arguments) {
                 Assembly = IsCorePrimitive(definition) ? null
                     : references == null ? scan.LinkName(definition.Assembly.GetName().Name)
                     : linkScopes ? references.LinkAssemblyName(definition.Assembly.GetName().Name)
@@ -2248,7 +2268,8 @@ static class ReferenceMetadataReader
 
     // A native row's constraints keep their delegate TypeDefs nominal: a native signature names the delegate itself.
     internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native, ScanScope scan) =>
-        GenericParamDeclaration(gp, constraint => DeclarationTypeNode(constraint, nominalDelegates: native, scan: scan));
+        GenericParamDeclaration(gp, constraint => DeclarationTypeNode(constraint, nominalDelegates: native, scan: scan,
+            stdlibVocabulary: true));
 
     internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native, ReferenceMetadataIndex references) =>
         GenericParamDeclaration(gp, constraint => DeclarationTypeNode(constraint, nominalDelegates: native, references: references));

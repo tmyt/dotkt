@@ -77,7 +77,7 @@ sealed class ReflectedDeclarationParameters
                 var bounds = constraints.Select(bound => ReflectedKotlinType.Value(bound, helpers,
                     (v, n) => Build(v, n, tv.Scope == "type" ? decl : typeFrame), TypedCharSequenceIdentity.RewriteType)).ToArray();
                 active.Remove((decl.Identity, index));
-                return ReflectedKotlinType.Parameter(decl.Owner, decl.Identity, index, p, marked, bounds, helpers);
+                return ReflectedKotlinType.Parameter(new TypeNode.Fqn(decl.Owner), decl.Identity, index, p, marked, bounds, helpers);
             }
         }
     }

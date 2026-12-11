@@ -11,29 +11,29 @@
 # ownership boundaries without reclassifying a carrier's manufactured operational CLR faces as Kotlin meaning.
 #
 # `MutableList<String>` -> IList<string>: the sibling IReadOnlyList<string> is appended after the stated faces.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IList\u00601","args":[{"t":"fqn","name":"System.String"}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"fqn","name":"System.String"}]}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IList\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"}]
 # `MutableCollection<String>` -> ICollection<string>, whose sibling is IReadOnlyCollection<string>.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.String"}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableCollectionClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyCollection\u00601","args":[{"t":"fqn","name":"System.String"}]}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableCollectionClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyCollection\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"}]
 # `MutableSet<Int>` lowers to the SAME ICollection face as MutableCollection — the element type is what tells this
 # fixture's set arm apart from its collection arm, so neither can pass on the other's behalf.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.Int32"}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyCollection\u00601","args":[{"t":"fqn","name":"System.Int32"}]}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyCollection\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"System.Runtime"}]
 # A dll2klib-projected .NET `ISet<T>` reaches bir2cir as the BCL face directly, with no Kotlin alias in front of it.
 # It is the third row of the relation and the one no Kotlin collection type produces, since `MutableSet` aliases
 # ICollection: without this document the ISet arm would be unreachable and could be deleted unnoticed.
 # The genuine foreign ISet contract also contributes its nominal mutable-set identity before sibling expansion.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.ISet\u00601","args":[{"t":"fqn","name":"System.Int64"}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyCollection\u00601","args":[{"t":"fqn","name":"System.Int64"}]}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.ISet\u00601","args":[{"t":"fqn","name":"System.Int64"}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyCollection\u00601","args":[{"t":"fqn","name":"System.Int64"}],"assembly":"System.Runtime"}]
 # The element type is carried through unchanged, including a type VARIABLE — the sibling of `IList<!0>` is
 # `IReadOnlyList<!0>`, not a sibling over some erased element. The source classifier precedes the existential view,
 # and the read-only sibling is appended after every stated face rather than beside the face that obliged it.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IList\u00601","args":[{"t":"tv","scope":"type","i":0}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"GenericListFace$star"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"tv","scope":"type","i":0}]}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IList\u00601","args":[{"t":"tv","scope":"type","i":0}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"},{"t":"fqn","name":"GenericListFace$star"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"tv","scope":"type","i":0}],"assembly":"System.Runtime"}]
 # The non-generic view inherits the source classifier; it does not acquire a fabricated reified element face.
 +"interfaces":[{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"}]
 # A type whose Kotlin supertypes ALREADY name both faces (`MutableList<Int>` and `List<Int>`) gets no second copy.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IList\u00601","args":[{"t":"fqn","name":"System.Int32"}]},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"fqn","name":"System.Int32"}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IList\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"System.Runtime"},{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinMutableListClassifier","assembly":"DotKt.Stdlib"}]
 # A map face gets NO sibling: BCL IDictionary<K,V> has no read-only twin in the lattice DotKt uses (both Kotlin
 # `Map` and `MutableMap` alias IDictionary), so the array stays exactly as stated.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IDictionary\u00602","args":[{"t":"fqn","name":"System.String"},{"t":"fqn","name":"System.String"}]}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IDictionary\u00602","args":[{"t":"fqn","name":"System.String"},{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"}]
 -"System.Collections.Generic.IReadOnlyDictionary"
 # An already-read-only face is left alone — the rule adds the read-only sibling of a mutable face, never the
 # mutable sibling of a read-only one.
-+"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"fqn","name":"System.String"}]},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinListClassifier","assembly":"DotKt.Stdlib"}]
++"interfaces":[{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinListClassifier","assembly":"DotKt.Stdlib"}]

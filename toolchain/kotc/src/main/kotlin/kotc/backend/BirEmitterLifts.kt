@@ -782,7 +782,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: error("validated static function reference lost its type arguments in its lifted method frame")
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
 			val ownerType = selectedOwner?.let(::birType)
-				?: importedTypeHead(ownerClass) ?: TypeNode.Fqn(clrOwner)
+				?: classifierHead(ownerClass)
 			val callE = enumApiInvocation(physicalIdentityDeclaration) { arguments }
 				?: BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
@@ -1005,10 +1005,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			// A projected CLR member without a DotKt declaration identity still needs the adapter. Emit the same neutral
 			// external-call facts as an ordinary invocation; bir2cir resolves their physical member representation.
 			val argTypes = regs.map { birType(it.type) }
-			val physicalName = clrName(ownerClass)
+			val physicalOwner = importedTypeHead(ownerClass)?.copy(args = (selfT as? TypeNode.Fqn)?.args)
 				?: error("validated external bound reference lost its physical owner")
-			val physicalOwner = (selfT as? TypeNode.Fqn)?.let { TypeNode.Fqn(physicalName, it.args) }
-				?: TypeNode.Fqn(physicalName)
 			val selectedOwner = if (externalDeclaration) callOwner else physicalOwner
 			BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = recv, method = fn.name.asString(),
 				nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"),

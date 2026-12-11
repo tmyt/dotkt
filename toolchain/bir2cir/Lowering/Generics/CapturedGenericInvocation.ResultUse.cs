@@ -8,7 +8,7 @@ static partial class CapturedGenericInvocation
     // that selected call and its full signature (including the receiver).
     static (TypeNode.Fqn Owner, TypeNode[] Parameters, TypeNode Return)? ResultConsumer(Invocation site,
         Func<Invocation, BirFunctionDeclaration> local) =>
-        site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn owner ?
+        site.Member.SelectedOwner() is TypeNode.Fqn owner ?
             (owner, site.Member.ParameterTypes.Value, site.Member.ReturnType.Value) :
         site.Node is BirCallStatic { NativeAccessorTarget: { } access, Sig.HasValue: true } bridge &&
             site.Owner is TypeNode.Fqn host ? (host, [bridge.Sig.Value[0], ..access.Member.ParameterTypes.Value], access.Member.ReturnType.Value) :

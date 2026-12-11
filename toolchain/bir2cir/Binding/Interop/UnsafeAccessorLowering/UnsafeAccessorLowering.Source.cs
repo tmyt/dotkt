@@ -40,6 +40,7 @@ static partial class UnsafeAccessorLowering
         internal readonly ReferenceMetadataIndex References;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
+        internal readonly List<string> Holders = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
         readonly Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> _physicalType;
 
@@ -61,14 +62,17 @@ static partial class UnsafeAccessorLowering
         }
     }
 
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+    // Returns the holder types this module synthesized. They are local declarations: a reference built by this
+    // compiler may declare a holder of the same name, which the unscoped spelling must not select.
+    internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         SuspendColdLowering.SourceDeclarationTransitions transitions)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         var callers = CollectSourceHosts(roots, out var hosts);
-        if (hosts.Count == 0) return;
+        if (hosts.Count == 0) return [];
         var context = new SourceAccessContext(roots, hosts, refs, transitions);
         RewriteSourceHosts(callers, context);
+        return context.Holders;
     }
 
     static List<SourceHost> CollectSourceHosts(IReadOnlyList<BirFileDeclaration> roots, out Dictionary<string, SourceHost> hosts)

@@ -52,7 +52,7 @@
 
 # A non-primitive VALUE type takes the same path: the oracle is asked about the FQN, so a BCL struct join widens for
 # the same reason `Int` does, where the hardcoded primitive list this replaced covered neither it nor `value class`.
-+"name":"System.DateTime"}}
++"name":"System.DateTime","assembly":"System.Runtime"}}
 ?(any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"fqn","name":"System.DateTime"}})) | not)
 
 # AND THE ORACLE IS ASKED ABOUT THE FQN *WHATEVER ITS ARGUMENTS*. `System.DateTime` above is unconstructed, so it is
@@ -62,14 +62,14 @@
 # — the same defect this family already had at the array-element oracle site (#86 D2). Both halves are asserted: the
 # join carries the widened CONSTRUCTED type, its bare struct branch is explicitly wrapped to inhabit that physical
 # Nullable<V> slot, and no `cond` is left holding the bare one.
-?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.ArraySegment","args":[{"t":"fqn","name":"System.String"}]}},"cond":{"k":"local","name":"a"},"then":{"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment","args":[{"t":"fqn","name":"System.String"}]},"e":{"k":"local","name":"s"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"}},"cond":{"k":"local","name":"a"},"then":{"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":{"k":"local","name":"s"}}}))
 ?(any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"fqn","name":"System.ArraySegment"}})) | not)
 
 # A top-level oblivious wrapper is a platform annotation that BirTypeLowering erases, not a physical container.
 # Crossing between that V! surface and a fixed Nullable<V>/V! return slot therefore performs the same explicit
 # construction/extraction as the unwrapped V spelling in either direction.
-+"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment","args":[{"t":"fqn","name":"System.String"}]},"e":{"k":"local","name":"platformValue"}
-+"k":"nullableValue","elem":{"t":"fqn","name":"System.ArraySegment","args":[{"t":"fqn","name":"System.String"}]},"e":{"k":"local","name":"nullableValue"}
++"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":{"k":"local","name":"platformValue"}
++"k":"nullableValue","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":{"k":"local","name":"nullableValue"}
 
 # The fact is a producer-to-consumer hint and is CONSUMED: no CIR node may still carry it.
 -"joinNullBranch"

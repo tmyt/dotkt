@@ -214,6 +214,11 @@ sealed partial class ReferenceMetadataIndex
             IEnumerable<ReferenceTypeKey> rows;
             if (index.IsLocalEmittedType(spelling))
                 rows = index.CompilesStdlib ? keys.Where(key => key.Assembly == stdlib) : Array.Empty<ReferenceTypeKey>();
+            // The compiler runtime namespace is the compile stdlib's: the compiler authors these spellings for its
+            // own runtime and synthesizes their module-private carriers, so another reference's namesake there is
+            // never what they name.
+            else if (IsCompilerRuntimeSpelling(spelling))
+                rows = keys.Where(key => key.Assembly == stdlib);
             else
             {
                 rows = keys.Where(key => key.Assembly == stdlib || index.IsPlatformAssembly(key.Assembly)).ToArray();

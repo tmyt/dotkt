@@ -32,7 +32,7 @@ sealed class AwaitPlan
     // passed as arg0 (WinRT IAsyncOperation<T>). A GENERIC extension (`GetAwaiter<TResult>(this IAsyncOperation<TResult>)`)
     // is instantiated with the result type arg — the receiver-type-constructor unifies TResult to the concrete arg.
     public bool GetAwaiterExtension;
-    public string GetAwaiterExtOwner;    // the [Extension] static class FQN (extension path only)
+    public TypeNode.Fqn GetAwaiterExtOwner;    // the [Extension] static class, in its assembly (extension path only)
     public bool GetAwaiterExtGeneric;    // the extension method is itself generic over the result type (WinRT)
 
     // #3/#64 capture control (`await(captureContext = <bool>)`): the ConfigureAwait awaiter family. Populated ONLY when
@@ -47,7 +47,7 @@ sealed class AwaitPlan
     // arguments of a GENERIC extension are resolved HERE, by unifying its declared receiver against the configured
     // type, so the emitter passes what the metadata determined rather than re-deriving it.
     public bool ConfiguredGetAwaiterExtension;
-    public string ConfiguredGetAwaiterExtOwner;
+    public TypeNode.Fqn ConfiguredGetAwaiterExtOwner;
     public bool ConfiguredGetAwaiterExtGeneric;
     public TypeNode[] ConfiguredGetAwaiterExtTypeArgs;   // templates, one per extension method type parameter
     public TypeNode ConfiguredGetAwaiterExtOpenRecv;     // its declared receiver param, open over `Tv("method", i)`
@@ -96,7 +96,7 @@ partial class ReferenceMetadataIndex
             if (ext == null) return null;
             awaiterRet = ext.ReturnType;
             plan.GetAwaiterExtension = true;
-            plan.GetAwaiterExtOwner = ext.DeclaringType?.FullName;
+            plan.GetAwaiterExtOwner = ScopedDefinition(ext.DeclaringType);
             plan.GetAwaiterExtGeneric = ext.IsGenericMethodDefinition;
         }
         if (!AwaiterConforms(awaiterRet)) return null;
@@ -157,7 +157,7 @@ partial class ReferenceMetadataIndex
             }
             cfgExtTypeArgs = extTypeArgs;
             plan.ConfiguredGetAwaiterExtension = true;
-            plan.ConfiguredGetAwaiterExtOwner = cfgExt.DeclaringType?.FullName;
+            plan.ConfiguredGetAwaiterExtOwner = ScopedDefinition(cfgExt.DeclaringType);
             plan.ConfiguredGetAwaiterExtGeneric = cfgExt.IsGenericMethodDefinition;
             plan.ConfiguredGetAwaiterExtTypeArgs = extTypeArgs;
             plan.ConfiguredGetAwaiterExtOpenRecv = NetTypeTemplate(extRecv);
@@ -268,7 +268,7 @@ partial class ReferenceMetadataIndex
     /// `Configured<X,Y>`'s definition speaks in X,Y, and `viaType` says which of the awaitable's arguments each of
     /// those IS; `viaMethod` does the same for an extension method's parameters, already resolved to templates. One
     /// composition here means the plan carries a single vocabulary and its consumer makes a single substitution.
-    static TypeNode NetTypeTemplate(Type t, Type[] viaType = null, TypeNode[] viaMethod = null)
+    TypeNode NetTypeTemplate(Type t, Type[] viaType = null, TypeNode[] viaMethod = null)
     {
         if (t.IsGenericParameter)
         {
@@ -280,8 +280,18 @@ partial class ReferenceMetadataIndex
                 ? NetTypeTemplate(viaType[pos]) : new TypeNode.Tv("type", pos);
         }
         var (name, generic) = NetDefName(t);
-        return new TypeNode.Fqn(name, generic
+        return ScopedDefinition(t, name) with { Args = generic
             ? t.GetGenericArguments().Select(a => NetTypeTemplate(a, viaType, viaMethod)).ToArray()
-            : null);
+            : null };
+    }
+
+    // A TypeDef the plan names, in the assembly a consumer links it through. A core signature primitive is identified
+    // by the selected core image and keeps no scope.
+    TypeNode.Fqn ScopedDefinition(Type t, string name = null)
+    {
+        var definition = t.IsGenericType ? t.GetGenericTypeDefinition() : t;
+        return new TypeNode.Fqn(name ?? NetDefName(definition).name) {
+            Assembly = IsCoreSignaturePrimitive(definition) ? null : LinkAssemblyName(definition.Assembly.GetName().Name),
+        };
     }
 }
