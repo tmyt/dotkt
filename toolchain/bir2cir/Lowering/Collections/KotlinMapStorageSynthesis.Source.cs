@@ -43,12 +43,12 @@ static partial class KotlinMapStorageSynthesis
         return new[] { CarrierName, EnumeratorName };
     }
 
-    internal static string EmitReferenceSurface(IReadOnlyList<BirFileDeclaration> roots,
+    internal static string EmitReferenceSurface(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes)
     {
         ArgumentNullException.ThrowIfNull(publishTypes);
         var host = roots.First();
-        IBirTypeDeclaration[] appended = { CarrierSource(null, null, declarationOnly: true) };
+        IBirTypeDeclaration[] appended = { CarrierSource(refs, null, declarationOnly: true) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();
         publishTypes(host, appended);
         return CarrierName;
@@ -75,9 +75,9 @@ static partial class KotlinMapStorageSynthesis
     static BirIf SourceIf(IBirExpression condition, params IBirStatement[] body) => new() {
         Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(condition), Body = body } },
     };
-    static BirThrow SourceThrow(string type) => new() { Value = new BirNew {
-        Type = F(type), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-    } };
+    static BirThrow SourceThrow(ReferenceMetadataIndex refs, string type) => new() {
+        Value = ClrMemberResolution.CoreConstruction(refs, type, Array.Empty<TypeNode>(), Array.Empty<IBirExpression>()),
+    };
     static BirBinaryOperation SourceBinary(string op, IBirExpression left, IBirExpression right) => new() {
         Op = op, Lhs = OptionalField<IBirExpression>.Of(left), Rhs = OptionalField<IBirExpression>.Of(right),
     };
@@ -168,7 +168,8 @@ static partial class KotlinMapStorageSynthesis
             return new() { Type = ClrMemberResolution.ExactDeclaringOwner(reference), Method = reference.Name,
                 Ret = SourceType(type), Recv = SourceLocal("pair"),
                 Sig = reference.ParameterTypes, Args = Array.Empty<IBirExpression>(),
-                Dispatch = "call", MemberRef = BirMemberReference.FromPhysical(reference) };
+                Dispatch = "call", MemberRef = BirMemberReference.FromPhysical(reference),
+                ResolvedMemberReturn = BirGraphValue.CopyType(reference.ReturnType) };
         }
         BirConditional PairMatches()
         {
@@ -183,10 +184,10 @@ static partial class KotlinMapStorageSynthesis
         BirParameter[] PairParams() => new[] { SourceParameter("pair", Pair) };
         BirFunctionDeclaration Define(TypeNode owner, string member, TypeNode ret, BirParameter[] parameters,
             Func<IBirStatement[]> body) => SourceMethod(owner, member, ret, parameters,
-                declarationOnly ? new IBirStatement[] { SourceThrow("System.NotSupportedException") } : body());
+                declarationOnly ? new IBirStatement[] { SourceThrow(refs, "System.NotSupportedException") } : body());
         var methods = new List<BirFunctionDeclaration> {
             Define(dictionary, "get_Item", V, KeyParams(), () => new IBirStatement[] {
-                SourceIf(Contains(), SourceReturn(Get())), SourceThrow("System.Collections.Generic.KeyNotFoundException") }),
+                SourceIf(Contains(), SourceReturn(Get())), SourceThrow(refs, "System.Collections.Generic.KeyNotFoundException") }),
             Define(dictionary, "ContainsKey", Bool, KeyParams(), () => new IBirStatement[] { SourceReturn(Contains()) }),
             Define(dictionary, "set_Item", Void, new[] { SourceParameter("key", K), SourceParameter("value", V) },
                 () => new IBirStatement[] { SourceExpr(NativeHelper("clrAuthoredMapSet", Void,
@@ -217,13 +218,13 @@ static partial class KotlinMapStorageSynthesis
                     new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Slot(slot, Any)))) }));
         methods.Add(Define(collection, "CopyTo", Void, CollectionBclSlotSynthesis.CopyToParameters(Pair), () => [
             SourceIf(SourceBinary("==", SourceCast(Any, SourceLocal("array")), new BirConstant {
-                Type = SourceType(Any), Value = new BirLiteral.NullLiteral() }), SourceThrow("System.ArgumentNullException")),
+                Type = SourceType(Any), Value = new BirLiteral.NullLiteral() }), SourceThrow(refs, "System.ArgumentNullException")),
             SourceIf(SourceBinary("<", SourceLocal("arrayIndex"), new BirConstant {
-                Type = SourceType(Int), Value = new BirLiteral.IntegerLiteral(0) }), SourceThrow("System.ArgumentOutOfRangeException")),
+                Type = SourceType(Int), Value = new BirLiteral.IntegerLiteral(0) }), SourceThrow(refs, "System.ArgumentOutOfRangeException")),
             SourceIf(SourceBinary(">", Slot("dotktMapSize", Int), SourceBinary("-",
                 ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Array"), "get_Length",
                     SourceLocal("array"), [], []), SourceLocal("arrayIndex"))),
-                SourceThrow("System.ArgumentException")),
+                SourceThrow(refs, "System.ArgumentException")),
             ..CollectionBclSlotSynthesis.CopyToBody(refs, Pair),
         ]));
         BirNew Enumerator() => new() { Type = F(EnumeratorName, Pair), LocalCtorIndex = 0,

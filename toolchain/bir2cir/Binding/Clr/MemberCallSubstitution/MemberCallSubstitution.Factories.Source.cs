@@ -59,9 +59,14 @@ static partial class MemberCallSubstitution
         if (viaAlias) CoerceCharSequenceCtorArgs(actual, signature);
         var lowered = new BirNewClr { Type = FactoryType(target), ArgTypes = signature, Args = actual,
             KotlinCollectionCopy = node.KotlinCollectionCopy,
-            ConstructorNativeKey = viaAlias ? default : node.ConstructorNativeKey,
+            ConstructorNativeKey = node.ConstructorNativeKey,
             SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner) != null };
-        if (viaAlias && refs.IsKotlinHashStorageOwner(owner.Name)) KotlinHashStorageLowering.RequestComparer(lowered);
+        // An alias constructor binds the CLR constructor with its own declared
+        // parameter vector. Select that target here, where the alias is replaced.
+        if (viaAlias) ClrMemberResolution.AliasConstruction(refs, lowered, refs.IsKotlinHashStorageOwner(owner.Name)
+            ? [KotlinHashStorageLowering.RequestComparer(lowered)] : []);
+        else if (!node.ConstructorNativeKey.HasValue) throw new InvalidOperationException(
+            $"bir2cir: CLR construction of '{owner.Name}' carries no selected native constructor");
         // Only a projected CLR declaration keeps the authored native signature.
         if (!viaAlias && node.MemberSignature.HasValue)
             lowered.MemberSignature = node.MemberSignature.Value.Select(FactoryType).ToArray();

@@ -1457,7 +1457,7 @@ internal fun BirEmitter.kPropertyStub(name: String): BirNew {
 	val signature = listOf(text)
 	return BirNew(type = owner, argTypes = signature,
 		args = listOf(BirConstant(type = text, value = BirLiteral.TextLiteral(name))),
-		constructorDeclarationId = localStdlibConstructorId(owner.name, signature))
+		constructorDeclarationId = stdlibConstructorId(owner.name, signature))
 }
 
 /**
@@ -1821,7 +1821,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		base = stubBase, interfaces = listOf(ifaceSpec), fields = fields,
 		ctors = listOf(BirConstructor(ctorParams, listOf(stubBaseArg), ctorBody, declarationId = constructorId,
 			delegationSig = stubDelegationSig,
-			delegationDeclarationId = localStdlibConstructorId(stubBase.name, stubDelegationSig))), methods = methods)
+			delegationDeclarationId = stdlibConstructorId(stubBase.name, stubDelegationSig))), methods = methods)
 	liftedTypes.add(definition)
 
 	val classType = if (freeTps.isEmpty()) TypeNode.Fqn(cname) else TypeNode.Fqn(cname, constructionTypeArgs)

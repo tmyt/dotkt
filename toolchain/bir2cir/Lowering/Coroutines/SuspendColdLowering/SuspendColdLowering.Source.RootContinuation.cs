@@ -17,7 +17,7 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(ReferenceMetadataIndex refs, string tcsBcl, TypeNode projectedResult)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
@@ -32,8 +32,9 @@ static partial class SuspendColdLowering
         BirFieldGet Sink() => LocalFieldDefinitions.Select(new BirFieldGet {
             OwnerType = root, Recv = new BirThis(), Name = fieldName,
         }, sink);
-        BirNativeInstance SinkCall(string method, TypeNode[] parameters, params IBirExpression[] arguments) => new() {
-            Type = tcs, Method = method, Recv = Sink(), ArgTypes = parameters, Args = arguments, Ret = BoolTn };
+        BirNativeInstance SinkCall(string method, TypeNode[] parameters, params IBirExpression[] arguments) =>
+            ClrMemberResolution.Authored(refs, new BirNativeInstance {
+                Type = tcs, Method = method, Recv = Sink(), ArgTypes = parameters, Args = arguments, Ret = BoolTn });
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         BirBranchIf Branch(IBirExpression condition, int label) => new() {
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };

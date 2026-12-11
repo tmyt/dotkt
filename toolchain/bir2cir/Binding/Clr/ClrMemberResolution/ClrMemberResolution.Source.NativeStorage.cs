@@ -36,21 +36,12 @@ static partial class ClrMemberResolution
             $"bir2cir: override base owner '{owner.Name}' does not resolve to a .NET type");
         // The requirement bit and exact base slot are one binding result:
         // ilemit consumes this reference rather than reselecting an override.
-        if (method.PendingOverrideNativeKey.OrDefault() is { } key)
-            method.ClrOverrideRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes,
-                ClrDeclarationMatching.OverrideForNativeKey(bindingReferences, open, key, declaredOnly: true),
-                MemberRefNode.Kinds.Method, open, owner.Args));
-        else
-        {
-            var name = method.PendingOverrideMember.OrDefault() ?? method.Name.OrDefault();
-            if (name == null || !method.Params.HasValue) return;
-            var result = method.PendingOverrideReturn.OrDefault()
-                ?? throw new InvalidOperationException($"bir2cir: override '{owner.Name}.{name}' is missing the exact base return descriptor");
-            var arguments = method.Params.Value.Select((parameter, index) => parameter?.Type.OrDefault()
-                ?? throw new InvalidOperationException($"bir2cir: override '{owner.Name}.{name}' param #{index} has an unreadable type node")).ToList();
-            method.ClrOverrideRef = BirMemberReference.FromPhysical(SelectNativeOverrideBase(bindingLocalTypes,
-                bindingReferences, owner, open, name, arguments, BirTypeLowering.CanonicalPhysicalSlotType(result)));
-        }
+        var key = method.PendingOverrideNativeKey.OrDefault() ?? throw new InvalidOperationException(
+            $"bir2cir: override '{owner.Name}.{method.PendingOverrideMember.OrDefault() ?? method.Name.OrDefault()}' carries "
+            + "no selected base method; its producer must record the base slot it selected");
+        method.ClrOverrideRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes,
+            ClrDeclarationMatching.OverrideForNativeKey(bindingReferences, open, key, declaredOnly: true),
+            MemberRefNode.Kinds.Method, open, owner.Args));
         method.RequiresClrOverride = true;
         method.PendingOverrideOwner = default;
         method.PendingOverrideMember = default;

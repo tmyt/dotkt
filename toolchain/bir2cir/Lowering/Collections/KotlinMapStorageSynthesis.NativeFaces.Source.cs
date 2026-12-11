@@ -20,14 +20,14 @@ static partial class KotlinMapStorageSynthesis
         BirCallInstance Get() => slotCall("dotktMapGet", Any, SourceCast(Any, SourceLocal("key")));
         void Define(TypeNode owner, string member, TypeNode ret, BirParameter[] parameters, Func<IBirStatement[]> body) =>
             methods.Add(SourceMethod(owner, member, ret, parameters, declarationOnly
-                ? new IBirStatement[] { SourceThrow("System.NotSupportedException") } : body()));
+                ? new IBirStatement[] { SourceThrow(refs, "System.NotSupportedException") } : body()));
         BirCallStatic Helper(string name, TypeNode ret, params IBirExpression[] args) => SourceHelper(refs, projectReferencedValueType, name, ret,
             Array.Empty<TypeNode>(), new[] { (TypeNode)new TypeNode.Fqn("kotlin.Any") }
                 .Concat(args.Select(_ => (TypeNode)new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")))).ToArray(),
             new[] { (IBirExpression)SourceSelf() }.Concat(args).ToArray());
         var readOnly = F("System.Collections.Generic.IReadOnlyDictionary", K, V);
         Define(readOnly, "get_Item", V, new[] { SourceParameter("key", K) }, () => new IBirStatement[] {
-            SourceIf(Contains(), SourceReturn(SourceCast(V, Get()))), SourceThrow("System.Collections.Generic.KeyNotFoundException") });
+            SourceIf(Contains(), SourceReturn(SourceCast(V, Get()))), SourceThrow(refs, "System.Collections.Generic.KeyNotFoundException") });
         Define(readOnly, "ContainsKey", Bool, new[] { SourceParameter("key", K) }, () => new IBirStatement[] { SourceReturn(Contains()) });
         BirExpressionStatement Store(IBirExpression value) => SourceExpr(new BirByRefStore {
             Ptr = SourceLocal("value"), Elem = SourceType(V), Value = OptionalField<IBirExpression>.Of(value),
@@ -51,8 +51,8 @@ static partial class KotlinMapStorageSynthesis
             SourceIf(Accept(K, "key"), SourceIf(Contains(), SourceReturn(Get()))), SourceReturn(Null()) });
         foreach (var (member, helper) in new[] { ("set_Item", "clrAuthoredMapSet"), ("Add", "clrAuthoredMapAdd") })
             Define(raw, member, Void, new[] { SourceParameter("key", Any), SourceParameter("value", Any) }, () => new IBirStatement[] {
-                SourceIf(SourceNot(Accept(K, "key")), SourceThrow("System.ArgumentException")),
-                SourceIf(SourceNot(Accept(V, "value")), SourceThrow("System.ArgumentException")),
+                SourceIf(SourceNot(Accept(K, "key")), SourceThrow(refs, "System.ArgumentException")),
+                SourceIf(SourceNot(Accept(V, "value")), SourceThrow(refs, "System.ArgumentException")),
                 SourceExpr(Helper(helper, Void, SourceLocal("key"), SourceLocal("value"))) });
         Define(raw, "Remove", Void, Key(), () => new IBirStatement[] {
             SourceExpr(Helper("clrAuthoredMapCheckMutable", Void)),

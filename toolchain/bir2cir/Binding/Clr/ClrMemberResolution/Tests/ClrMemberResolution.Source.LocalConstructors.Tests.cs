@@ -180,11 +180,18 @@ static partial class ClrMemberResolution
             Need(failureIntrinsic is BirThrowExpression { Value.Value: BirNew failureConstruction }
                 && failureConstruction.ConstructorDeclarationId.Value == "message",
                 "generated failure did not select the message declaration over the same-arity cause");
-            Need(FailureIntrinsicLowering.Rewrite(new BirCallStatic {
-                Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "noWhenBranchMatchedException",
-            }, references) is BirThrowExpression { Value.Value: BirNew {
-                Type.Value: TypeNode.Fqn { KotlinAssembly: "DotKt.Stdlib" }, ConstructorDeclarationId.IsPresent: false,
-            } }, "application failure did not retain the stdlib's authority");
+            // An application selects the constructor from the referenced stdlib's
+            // own declaration; this fixture's stdlib reference defines none.
+            var applicationRefused = false;
+            try
+            {
+                FailureIntrinsicLowering.Rewrite(new BirCallStatic {
+                    Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "noWhenBranchMatchedException",
+                }, references);
+            }
+            catch (InvalidOperationException failure) when (failure.Message.Contains("'kotlin.IllegalStateException' in 'DotKt.Stdlib'"))
+            { applicationRefused = true; }
+            Need(applicationRefused, "application failure did not select from the stdlib's authority");
             Console.WriteLine("[source local constructors] exact IDs, ordinals, frames, presence, owned views and delegate slots: OK");
         }
     }

@@ -45,7 +45,7 @@ sealed partial class ValueRepresentationLowering
             Attribute(TypeAttribute, "Metadata.Helpers.matches", "Metadata.Helpers.classifier", "Metadata.Helpers.component", "", "") } };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { binding, owner } };
         var roots = new[] { root };
-        var policy = CreateSource(roots, null, false, new ValueRepresentationSourcePolicy(roots, null, false), CaptureSource(roots), null);
+        var policy = CreateSource(roots, FixtureFailures(), false, new ValueRepresentationSourcePolicy(roots, null, false), CaptureSource(roots), null);
         var methods = owner.Methods.Value; var body = method.Body.Value; var parameters = method.Params.Value;
         policy.RecordSourceTypes(root);
         Check(coalesced.KotlinType.HasValue && TypeNodeDataEquality.Equal(coalesced.KotlinType.Value, union)
@@ -69,7 +69,7 @@ sealed partial class ValueRepresentationLowering
         var referenceRoot = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { binding },
             Methods = new[] { new BirFunctionDeclaration { Params = new[] { referenceParameter }, Ret = union } } };
         var referenceRoots = new[] { referenceRoot };
-        var referencePolicy = CreateSource(referenceRoots, null, true, new ValueRepresentationSourcePolicy(referenceRoots, null, true), CaptureSource(referenceRoots), null);
+        var referencePolicy = CreateSource(referenceRoots, FixtureFailures(), true, new ValueRepresentationSourcePolicy(referenceRoots, null, true), CaptureSource(referenceRoots), null);
         referencePolicy.RecordSourceTypes(referenceRoot);
         Check(!referenceParameter.KotlinType.IsPresent && !referenceRoot.Methods.Value[0].RetKotlinType.IsPresent,
             "reference mode published runtime alias source metadata");

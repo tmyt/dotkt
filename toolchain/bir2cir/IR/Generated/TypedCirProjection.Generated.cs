@@ -1579,7 +1579,7 @@ sealed partial class TypedCirProjection
 
     internal CirBoundClrDelegate ProjectCirBoundClrDelegate(BirBoundClrDelegate value)
     {
-        if (value._resolvedMethodTypeParams.IsPresent || value.DotktDelegateSlot.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
+        if (value._resolvedMethodTypeParams.IsPresent || value.DotktDelegateSlot.IsPresent || value.NativeMethodKey.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirBoundClrDelegate");
         return new CirBoundClrDelegate
         {
@@ -1624,7 +1624,7 @@ sealed partial class TypedCirProjection
 
     internal CirClrStaticDelegate ProjectCirClrStaticDelegate(BirClrStaticDelegate value)
     {
-        if (value._resolvedMethodTypeParams.IsPresent || value.ArgTypes.IsPresent || value.DotktDelegateSlot.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
+        if (value._resolvedMethodTypeParams.IsPresent || value.ArgTypes.IsPresent || value.DotktDelegateSlot.IsPresent || value.NativeMethodKey.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirClrStaticDelegate");
         return new CirClrStaticDelegate
         {

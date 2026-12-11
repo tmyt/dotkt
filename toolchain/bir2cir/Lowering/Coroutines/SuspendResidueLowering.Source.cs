@@ -6,7 +6,7 @@ static partial class SuspendResidueLowering
 {
     // This entry runs only after both owning suspend materializers. The caller
     // owns the !RefBuild gate; the retained method declaration remains live.
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, bool appBuild,
+    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, bool appBuild,
         Action<BirGraphValue> retireDiscardedSubtree)
     {
         ArgumentNullException.ThrowIfNull(retireDiscardedSubtree);
@@ -36,7 +36,7 @@ static partial class SuspendResidueLowering
                 // Report all of them while the original body is still attached,
                 // so captured declarations retain exact continuation evidence.
                 foreach (var statement in method.Body.Value) retireDiscardedSubtree((BirGraphValue)statement);
-                method.Body = SourceThrowStubBody(
+                method.Body = SourceThrowStubBody(references,
                     $"{owner}.{name}: this suspend declaration has no state-machine body — bir2cir's cold-core coroutine "
                     + "lowering leaves it un-lowered in a standard-library build. It is compile-time surface only and cannot be invoked.");
                 method.BodyTerminates = true;
@@ -44,12 +44,12 @@ static partial class SuspendResidueLowering
         }
     }
 
-    static IBirStatement[] SourceThrowStubBody(string message) => new IBirStatement[] {
-        new BirThrow { Value = new BirNewClr {
-            Type = new TypeNode.Fqn("System.NotSupportedException"),
+    static IBirStatement[] SourceThrowStubBody(ReferenceMetadataIndex references, string message) => new IBirStatement[] {
+        new BirThrow { Value = ClrMemberResolution.Authored(references, new BirNewClr {
+            Type = ClrMemberResolution.CoreOwner(references, "System.NotSupportedException"),
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.String") },
             Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.String"),
                 Value = new BirLiteral.TextLiteral(message) } },
-        } },
+        }) },
     };
 }

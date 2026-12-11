@@ -148,8 +148,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
         erasedCurrent.ClrInterfaceImpls = new[] {
             SourceDescriptor(new TypeNode.Fqn(ErasedEnumerator), "dotktCurrentValue", rawElement) };
         var reset = SourceMethod("Reset", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
-            new BirThrow { Value = E(new BirNew { Type = new TypeNode.Fqn("System.NotSupportedException"),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) },
+            new BirThrow { Value = E(ClrMemberResolution.CoreConstruction(refs, "System.NotSupportedException",
+                Array.Empty<TypeNode>(), Array.Empty<IBirExpression>())) },
         });
         reset.ClrInterfaceImpls = new[] { Slot(rawFace, "Reset", new TypeNode.Fqn("void")) };
         // A Kotlin iterator need not own a resource. If it does, CLR foreach must be able

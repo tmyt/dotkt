@@ -12,11 +12,8 @@ static class FailureIntrinsicLowering
 
         var text = new TypeNode.Fqn("kotlin.String");
         TypeNode[] parameters = [new TypeNode.Nullable(text)];
-        var constructor = references.CompilerRuntimeConstructor("kotlin.IllegalStateException", parameters);
-        return new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(new BirNew {
-            Type = constructor.Owner, ArgTypes = parameters,
-            ConstructorDeclarationId = constructor.Identity == null ? default(OptionalField<string>) : constructor.Identity,
-            Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral(call.Method.Value) } },
-        }) };
+        return new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(ClrMemberResolution.RuntimeConstruction(references,
+            "kotlin.IllegalStateException", parameters,
+            new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral(call.Method.Value) } })) };
     }
 }

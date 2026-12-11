@@ -31,7 +31,7 @@ static partial class KotlinMapStorageSynthesis
         ApplyAll(new[] { first, second }, refs, false, type => type, (_, _) => callbacks++, protocol);
         Check(current.Interfaces.Value.Length == 3 && callbacks == 0, "an existing exact storage face was duplicated");
         var before = first.Types.Value;
-        var reference = EmitReferenceSurface(new[] { first, second }, (file, appended) => {
+        var reference = EmitReferenceSurface(new[] { first, second }, refs, (file, appended) => {
             callbacks++;
             Check(ReferenceEquals(file, first) && appended.Count == 1
                 && ReferenceEquals(file.Types.Value[^1], appended[0]) && file.Types.Value.Length == before.Length + 1,

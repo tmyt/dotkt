@@ -5,7 +5,7 @@ static partial class NetInteropBinding
 {
     enum NativeCallKind { Restricted, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
-        bool ClearProperty = false, MethodInfo EnumApi = null);
+        bool ClearProperty = false, MethodInfo EnumApi = null, string NativeKey = null);
     sealed record Signatures(TypeNode[] Declaration, TypeNode[] Declared, TypeNode[] Generic, TypeNode[] Operator);
 
     static Signatures SelectSignatures(TypeNode[] arguments, TypeNode[] shapes, TypeNode[] signature)
@@ -70,37 +70,43 @@ static partial class NetInteropBinding
                 DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(nativeMethodKey), exactStatic, exactKind,
                 ClearProperty: property != null);
         }
-        if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner)) method = "Invoke";
-        var comparableCall = !staticCall && method == "compareTo" && IsComparableSelfCall(native, owner, comparableSignature);
+        // Without the frontend's selected native key, only operations the
+        // owner's own kind defines are bound here: a delegate's one Invoke, the
+        // Comparable<T> self comparison, enum name/ordinal/comparison, and a
+        // CLR property. Any other keyless member is a dropped selection.
+        if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner))
+            return new(ownerType, native, "Invoke", false, NativeCallKind.Method,
+                NativeKey: refs.NativeMethodKeyOf(DelegateInvoke(native)));
         var isStatic = companionStatic ?? (staticCall || native.IsAbstract && native.IsSealed
             || property is "get" or "set" && MemberIsStaticPropertyOrField(native, method));
-        if (visibility is "private" or "protected" or "internal")
+        // A restricted member selected by its Kotlin declaration identity keeps
+        // that identity; its referenced binding links it later.
+        if (visibility is "private" or "protected" or "internal" && declarationIdentity != null)
         {
             var clearProperty = false;
             if (property is "index-get" or "index-set" && DefaultIndexerAccessor(native, property == "index-set") is { } accessor)
             { method = accessor; clearProperty = true; }
             return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic, NativeCallKind.Restricted, clearProperty);
         }
-        if (isStatic) ownerType = CloseStaticOwner(ownerType, native);
-        if (generic) return new(ownerType, native, method, isStatic, NativeCallKind.Generic);
         if (!isStatic && IsNetEnum(native) && property == "get" && method is "name" or "ordinal")
             return new(ownerType, native, method, false, method == "name" ? NativeCallKind.EnumName : NativeCallKind.EnumOrdinal);
         if (!isStatic && IsNetEnum(native) && method == "compareTo" && argumentCount == 1)
             return new(ownerType, native, method, false, NativeCallKind.EnumCompare);
-        if (property == null && method is "get" or "set" && DefaultIndexerAccessor(native, method == "set") is { } indexer)
-            method = indexer;
-        if (property is "index-get" or "index-set")
-            method = DefaultIndexerAccessor(native, property == "index-set")
-                ?? (method != null && DeclaresPublicMethodNamed(native, method) ? method : property == "index-set" ? "set_Item" : "get_Item");
-        else if (property is "get" or "set")
-        {
-            if (method != null && MemberIsPropertyOrField(native, method))
-                return new(ownerType, native, method, isStatic, property == "get" ? NativeCallKind.PropertyGet : NativeCallKind.PropertySet);
-            method = KotlinPropertyAccessors.PhysicalName(method, property);
-        }
-        if (!isStatic && method == "compareTo" && DeclaresPublicMethodNamed(native, "CompareTo") && comparableCall) method = "CompareTo";
-        return new(ownerType, native, method, isStatic, NativeCallKind.Method);
+        if (property is "get" or "set" && visibility is not ("private" or "protected" or "internal")
+            && method != null && MemberIsPropertyOrField(native, method))
+            return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic,
+                property == "get" ? NativeCallKind.PropertyGet : NativeCallKind.PropertySet);
+        if (!isStatic && method == "compareTo" && IsComparableSelfCall(native, owner, comparableSignature))
+            return new(ownerType, native, "CompareTo", false, NativeCallKind.Method,
+                NativeKey: ClrMemberResolution.AuthoredMethodKey(refs, ownerType, "CompareTo", true, 0, comparableSignature));
+        throw new InvalidOperationException($"bir2cir: CLR call '{bare}.{method}' carries no selected native method; "
+            + "its frontend selection was not recorded");
     }
+
+    // A CLR delegate type declares exactly one Invoke.
+    static MethodInfo DelegateInvoke(Type type) =>
+        ClrDeclarationMatching.SafeDef(type).GetMethod("Invoke", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            ?? throw new InvalidOperationException($"bir2cir: delegate '{type.FullName}' declares no Invoke");
 
     static bool CompanionEventStatic(ReferenceMetadataIndex refs, TypeNode owner)
     {

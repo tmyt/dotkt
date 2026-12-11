@@ -10,6 +10,7 @@
         "type": { "t": "fqn", "name": "System.Lazy`1", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
         "argTypes": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
         "memberSignature": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }],
+        "constructorNativeKey": "32:1:13:18:type:_<!0>|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Func\\u00601\"]",
         "args": [{
           "k": "newClosure", "closureType": { "t": "fqn", "name": "MetadataIntClosure" }, "method": "invoke", "captures": [],
           "funcType": { "t": "fn", "suspend": false, "ret": { "t": "fqn", "name": "kotlin.Int" }, "params": [] },
@@ -23,6 +24,7 @@
         "type": { "t": "fqn", "name": "System.Lazy`1", "args": [{ "t": "fqn", "name": "kotlin.Unit" }] },
         "argTypes": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "fqn", "name": "kotlin.Unit" }] }],
         "memberSignature": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }],
+        "constructorNativeKey": "32:1:13:18:type:_<!0>|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Func\\u00601\"]",
         "args": [{
           "k": "newClosure", "closureType": { "t": "fqn", "name": "MetadataUnitClosure" }, "method": "invoke", "captures": [],
           "funcType": { "t": "fn", "suspend": false, "ret": { "t": "fqn", "name": "kotlin.Unit" }, "params": [] },

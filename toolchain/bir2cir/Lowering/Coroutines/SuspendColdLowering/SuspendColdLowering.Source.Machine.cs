@@ -44,11 +44,7 @@ static partial class SuspendColdLowering
                 ObjectOverride = false, Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn } },
                 Ret = AnyTn, Body = invokeBody, Attrs = Array.Empty<BirAttribute>(),
             };
-            if (!_baseIsLocal)
-            {
-                invoke.PendingOverrideOwner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
-                invoke.PendingOverrideReturn = AnyTn;
-            }
+            if (!_baseIsLocal) PendRuntimeBaseOverride(invoke, AnyTn);
             var methods = new List<BirFunctionDeclaration> { invoke };
             if (lambda) methods.AddRange(CreateMethods());
             methods.AddRange(_awaitResumeMethods);
@@ -134,12 +130,19 @@ static partial class SuspendColdLowering
             var method = new BirFunctionDeclaration { Name = "create", Static = false, Override = _baseIsLocal,
                 Virtual = false, Abstract = false, ObjectOverride = false, Vis = "public", Params = parameters,
                 Ret = ContUnit(), Body = body, Attrs = Array.Empty<BirAttribute>() };
-            if (!_baseIsLocal)
-            {
-                method.PendingOverrideOwner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
-                method.PendingOverrideReturn = ContUnit();
-            }
+            if (!_baseIsLocal) PendRuntimeBaseOverride(method, ContUnit());
             return method;
+        }
+
+        // The machine overrides a slot the compiler names on the configured
+        // stdlib's continuation base. Select that slot where it is authored.
+        void PendRuntimeBaseOverride(BirFunctionDeclaration method, TypeNode result)
+        {
+            var owner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
+            method.PendingOverrideOwner = owner;
+            method.PendingOverrideReturn = result;
+            method.PendingOverrideNativeKey = ClrMemberResolution.AuthoredMethodKey(_refs, owner, method.Name.Value, true, 0,
+                method.Params.Value.Select(parameter => parameter.Type.Value).ToArray());
         }
 
         // This is the original lexical move, not generic callee substitution.

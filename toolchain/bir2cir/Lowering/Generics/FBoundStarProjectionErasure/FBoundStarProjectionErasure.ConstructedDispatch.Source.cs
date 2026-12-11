@@ -105,6 +105,11 @@ static partial class FBoundStarProjectionErasure
             exact.OwnerType = target;
             exact.Method = member;
             exact.DeclarationId = ConstructionSlotId(id);
+            // The retargeted call names the construction slot. Identities of
+            // the erased entry it was copied from no longer describe it.
+            exact.LocalMethodDefinition = null;
+            exact.NativeMethodKey = default;
+            if (exact.SelectedGenericCallable != null) exact.SelectedGenericCallable = ConstructionSlotId(id);
             exact.Recv = new BirCast { Type = target, E = recv with { }, Sty = target, _exactBridgeCast = true, _physicalDeclarationSignature = true };
             exact.Args = locals.Select(a => (IBirExpression)(a with { })).ToArray();
             exact._exactExistentialBridgeOwnerCall = true;

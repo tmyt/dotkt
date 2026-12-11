@@ -59,8 +59,8 @@ static partial class KotlinRuntimeTypeWitness
                     (IBirExpression)matches.DeepClone(), semanticMatches, Boolean);
                 statements.Add(new BirIf { Branches = new[] { new BirBranch {
                     Cond = new BirUnaryOperation { Op = "!", E = castMatches }, Body = new IBirStatement[] {
-                        new BirThrow { Value = new BirNew { Type = new TypeNode.Fqn("kotlin.ClassCastException"),
-                            Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() } },
+                        new BirThrow { Value = ClrMemberResolution.RuntimeConstruction(refs, "kotlin.ClassCastException",
+                            Array.Empty<TypeNode>(), Array.Empty<IBirExpression>()) },
                     } } } });
                 result = (IBirExpression)physical.Node;
             }

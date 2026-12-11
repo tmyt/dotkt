@@ -63,6 +63,7 @@
               "args": [{ "t": "tv", "scope": "type", "i": 0 }]
             }
           ],
+          "delegationNativeKey": "32:1:13:18:type:_<!0>|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Collections.Generic.IList\\u00601\"]",
           "baseArgs": [{ "k": "local", "name": "readonly" }],
           "thisArgs": null,
           "body": []
@@ -98,6 +99,7 @@
               "args": [{ "t": "tv", "scope": "type", "i": 0 }]
             }
           ],
+          "delegationNativeKey": "32:1:13:18:type:_<!0>|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Collections.Generic.IList\\u00601\"]",
           "baseArgs": [{ "k": "local", "name": "mutableTemp" }],
           "thisArgs": null,
           "body": []

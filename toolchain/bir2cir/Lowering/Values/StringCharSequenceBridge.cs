@@ -22,6 +22,13 @@ static partial class StringCharSequenceBridge
     // ilemit's `_types`). Fresh per process; non-reference builds only. `_fired` tracks whether a wrap was authored.
     static bool _adapterEmitted;
     static bool _fired;
+    // Process-wide like the adapter state: the one reference set this bir2cir
+    // run binds against. Authored String/StringBuilder members select their
+    // core declarations from it where they are created.
+    static ReferenceMetadataIndex _references;
+    internal static void UseReferences(ReferenceMetadataIndex references) => _references = references;
+    static T AuthoredNative<T>(T node) where T : IBirExpression => ClrMemberResolution.Authored(_references
+        ?? throw new InvalidOperationException("bir2cir: CharSequence bridge has no reference set to select its String members"), node);
     // #170 — lifted lambdas bound into a `dotkt$CharSequence`-returning delegate (from CharSeqStringLowering). Null-safe.
     static CharSeqStringLowering.CharSeqRetLambdas _retLambdas;
 

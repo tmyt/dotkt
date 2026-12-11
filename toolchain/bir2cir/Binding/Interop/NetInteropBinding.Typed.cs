@@ -151,6 +151,7 @@ static partial class NetInteropBinding
                 Lhs = EnumValueLowering.ReferencedOrdinal(receiver.OrDefault(), plan.Owner, refs),
                 Rhs = EnumValueLowering.ReferencedOrdinal(args[0], plan.Owner, refs) };
         var foreign = ForeignSignature(call, plan.Static);
+        var nativeKey = plan.NativeKey != null ? OptionalField<string>.Of(plan.NativeKey) : call.NativeMethodKey;
         var sty = ValueOnly(call.Sty);
         var captured = ValueOnly(call.CapturedArguments);
         var capturedResult = ValueOnly(call.CapturedResult);
@@ -160,12 +161,12 @@ static partial class NetInteropBinding
         {
             var signature = NormalizeSignature(signatures.Generic, plan.NativeType);
             return plan.Static ? new BirGenericStatic {
-                NativeMethodKey = call.NativeMethodKey,
+                NativeMethodKey = nativeKey,
                 Type = plan.Owner, Method = plan.Method, TypeArgs = call.TypeArguments, ResolvedMemberParams = signature,
                 Ret = ValueOnly(call.Ret), Args = args, Sty = sty, SuspendCall = suspend,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult,
             } : new BirGenericInstance {
-                NativeMethodKey = call.NativeMethodKey,
+                NativeMethodKey = nativeKey,
                 Type = plan.Owner, Method = plan.Method, TypeArgs = call.TypeArguments, ResolvedMemberParams = signature,
                 Ret = ValueOnly(call.Ret), Recv = receiver, Args = args, Sty = sty, SuspendCall = suspend, Super = super,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign,
@@ -183,19 +184,19 @@ static partial class NetInteropBinding
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
         if (plan.Kind == NativeCallKind.ReceiverAsArgument)
             return new BirNativeStatic { Type = plan.Owner, Method = plan.Method,
-                NativeMethodKey = call.NativeMethodKey,
+                NativeMethodKey = nativeKey,
                 ArgTypes = new[] { BirGraphValue.CopyType(plan.Owner) }.Concat(signatures.Operator).ToArray(),
                 Args = new[] { call.Receiver.OrDefault() }.Concat(args).ToArray(), Ret = call.Ret, Sty = sty, SuspendCall = suspend,
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
         var argumentTypes = signatures.Declared;
         OptionalField<TypeNode[]> resolved = call.Signature.HasValue ? NormalizeSignature(call.Signature.Value, plan.NativeType) : default;
         return plan.Static ? new BirNativeStatic {
-            NativeMethodKey = call.NativeMethodKey,
+            NativeMethodKey = nativeKey,
             Type = plan.Owner, Method = plan.Method, ArgTypes = argumentTypes, ResolvedMemberParams = resolved,
             Ret = call.Ret, Args = args, Sty = sty, SuspendCall = suspend,
             _capturedGenericArgument = captured, _capturedGenericResult = capturedResult,
         } : new BirNativeInstance {
-            NativeMethodKey = call.NativeMethodKey,
+            NativeMethodKey = nativeKey,
             Type = plan.Owner, Method = plan.Method, ArgTypes = argumentTypes, ResolvedMemberParams = resolved,
             Ret = call.Ret, Recv = receiver, Args = args, Sty = sty, SuspendCall = suspend, Super = super,
             _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign,

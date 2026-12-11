@@ -178,7 +178,7 @@ sealed partial class ProjectedCallableEntries
             projectedSlot == null ? id : EntryId(id));
         if (NeedsTaskView(target, ret, Arguments()))
         {
-            weak.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) :
+            weak.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
                 ProjectedTaskBody(owner, weak, target, selectedOwner, contract, id);
             return;
         }
@@ -211,7 +211,7 @@ sealed partial class ProjectedCallableEntries
                 .Append(new BirTypeParameter { Name = "$chosen" + parameters.Length,
                     SpecialConstraints = reference ? new[] { "class" } : Array.Empty<string>() }).ToArray());
             var frame = Enumerable.Range(0, parameters.Length).Select(i => (TypeNode)Var(i)).ToArray();
-            if (referenceBuild) receiver.Body = RefBodySquash.SourceThrowStubBody(references);
+            if (referenceBuild) receiver.Body = RefBodySquash.LinkedThrowStubBody(references);
             else
             {
                 IBirStatement[] With(int i) => ForwardBody(owner, receiver, next, frame.Append(Var(i)).ToArray());
@@ -253,7 +253,7 @@ sealed partial class ProjectedCallableEntries
             foreach (int i in uses) inputs[i] = chosen;
         }
         var body = Enrich(receiver, Missing(receiver.TypeParams.Value, Enumerable.Range(0, inputs.Length)));
-        body.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(owner, body, target, Arguments());
+        body.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, body, target, Arguments());
 
         BirFunctionDeclaration Enrich(BirFunctionDeclaration caller, (int Position, TypeNode Bound)[] anchors)
         {
@@ -375,7 +375,7 @@ sealed partial class ProjectedCallableEntries
         IBirStatement[] Through(TypeNode.Fqn view, BirFunctionDeclaration slot) => ForwardBody(view,
             new BirCast { Type = view, E = new BirThis(), Sty = view }, caller,
             slot with { Params = formals, Ret = ret }, pass);
-        caller.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : otherwise == null ? Through(viewed, invoke) :
+        caller.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : otherwise == null ? Through(viewed, invoke) :
             [new BirIf { Branches = new[] { new BirBranch { Cond = new BirIsInstance { Type = viewed, E = new BirThis() }, Body = Through(viewed, invoke) } } }, ..otherwise];
         if (upper >= 0)
         {
@@ -391,7 +391,7 @@ sealed partial class ProjectedCallableEntries
             owner.Interfaces = owner.Interfaces.Value.Append(viaOwner).ToArray();
             var upperInvoke = upperOperation.Methods.Value.Single();
             var proved = Bridge(viaOwner, upperInvoke, Strengthen([own]));
-            proved.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(owner, proved, implementation, pass);
+            proved.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, proved, implementation, pass);
             if (own is TypeNode.Tv { Scope: "type" } v)
                 upperOperations.Add(upperName, (v.I, anchors[0].Position, anchors[0].Bound));
             if (!referenceBuild)

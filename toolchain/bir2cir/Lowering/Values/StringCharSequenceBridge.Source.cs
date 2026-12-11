@@ -543,10 +543,10 @@ static partial class StringCharSequenceBridge
             Then = OptionalField<IBirExpression>.Of(converted), Else = OptionalField<IBirExpression>.Of(otherwise),
         };
         var unchanged = new BirCast { Type = BirGraphValue.CopyType(target), E = Read() };
-        var builder = Branch("System.Text.StringBuilder", SourceWrapAdapter(new BirNativeInstance {
+        var builder = Branch("System.Text.StringBuilder", SourceWrapAdapter(AuthoredNative(new BirNativeInstance {
             Type = new TypeNode.Fqn("System.Text.StringBuilder"), Method = "ToString", Ret = new TypeNode.Fqn("System.String"),
-            Recv = Cast("System.Text.StringBuilder"), Args = Array.Empty<IBirExpression>(),
-        }), unchanged);
+            Recv = Cast("System.Text.StringBuilder"), Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
+        })), unchanged);
         return new BirValueBlock {
             Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = new TypeNode.Fqn("object"), Init = OptionalField<IBirExpression>.Of(value) } },
             Result = Branch("kotlin.String", SourceWrapAdapter(Cast("kotlin.String")), builder),
@@ -645,14 +645,14 @@ static partial class StringCharSequenceBridge
         BirCallInstance Value() => new() { OwnerType = T(Adapter), Virtual = false, Recv = new BirThis(), Method = "value", Prop = "get",
             Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(value) };
         var get = Method("get", T("kotlin.Char"), new[] { new BirParameter { Name = "index", Type = T("kotlin.Int") } },
-            new BirNativeInstance { Type = T("System.String"), Method = "get_Chars", ArgTypes = new[] { T("System.Int32") },
-                Ret = T("System.Char"), Recv = Value(), Args = new IBirExpression[] { Local("index") } });
+            AuthoredNative(new BirNativeInstance { Type = T("System.String"), Method = "get_Chars", ArgTypes = new[] { T("System.Int32") },
+                Ret = T("System.Char"), Recv = Value(), Args = new IBirExpression[] { Local("index") } }));
         get.Mods = new BirModifiers { Operator = true }; get.Attrs = Array.Empty<BirAttribute>();
         var subsequence = Method("subSequence", T(CharSeq), new[] {
             new BirParameter { Name = "startIndex", Type = T("kotlin.Int") }, new BirParameter { Name = "endIndex", Type = T("kotlin.Int") },
-        }, SourceAdapterConstruction(new BirNativeInstance { Type = T("System.String"), Method = "Substring",
+        }, SourceAdapterConstruction(AuthoredNative(new BirNativeInstance { Type = T("System.String"), Method = "Substring",
             ArgTypes = new[] { T("System.Int32"), T("System.Int32") }, Ret = T("System.String"), Recv = Value(),
-            Args = new IBirExpression[] { Local("startIndex"), new BirBinaryOperation { Op = "-", Lhs = Local("endIndex"), Rhs = Local("startIndex") } } }));
+            Args = new IBirExpression[] { Local("startIndex"), new BirBinaryOperation { Op = "-", Lhs = Local("endIndex"), Rhs = Local("startIndex") } } })));
         subsequence.Attrs = Array.Empty<BirAttribute>();
         var length = Method("length", T("kotlin.Int"), Array.Empty<BirParameter>(), new BirPropertyGet {
             Type = T("System.String"), Name = "Length", Ret = T("System.Int32"), Static = false, Recv = Value(),

@@ -207,7 +207,7 @@ sealed partial class ValueRepresentationLowering
         var sourcePolicy = new ValueRepresentationSourcePolicy(new[] { source }, null, false);
         source = sourcePolicy.EraseBounds(source);
         var sourceIndex = CaptureSource(new[] { source });
-        var policy = CreateSource(new[] { source }, null, false, sourcePolicy, sourceIndex, null);
+        var policy = CreateSource(new[] { source }, FixtureFailures(), false, sourcePolicy, sourceIndex, null);
         var actualComponent = new BirLocal { Name = "componentType",
             Sty = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType") };
         var component = policy.ComponentPredicate(new TypeNode.Fqn("Union"), (IBirExpression)actualComponent);
@@ -305,7 +305,7 @@ sealed partial class ValueRepresentationLowering
             throw new InvalidOperationException("Nominal slots lost exact override/member bindings");
         declarations.Release();
         var referenceSource = ReadFixture(referenceRoot);
-        var referencePolicy = CreateSource(new[] { referenceSource }, null, true,
+        var referencePolicy = CreateSource(new[] { referenceSource }, FixtureFailures(), true,
             new ValueRepresentationSourcePolicy(new[] { referenceSource }, null, true), CaptureSource(new[] { referenceSource }), null);
         referencePolicy.SynthesizeSlots(new[] { referenceSource }, _ => false, null, null);
         referenceRoot = referenceSource.ToDom();
@@ -383,10 +383,15 @@ sealed partial class ValueRepresentationLowering
     static BirFileDeclaration ReadFixture(JsonNode root) =>
         BirGraphJson.ReadFile(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
 
+    // A classified cast's Kotlin failures are constructed through the stdlib's
+    // own constructor rows; the fixture universe declares exactly those.
+    internal static ReferenceMetadataIndex FixtureFailures() => ClrMemberResolution.RuntimeFailureFixture(
+        Array.Empty<string>(), "kotlin.NullPointerException", "kotlin.ClassCastException");
+
     static ValueRepresentationLowering FixturePolicy(JsonNode root, bool referenceBuild)
     {
         var source = ReadFixture(root);
-        var result = CreateSource(new[] { source }, null, referenceBuild,
+        var result = CreateSource(new[] { source }, FixtureFailures(), referenceBuild,
             new ValueRepresentationSourcePolicy(new[] { source }, null, referenceBuild), CaptureSource(new[] { source }), null);
         var declarations = FixtureProjection(source);
         declarations.SealSourceContinuations();
@@ -416,7 +421,7 @@ sealed partial class ValueRepresentationLowering
         var membership = new SourceModuleIndex(new[] { source }, new Dictionary<string, string>()).DeclarationIds;
         var policy = new ValueRepresentationSourcePolicy(new[] { source }, null, false);
         var index = CaptureSource(new[] { source }, membership);
-        var indexed = CreateSource(new[] { source }, null, false, policy, index, null);
+        var indexed = CreateSource(new[] { source }, FixtureFailures(), false, policy, index, null);
         var declarations = FixtureProjection(source);
         var forwarder = new BirFunctionDeclaration {
             Name = "forwarder", DeclarationId = "new-physical-only", Generated = true,

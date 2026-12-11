@@ -29,12 +29,9 @@ static class NonReifiedCastErasure
         IBirExpression result = Null();
         if (!safe)
         {
-            var exception = refs.ResolveRefType("System.InvalidCastException");
-            result = new BirThrowExpression { Value = new BirNewClr {
-                Type = new TypeNode.Fqn("System.InvalidCastException"), Args = Array.Empty<IBirExpression>(),
-                MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs,
-                    exception.GetConstructor(System.Type.EmptyTypes), "ctor", exception, null)),
-            } };
+            result = new BirThrowExpression { Value = ClrMemberResolution.Authored(refs, new BirNewClr {
+                Type = ClrMemberResolution.CoreOwner(refs, "System.InvalidCastException"),
+                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) };
             result = Admit(new BirBinaryOperation { Op = "===", Lhs = Read(), Rhs = Null() }, result);
         }
         foreach (var classifier in new[] { SharedSyntheticSynthesis.CharSeq, "System.Text.StringBuilder", "System.String" })

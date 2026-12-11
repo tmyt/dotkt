@@ -17,6 +17,7 @@
             "k": "newClr",
             "type": { "t": "fqn", "name": "System.Version" },
             "argTypes": [ { "t": "fqn", "name": "string" } ],
+            "constructorNativeKey": "32:1:12:primitive:14",
             "args": [
               { "k": "const", "type": { "t": "fqn", "name": "string" }, "value": "1.0" }
             ]
@@ -47,7 +48,8 @@
             "memberSignature": [
               { "t": "fqn", "name": "kotlin.String" },
               { "t": "array", "elem": { "t": "fqn", "name": "kotlin.String" } }
-            ]
+            ],
+            "constructorDeclarationId": "dotkt-declaration-v1:803eb9dd3f499889140a6a6ce30b273c73915fbefa4effaeff375c6fdb81acee"
           }
         }
       ]
@@ -73,6 +75,7 @@
               "args": [ { "t": "fqn", "name": "string" } ]
             },
             "argTypes": [ { "t": "fqn", "name": "string" } ],
+            "constructorNativeKey": "32:1:2:!0",
             "args": [
               { "k": "const", "type": { "t": "fqn", "name": "string" }, "value": "value" }
             ]

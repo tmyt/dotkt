@@ -47,8 +47,17 @@ static partial class NetInteropBinding
         var opaque = new BirInlinePayload { V = 1, Fqn = "NativeProbeKt.carrier", FileClass = "NativeProbeKt", Static = true,
             Recv = "none", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
             Body = new IBirStatement[] { Statement(opaqueCall) } };
+        string CoreKey(System.Reflection.MethodInfo selected)
+        {
+            using var corePe = new PEReader(File.OpenRead(selected.Module.Assembly.Location));
+            return DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(corePe.GetMetadataReader(),
+                (MethodDefinitionHandle)MetadataTokens.EntityHandle(selected.MetadataToken));
+        }
+        var createKey = CoreKey(typeof(Activator).GetMethods().Single(candidate => candidate.Name == "CreateInstance"
+            && candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 0));
+        var charsKey = CoreKey(typeof(string).GetMethod("get_Chars")!);
         var call = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance",
-            TypeArgs = new TypeNode[] { builder }, ShapeTypes = Array.Empty<TypeNode>(),
+            NativeMethodKey = createKey, TypeArgs = new TypeNode[] { builder }, ShapeTypes = Array.Empty<TypeNode>(),
             Args = Array.Empty<IBirExpression>(), Ret = builder, Sty = builder };
         var eventHandle = new TypeNode.Fqn("kotlin.clr.ClrEvent", new TypeNode[] {
             new TypeNode.Fqn("System.ConsoleCancelEventHandler"),
@@ -83,7 +92,7 @@ static partial class NetInteropBinding
                 Statement(new BirFieldGet { OwnerType = vector, Name = "display", NativeFieldKey = fieldKey,
                     Recv = fieldReceiver, Ret = floating, Sty = floating }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.String"), Method = "get", Prop = "index-get",
-                    Recv = indexReceiver, Args = new IBirExpression[] { index }, Sig = new TypeNode[] { integer }, Ret = new TypeNode.Fqn("kotlin.Char") }),
+                    NativeMethodKey = charsKey, Recv = indexReceiver, Args = new IBirExpression[] { index }, Sig = new TypeNode[] { integer }, Ret = new TypeNode.Fqn("kotlin.Char") }),
                 Statement(new BirCallInstance { OwnerType = wrappedBuilder, Method = "Length", Prop = "get", Recv = memberReceiver,
                     Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer, Sty = integer, Super = false }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Func", new TypeNode[] { text }),
@@ -106,6 +115,7 @@ static partial class NetInteropBinding
             throw new InvalidOperationException("Native binding replaced a continuing declaration");
         IBirExpression At(int position) => ((BirExpressionStatement)method.Body.Value[position]).Expr.Value;
         if (At(0) is not BirGenericStatic { Method.Value: "CreateInstance", ResolvedMemberParams.Value.Length: 0 } generic
+            || generic.NativeMethodKey.Value != createKey
             || generic.Ret.OrDefault() != builder || generic.Sty.OrDefault() != builder || generic.TypeArgs.Value.Single() != builder
             || At(1) is not BirFieldGet { MemberRef.Value.Name.Value: "X" } field
             || field.Ret.OrDefault() != floating || field.Sty.OrDefault() != floating || !ReferenceEquals(field.Recv.Value, fieldReceiver)
@@ -115,7 +125,8 @@ static partial class NetInteropBinding
             || At(3) is not BirPropertyGet { Name.Value: "Length", Super.Value: false } property
             || property.Type.OrDefault() != wrappedBuilder || !ReferenceEquals(property.Recv.Value, memberReceiver)
             || !property._foreignDeclarationSignature.HasValue || property._foreignDeclarationSignature.Value.Types.Count != 0
-            || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0 } reference
+            || indexed.NativeMethodKey.Value != charsKey
+            || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0, NativeMethodKey.HasValue: true } reference
             || !ReferenceEquals(reference.Recv.Value, boundReceiver) || reference.Ret.Value != text || reference.Sty.Value != text
             || At(5) is not BirEnumOrdinal { Values.Value.Length: 7 } ordinal || ordinal.Values.Value[0].Ordinal.Value != 0
             || method.Body.Value[6] is not BirSetField { MemberRef.Value.Name.Value: "X" } store
@@ -134,6 +145,19 @@ static partial class NetInteropBinding
         if (!ReferenceEquals(At(10), protectedProperty) || protectedProperty.Method.Value != getter.Name
             || protectedProperty.NativeMethodKey.Value != getterKey || protectedProperty.Prop.IsPresent)
             throw new InvalidOperationException("A selected protected accessor retained its source label or property classification after binding");
+        // A CLR member without the frontend's recorded selection is a dropped
+        // selection. Binding never searches the owner by name for it.
+        var keyless = new BirFunctionDeclaration { Name = "keyless", DeclarationId = "keyless-probe",
+            Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
+            Body = new IBirStatement[] { Statement(new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
+                Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } }) } };
+        try
+        {
+            Apply(new BirFileDeclaration { FileClass = "KeylessProbeKt", Methods = new[] { keyless },
+                Types = Array.Empty<IBirTypeDeclaration>() }, refs);
+            throw new InvalidOperationException("Native binding selected a CLR overload by name for a call without a recorded selection");
+        }
+        catch (InvalidOperationException failure) when (failure.Message.Contains("carries no selected native method")) { }
         var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);
         var opaqueFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "carrier", InlineBir = inlineBytes } } };
         Apply(opaqueFile, refs);

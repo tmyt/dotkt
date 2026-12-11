@@ -50,7 +50,7 @@ static partial class EnumValueLowering
                 if (parse.Type.Value is TypeNode.Fqn parseOwner
                     && ((parseOwner.DeclarationAssembly == null && localParseEnums.TryGetValue(parseOwner.Name, out var metadata))
                         || refs.TryKotlinBasicEnum(parseOwner, out metadata) || refs.TryNativeEnumEntries(parseOwner, out metadata)))
-                    return ExplicitParse(parseOwner, parse.Arg.Value, metadata);
+                    return ExplicitParse(refs, parseOwner, parse.Arg.Value, metadata);
                 if (parse.Type.Value is TypeNode.Tv variable)
                 {
                     runtimeLookup = true;
@@ -147,16 +147,15 @@ static partial class EnumValueLowering
                 argument == null ? [token] : [token, Copy(argument)]) };
     }
 
-    static BirValueBlock ExplicitParse(TypeNode.Fqn owner, IBirExpression argument, BasicEnumMetadata metadata)
+    static BirValueBlock ExplicitParse(ReferenceMetadataIndex refs, TypeNode.Fqn owner, IBirExpression argument, BasicEnumMetadata metadata)
     {
         // Kotlin valueOf admits an exact declared name, not Enum.Parse's numeric strings or flag combinations.
         // Bind the argument once and retain declaration order, including aliased physical constants.
         var name = "__enumParse$" + System.Threading.Interlocked.Increment(ref _parseTemp);
         var text = new TypeNode.Fqn("kotlin.String");
-        IBirExpression result = new BirThrowExpression { Value = new BirNew {
-            Type = new TypeNode.Fqn("kotlin.IllegalArgumentException"), ArgTypes = new TypeNode[] { new TypeNode.Nullable(text) },
-            Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral($"No enum constant {owner.Name}") } },
-        } };
+        IBirExpression result = new BirThrowExpression { Value = ClrMemberResolution.RuntimeConstruction(refs,
+            "kotlin.IllegalArgumentException", new TypeNode[] { new TypeNode.Nullable(text) },
+            new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral($"No enum constant {owner.Name}") } }) };
         foreach (var entry in metadata.Entries.Reverse())
             result = new BirConditional { Type = BirGraphValue.CopyType(owner),
                 Cond = new BirObjectEquals { Lhs = new BirLocal { Name = name },

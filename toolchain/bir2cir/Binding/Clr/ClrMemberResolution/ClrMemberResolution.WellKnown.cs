@@ -218,9 +218,11 @@ static partial class ClrMemberResolution
     sealed record InheritedExternalCallPlan(MethodInfo Declaration, MemberRefNode Reference, TypeNode[] OwnerArgs);
 
 
-    static InheritedExternalCallPlan PlanInheritedExternalCall(IReadOnlySet<string> bindingLocalTypes, TypeNode.Fqn owner, string name, int methodArity,
-        TypeNode[] callSig, IReadOnlyDictionary<string, SupertypeGraph.Def> defs,
-        IReadOnlyDictionary<string, InheritedLocalMethod[]> methods, ReferenceMetadataIndex refs)
+    // The frontend selected an inherited external declaration and recorded its
+    // native key. Find the constructed graph edge that declares exactly that
+    // MethodDef; its arguments frame the reference. Nothing is matched by name.
+    static InheritedExternalCallPlan PlanInheritedExternalCall(IReadOnlySet<string> bindingLocalTypes, TypeNode.Fqn owner, string key,
+        int methodArity, IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs)
     {
         if (!defs.TryGetValue(owner.Name, out var ownerDef)) return null;
         var ownerArgs = owner.Args ?? (ownerDef.Arity == 0
@@ -238,53 +240,25 @@ static partial class ClrMemberResolution
             Interfaces = ownerDef.Interfaces.Select(iface =>
                 (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(iface, ownerArgs)).ToArray(),
         };
-        var reachable = SupertypeGraph.Reachable(projectedOwner, defs, refs).ToList();
-
-        // A declaration in this compilation owns the identity.  Never let a reflected base with the same shape
-        // displace it merely because the call's local owner does not declare the method itself.
-        if (LocalDeclares(ownerDef, methods[owner.Name], ownerArgs, name, methodArity, callSig)
-            || reachable.Any(entry => defs.TryGetValue(entry.spec.Name, out var local)
-                && LocalDeclares(local, methods[entry.spec.Name], entry.spec.Args, name, methodArity, callSig)))
-            return null;
-
         var answers = new List<InheritedExternalCallPlan>();
-        foreach (var (spec, _) in reachable)
+        foreach (var (spec, _) in SupertypeGraph.Reachable(projectedOwner, defs, refs))
         {
             if (defs.ContainsKey(spec.Name)) continue;
-            // Resolve against this exact constructed graph edge.  The reference index's ordinary call lookup is
-            // receiver-oriented and may legitimately answer from an implemented interface; here the graph has
-            // already identified each declaration owner, so declared-only reflection avoids counting it twice.
-            var open = ResolveOwnerType(spec, refs: refs) ?? refs.PhysicalTypeNamed(spec.Name);
-            if (open == null) continue;
-            var candidates = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            // An edge with no .NET declaration cannot hold the keyed member; the key decides among the rest.
+            if (ResolveOwnerType(spec, refs: refs) is not { } open) continue;
+            var declaration = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
                     | BindingFlags.DeclaredOnly)
-                .Where(method => method.Name == name
-                    && method.GetGenericArguments().Length == methodArity
-                    && method.GetParameters().Length == callSig.Length
-                    && IsPublicOrProtected(method) && refs.IsPhysicalSlotCandidate(method))
-                .ToList();
-            var declaration = ClrDeclarationMatching.TryPickUnique(refs, candidates, callSig.ToList(), spec.Args ?? Array.Empty<TypeNode>());
+                .SingleOrDefault(method => method.GetGenericArguments().Length == methodArity
+                    && IsPublicOrProtected(method) && refs.MatchesNativeMethod(method, key));
             if (declaration == null) continue;
             var reference = ClrMemberReferences.MemberRefOf(refs, bindingLocalTypes, declaration, MemberRefNode.Kinds.Method, open,
                 spec.Args ?? Array.Empty<TypeNode>());
             answers.Add(new(declaration, reference, spec.Args ?? Array.Empty<TypeNode>()));
         }
-        // A derived interface can redeclare a base slot with the same source signature.  That is not ambiguity:
-        // ordinary member lookup selects the most-derived declaration.  Apply the same existing metadata rule here,
-        // before comparing the complete scalar references; unrelated declarations remain an unresolved ambiguity.
-        var mostDerived = ClrDeclarationMatching.MostDerived(answers.Select(answer => answer.Declaration)
-            .GroupBy(method => (method.Module, method.MetadataToken)).Select(group => group.First()).ToList());
-        if (mostDerived.Count == 1)
-        {
-            var selected = mostDerived[0];
-            answers = answers.Where(answer => answer.Declaration.Module == selected.Module
-                && answer.Declaration.MetadataToken == selected.MetadataToken).ToList();
-        }
-        var distinctAnswers = answers.Select(answer => answer.Reference).Distinct().ToList();
-        // Multiple distinct external declarations are a semantic dispatch question, not an emitter choice.  The
-        // upstream declaration identity must distinguish that case; leave it unstamped so the fail-closed audit
-        // reports the unresolved site instead of picking by graph order.
-        return distinctAnswers.Count == 1 ? answers[0] : null;
+        var distinct = answers.DistinctBy(answer => answer.Reference).ToList();
+        return distinct.Count == 1 ? distinct[0] : throw new InvalidOperationException(
+            $"bir2cir: inherited external call '{owner.Name}.{DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(key)}' reaches "
+            + $"{distinct.Count} constructed declarations of its selected native method");
     }
 
 
@@ -310,28 +284,6 @@ static partial class ClrMemberResolution
         var physical = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(declaredReturn,
             declaringOwner.Args ?? Array.Empty<TypeNode>(), methodArguments);
         return physical is TypeNode.Tv && physical != logical ? physical : null;
-    }
-
-    static bool LocalDeclares(SupertypeGraph.Def def, IReadOnlyList<InheritedLocalMethod> methods,
-        TypeNode[] ownerArgs, string name, int methodArity,
-        IReadOnlyList<TypeNode> callSig)
-    {
-        var args = ownerArgs ?? (def.Arity == 0
-            ? Array.Empty<TypeNode>()
-            : Enumerable.Range(0, def.Arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
-        foreach (var method in methods)
-        {
-            if (method.Static || method.Name != name || method.Arity != methodArity
-                || method.Parameters == null || method.Parameters.Length != callSig.Count) continue;
-            var declared = method.Parameters;
-            if (declared.Any(type => type == null)) continue;
-            var wanted = callSig.Select(SupertypeGraph.TypeKey);
-            if (declared.Select(SupertypeGraph.TypeKey).SequenceEqual(wanted)
-                || declared.Select(type => SupertypeGraph.SubstOwnerTvs(type, args))
-                    .Select(SupertypeGraph.TypeKey).SequenceEqual(callSig.Select(SupertypeGraph.TypeKey)))
-                return true;
-        }
-        return false;
     }
 
     internal static bool SameInterfaceSlotType(TypeNode metadata, TypeNode descriptor) =>

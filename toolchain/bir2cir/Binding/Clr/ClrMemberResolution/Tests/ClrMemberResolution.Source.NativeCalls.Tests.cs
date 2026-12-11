@@ -28,24 +28,40 @@ static partial class ClrMemberResolution
             var text = new TypeNode.Fqn("System.String"); var obj = new TypeNode.Fqn("System.Object");
             var integer = new TypeNode.Fqn("System.Int32"); var methodTv = new TypeNode.Tv("method", 0);
             var typeTv = new TypeNode.Tv("type", 0); var unit = new TypeNode.Fqn("void");
+            // Every operand carries the native declaration its producer selected.
+            const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+                | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            string Method(Type owner, string name, params Type[] parameters) => references.NativeMethodKeyOf(
+                owner.GetMethods(Declared).Single(method => method.Name == name
+                    && method.GetParameters().Select(parameter => parameter.ParameterType.IsGenericType
+                        ? parameter.ParameterType.GetGenericTypeDefinition() : parameter.ParameterType).SequenceEqual(parameters)));
+            string Constructor(Type owner, params Type[] parameters) => references.NativeConstructorKeyOf(
+                owner.GetConstructors(Declared).Single(constructor => constructor.GetParameters().Select(parameter =>
+                    parameter.ParameterType.IsGenericType ? parameter.ParameterType.GetGenericTypeDefinition() : parameter.ParameterType)
+                    .SequenceEqual(parameters)));
             var left = new BirLocal { Name = "left", Sty = obj }; var right = new BirLocal { Name = "right", Sty = obj };
             var concatArguments = new IBirExpression[] { left, right };
             var concat = new BirNativeStatic { Type = text, Method = "Concat", Args = concatArguments,
                 ArgTypes = new TypeNode[] { obj, obj }, ResolvedMemberParams = new TypeNode[] { obj, obj },
-                Ret = text, Sty = text, _resolvedMethodTypeParams = OptionalField<BirTypeParameter[]>.Null };
+                Ret = text, Sty = text, _resolvedMethodTypeParams = OptionalField<BirTypeParameter[]>.Null,
+                NativeMethodKey = Method(typeof(string), "Concat", typeof(object), typeof(object)) };
             var self = new BirThis();
             var clone = new BirNativeInstance { Type = obj, Method = "MemberwiseClone", Recv = self,
-                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = obj };
+                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = obj,
+                NativeMethodKey = Method(typeof(object), "MemberwiseClone") };
             var valueReceiver = new BirLocal { Name = "duration", Sty = new TypeNode.Fqn("System.TimeSpan") };
             var valueCall = new BirNativeInstance { Type = new TypeNode.Fqn("System.TimeSpan"), Method = "ToString",
-                Recv = valueReceiver, Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = text };
+                Recv = valueReceiver, Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = text,
+                NativeMethodKey = Method(typeof(TimeSpan), "ToString") };
             var arrayReceiver = new BirLocal { Name = "items", Sty = new TypeNode.Array(integer) };
             var arrayCall = new BirNativeInstance { Type = new TypeNode.Array(integer), Method = "Clone", Recv = arrayReceiver,
-                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = obj };
+                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = obj,
+                NativeMethodKey = Method(typeof(Array), "Clone") };
 
             var empty = new BirGenericStatic { Type = new TypeNode.Fqn("System.Array"), Method = "Empty",
                 TypeArgs = new TypeNode[] { methodTv }, Args = Array.Empty<IBirExpression>(),
-                ResolvedMemberParams = Array.Empty<TypeNode>(), Ret = new TypeNode.Array(methodTv) };
+                ResolvedMemberParams = Array.Empty<TypeNode>(), Ret = new TypeNode.Array(methodTv),
+                NativeMethodKey = Method(typeof(Array), "Empty") };
             var listOwner = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { text });
             var convertDeclaration = ResolveOwnerType(listOwner, references).GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Single(method => method.Name == "ConvertAll" && method.IsGenericMethodDefinition);
@@ -55,27 +71,32 @@ static partial class ClrMemberResolution
             var convert = new BirGenericInstance { Type = listOwner, Method = "ConvertAll", Recv = convertReceiver,
                 TypeArgs = new TypeNode[] { integer }, Args = convertArguments,
                 ResolvedMemberParams = new TypeNode[] { new TypeNode.Fqn("System.Converter", new TypeNode[] { typeTv, methodTv }) },
-                Ret = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { integer }) };
+                Ret = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { integer }),
+                NativeMethodKey = Method(typeof(List<>), "ConvertAll", typeof(Converter<,>)) };
             var index = new BirLocal { Name = "index", Sty = integer };
             var itemReceiver = new BirLocal { Name = "list", Sty = listOwner };
             var item = new BirConstrainedCall { Iface = new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text }),
                 Method = "get_Item", Recv = itemReceiver, Args = new IBirExpression[] { index },
-                ResolvedMemberParams = new TypeNode[] { integer }, Sig = new TypeNode[] { integer }, Ret = text, Super = true };
+                ResolvedMemberParams = new TypeNode[] { integer }, Sig = new TypeNode[] { integer }, Ret = text, Super = true,
+                NativeMethodKey = Method(typeof(IList<>), "get_Item", typeof(int)) };
             var capacity = new BirLocal { Name = "capacity", Sty = integer };
             var builderArguments = new IBirExpression[] { capacity };
             var builder = new BirNew { Type = new TypeNode.Fqn("System.Text.StringBuilder"), Args = builderArguments,
                 ArgTypes = new TypeNode[] { obj }, MemberSignature = new TypeNode[] { integer },
-                ConstructorDeclarationId = OptionalField<string>.Null };
+                ConstructorDeclarationId = OptionalField<string>.Null,
+                ConstructorNativeKey = Constructor(typeof(System.Text.StringBuilder), typeof(int)) };
             var localArguments = new IBirExpression[] { new BirLocal { Name = "local" } };
             var local = new BirNew { Type = new TypeNode.Fqn("LocalConstruction"), Args = localArguments,
                 ArgTypes = new TypeNode[] { text } };
 
             var upperReceiver = new BirLocal { Name = "text", Sty = text };
             var upper = new BirBoundClrDelegate { ClrType = text, Method = "ToUpperInvariant", Recv = upperReceiver,
-                Type = new TypeNode.Fn(false, text, Array.Empty<TypeNode>()), FuncType = new TypeNode.Fn(false, text, Array.Empty<TypeNode>()) };
+                Type = new TypeNode.Fn(false, text, Array.Empty<TypeNode>()), FuncType = new TypeNode.Fn(false, text, Array.Empty<TypeNode>()),
+                NativeMethodKey = Method(typeof(string), "ToUpperInvariant") };
             var joined = new BirClrStaticDelegate { ClrType = text, Method = "Concat",
                 ArgTypes = new TypeNode[] { text, text }, Type = new TypeNode.Fn(false, text, new TypeNode[] { text, text }),
-                FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }) };
+                FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }),
+                NativeMethodKey = Method(typeof(string), "Concat", typeof(string), typeof(string)) };
             var bytes = new byte[] { 9, 8, 7 };
             var body = new IBirStatement[] { Evaluate(concat), Evaluate(clone), Evaluate(valueCall), Evaluate(arrayCall),
                 Evaluate(empty), Evaluate(convert), Evaluate(item), Evaluate(builder), Evaluate(local), Evaluate(upper), Evaluate(joined) };
@@ -124,6 +145,7 @@ static partial class ClrMemberResolution
                 Type = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { callerVariable }),
                 Args = metadataArguments, ArgTypes = new TypeNode[] { obj },
                 MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable`1", new TypeNode[] { typeTv }) },
+                ConstructorNativeKey = Constructor(typeof(List<>), typeof(IEnumerable<>)),
             };
             Apply(metadataConstruction, references, localTypes, metadataBuild: true);
             Need(metadataConstruction.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn {
@@ -150,7 +172,8 @@ static partial class ClrMemberResolution
                 var callbackArguments = new IBirExpression[] { callback };
                 var lazy = new BirNew { Type = new TypeNode.Fqn("System.Lazy`1", new TypeNode[] { sourceInteger }),
                     Args = callbackArguments, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Func`1", new TypeNode[] { sourceInteger }) },
-                    MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Func`1", new TypeNode[] { typeTv }) } };
+                    MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Func`1", new TypeNode[] { typeTv }) },
+                    ConstructorNativeKey = Constructor(typeof(Lazy<>), typeof(Func<>)) };
                 var callbackFile = new BirFileDeclaration { FileClass = "NativeMetadataCallback", Types = Array.Empty<IBirTypeDeclaration>(),
                     Methods = new[] { new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(), Ret = unit,
                         Body = new IBirStatement[] { Evaluate(lazy) } } } };
@@ -187,7 +210,8 @@ static partial class ClrMemberResolution
             var viewArguments = new IBirExpression[] { actualView };
             var collection = new BirNewClr { Type = new TypeNode.Fqn("System.Collections.ObjectModel.Collection", new TypeNode[] { text }),
                 Args = viewArguments, ArgTypes = new TypeNode[] { sourceView },
-                MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { typeTv }) } };
+                MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { typeTv }) },
+                ConstructorNativeKey = Constructor(typeof(System.Collections.ObjectModel.Collection<>), typeof(IList<>)) };
             ResolveNativeCallsSource(localTypes, references, collection);
             Need(ReferenceEquals(collection.Args.Value, viewArguments) && viewArguments[0] is BirCast cast
                 && cast.Type.Value == new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text })
@@ -207,9 +231,19 @@ static partial class ClrMemberResolution
                 && !alreadyResolved.ResolvedMemberParams.IsPresent, "generic explicit-null return presence short-circuit changed");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirGenericStatic { ResolvedMemberReturn = OptionalField<TypeNode>.Null }),
                 "declared-return stamp without its resolved memberRef");
+            // A descriptor without a selected declaration fails; no tier searches
+            // its owner by name, arity or parameter applicability.
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirGenericStatic { Type = new TypeNode.Fqn("System.Array"), Method = "Empty",
-                TypeArgs = new TypeNode[] { text }, Args = Array.Empty<IBirExpression>(), ResolvedMemberParams = OptionalField<TypeNode[]>.Null }),
-                "no usable frontend-resolved parameter vector");
+                TypeArgs = new TypeNode[] { text }, Args = Array.Empty<IBirExpression>(), ResolvedMemberParams = Array.Empty<TypeNode>() }),
+                "carries no selected native method");
+            Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNativeStatic { Type = text, Method = "Concat",
+                Args = new IBirExpression[] { new BirLocal { Name = "left", Sty = obj }, new BirLocal { Name = "right", Sty = obj } },
+                ArgTypes = new TypeNode[] { obj, obj }, ResolvedMemberParams = new TypeNode[] { obj, obj }, Ret = text }),
+                "carries no selected native method");
+            Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNew { Type = builder.Type,
+                Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },
+                ArgTypes = new TypeNode[] { integer }, MemberSignature = new TypeNode[] { integer } }),
+                "carries no selected constructor");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirConstrainedCall { Iface = item.Iface, Method = "get_Item" }), "requires an 'args' array");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNew { Type = builder.Type,
                 Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },

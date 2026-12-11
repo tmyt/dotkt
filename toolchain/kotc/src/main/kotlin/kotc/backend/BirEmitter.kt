@@ -138,11 +138,29 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)
 	internal fun localStdlibConstructorId(name: String, parameters: List<TypeNode>): String? {
 		if (!compilerStdlibSource) return null
-		val owner = checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }
+		return stdlibConstructorId(checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }, parameters)
+	}
+
+	/** The Kotlin constructor a compiler recipe selects on a stdlib class that keeps its own CLR representation.
+	 *  In the stdlib build it is the source declaration; in every other build it is the same declaration read from
+	 *  the stdlib frontend KLIB, so the construction carries the identity a source call to it would carry. */
+	@OptIn(org.jetbrains.kotlin.ir.InternalSymbolFinderAPI::class)
+	internal fun stdlibConstructorId(name: String, parameters: List<TypeNode>): String {
+		val owner = if (compilerStdlibSource) checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }
+			else checkNotNull(irBuiltIns?.symbolFinder?.findClass(
+				org.jetbrains.kotlin.name.ClassId.topLevel(org.jetbrains.kotlin.name.FqName(name)))?.owner) {
+				"Missing stdlib classifier '$name' in the frontend KLIB"
+			}
+		return stdlibConstructorId(owner, parameters)
+	}
+
+	private fun stdlibConstructorId(owner: IrClass, parameters: List<TypeNode>): String {
 		val selected = owner.declarations.filterIsInstance<IrConstructor>().single { constructor ->
 			regularParams(constructor).map(::birValueParameterType) == parameters
 		}
-		return checkNotNull(declarationIdForPhysicalAllocation(selected)) { "Missing compiler stdlib constructor identity for '$name'" }
+		return checkNotNull(declarationIdForPhysicalAllocation(selected)) {
+			"Missing stdlib constructor identity for '${owner.fqNameWhenAvailable}'"
+		}
 	}
 
 	/** Frontend-authoritative callable identity. The JVM-oriented FIR2IR pipeline does not populate IdSignature for

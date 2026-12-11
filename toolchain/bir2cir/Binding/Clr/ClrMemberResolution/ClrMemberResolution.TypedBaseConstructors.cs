@@ -30,9 +30,8 @@ static partial class ClrMemberResolution
                 var winner = ctor.DelegationDeclarationId.HasValue
                     ? refs.SelectConstructorDeclaration(candidates, ctor.DelegationDeclarationId.Value)
                     : ctor.DelegationNativeKey.HasValue ? refs.SelectedNativeConstructor(open, ctor.DelegationNativeKey.Value)
-                    : ClrDeclarationMatching.PickDeclaredConstructor(refs, candidates, signature,
-                        $"base constructor owner={TypeNode.ToJson(baseFqn)} ({DescArgs(signature)})",
-                        metadataBuild ? InterfaceSlotTypeComparer.Instance : null);
+                    : throw new InvalidOperationException($"bir2cir: constructor delegation of '{type.Name.OrDefault()}' to "
+                        + $"'{baseFqn.Name}' ({DescArgs(signature)}) carries no selected constructor");
                 var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, winner,
                     new TypeNode.Fqn(winner.DeclaringType.FullName, baseFqn.Args))
                     : MemberRefOf(localTypes, refs, winner, MemberRefNode.Kinds.Ctor, open, baseFqn.Args);

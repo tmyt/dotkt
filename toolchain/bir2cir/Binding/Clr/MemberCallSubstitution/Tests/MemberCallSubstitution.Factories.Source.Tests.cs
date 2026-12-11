@@ -13,6 +13,11 @@ static partial class MemberCallSubstitution
         var text = new TypeNode.Fqn("kotlin.String");
         var any = new TypeNode.Fqn("object");
         var metadata = new ReferenceDotKtMetadata();
+        // Alias constructors are selected on the CLR types their Kotlin
+        // parameters become, as configured by the stdlib's own aliases.
+        metadata.Aliases["kotlin.Int"] = "System.Int32";
+        metadata.Aliases["kotlin.Float"] = "System.Single";
+        metadata.Aliases["kotlin.String"] = "System.String";
         metadata.Aliases["kotlin.collections.HashSet"] = "System.Collections.Generic.HashSet";
         metadata.TypeArity["kotlin.collections.HashSet"] = 1;
         metadata.Aliases["kotlin.text.StringBuilder"] = "System.Text.StringBuilder";
@@ -35,7 +40,7 @@ static partial class MemberCallSubstitution
             };
             var context = new CollectionHelperBinding.CollectionSourceContext();
             var copy = new BirNew { Type = new TypeNode.Fqn("kotlin.collections.ArrayList", new TypeNode[] { integer }),
-                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { integer }) },
+                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IReadOnlyCollection", new TypeNode[] { integer }) },
                 Args = new IBirExpression[] { new BirLocal { Name = "source" } } };
             Require(TransformNew(copy, refs) is BirNewClr { KotlinCollectionCopy.HasValue: true, KotlinCollectionCopy.Value: true },
                 "selected Kotlin collection-copy custody was lost at alias substitution");

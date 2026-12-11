@@ -76,10 +76,20 @@ static partial class BirTypeLowering
 
             if (annotation)
             {
-                declaration.Base = new TypeNode.Fqn("System.Attribute");
+                // The CLR base is the configured core Attribute; a primary
+                // constructor delegates to its one parameterless constructor.
+                var references = context.References
+                    ?? throw new InvalidOperationException($"{context.File}: annotation lowering has no reference universe");
+                var attributeBase = ClrMemberResolution.CoreOwner(references, "System.Attribute");
+                var baseConstructor = ClrMemberResolution.AuthoredConstructorKey(references, attributeBase, Array.Empty<TypeNode>());
+                declaration.Base = attributeBase;
                 foreach (var constructor in declaration.Ctors.OrEmpty())
-                    if (!constructor.BaseArgs.HasValue && !constructor.ThisArgs.HasValue)
-                        constructor.BaseArgs = Array.Empty<IBirExpression>();
+                {
+                    if (constructor.ThisArgs.HasValue) continue;
+                    if (!constructor.BaseArgs.HasValue) constructor.BaseArgs = Array.Empty<IBirExpression>();
+                    constructor.DelegationDeclarationId = default;
+                    constructor.DelegationNativeKey = baseConstructor;
+                }
                 declaration.Mods.Value.Annotation = default;
             }
             if (unitValue)

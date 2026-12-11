@@ -1732,6 +1732,18 @@ static class ReferenceMetadataReader
         return map;
     }
 
+    // A materialized constant names the one public constructor of its own
+    // value type with exactly these parameters; record that declaration.
+    static string ConstantConstructorKey(Type type, params string[] parameters)
+    {
+        var selected = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+            .Single(constructor => constructor.GetParameters().Select(parameter => parameter.ParameterType.FullName)
+                .SequenceEqual(parameters));
+        using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(selected.Module.Assembly.Location));
+        return DotKt.Toolchain.RawSignatureTypeProvider<object>.ConstructorKey(pe.GetMetadataReader(),
+            (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(selected.MetadataToken));
+    }
+
     static IBirExpression ConstantDefaultBir(ParameterInfo parameter, Func<string, Type> coreType)
     {
         object value;
@@ -1840,6 +1852,8 @@ static class ReferenceMetadataReader
             return new BirNew
             {
                 Type = declaredType,
+                ConstructorNativeKey = ConstantConstructorKey(type, "System.Int32", "System.Int32", "System.Int32",
+                    "System.Boolean", "System.Byte"),
                 ArgTypes = new TypeNode[]
                 {
                     new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.Int32"),
@@ -1863,6 +1877,7 @@ static class ReferenceMetadataReader
             return new BirNew
             {
                 Type = declaredType,
+                ConstructorNativeKey = ConstantConstructorKey(type, "System.Int64"),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Int64") },
                 Args = new IBirExpression[] { MetadataConst("System.Int64", dateTimeValue.Ticks) },
             };

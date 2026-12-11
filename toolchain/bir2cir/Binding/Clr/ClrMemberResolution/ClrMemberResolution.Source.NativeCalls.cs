@@ -28,20 +28,27 @@ static partial class ClrMemberResolution
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, owner, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(), null, construction.ConstructorNativeKey.OrDefault(), metadataBuild);
                 break;
+            case BirNativeStatic call when call.MemberRef.HasValue && !call.NativeMethodKey.HasValue:
+                // An earlier owning binder has already linked this exact
+                // declaration, not an overload-search descriptor.
+                call.ResolvedMemberReturn = call.ResolvedMemberReturn.HasValue ? call.ResolvedMemberReturn
+                    : BirGraphValue.CopyType(call.MemberRef.Value.ReturnType.Value);
+                call.ArgTypes = default; call.ResolvedMemberParams = default;
+                break;
             case BirNativeStatic call:
                 ResolvePlainNativeCallSource(bindingLocalTypes, bindingReferences, call, call.Type.OrDefault(), call.Method.OrDefault(),
-                    call.ArgTypes.OrDefault(), call.ResolvedMemberParams.OrDefault(), false, false,
-                    call.TypeArgs.OrEmpty().Length != 0, call.Args.OrDefault());
+                    call.ArgTypes.OrDefault(), call.ResolvedMemberParams.OrDefault(), false, false, call.Args.OrDefault());
                 break;
-            case BirNativeInstance call when call.MemberRef.HasValue && call.ResolvedMemberReturn.HasValue && call.Dispatch.HasValue:
-                // An earlier owning binder has already authored this exact
+            case BirNativeInstance call when call.MemberRef.HasValue && call.Dispatch.HasValue && !call.NativeMethodKey.HasValue:
+                // An earlier owning binder has already linked this exact
                 // declaration and dispatch, not an overload-search descriptor.
-                call.ArgTypes = default; call.ResolvedMemberParams = default; call.NativeMethodKey = default;
+                call.ResolvedMemberReturn = call.ResolvedMemberReturn.HasValue ? call.ResolvedMemberReturn
+                    : BirGraphValue.CopyType(call.MemberRef.Value.ReturnType.Value);
+                call.ArgTypes = default; call.ResolvedMemberParams = default;
                 break;
             case BirNativeInstance call:
                 ResolvePlainNativeCallSource(bindingLocalTypes, bindingReferences, call, call.Type.OrDefault(), call.Method.OrDefault(),
-                    call.ArgTypes.OrDefault(), call.ResolvedMemberParams.OrDefault(), true, call.Super.OrDefault(),
-                    call.TypeArgs.OrEmpty().Length != 0, call.Args.OrDefault());
+                    call.ArgTypes.OrDefault(), call.ResolvedMemberParams.OrDefault(), true, call.Super.OrDefault(), call.Args.OrDefault());
                 break;
             case BirGenericStatic call:
                 ResolveGenericNativeCallSource(bindingLocalTypes, bindingReferences, call, call.Type.OrDefault(), call.Method.OrDefault(),
@@ -54,14 +61,12 @@ static partial class ClrMemberResolution
                     call.MemberRef.HasValue, call.ResolvedMemberReturn.IsPresent);
                 break;
             case BirBoundClrDelegate construction:
-                // This actual kind has no argTypes input. Do not substitute its
-                // function/caller signature for the old reader's empty vector.
                 ResolveNativeDelegateSource(bindingLocalTypes, bindingReferences, construction, construction.ClrType.OrDefault(),
-                    construction.Method.OrDefault(), null, true);
+                    construction.Method.OrDefault(), construction.NativeMethodKey.OrDefault(), true);
                 break;
             case BirClrStaticDelegate construction:
                 ResolveNativeDelegateSource(bindingLocalTypes, bindingReferences, construction, construction.ClrType.OrDefault(),
-                    construction.Method.OrDefault(), construction.ArgTypes.OrDefault(), false);
+                    construction.Method.OrDefault(), construction.NativeMethodKey.OrDefault(), false);
                 break;
             case BirConstrainedCall call:
                 ResolveConstrainedNativeCallSource(bindingLocalTypes, bindingReferences, call);
@@ -82,19 +87,12 @@ static partial class ClrMemberResolution
         var ownerArguments = owner.Args?.Select(Slot).ToArray();
         List<ConstructorInfo> Candidates() => open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .Where(constructor => constructor.GetParameters().Length == signature.Count).ToList();
-        ConstructorInfo selected;
-        // Only the real BirNew producer carries the selected constructor ID.
-        if (identity != null) selected = bindingReferences.SelectConstructorDeclaration(Candidates(), identity);
-        else if (nativeKey != null) selected = bindingReferences.SelectedNativeConstructor(open, nativeKey);
-        else if (selectedSignature != null)
-        {
-            var declaration = selectedSignature.Select(Slot).ToList();
-            selected = ClrDeclarationMatching.PickDeclaredConstructor(bindingReferences, Candidates(), declaration,
-                $"selected constructor declaration on '{owner.Name}' ({DescArgs(declaration)})",
-                metadataBuild ? InterfaceSlotTypeComparer.Instance : null);
-        }
-        else selected = ClrDeclarationMatching.PickUnique(bindingReferences, Candidates(), constructor => constructor.GetParameters(), signature, ownerArguments,
-            $"newClr owner={TypeNode.ToJson(owner)} ({DescArgs(signature)})");
+        // Only the real BirNew producer carries the selected constructor ID; every
+        // other construction carries the native key its producer selected.
+        var selected = identity != null ? bindingReferences.SelectConstructorDeclaration(Candidates(), identity)
+            : nativeKey != null ? bindingReferences.SelectedNativeConstructor(open, nativeKey)
+            : throw new InvalidOperationException($"bir2cir: construction of '{owner.Name}' ({DescArgs(signature)}) "
+                + "carries no selected constructor; its producer must record the declaration it selected");
 
         // Metadata emits the selected source TypeDef and its raw declaration
         // slots, not its runtime alias (which may have a different generic arity).
@@ -164,8 +162,7 @@ static partial class ClrMemberResolution
     }
 
     static void ResolvePlainNativeCallSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node, TypeNode ownerType, string name,
-        TypeNode[] argumentTypes, TypeNode[] selectedSignature, bool instance, bool superCall,
-        bool hasTypeArguments, IBirExpression[] arguments)
+        TypeNode[] argumentTypes, TypeNode[] selectedSignature, bool instance, bool superCall, IBirExpression[] arguments)
     {
         TypeNode.Fqn owner; Type open;
         if (instance && ownerType is TypeNode.Array)
@@ -182,22 +179,11 @@ static partial class ClrMemberResolution
                 $"bir2cir: {(instance ? "clrInstance" : "clrStatic")} owner '{owner.Name}' does not resolve to a .NET type");
         }
         else return;
-        var signature = NativeArgumentTypes(argumentTypes);
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | (instance ? BindingFlags.Instance : BindingFlags.Static);
-        // Source access has already been checked; protected reference slots
-        // are legal, private/assembly-only candidates are not.
-        // Explicit type arguments own generic selection; an absent vector must
-        // not let a same-shaped generic definition enter nongeneric matching.
-        List<MethodInfo> SignatureCandidates() => Candidates(bindingReferences, open, name, signature, owner.Args, flags)
-            .Where(method => IsPublicOrProtected(method) && (hasTypeArguments || !method.IsGenericMethodDefinition)).ToList();
-        var context = $"{(instance ? "clrInstance" : "clrStatic")} owner={TypeNode.ToJson(owner)} .{name}({DescArgs(signature)})";
         var key = node is BirNativeStatic stat ? stat.NativeMethodKey.OrDefault() : ((BirNativeInstance)node).NativeMethodKey.OrDefault();
         var selected = key != null
             ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, node.ApplicationTypeArguments.OrEmpty().Length, instance, key)
-            : selectedSignature != null
-            ? ClrDeclarationMatching.TryPickDeclared(bindingReferences, bindingLocalTypes, SignatureCandidates(), selectedSignature.ToList(), open)
-                ?? throw new InvalidOperationException($"bir2cir: selected declaration {context} has no unique open signature")
-            : ClrDeclarationMatching.PickUnique(bindingReferences, SignatureCandidates(), method => method.GetParameters(), signature, owner.Args, context);
+            : throw new InvalidOperationException($"bir2cir: {(instance ? "clrInstance" : "clrStatic")} '{owner.Name}.{name}' "
+                + $"({DescArgs(NativeArgumentTypes(argumentTypes))}) carries no selected native method; its producer must record the declaration it selected");
         var plan = NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, instance ? Dispatch(selected, open, superCall) : null);
         WriteNativeMethodSelection(node, plan);
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, node.ApplicationTypeArguments.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
@@ -232,8 +218,9 @@ static partial class ClrMemberResolution
         // Match the selected OPEN declaration, never close its type TVs before
         // choosing between overloads. A unique name/arity alone is not evidence.
         var key = node is BirGenericStatic stat ? stat.NativeMethodKey.OrDefault() : ((BirGenericInstance)node).NativeMethodKey.OrDefault();
-        var selected = ClrDeclarationMatching.SelectedGenericDeclaration(bindingReferences, bindingLocalTypes, open, name, arity, instance, signature.ToList(), nativeMethodKey: key)
-            ?? throw new InvalidOperationException($"bir2cir: generic external call '{owner.Name}.{name}<{arity}>' has no unique declaration matching its frontend-resolved parameter vector in the reference set");
+        var selected = key != null ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, arity, instance, key)
+            : throw new InvalidOperationException($"bir2cir: generic external call '{owner.Name}.{name}<{arity}>' carries no "
+                + "selected native method; its producer must record the declaration it selected");
         var plan = NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, instance ? Dispatch(selected, open, superCall) : null);
         WriteNativeMethodSelection(node, plan);
         if (node is BirGenericInstance call)
@@ -258,23 +245,23 @@ static partial class ClrMemberResolution
     }
 
     static void ResolveNativeDelegateSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node, TypeNode ownerType, string name,
-        TypeNode[] argumentTypes, bool instance)
+        string key, bool instance)
     {
         if (ownerType is not TypeNode.Fqn owner) return;
         var kind = instance ? "newBoundClrDelegate" : "newClrStaticDelegate";
         var open = ResolveOwnerType(owner, refs: bindingReferences)
             ?? throw new InvalidOperationException($"bir2cir: {kind} owner '{owner.Name}' does not resolve to a .NET type");
-        var signature = NativeArgumentTypes(argumentTypes);
-        var arity = node.ApplicationTypeArguments.OrEmpty().Length;
-        var candidates = Candidates(bindingReferences, open, name, signature, owner.Args,
-                BindingFlags.Public | BindingFlags.NonPublic | (instance ? BindingFlags.Instance : BindingFlags.Static))
-            .Where(IsPublicOrProtected)
-            .Where(method => method.IsGenericMethodDefinition ? method.GetGenericArguments().Length == arity : arity == 0).ToList();
-        var selected = ClrDeclarationMatching.PickUnique(bindingReferences, candidates, method => method.GetParameters(), signature, owner.Args,
-            $"{kind} owner={TypeNode.ToJson(owner)} .{name}({DescArgs(signature)})");
+        var selected = key != null
+            ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, node.ApplicationTypeArguments.OrEmpty().Length, instance, key)
+            : throw new InvalidOperationException($"bir2cir: {kind} '{owner.Name}.{name}' carries no selected native method; "
+                + "its producer must record the declaration it selected");
         // ldftn names the selected declaration, not a constrained call target.
         WriteNativeMethodSelection(node, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, null));
-        if (node is BirClrStaticDelegate stat) stat.ArgTypes = default;
+        switch (node)
+        {
+            case BirClrStaticDelegate stat: stat.ArgTypes = default; stat.NativeMethodKey = default; break;
+            case BirBoundClrDelegate bound: bound.NativeMethodKey = default; break;
+        }
     }
 
     static void ResolveConstrainedNativeCallSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirConstrainedCall call)
@@ -287,22 +274,16 @@ static partial class ClrMemberResolution
         if (!call.Args.HasValue) throw new InvalidOperationException(
             $"bir2cir: constrained call '{owner.Name}.{name}' requires an 'args' array");
         var open = ResolveOwnerType(owner, refs: bindingReferences);
+        // A module-local owner is not a native call; its local declaration binder links it.
         if (open == null) return;
         var arity = call.TypeArgs.OrEmpty().Length;
-        List<MethodInfo> Candidates() => open.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-            .Where(method => method.Name == name && method.GetParameters().Length == call.Args.Value.Length
-                && (method.IsGenericMethodDefinition ? method.GetGenericArguments().Length == arity : arity == 0)).ToList();
         var selected = call.NativeMethodKey.HasValue
             ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, arity, true, call.NativeMethodKey.Value)
-            : call.ResolvedMemberParams.HasValue
-            ? ClrDeclarationMatching.TryPickDeclared(bindingReferences, bindingLocalTypes, Candidates(), call.ResolvedMemberParams.Value.ToList(), open)
-            : !call.Sig.HasValue ? (Candidates() is [var only] ? only : null)
-                : ClrDeclarationMatching.TryPickUnique(bindingReferences, Candidates(), call.Sig.Value.ToList(), owner.Args ?? Array.Empty<TypeNode>());
-        if (selected == null) throw new InvalidOperationException(
-            $"bir2cir: constrained call '{owner.Name}.{name}' does not resolve to one declared signature");
+            : throw new InvalidOperationException($"bir2cir: constrained call '{owner.Name}.{name}' carries no selected "
+                + "native method; its producer must record the declaration it selected");
         WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null));
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, call.Args.Value, call.TypeArgs.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
-        if (call.NativeMethodKey.HasValue) MarkFunctionParameters(call, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault());
+        MarkFunctionParameters(call, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault());
         call.NativeMethodKey = default;
         call.ResolvedMemberParams = default;
     }

@@ -86,7 +86,7 @@ static partial class SuspendColdLowering
             output.Add(SetField(StateLabelField, IntConst(state)));
             var callback = AwaitResumeMethod("$awaitOnDone$" + state);
             _awaitResumeMethods.Add(callback);
-            output.Add(new BirExpressionStatement { Expr = new BirNativeInstance {
+            output.Add(new BirExpressionStatement { Expr = ClrMemberResolution.Authored(_refs, new BirNativeInstance {
                 Type = awaiterType, Method = "OnCompleted", Recv = FieldOf(awaiterField, awaiterType),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn(ActionFqn) }, Ret = VoidTn,
                 Args = new IBirExpression[] { new BirNewBoundDelegate {
@@ -94,12 +94,13 @@ static partial class SuspendColdLowering
                     OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
                     LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callback),
                 } },
-            } });
+            }) });
             if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));
             output.Add(Ret(Suspended()));
             output.Add(Label(after));
-            var result = new BirNativeInstance { Type = awaiterType, Method = "GetResult", Recv = FieldOf(awaiterField, awaiterType),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = hasResult ? resultType : VoidTn };
+            var result = ClrMemberResolution.Authored(_refs, new BirNativeInstance { Type = awaiterType, Method = "GetResult",
+                Recv = FieldOf(awaiterField, awaiterType), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+                Ret = hasResult ? resultType : VoidTn });
             if (hasResult)
             {
                 var valueField = "__awval$" + state;
@@ -128,18 +129,18 @@ static partial class SuspendColdLowering
             if (captureValue != null)
             {
                 var configuredType = CloseAwaitTemplate(plan.ConfiguredAwaitableTemplate, awaitableType as TypeNode.Fqn, methodTypeArgs);
-                var configured = new BirNativeInstance { Type = awaitableType, Method = "ConfigureAwait", Recv = SourceOperandField(task),
-                    ArgTypes = new TypeNode[] { BoolTn }, Args = new[] { captureValue }, Ret = configuredType };
+                var configured = ClrMemberResolution.Authored(_refs, new BirNativeInstance { Type = awaitableType, Method = "ConfigureAwait",
+                    Recv = SourceOperandField(task), ArgTypes = new TypeNode[] { BoolTn }, Args = new[] { captureValue }, Ret = configuredType });
                 if (!plan.ConfiguredGetAwaiterExtension)
-                    return new BirNativeInstance { Type = configuredType, Method = "GetAwaiter", Recv = configured,
-                        ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType };
+                    return ClrMemberResolution.Authored(_refs, new BirNativeInstance { Type = configuredType, Method = "GetAwaiter", Recv = configured,
+                        ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType });
                 var owner = new TypeNode.Fqn(plan.ConfiguredGetAwaiterExtOwner);
                 if (!plan.ConfiguredGetAwaiterExtGeneric)
-                    return new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { configuredType },
-                        Args = new IBirExpression[] { configured }, Ret = awaiterType };
-                return new BirGenericStatic { Type = owner, Method = "GetAwaiter",
+                    return ClrMemberResolution.Authored(_refs, new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { configuredType },
+                        Args = new IBirExpression[] { configured }, Ret = awaiterType });
+                return ClrMemberResolution.Authored(_refs, new BirGenericStatic { Type = owner, Method = "GetAwaiter",
                     TypeArgs = plan.ConfiguredGetAwaiterExtTypeArgs.Select(type => CloseAwaitTemplate(type, awaitableType as TypeNode.Fqn, methodTypeArgs)).ToArray(),
-                    ResolvedMemberParams = new[] { plan.ConfiguredGetAwaiterExtOpenRecv }, Args = new IBirExpression[] { configured }, Ret = awaiterType };
+                    ResolvedMemberParams = new[] { plan.ConfiguredGetAwaiterExtOpenRecv }, Args = new IBirExpression[] { configured }, Ret = awaiterType });
             }
             if (plan.GetAwaiterExtension)
             {
@@ -148,14 +149,14 @@ static partial class SuspendColdLowering
                 {
                     var open = awaitableType is TypeNode.Fqn named ? new TypeNode.Fqn(named.Name,
                         named.Args?.Select((_, index) => (TypeNode)new TypeNode.Tv("method", index)).ToArray()) : awaitableType;
-                    return new BirGenericStatic { Type = owner, Method = "GetAwaiter", TypeArgs = CopyCallTypes(methodTypeArgs),
-                        ResolvedMemberParams = new[] { open }, Args = new[] { task }, Ret = awaiterType };
+                    return ClrMemberResolution.Authored(_refs, new BirGenericStatic { Type = owner, Method = "GetAwaiter", TypeArgs = CopyCallTypes(methodTypeArgs),
+                        ResolvedMemberParams = new[] { open }, Args = new[] { task }, Ret = awaiterType });
                 }
-                return new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { awaitableType },
-                    Args = new[] { task }, Ret = awaiterType };
+                return ClrMemberResolution.Authored(_refs, new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { awaitableType },
+                    Args = new[] { task }, Ret = awaiterType });
             }
-            return new BirNativeInstance { Type = awaitableType, Method = "GetAwaiter", Recv = SourceOperandField(task),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType };
+            return ClrMemberResolution.Authored(_refs, new BirNativeInstance { Type = awaitableType, Method = "GetAwaiter", Recv = SourceOperandField(task),
+                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType });
         }
 
         BirFunctionDeclaration AwaitResumeMethod(string name)

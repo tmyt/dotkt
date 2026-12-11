@@ -18,6 +18,7 @@ static partial class SuspendColdLowering
     internal static void CallsSourceSelfTest()
     {
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+        ReferenceMetadataIndex.AddPrimitiveTestAliases(references);
         var runtimeTypes = new HashSet<string> { ContinuationFqn, ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {

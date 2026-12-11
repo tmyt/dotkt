@@ -126,33 +126,35 @@ static partial class TypedEscapingFinally
 
     static BirNativeStatic Capture(string exception, ReferenceMetadataIndex references, bool physical)
     {
-        var ownerType = new TypeNode.Fqn("System.Runtime.ExceptionServices.ExceptionDispatchInfo");
+        var ownerType = ClrMemberResolution.CoreOwner(references, "System.Runtime.ExceptionServices.ExceptionDispatchInfo");
         var call = new BirNativeStatic { Type = ownerType, Method = "Capture",
             Args = new IBirExpression[] { Local(exception) }, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Exception") },
             Ret = ownerType };
         if (physical)
         {
-            var owner = references.ResolveRefType(ownerType.Name);
+            var owner = ClrMemberResolution.ConfiguredCoreType(references, ownerType.Name);
             var target = owner.GetMethods(BindingFlags.Public | BindingFlags.Static).Single(method => method.Name == "Capture"
                 && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType.FullName == "System.Exception");
             call.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, target, "method", owner, null));
         }
+        else ClrMemberResolution.Authored(references, call);
         return call;
     }
 
     static BirBlock Rethrow(string exception, ReferenceMetadataIndex references, bool physical)
     {
-        var ownerType = new TypeNode.Fqn("System.Runtime.ExceptionServices.ExceptionDispatchInfo");
+        var ownerType = ClrMemberResolution.CoreOwner(references, "System.Runtime.ExceptionServices.ExceptionDispatchInfo");
         var call = new BirNativeInstance { Type = ownerType, Method = "Throw", Recv = Local(exception),
             Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("void") };
         if (physical)
         {
-            var owner = references.ResolveRefType(ownerType.Name);
+            var owner = ClrMemberResolution.ConfiguredCoreType(references, ownerType.Name);
             var target = owner.GetMethods(BindingFlags.Public | BindingFlags.Instance).Single(method => method.Name == "Throw"
                 && method.GetParameters().Length == 0);
             call.Dispatch = "callvirt";
             call.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, target, "method", owner, null));
         }
+        else ClrMemberResolution.Authored(references, call);
         return new BirBlock { Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = call }, new BirThrow { Value = Null(new TypeNode.Fqn("System.Exception")) },
         } };

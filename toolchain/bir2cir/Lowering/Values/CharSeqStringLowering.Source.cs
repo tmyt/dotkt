@@ -76,14 +76,14 @@ static partial class CharSeqStringLowering
         node is BirFunctionDeclaration method && IsScalarSequence(method.SuspendRet.OrDefault())
         && (method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Override.OrDefault());
 
-    internal static BirFileDeclaration Apply(BirFileDeclaration root, IReadOnlySet<string> localTopLevelFns,
+    internal static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, IReadOnlySet<string> localTopLevelFns,
         out CharSeqRetLambdas retLambdas, MemberSlots results = null)
-        => (BirFileDeclaration)Apply((BirGraphValue)root, localTopLevelFns, out retLambdas, results);
+        => (BirFileDeclaration)Apply((BirGraphValue)root, refs, localTopLevelFns, out retLambdas, results);
 
-    internal static BirGraphValue Apply(BirGraphValue root, IReadOnlySet<string> localTopLevelFns)
-        => Apply(root, localTopLevelFns, out _);
+    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs, IReadOnlySet<string> localTopLevelFns)
+        => Apply(root, refs, localTopLevelFns, out _);
 
-    internal static BirGraphValue Apply(BirGraphValue root, IReadOnlySet<string> localTopLevelFns,
+    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs, IReadOnlySet<string> localTopLevelFns,
         out CharSeqRetLambdas retLambdas, MemberSlots results = null)
     {
         // These facts describe the original callable contract, before either a
@@ -112,7 +112,7 @@ static partial class CharSeqStringLowering
                 .Select(m => (Owner: t.Name.OrDefault(), Method: m, SequenceResult: IsCharSeqT(m.Ret.OrDefault())))
                 .Where(c => c.SequenceResult || c.Method.Params.OrEmpty().Any(p => IsCharSeqT(p.Type.OrDefault()))))
                 .ToArray() : null;
-        var lowered = WalkSource(root, new SourceEnv(), localTopLevelFns ?? new HashSet<string>(StringComparer.Ordinal), exempt);
+        var lowered = WalkSource(root, new SourceEnv(refs), localTopLevelFns ?? new HashSet<string>(StringComparer.Ordinal), exempt);
         if (lowered is BirFileDeclaration unit && results != null) {
             results.CollectFields(unit.FileClass.OrDefault(), unit.Fields.OrEmpty());
             foreach (var type in unit.Types.OrEmpty()) results.CollectFields(type.Name.OrDefault(), type.Fields.OrEmpty());
@@ -128,8 +128,11 @@ static partial class CharSeqStringLowering
     {
         internal readonly Dictionary<string, TypeNode> Vars;
         internal readonly TypeNode RetCharSeq;
-        internal SourceEnv() { Vars = new(StringComparer.Ordinal); RetCharSeq = null; }
-        SourceEnv(Dictionary<string, TypeNode> vars, TypeNode ret) { Vars = vars; RetCharSeq = ret; }
+        // Authored String members select their core declarations here.
+        internal readonly ReferenceMetadataIndex References;
+        internal SourceEnv(ReferenceMetadataIndex references) { Vars = new(StringComparer.Ordinal); RetCharSeq = null; References = references; }
+        SourceEnv(Dictionary<string, TypeNode> vars, TypeNode ret, ReferenceMetadataIndex references)
+        { Vars = vars; RetCharSeq = ret; References = references; }
 
         internal SourceEnv WithDecl(BirGraphValue node)
         {
@@ -138,11 +141,11 @@ static partial class CharSeqStringLowering
             node.VisitSourceParameters((name, type) => vars[name] = IsCharSeqT(type) ? LowerTokT(type) : type);
             var returnType = OwnType(node, "ret");
             var ret = returnType == null ? RetCharSeq : IsCharSeqT(returnType) && !HasOpenSuspendResult(node) ? returnType : null;
-            return new SourceEnv(vars, ret);
+            return new SourceEnv(vars, ret, References);
         }
 
         internal SourceEnv WithVar(string name, TypeNode type)
-            => new(new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal) { [name] = type }, RetCharSeq);
+            => new(new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal) { [name] = type }, RetCharSeq, References);
     }
 
     // Presence matters: an absent/null params field did not introduce a new
@@ -371,9 +374,9 @@ static partial class CharSeqStringLowering
                 return new BirPropertyGet { Type = SourceType("System.String"), Name = "Length",
                     Ret = SourceType("System.Int32"), Static = false, Recv = ExpressionField(receiver) };
             case "get":
-                return new BirNativeInstance { Type = SourceType("System.String"), Method = "get_Chars",
-                    ArgTypes = new[] { SourceType("System.Int32") }, Ret = SourceType("System.Char"),
-                    Recv = ExpressionField(receiver), Args = new IBirExpression[] { arguments.Length > 0 ? arguments[0] : null } };
+                return ClrMemberResolution.Authored(env.References, new BirNativeInstance { Type = SourceType("System.String"),
+                    Method = "get_Chars", ArgTypes = new[] { SourceType("System.Int32") }, Ret = SourceType("System.Char"),
+                    Recv = ExpressionField(receiver), Args = new IBirExpression[] { arguments.Length > 0 ? arguments[0] : null } });
             case "subSequence" when arguments.Length >= 2:
                 var id = Interlocked.Increment(ref _subSeqTmp);
                 var receiverName = "$subSeqRecv$" + id;
@@ -383,14 +386,14 @@ static partial class CharSeqStringLowering
                         new BirVariable { Name = receiverName, Type = SourceType("System.String"), Init = ExpressionField(receiver) },
                         new BirVariable { Name = startName, Type = SourceType("System.Int32"), Init = ExpressionField(arguments[0]) },
                     },
-                    Result = ExpressionField(new BirNativeInstance {
+                    Result = ExpressionField(ClrMemberResolution.Authored(env.References, new BirNativeInstance {
                         Type = SourceType("System.String"), Method = "Substring", Ret = SourceType("System.String"),
                         ArgTypes = new[] { SourceType("System.Int32"), SourceType("System.Int32") },
                         Recv = ExpressionField(ReadSource(receiverName)),
                         Args = new IBirExpression[] { ReadSource(startName), new BirBinaryOperation {
                             Op = "-", Lhs = ExpressionField(arguments[1]), Rhs = ExpressionField(ReadSource(startName)),
                         } },
-                    }),
+                    })),
                 };
             default:
                 return null;
