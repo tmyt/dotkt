@@ -255,6 +255,16 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             .ReturnType;
     }
 
+    internal ResolvedTypeApplication? ResolveExactMethodParameter(
+        ResolvedTypeApplication owner, MethodDefinitionHandle method, int index)
+    {
+        var (reader, _, path) = owner.Definition;
+        var parameters = reader.GetMethodDefinition(method)
+            .DecodeSignature(new DefinitionProvider(this, path, exactAssemblyIdentity: true), owner.Arguments)
+            .ParameterTypes;
+        return index >= 0 && index < parameters.Length ? parameters[index] : null;
+    }
+
     internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
         _entries.TryGetValue(Key(assemblyName, name), out var entry) ? ResolveDefinition(entry) : null;
 

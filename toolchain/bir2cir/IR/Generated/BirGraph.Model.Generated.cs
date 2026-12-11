@@ -7174,7 +7174,7 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<IBirExpression[]> Args { get; set; }
     public OptionalField<bool> SuspendCall { get; set; }
-    public OptionalField<bool> ClrAwaitBridge { get; set; }
+    public OptionalField<string> AwaitProtocol { get; set; }
     public OptionalField<TypeNode> AwaitResult { get; set; }
     public OptionalField<TypeNode> CalleeOwner { get; set; }
     public OptionalField<TypeNode> CompanionReceiver { get; set; }
@@ -7378,6 +7378,7 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         if (ShapeTypes.HasValue) { foreach (var item0 in ShapeTypes.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (Ret.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Ret.Value, visit); }
+        if (AwaitProtocol.HasValue) { visit((string)AwaitProtocol.Value); }
         if (AwaitResult.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)AwaitResult.Value, visit); }
         if (CalleeOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)CalleeOwner.Value, visit); }
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
@@ -7814,7 +7815,7 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Args, value.Args, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SuspendCall, value.SuspendCall, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(ClrAwaitBridge, value.ClrAwaitBridge, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(AwaitProtocol, value.AwaitProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AwaitResult, value.AwaitResult, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(CalleeOwner, value.CalleeOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(CompanionReceiver, value.CompanionReceiver, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -7878,7 +7879,7 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "args", Args, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendCall", SuspendCall, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "clrAwaitBridge", ClrAwaitBridge, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "awaitProtocol", AwaitProtocol, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "awaitResult", AwaitResult, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "calleeOwner", CalleeOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "companionReceiver", CompanionReceiver, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -7944,7 +7945,7 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Args.IsPresent) result["args"] = Args.IsNull ? null : new JsonArray(Args.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SuspendCall.IsPresent) result["suspendCall"] = SuspendCall.IsNull ? null : JsonValue.Create(SuspendCall.Value);
-        if (ClrAwaitBridge.IsPresent) result["clrAwaitBridge"] = ClrAwaitBridge.IsNull ? null : JsonValue.Create(ClrAwaitBridge.Value);
+        if (AwaitProtocol.IsPresent) result["awaitProtocol"] = AwaitProtocol.IsNull ? null : JsonValue.Create(AwaitProtocol.Value);
         if (AwaitResult.IsPresent) result["awaitResult"] = AwaitResult.IsNull ? null : TypeNode.Write(AwaitResult.Value);
         if (CalleeOwner.IsPresent) result["calleeOwner"] = CalleeOwner.IsNull ? null : TypeNode.Write(CalleeOwner.Value);
         if (CompanionReceiver.IsPresent) result["companionReceiver"] = CompanionReceiver.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CompanionReceiver.Value));
@@ -8019,7 +8020,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<IBirExpression[]> Args { get; set; }
     public OptionalField<bool> SuspendCall { get; set; }
-    public OptionalField<bool> ClrAwaitBridge { get; set; }
+    public OptionalField<string> AwaitProtocol { get; set; }
     public OptionalField<TypeNode> AwaitResult { get; set; }
     public OptionalField<BirOverride[]> Overrides { get; set; }
     public OptionalField<bool> AnySlot { get; set; }
@@ -8219,6 +8220,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (DynRet.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)DynRet.Value, visit); }
         if (Ret.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Ret.Value, visit); }
+        if (AwaitProtocol.HasValue) { visit((string)AwaitProtocol.Value); }
         if (AwaitResult.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)AwaitResult.Value, visit); }
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (DefaultDeclarationId.HasValue) { visit((string)DefaultDeclarationId.Value); }
@@ -8658,7 +8660,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Args, value.Args, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SuspendCall, value.SuspendCall, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(ClrAwaitBridge, value.ClrAwaitBridge, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(AwaitProtocol, value.AwaitProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AwaitResult, value.AwaitResult, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Overrides, value.Overrides, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(AnySlot, value.AnySlot, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -8725,7 +8727,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "args", Args, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendCall", SuspendCall, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "clrAwaitBridge", ClrAwaitBridge, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "awaitProtocol", AwaitProtocol, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "awaitResult", AwaitResult, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "overrides", Overrides, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "anySlot", AnySlot, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -8794,7 +8796,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Args.IsPresent) result["args"] = Args.IsNull ? null : new JsonArray(Args.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SuspendCall.IsPresent) result["suspendCall"] = SuspendCall.IsNull ? null : JsonValue.Create(SuspendCall.Value);
-        if (ClrAwaitBridge.IsPresent) result["clrAwaitBridge"] = ClrAwaitBridge.IsNull ? null : JsonValue.Create(ClrAwaitBridge.Value);
+        if (AwaitProtocol.IsPresent) result["awaitProtocol"] = AwaitProtocol.IsNull ? null : JsonValue.Create(AwaitProtocol.Value);
         if (AwaitResult.IsPresent) result["awaitResult"] = AwaitResult.IsNull ? null : TypeNode.Write(AwaitResult.Value);
         if (Overrides.IsPresent) result["overrides"] = Overrides.IsNull ? null : new JsonArray(Overrides.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (AnySlot.IsPresent) result["anySlot"] = AnySlot.IsNull ? null : JsonValue.Create(AnySlot.Value);
@@ -39070,7 +39072,7 @@ internal static class BirCallConversion
             Ret = source.Ret,
             Args = source.Args,
             SuspendCall = source.SuspendCall,
-            ClrAwaitBridge = source.ClrAwaitBridge,
+            AwaitProtocol = source.AwaitProtocol,
             AwaitResult = source.AwaitResult,
             AnySlot = source.AnySlot,
             CompanionReceiver = source.CompanionReceiver,

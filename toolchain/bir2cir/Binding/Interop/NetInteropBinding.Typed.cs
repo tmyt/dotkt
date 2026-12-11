@@ -17,8 +17,8 @@ static partial class NetInteropBinding
                     => LowerProjectedConversion(call, references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMethodKey.HasValue == true
                     => LowerProjectedComparison(call, references, ++comparisonSite),
-                BirCallStatic call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
-                BirCallInstance call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
+                BirCallStatic call when !call.AwaitProtocol.HasValue => LowerCall(new(call), references),
+                BirCallInstance call when !call.AwaitProtocol.HasValue => LowerCall(new(call), references),
                 BirFieldGet accessor when accessor.MemberRef.OrDefault()?.Kind.OrDefault() == "propertyAccessor" => new BirPropertyGet {
                     Type = accessor.OwnerType, Static = false, Name = accessor.Name, Member = "accessor",
                     Accessor = accessor.MemberRef.Value.Name, Dispatch = accessor.Dispatch, Recv = accessor.Recv,

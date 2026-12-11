@@ -471,8 +471,10 @@ as additional metadata-only declarations:
   iteration through the class uses the typed pattern; iteration through
   `System.Collections.IEnumerable` uses the raw slot;
 - a conforming `GetAwaiter` pattern produces a suspend `await()` declaration;
-  the declaration carries `kotlin.clr.ClrAwaitBridge` so `bir2cir` can lower
-  the await protocol; and
+  the declaration carries `kotlin.clr.ClrAwaitBridge(protocol)`, the exact
+  scoped keys of the GetAwaiter, awaiter and (for the capture-control overload)
+  `ConfigureAwait(bool)` members selected here, which `bir2cir` binds without
+  searching; an ambiguous member publishes no declaration; and
 - CLR exception classes rooted at `System.Exception` receive the logical
   Kotlin supertype `kotlin.Throwable`, allowing them in Kotlin `catch` clauses.
 

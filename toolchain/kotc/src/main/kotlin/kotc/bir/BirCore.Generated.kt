@@ -788,7 +788,7 @@ data class BirCallStatic(
     val argTypes: List<TypeNode>? = null,
     val ret: TypeNode? = null,
     val suspendCall: Boolean? = null,
-    val clrAwaitBridge: Boolean? = null,
+    val awaitProtocol: String? = null,
     val awaitResult: TypeNode? = null,
     val calleeOwner: TypeNode? = null,
     val companionReceiver: TypeNode? = null,
@@ -886,9 +886,9 @@ data class BirCallStatic(
             output.append(",\"suspendCall\":")
             output.append(value)
         }
-        clrAwaitBridge?.let { value ->
-            output.append(",\"clrAwaitBridge\":")
-            output.append(value)
+        awaitProtocol?.let { value ->
+            output.append(",\"awaitProtocol\":")
+            TypeNodeJson.writeString(value, output)
         }
         awaitResult?.let { value ->
             output.append(",\"awaitResult\":")
@@ -997,7 +997,7 @@ data class BirCallInstance(
     val dynRet: TypeNode? = null,
     val ret: TypeNode? = null,
     val suspendCall: Boolean? = null,
-    val clrAwaitBridge: Boolean? = null,
+    val awaitProtocol: String? = null,
     val awaitResult: TypeNode? = null,
     val overrides: List<BirOverride>? = null,
     val anySlot: Boolean? = null,
@@ -1098,9 +1098,9 @@ data class BirCallInstance(
             output.append(",\"suspendCall\":")
             output.append(value)
         }
-        clrAwaitBridge?.let { value ->
-            output.append(",\"clrAwaitBridge\":")
-            output.append(value)
+        awaitProtocol?.let { value ->
+            output.append(",\"awaitProtocol\":")
+            TypeNodeJson.writeString(value, output)
         }
         awaitResult?.let { value ->
             output.append(",\"awaitResult\":")

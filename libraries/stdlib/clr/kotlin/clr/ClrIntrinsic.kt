@@ -60,12 +60,15 @@ public annotation class ClrEventDeclaration(
 )
 
 // Marks a metadata-only suspend declaration synthesized by dll2klib beside a
-// conforming CLR GetAwaiter pattern. kotc forwards this declaration fact to
-// BIR; bir2cir resolves GetAwaiter/GetResult and realizes the suspension.
-// There is deliberately no CLR method with this name to bind or emit.
+// conforming CLR GetAwaiter pattern. `protocol` is the encoded selection of
+// that pattern's members (GetAwaiter, the awaiter's IsCompleted/OnCompleted/
+// GetResult and, for the capture-control overload, ConfigureAwait(bool) with
+// its configured chain), each an exact scoped MethodDef key. kotc forwards it
+// to BIR unread; bir2cir binds exactly those declarations and realizes the
+// suspension. There is deliberately no CLR method with this name to emit.
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.BINARY)
-public annotation class ClrAwaitBridge
+public annotation class ClrAwaitBridge(val protocol: String)
 
 // Compiler-owned semantic role on metadata-only operations synthesized by dll2klib for an exact CLR [Flags] enum.
 // The declaration has no corresponding MethodDef: kotc carries the selected role to BIR without interpreting its CLR

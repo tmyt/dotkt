@@ -69,7 +69,7 @@ static partial class InheritedMemberOwnerBinding
     static bool ApplySelectedNativeAncestor(BirCallInstance call)
     {
         if (HasSelectedPhysicalOwner(call) || call.NativeMethodKey.HasValue || call.DeclarationId.HasValue
-            || call.ExternalMember.HasValue || call.ClrAwaitBridge.OrDefault() || call.AnySlot.OrDefault()
+            || call.ExternalMember.HasValue || call.AwaitProtocol.HasValue || call.AnySlot.OrDefault()
             || call.ClrFlagsOperation.HasValue || call.Prop.HasValue || call.PropertyAccessor.HasValue
             || call.OwnerType.OrDefault() is not TypeNode.Fqn { Assembly: not null } receiver) return false;
         var edges = call.Overrides.OrEmpty();

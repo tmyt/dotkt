@@ -16,7 +16,7 @@ static partial class DeclarationIdentityBinding
             // projected receiver type can stand in for that selection.
             switch (node)
             {
-                case BirCallStatic call when !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                case BirCallStatic call when !call.AwaitProtocol.HasValue && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.LocalMethodDefinitionSlot.HasValue:
                     if ((call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault()) is TypeNode.Fqn staticOwner
@@ -25,7 +25,7 @@ static partial class DeclarationIdentityBinding
                     break;
                 case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn owner
                     && NeedsSelectedDeclaration(owner, call.Prop.HasValue || call.PropertyAccessor.HasValue)
-                    && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
+                    && !call.AwaitProtocol.HasValue && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
                     && !call.ExternalMember.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue):

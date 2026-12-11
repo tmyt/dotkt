@@ -78,6 +78,11 @@ static class ClrDeclarationMatching
     internal static MethodInfo OverrideForNativeKey(ReferenceMetadataIndex refs, Type owner, string key, bool declaredOnly = false) =>
         ResolveNativeKey(refs, owner, null, true, key, declaredOnly);
 
+    // The MethodDef a key names on its own declaring definition; the key's header says static or instance.
+    internal static MethodInfo DeclaredForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>
+        ResolveNativeKey(refs, owner, null, DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyIsInstance(key), key,
+            declaredOnly: true);
+
     // Constraints belong to the open MethodDef. Neither a constructed interface
     // view nor companion parameters in a lowered Kotlin application add CLR rows.
     internal static Type[] GenericRowsForNativeKey(ReferenceMetadataIndex refs, Type owner, string key) =>

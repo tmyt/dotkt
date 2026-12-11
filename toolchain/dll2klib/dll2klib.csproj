@@ -17,6 +17,7 @@
     <Compile Include="../bir-common/TypeNode.MessagePack.Generated.cs" Link="TypeNode.MessagePack.Generated.cs" />
     <Compile Include="../bir-common/TypeNodeCarrier.cs" Link="TypeNodeCarrier.cs" />
     <Compile Include="../bir-common/NativeIteratorProtocol.cs" Link="NativeIteratorProtocol.cs" />
+    <Compile Include="../bir-common/AwaitProtocol.cs" Link="AwaitProtocol.cs" />
     <Compile Include="../bir-common/SourceMetadata.Model.Generated.cs" Link="SourceMetadata.Model.Generated.cs" />
     <Compile Include="../bir-common/NativeAnnotationValues.cs" Link="NativeAnnotationValues.cs" />
     <Compile Include="../bir-common/NativePseudoAnnotation.cs" Link="NativePseudoAnnotation.cs" />

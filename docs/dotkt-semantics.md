@@ -640,12 +640,22 @@ embed no dialect.
   custom awaitable. The result type is the awaiter's `GetResult()` return (`void` → `Unit`).
 - **Where it lives (layer split):** **dll2klib** pattern-detects each projected .NET awaitable and adds a
   metadata-only `@ClrAwaitBridge suspend fun X.await(): <Result>` declaration to its reference KLIB (only when a
-  conforming GetAwaiter exists).
-  **bir2cir** (`SuspendColdLowering.EmitAwaitPoint`, via `ReferenceMetadataIndex.ResolveAwaitable`) discovers the awaiter
-  type + members from ref metadata and lowers the marker to the awaiter dance (`GetAwaiter` → spill → `IsCompleted`
-  fast-path → `OnCompleted(resume)` + return SUSPENDED → `GetResult`). **ilemit** has no await knowledge. A member
-  GetAwaiter emits `clrInstance`; a generic extension GetAwaiter emits `MyExt.GetAwaiter<TResult>(x)` (`clrGenericStatic`),
-  the method type arg unified from the concrete receiver (`X<Int>` binds `TResult=Int`).
+  conforming GetAwaiter exists). It SELECTS the pattern there, once: the GetAwaiter (the awaitable's own declared
+  member, or the extension method the bridge stands beside), the awaiter's `IsCompleted` getter, `OnCompleted(Action)`
+  and `GetResult()`, and for the capture-control overload `ConfigureAwait(bool)` plus the configured awaitable's chain.
+  Each must be the single conforming declaration at its site; when two conform (an IL-only overload pair, two
+  configured-awaitable extensions) the member is AMBIGUOUS and that bridge is not published, so the frontend rejects the
+  await instead of a later pass choosing one. The bridge's `protocol` argument carries the selection as exact scoped
+  MethodDef keys. Which bridge a call uses is ordinary Kotlin resolution, so two referenced assemblies that each declare
+  `GetAwaiter(this X)` give two `await` extensions, selected by the source's imports (or reported ambiguous) exactly
+  like any other extension pair.
+  **bir2cir** (`SuspendColdLowering.EmitAwaitPoint`, via `ReferenceMetadataIndex.BindAwaitProtocol`) binds exactly those
+  keyed declarations — it never looks a GetAwaiter up by name or scans the reference set — and lowers the marker to the
+  awaiter dance (`GetAwaiter` → spill → `IsCompleted` fast-path → `OnCompleted(resume)` + return SUSPENDED →
+  `GetResult`). **ilemit** has no await knowledge. A member GetAwaiter emits `clrInstance`; a generic extension
+  GetAwaiter emits `MyExt.GetAwaiter<TResult>(x)` (`clrGenericStatic`), the method type arg unified from the concrete
+  receiver (`X<Int>` binds `TResult=Int`). The one compiler-authored await, the `suspend fun main` drain of `Task<T>`,
+  selects its members from the configured core assembly.
 - **We bind `OnCompleted` (INotifyCompletion), not `UnsafeOnCompleted` (ICriticalNotifyCompletion):** the cold core carries
   no ExecutionContext-flowing state-machine box, so `OnCompleted` (which flows EC) is correct; `UnsafeOnCompleted` would drop
   `AsyncLocal` flow across every await. UnsafeOnCompleted is a future optimization gated on SM-level EC capture.
@@ -655,11 +665,12 @@ embed no dialect.
   `captureContext` overload to call and the frontend rejects the call. The configured awaitable is an awaitable like
   any other: its type is the DECLARED return type (a declaration that permutes, drops or fixes the awaitable's type
   arguments is lowered as written, not as the receiver's arguments repeated), and it is entered through a member
-  `GetAwaiter` or a referenced `[Extension] static GetAwaiter`, the same two halves the primary awaitable has. One gap
-  remains, and it is a REFUSAL rather than a wrong lowering: dll2klib publishes on the `ConfigureAwait(bool)`
-  DECLARATION alone (the type it returns may live in an assembly that projection does not read), so a type whose
-  ConfigureAwait returns something that is not awaitable at all gets the overload published and bir2cir then refuses
-  the call, naming that as the reason.
+  `GetAwaiter` (the nearest declaration on it or a base) or an `[Extension] static GetAwaiter` whose receiver is that
+  exact type. Because this hop is compiler-authored rather than written at a call site with its own imports, the
+  extension is taken only from the two assemblies the compiler can name for it — the one publishing the bridge and the
+  one declaring the configured type — and its every type parameter must be determined by the receiver. A
+  `ConfigureAwait(bool)` whose result has no such chain publishes no `captureContext` overload, so the frontend rejects
+  the call rather than the backend refusing it.
 - Coverage: `tests/coroutines/fixtures/TaskAndValueTaskAwaitTests.kt` and, for the capture-control shapes Task does
   not exercise (a permuted configured type, an extension-entered configured awaitable, a byref-like awaitable),
   `tests/interop/consumer/fixtures/CaptureContextAwaitTests.kt`; remaining custom-awaitable gaps are tracked in GitHub Issues.

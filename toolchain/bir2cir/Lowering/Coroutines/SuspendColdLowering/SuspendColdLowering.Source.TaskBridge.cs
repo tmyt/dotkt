@@ -212,9 +212,9 @@ static partial class SuspendColdLowering
             var tcs = new TypeNode.Fqn(_tcsBcl, new[] { UnitTn });
             var task = new TypeNode.Fqn(_taskBcl, new[] { UnitTn });
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
-            var plan = _refs.ResolveAwaitable(_taskBcl, 1) ?? throw new InvalidOperationException(
-                $"suspend main drain: '{_taskBcl}<Unit>' has no conforming GetAwaiter in referenced metadata");
-            var awaiter = CloseAwaitTemplate(plan.AwaiterTemplate, task, Array.Empty<TypeNode>());
+            // This drain is compiler-authored: its awaitable protocol is selected from the configured core assembly.
+            var plan = _refs.BindAwaitProtocol(_refs.CoreAwaitProtocol(_taskBcl + "`1"));
+            var awaiter = CloseAwaitTemplate(plan.Direct.AwaiterTemplate, task, Array.Empty<TypeNode>());
             var body = BridgePrelude(tcs, root);
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
             var skip = NextLabel();
@@ -223,8 +223,8 @@ static partial class SuspendColdLowering
                 Recv = Local(TaskCompletionSourceLocal), Ret = task };
             var getAwaiter = BuildGetAwaiter(plan, task, awaiter, taskValue, captureValue: null,
                 resultTok: UnitTn, methodTypeArgs: Array.Empty<TypeNode>());
-            body.Add(new BirExpressionStatement { Expr = new BirNativeInstance { Type = awaiter, Method = "GetResult",
-                Recv = OptionalField<IBirExpression>.Of(getAwaiter), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = UnitTn } });
+            body.Add(new BirExpressionStatement { Expr = AwaiterCall(plan.Direct.GetResult, awaiter, getAwaiter,
+                Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), UnitTn) });
             body.Add(Label(skip));
             return new BirFunctionDeclaration { Name = _name, EntryPoint = true, Static = true, Override = false, Virtual = false,
                 DeclarationId = _m.DeclarationId, DeclarationSourceName = _m.DeclarationSourceName, ExplicitClrName = _m.ExplicitClrName,

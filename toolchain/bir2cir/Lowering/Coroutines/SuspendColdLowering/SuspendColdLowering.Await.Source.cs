@@ -33,23 +33,32 @@ static partial class SuspendColdLowering
             var captureIndex = member ? 0 : 1;
             var captureArgument = arguments.Length > captureIndex ? arguments[captureIndex] : null;
             var configured = captureArgument != null && captureArgument is not BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: true } };
+            var protocol = source switch {
+                BirCallInstance call => call.AwaitProtocol.OrDefault(), BirCallStatic call => call.AwaitProtocol.OrDefault(), _ => null,
+            } ?? throw new InvalidOperationException("An await marker carries no selected await protocol");
+            var plan = _refs.BindAwaitProtocol(AwaitProtocol.Decode(protocol));
+            // A member bridge belongs to the awaitable that declares GetAwaiter: kotc names that constructed
+            // declaration as the call owner. An extension bridge receives the awaitable as its declared receiver.
             var receiverType = source is BirCallInstance instance ? instance.OwnerType.OrDefault() : ReceiverParamType((BirCallStatic)source);
             receiverType = SubstituteMethodTypeParameters(receiverType, methodArguments);
-            var awaitableType = receiverType as TypeNode.Fqn;
-            var plan = awaitableType == null ? null : _refs.ResolveAwaitable(awaitableType.Name, awaitableType.Args?.Length ?? 0);
-            if (plan == null)
-                throw new NotSupportedException($"await: '{awaitableType?.Name ?? "<unknown>"}' is not a resolvable .NET awaitable "
-                    + "(no conforming GetAwaiter found in the referenced metadata)");
-            if (configured && !plan.SupportsConfigureAwait)
-                throw new NotSupportedException($"await(captureContext = …) is unsupported for '{awaitableType.Name}': {plan.ConfigureAwaitGap}");
+            var awaitableType = receiverType as TypeNode.Fqn
+                ?? throw new InvalidOperationException("An await marker has no nominal awaitable type");
+            if (member == plan.Direct.Extension || !_refs.ScopeDenotes(awaitableType, plan.Awaitable))
+                throw new InvalidOperationException(
+                    $"await on '{awaitableType.Name}' in '{awaitableType.DeclarationAssembly}': the call does not denote the awaitable "
+                    + $"'{plan.Awaitable.FullName}' in '{plan.Awaitable.Assembly.GetName().Name}' of its selected GetAwaiter");
+            // Only the capture-control bridge has a captureContext argument, and dll2klib publishes that bridge only
+            // with its configured chain.
+            if (configured && plan.Configured == null)
+                throw new InvalidOperationException($"await on '{awaitableType.Name}': a captureContext argument reached a bridge without a configured chain");
             var declaredResult = source switch {
                 BirCallInstance call => call.AwaitResult.OrDefault(), BirCallStatic call => call.AwaitResult.OrDefault(), _ => null,
             };
             var resultType = SubstituteTypeParameters(SubstituteMethodTypeParameters(declaredResult ?? UnitTn, methodArguments),
                 awaitableType.Args ?? Array.Empty<TypeNode>());
             var hasResult = resultType is not TypeNode.Fqn { Name: "kotlin.Unit" };
-            var awaiterType = CloseAwaitTemplate(configured ? plan.ConfiguredAwaiterTemplate : plan.AwaiterTemplate,
-                awaitableType, methodArguments);
+            var chain = configured ? plan.Configured : plan.Direct;
+            var awaiterType = CloseAwaitTemplate(chain.AwaiterTemplate, awaitableType, methodArguments);
             var receiver = source is BirCallInstance callInstance ? callInstance.Recv.OrDefault() : arguments.FirstOrDefault();
             var awaitable = Rewrite(receiver, output, awaitableType);
             IBirExpression captureValue = null;
@@ -81,25 +90,22 @@ static partial class SuspendColdLowering
             FieldStorage(awaiterField, awaiterType, RoleMachinery, lives: true, across: "await");
             output.Add(SetField(awaiterField, BuildGetAwaiter(plan, awaitableType, awaiterType, awaitable,
                 captureValue, resultType, methodArguments)));
-            output.Add(BrIf(new BirPropertyGet { Type = awaiterType, Name = "IsCompleted", Static = false,
-                Recv = FieldOf(awaiterField, awaiterType), Ret = BoolTn }, true, after));
+            output.Add(BrIf(AwaiterCall(chain.IsCompleted, awaiterType, FieldOf(awaiterField, awaiterType),
+                Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), BoolTn), true, after));
             output.Add(SetField(StateLabelField, IntConst(state)));
             var callback = AwaitResumeMethod("$awaitOnDone$" + state);
             _awaitResumeMethods.Add(callback);
-            output.Add(new BirExpressionStatement { Expr = new BirNativeInstance {
-                Type = awaiterType, Method = "OnCompleted", Recv = FieldOf(awaiterField, awaiterType),
-                ArgTypes = new TypeNode[] { new TypeNode.Fqn(ActionFqn) }, Ret = VoidTn,
-                Args = new IBirExpression[] { new BirNewBoundDelegate {
+            output.Add(new BirExpressionStatement { Expr = AwaiterCall(chain.OnCompleted, awaiterType, FieldOf(awaiterField, awaiterType),
+                new TypeNode[] { new TypeNode.Fqn(ActionFqn) }, new IBirExpression[] { new BirNewBoundDelegate {
                     FuncType = new TypeNode.Fn(false, VoidTn, Array.Empty<TypeNode>()),
                     OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
                     LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callback),
-                } },
-            } });
+                } }, VoidTn) });
             if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));
             output.Add(Ret(Suspended()));
             output.Add(Label(after));
-            var result = new BirNativeInstance { Type = awaiterType, Method = "GetResult", Recv = FieldOf(awaiterField, awaiterType),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = hasResult ? resultType : VoidTn };
+            var result = AwaiterCall(chain.GetResult, awaiterType, FieldOf(awaiterField, awaiterType),
+                Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), hasResult ? resultType : VoidTn);
             if (hasResult)
             {
                 var valueField = "__awval$" + state;
@@ -125,38 +131,62 @@ static partial class SuspendColdLowering
         IBirExpression BuildGetAwaiter(AwaitPlan plan, TypeNode awaitableType, TypeNode awaiterType,
             IBirExpression task, IBirExpression captureValue, TypeNode resultTok, TypeNode[] methodTypeArgs)
         {
+            var awaitable = (TypeNode.Fqn)awaitableType;
             if (captureValue != null)
             {
-                var configuredType = CloseAwaitTemplate(plan.ConfiguredAwaitableTemplate, awaitableType as TypeNode.Fqn, methodTypeArgs);
-                var configured = new BirNativeInstance { Type = awaitableType, Method = "ConfigureAwait", Recv = SourceOperandField(task),
-                    ArgTypes = new TypeNode[] { BoolTn }, Args = new[] { captureValue }, Ret = configuredType };
-                if (!plan.ConfiguredGetAwaiterExtension)
-                    return new BirNativeInstance { Type = configuredType, Method = "GetAwaiter", Recv = configured,
+                var configuredType = CloseAwaitTemplate(plan.ConfiguredAwaitableTemplate, awaitable, methodTypeArgs);
+                var configured = new BirNativeInstance { Type = SelectedAwaitOwner(plan.ConfigureAwait, awaitable),
+                    Method = AwaitMethodName(plan.ConfigureAwait), NativeMethodKey = plan.ConfigureAwait.MethodKey,
+                    Recv = SourceOperandField(task), ArgTypes = new TypeNode[] { BoolTn }, Args = new[] { captureValue }, Ret = configuredType };
+                var chain = plan.Configured;
+                if (!chain.Extension)
+                    return new BirNativeInstance { Type = configuredType, Method = AwaitMethodName(chain.GetAwaiter),
+                        NativeMethodKey = chain.GetAwaiter.MethodKey, Recv = configured,
                         ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType };
-                var owner = new TypeNode.Fqn(plan.ConfiguredGetAwaiterExtOwner);
-                if (!plan.ConfiguredGetAwaiterExtGeneric)
-                    return new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { configuredType },
+                if (!chain.ExtensionGeneric)
+                    return new BirNativeStatic { Type = chain.GetAwaiter.Owner, Method = AwaitMethodName(chain.GetAwaiter),
+                        NativeMethodKey = chain.GetAwaiter.MethodKey, ArgTypes = new[] { configuredType },
                         Args = new IBirExpression[] { configured }, Ret = awaiterType };
-                return new BirGenericStatic { Type = owner, Method = "GetAwaiter",
-                    TypeArgs = plan.ConfiguredGetAwaiterExtTypeArgs.Select(type => CloseAwaitTemplate(type, awaitableType as TypeNode.Fqn, methodTypeArgs)).ToArray(),
-                    ResolvedMemberParams = new[] { plan.ConfiguredGetAwaiterExtOpenRecv }, Args = new IBirExpression[] { configured }, Ret = awaiterType };
+                return new BirGenericStatic { Type = chain.GetAwaiter.Owner, Method = AwaitMethodName(chain.GetAwaiter),
+                    NativeMethodKey = chain.GetAwaiter.MethodKey,
+                    TypeArgs = chain.ExtensionTypeArgs.Select(type => CloseAwaitTemplate(type, awaitable, methodTypeArgs)).ToArray(),
+                    ResolvedMemberParams = new[] { chain.ExtensionOpenReceiver }, Args = new IBirExpression[] { configured }, Ret = awaiterType };
             }
-            if (plan.GetAwaiterExtension)
+            var direct = plan.Direct;
+            if (direct.Extension)
             {
-                var owner = new TypeNode.Fqn(plan.GetAwaiterExtOwner);
-                if (plan.GetAwaiterExtGeneric)
+                if (direct.ExtensionGeneric)
                 {
-                    var open = awaitableType is TypeNode.Fqn named ? new TypeNode.Fqn(named.Name,
-                        named.Args?.Select((_, index) => (TypeNode)new TypeNode.Tv("method", index)).ToArray()) : awaitableType;
-                    return new BirGenericStatic { Type = owner, Method = "GetAwaiter", TypeArgs = CopyCallTypes(methodTypeArgs),
+                    var open = new TypeNode.Fqn(awaitable.Name,
+                        awaitable.Args?.Select((_, index) => (TypeNode)new TypeNode.Tv("method", index)).ToArray()) {
+                        Assembly = awaitable.Assembly, KotlinAssembly = awaitable.KotlinAssembly };
+                    return new BirGenericStatic { Type = direct.GetAwaiter.Owner, Method = AwaitMethodName(direct.GetAwaiter),
+                        NativeMethodKey = direct.GetAwaiter.MethodKey, TypeArgs = CopyCallTypes(methodTypeArgs),
                         ResolvedMemberParams = new[] { open }, Args = new[] { task }, Ret = awaiterType };
                 }
-                return new BirNativeStatic { Type = owner, Method = "GetAwaiter", ArgTypes = new[] { awaitableType },
+                return new BirNativeStatic { Type = direct.GetAwaiter.Owner, Method = AwaitMethodName(direct.GetAwaiter),
+                    NativeMethodKey = direct.GetAwaiter.MethodKey, ArgTypes = new[] { awaitableType },
                     Args = new[] { task }, Ret = awaiterType };
             }
-            return new BirNativeInstance { Type = awaitableType, Method = "GetAwaiter", Recv = SourceOperandField(task),
+            return new BirNativeInstance { Type = SelectedAwaitOwner(direct.GetAwaiter, awaitable),
+                Method = AwaitMethodName(direct.GetAwaiter), NativeMethodKey = direct.GetAwaiter.MethodKey, Recv = SourceOperandField(task),
                 ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = awaiterType };
         }
+
+        // A member of the awaitable is declared on the selected definition (checked against the call's awaitable
+        // when the plan was bound), applied to the awaitable's arguments.
+        static TypeNode.Fqn SelectedAwaitOwner(AwaitSlot slot, TypeNode.Fqn awaitable) => slot.Owner with { Args = awaitable.Args };
+
+        // An awaiter member: its own key on the closed awaiter type.
+        static BirNativeInstance AwaiterCall(AwaitSlot slot, TypeNode awaiterType, IBirExpression receiver,
+            TypeNode[] argumentTypes, IBirExpression[] arguments, TypeNode result) => new() {
+                Type = awaiterType, Method = AwaitMethodName(slot), NativeMethodKey = slot.MethodKey,
+                Recv = OptionalField<IBirExpression>.Of(receiver),
+                ArgTypes = argumentTypes, Args = arguments, Ret = result,
+            };
+
+        static string AwaitMethodName(AwaitSlot slot) =>
+            DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(slot.MethodKey);
 
         BirFunctionDeclaration AwaitResumeMethod(string name)
         {

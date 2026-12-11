@@ -1306,7 +1306,6 @@ internal sealed partial class AssemblyScanner : IDisposable
     private readonly Dictionary<TypeDefinitionHandle, TypeDefinitionHandle> _liftedCompanions = new();
     private readonly HashSet<FieldDefinitionHandle> _singletonInstanceFields = new();
     private readonly Dictionary<TypeDefinitionHandle, string> _semanticOwnerNames = new();
-    private readonly Dictionary<string, TypeDefinitionHandle> _localDefinitions;
     private readonly CSharp14ExtensionCatalog _csharp14Extensions;
     private readonly SignatureDecoderSeeds _signatureSeeds;
     private readonly ExternalSignatureDecoderCache _externalSignatureDecoders;
@@ -1349,13 +1348,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name: KotlinFullName(handle),
                 Arity: md.GetTypeDefinition(handle).GetGenericParameters().Count))
             .ToArray();
-        // Awaitable/enumerable pattern discovery repeatedly resolves Kotlin-facing local names. Build that identity
-        // once instead of reconstructing every TypeDef path for every projected class. Multiple definitions can share
-        // one projected name (for example, a non-public generic-arity family); preserve the previous table-order first
-        // match deliberately.
-        _localDefinitions = new Dictionary<string, TypeDefinitionHandle>(StringComparer.Ordinal);
-        foreach (var row in semanticTypeRows)
-            _localDefinitions.TryAdd(row.Name, row.Handle);
         var semanticTypes = semanticTypeRows
             .GroupBy(x => (x.Name, x.Arity))
             .ToDictionary(g => g.Key, g => g.Select(x => x.Handle).ToArray());
@@ -3815,6 +3807,14 @@ internal sealed partial class AssemblyScanner : IDisposable
             context);
     }
 
+    // The awaitable pattern is selected here, once, for every published `await` bridge: the GetAwaiter provider,
+    // the awaiter's IsCompleted/OnCompleted/GetResult and, for the capture-control overload, ConfigureAwait(bool)
+    // with the configured awaitable's own chain. Each member must be the single applicable declaration at its site.
+    // Two applicable declarations are ambiguous and the bridge is not published, so the frontend rejects the await
+    // rather than a later pass choosing one. The bridge carries the selection as exact scoped MethodDef keys
+    // (@ClrAwaitBridge.protocol); bir2cir binds those declarations and searches nothing.
+    private readonly record struct AwaitChainSelection(AwaitChain Chain, KType? Result);
+
     private void AddMemberAwaitBridges(
         TypeDefinitionHandle ownerHandle,
         TypeDefinition owner,
@@ -3823,197 +3823,239 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder signatures,
         GenericContext ownerContext)
     {
-        foreach (var methodHandle in owner.GetMethods())
-        {
-            var method = _md.GetMethodDefinition(methodHandle);
-            if (_md.GetString(method.Name) != "GetAwaiter" ||
-                !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0 ||
-                method.GetGenericParameters().Count != 0)
-                continue;
-            var context = ownerContext with { Method = methodHandle };
-            var signature = method.DecodeProjectedSignature(signatures, context);
-            if (signature.ParameterTypes.Length != 0 ||
-                !TryAwaitResult(methodHandle, signature.ReturnType, names, signatures, out var resultType))
-                continue;
-            AddAwaitBridge(
-                declaration.Function,
-                receiver: null,
-                resultType,
-                typeParameters: null,
-                captureContext: false,
-                names,
-                signatures);
-            if (SupportsConfigureAwait(ownerHandle, names, signatures, ownerContext))
-                AddAwaitBridge(
-                    declaration.Function,
-                    receiver: null,
-                    resultType,
-                    typeParameters: null,
-                    captureContext: true,
-                    names,
-                    signatures);
-            break;
-        }
+        // A member GetAwaiter is the awaitable's own declaration. An inherited one reaches Kotlin as the base
+        // declaration's bridge, whose protocol names that base declaration.
+        if (owner.GetMethods().Where(handle => IsAwaitProtocolMember(_md, handle, "GetAwaiter", 0)).ToArray()
+            is not [var methodHandle])
+            return;
+        var signature = _md.GetMethodDefinition(methodHandle)
+            .DecodeProjectedSignature(signatures, ownerContext with { Method = methodHandle });
+        var awaitable = new ResolvedTypeDefinition(_md, ownerHandle, _definitionPath);
+        if (!TrySelectAwaitChain(new(awaitable), methodHandle, signature.ReturnType, names, signatures, out var direct))
+            return;
+        AddAwaitBridges(declaration.Function, receiver: null, typeParameters: null, direct, awaitable, names, signatures);
     }
 
-    private bool TryAwaitResult(
-        MethodDefinitionHandle getAwaiterHandle,
-        KType awaiterType,
+    private void AddAwaitBridges(
+        Google.Protobuf.Collections.RepeatedField<Function> declarations,
+        KType? receiver,
+        IEnumerable<TypeParameter>? typeParameters,
+        AwaitChainSelection direct,
+        ResolvedTypeDefinition? awaitable,
+        NameTable names,
+        SignatureDecoder signatures)
+    {
+        var result = direct.Result ?? throw new InvalidOperationException("an await bridge has no projected result");
+        AddAwaitBridge(declarations, receiver, result, typeParameters, captureContext: false,
+            new AwaitProtocol(direct.Chain, null, null), names, signatures);
+        // This assembly owns the awaitable's ConfigureAwait declaration; the configured awaitable it returns and that
+        // type's GetAwaiter provider are resolved exactly through the reference catalog. Without a complete configured
+        // chain there is no capture-control overload, so the frontend rejects `await(captureContext = …)`.
+        if (awaitable is not null &&
+            TrySelectConfiguredChain(awaitable, names, signatures, out var configureAwait, out var configured))
+            AddAwaitBridge(declarations, receiver, result, typeParameters, captureContext: true,
+                new AwaitProtocol(direct.Chain, configureAwait, configured), names, signatures);
+    }
+
+    // `owner` declares `getAwaiter` (the awaitable for a member, the static class for an extension). Its exact return
+    // type is the awaiter whose protocol members complete the chain. `awaiterType` is the projected return, used only
+    // to express the result in the bridge's frame; a configured chain needs no Kotlin result.
+    private bool TrySelectAwaitChain(
+        ResolvedTypeApplication owner,
+        MethodDefinitionHandle getAwaiter,
+        KType? awaiterType,
         NameTable names,
         SignatureDecoder signatures,
-        out KType resultType)
+        out AwaitChainSelection selection)
     {
-        resultType = null!;
-        if (!_publicTypeCatalog.TryResolveMethodReturnDefinition(
-                _md, getAwaiterHandle, out var definition, _definitionPath))
+        selection = default;
+        if (_publicTypeCatalog.ResolveExactMethodReturn(owner, getAwaiter)?.Definition is not { } awaiter)
             return false;
-        var reader = definition.Reader;
-        var awaiterHandle = definition.Handle;
-        var awaiter = reader.GetTypeDefinition(awaiterHandle);
-        var awaiterSignatures = DecoderFor(reader, names, signatures, definition.DefinitionPath);
-        var typeParameterIds = awaiter.GetGenericParameters()
-            .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index);
-        var context = new GenericContext(awaiterHandle, default, typeParameterIds);
+        var (reader, handle, path) = awaiter;
+        var definition = reader.GetTypeDefinition(handle);
+        var awaiterSignatures = DecoderFor(reader, names, signatures, path);
+        var context = new GenericContext(handle, default, definition.GetGenericParameters()
+            .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index));
 
-        var completed = awaiter.GetProperties().Any(propertyHandle =>
-        {
-            var property = reader.GetPropertyDefinition(propertyHandle);
-            if (reader.GetString(property.Name) != "IsCompleted") return false;
-            var getterHandle = property.GetAccessors().Getter;
-            if (getterHandle.IsNil) return false;
-            var getter = reader.GetMethodDefinition(getterHandle);
-            if (!IsPublicOrProtected(getter.Attributes) ||
-                (getter.Attributes & MethodAttributes.Static) != 0)
-                return false;
-            var signature = property.DecodeProjectedSignature(
-                awaiterSignatures, context with { Method = getterHandle });
-            return signature.ParameterTypes.Length == 0 &&
-                IsNamed(signature.ReturnType, "kotlin.Boolean", names);
-        });
-        if (!completed) return false;
+        var completed = definition.GetProperties()
+            .Select(propertyHandle => reader.GetPropertyDefinition(propertyHandle))
+            .Where(property => reader.GetString(property.Name) == "IsCompleted")
+            .Select(property => property.GetAccessors().Getter)
+            .Where(getter => !getter.IsNil && IsAwaitProtocolMember(reader, getter, null, 0) &&
+                IsNamed(reader.GetMethodDefinition(getter).DecodeProjectedSignature(
+                    awaiterSignatures, context with { Method = getter }).ReturnType, "kotlin.Boolean", names))
+            .ToArray();
+        // The cold core passes its resume callback as the INotifyCompletion.OnCompleted(Action) argument.
+        var onCompleted = definition.GetMethods()
+            .Where(methodHandle => IsAwaitProtocolMember(reader, methodHandle, "OnCompleted", 1) &&
+                NativeSignatureReader.Declaration(reader, methodHandle).ParameterTypes[0]
+                    is TypeNode.Fqn { Name: "System.Action", Args: null })
+            .ToArray();
+        var results = definition.GetMethods()
+            .Where(methodHandle => IsAwaitProtocolMember(reader, methodHandle, "GetResult", 0))
+            .ToArray();
+        if (completed is not [var isCompleted] || onCompleted is not [var resume] || results is not [var getResult])
+            return false;
 
-        var onCompleted = awaiter.GetMethods().Any(methodHandle =>
+        KType? result = null;
+        if (awaiterType is not null)
         {
-            var method = reader.GetMethodDefinition(methodHandle);
-            if (reader.GetString(method.Name) != "OnCompleted" ||
-                !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0)
-                return false;
-            var signature = method.DecodeProjectedSignature(
-                awaiterSignatures, context with { Method = methodHandle });
-            return signature.ParameterTypes.Length == 1;
-        });
-        if (!onCompleted) return false;
-
-        foreach (var methodHandle in awaiter.GetMethods())
-        {
-            var method = reader.GetMethodDefinition(methodHandle);
-            if (reader.GetString(method.Name) != "GetResult" ||
-                !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0 ||
-                method.GetGenericParameters().Count != 0)
-                continue;
-            var methodContext = context with { Method = methodHandle };
-            var signature = method.DecodeProjectedSignature(awaiterSignatures, methodContext);
-            if (signature.ParameterTypes.Length != 0) continue;
+            var method = reader.GetMethodDefinition(getResult);
+            var methodContext = context with { Method = getResult };
             var projected = ProjectReturn(
-                methodHandle,
+                getResult,
                 method,
-                signature.ReturnType,
+                method.DecodeProjectedSignature(awaiterSignatures, methodContext).ReturnType,
                 names,
                 awaiterSignatures,
                 methodContext,
                 reader);
-            resultType = SubstituteTypeParameters(
+            result = SubstituteTypeParameters(
                 projected, awaiterType.Argument.Select(argument => argument.Type).ToImmutableArray());
-            return true;
         }
-        return false;
+        selection = new(new AwaitChain(
+            AwaitSlotOf(owner.Definition.Reader, getAwaiter),
+            AwaitSlotOf(reader, isCompleted),
+            AwaitSlotOf(reader, resume),
+            AwaitSlotOf(reader, getResult)), result);
+        return true;
     }
 
-    private bool SupportsConfigureAwait(
-        TypeDefinitionHandle awaitableHandle,
+    private bool TrySelectConfiguredChain(
+        ResolvedTypeDefinition awaitable,
         NameTable names,
         SignatureDecoder signatures,
-        GenericContext context)
+        out AwaitSlot configureAwait,
+        out AwaitChain configured)
     {
-        var awaitable = _md.GetTypeDefinition(awaitableHandle);
-        foreach (var methodHandle in awaitable.GetMethods())
-        {
-            var method = _md.GetMethodDefinition(methodHandle);
-            if (_md.GetString(method.Name) != "ConfigureAwait" ||
-                !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0 ||
-                method.GetGenericParameters().Count != 0)
-                continue;
-            var methodContext = context with { Method = methodHandle };
-            var signature = method.DecodeProjectedSignature(signatures, methodContext);
-            if (signature.ParameterTypes.Length != 1 ||
-                !IsNamed(signature.ParameterTypes[0], "kotlin.Boolean", names))
-                continue;
-            // This assembly owns only the ConfigureAwait declaration fact. Its returned configured-awaitable may be
-            // another type/assembly (and nested TypeRef resolution is intentionally not dependency traversal in the
-            // one-DLL worker). Surface the Kotlin overload from the bool-shaped member; bir2cir owns resolving and
-            // validating the complete physical configured-awaitable pattern against the full reference universe.
-            return true;
-        }
-        return false;
-    }
-
-    private bool SupportsConfigureAwait(
-        KType awaitableType,
-        NameTable names,
-        SignatureDecoder signatures)
-    {
-        if (LocalDefinition(awaitableType, names) is not TypeDefinitionHandle handle)
+        configureAwait = null!;
+        configured = null!;
+        var (reader, handle, path) = awaitable;
+        var definition = reader.GetTypeDefinition(handle);
+        var awaitableSignatures = DecoderFor(reader, names, signatures, path);
+        var context = new GenericContext(handle, default, definition.GetGenericParameters()
+            .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index));
+        if (definition.GetMethods()
+                .Where(methodHandle => IsAwaitProtocolMember(reader, methodHandle, "ConfigureAwait", 1) &&
+                    IsNamed(reader.GetMethodDefinition(methodHandle).DecodeProjectedSignature(
+                        awaitableSignatures, context with { Method = methodHandle }).ParameterTypes[0],
+                        "kotlin.Boolean", names))
+                .ToArray() is not [var configureHandle] ||
+            _publicTypeCatalog.ResolveExactMethodReturn(new(awaitable), configureHandle) is not { } configuredType ||
+            !TrySelectConfiguredGetAwaiter(configuredType, names, signatures, out var provider, out var getAwaiter) ||
+            !TrySelectAwaitChain(provider, getAwaiter, null, names, signatures, out var chain))
             return false;
-        var definition = _md.GetTypeDefinition(handle);
-        var ids = definition.GetGenericParameters()
-            .ToDictionary(h => h, h => _md.GetGenericParameter(h).Index);
-        return SupportsConfigureAwait(
-            handle,
-            names,
-            signatures,
-            new GenericContext(handle, default, ids));
+        configureAwait = AwaitSlotOf(reader, configureHandle);
+        configured = chain.Chain;
+        return true;
     }
 
-    private bool TryMemberAwaitResult(
-        KType awaitableType,
+    // The configured awaitable is an awaitable like any other: its nearest declared member GetAwaiter (a declaration
+    // hides every inherited one), otherwise an [Extension] GetAwaiter whose receiver is that exact definition. The
+    // extension is looked for only where the compiler can name a provider for this compiler-authored hop: the assembly
+    // publishing the bridge and the one declaring the configured type. More than one candidate is ambiguous.
+    private bool TrySelectConfiguredGetAwaiter(
+        ResolvedTypeApplication configured,
         NameTable names,
         SignatureDecoder signatures,
-        out KType resultType)
+        out ResolvedTypeApplication provider,
+        out MethodDefinitionHandle getAwaiter)
     {
-        resultType = null!;
-        if (LocalDefinition(awaitableType, names) is not TypeDefinitionHandle awaitableHandle)
-            return false;
-        var awaitable = _md.GetTypeDefinition(awaitableHandle);
-        var ids = awaitable.GetGenericParameters()
-            .ToDictionary(h => h, h => _md.GetGenericParameter(h).Index);
-        var context = new GenericContext(awaitableHandle, default, ids);
-        foreach (var methodHandle in awaitable.GetMethods())
+        provider = null!;
+        getAwaiter = default;
+        var visited = new HashSet<(string?, TypeDefinitionHandle)>();
+        for (ResolvedTypeApplication? level = configured; level is not null;)
         {
-            var method = _md.GetMethodDefinition(methodHandle);
-            if (_md.GetString(method.Name) != "GetAwaiter" ||
-                !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0 ||
-                method.GetGenericParameters().Count != 0)
-                continue;
-            var signature = method.DecodeProjectedSignature(
-                signatures, context with { Method = methodHandle });
-            if (signature.ParameterTypes.Length != 0) continue;
-            var concreteAwaiter = SubstituteTypeParameters(
-                signature.ReturnType, awaitableType.Argument);
-            return TryAwaitResult(methodHandle, concreteAwaiter, names, signatures, out resultType);
+            var (reader, handle, path) = level.Definition;
+            if (!visited.Add((path, handle))) return false;
+            var definition = reader.GetTypeDefinition(handle);
+            var members = definition.GetMethods()
+                .Where(methodHandle => IsAwaitProtocolMember(reader, methodHandle, "GetAwaiter", 0))
+                .ToArray();
+            if (members.Length > 1) return false;
+            if (members is [var member])
+            {
+                (provider, getAwaiter) = (level, member);
+                return true;
+            }
+            level = definition.BaseType.IsNil ? null : _publicTypeCatalog.ResolveExactApplication(level, definition.BaseType);
         }
-        return false;
+
+        var target = configured.Definition;
+        var scopes = new List<(MetadataReader Reader, string? Path)> { (_md, _definitionPath) };
+        if (!SameDefinitionPath(target.DefinitionPath, _definitionPath))
+            scopes.Add((target.Reader, target.DefinitionPath));
+        var extensions = new List<(ResolvedTypeApplication Owner, MethodDefinitionHandle Method)>();
+        foreach (var (reader, scopePath) in scopes)
+        {
+            var attributes = DecoderFor(reader, names, signatures, scopePath).Attributes;
+            foreach (var typeHandle in reader.TypeDefinitions)
+            {
+                var type = reader.GetTypeDefinition(typeHandle);
+                if ((type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) !=
+                        (TypeAttributes.Abstract | TypeAttributes.Sealed) ||
+                    !PublicTypeCatalog.HasProjectedVisibility(reader, typeHandle))
+                    continue;
+                var owner = new ResolvedTypeApplication(new(reader, typeHandle, scopePath));
+                foreach (var methodHandle in type.GetMethods())
+                {
+                    var method = reader.GetMethodDefinition(methodHandle);
+                    if (reader.GetString(method.Name) != "GetAwaiter" ||
+                        (method.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
+                        (method.Attributes & MethodAttributes.Static) == 0 ||
+                        ParameterCount(reader, methodHandle) != 1 ||
+                        !attributes.Has(methodHandle, "System.Runtime.CompilerServices.ExtensionAttribute",
+                            requireTrust: false) ||
+                        _publicTypeCatalog.ResolveExactMethodParameter(owner, methodHandle, 0)?.Definition
+                            is not { } receiver ||
+                        receiver.Handle != target.Handle ||
+                        !SameDefinitionPath(receiver.DefinitionPath, target.DefinitionPath))
+                        continue;
+                    extensions.Add((owner, methodHandle));
+                }
+            }
+        }
+        if (extensions is not [var (extensionOwner, extension)]) return false;
+        // The hop supplies only the configured value, so every method type argument has to be determined by it.
+        var declaration = NativeSignatureReader.Declaration(extensionOwner.Definition.Reader, extension);
+        var receiverArguments = declaration.ParameterTypes[0] is TypeNode.Fqn { Args: { } arguments } ? arguments : [];
+        for (var parameter = 0; parameter < declaration.GenericParameterCount; parameter++)
+            if (!receiverArguments.Any(argument => argument is TypeNode.Tv { Scope: "method" } variable &&
+                    variable.I == parameter))
+                return false;
+        (provider, getAwaiter) = (extensionOwner, extension);
+        return true;
     }
 
-    private TypeDefinitionHandle? LocalDefinition(KType type, NameTable names)
+    private static bool SameDefinitionPath(string? left, string? right) =>
+        left is not null && right is not null && string.Equals(left, right, StringComparison.Ordinal);
+
+    // A public or protected instance, non-generic method with exactly `parameters` parameters. `name` is null for an
+    // accessor already selected through its property.
+    private static bool IsAwaitProtocolMember(
+        MetadataReader reader, MethodDefinitionHandle handle, string? name, int parameters)
     {
-        if (!type.HasClassName || names.ClassName(type.ClassName) is not string name)
-            return null;
-        return _localDefinitions.TryGetValue(name, out var handle) ? handle : null;
+        var method = reader.GetMethodDefinition(handle);
+        return (name is null || reader.GetString(method.Name) == name) &&
+            IsPublicOrProtected(method.Attributes) &&
+            (method.Attributes & MethodAttributes.Static) == 0 &&
+            method.GetGenericParameters().Count == 0 &&
+            ParameterCount(reader, handle) == parameters;
+    }
+
+    private static int ParameterCount(MetadataReader reader, MethodDefinitionHandle handle)
+    {
+        var blob = reader.GetBlobReader(reader.GetMethodDefinition(handle).Signature);
+        if (blob.ReadSignatureHeader().IsGeneric) blob.ReadCompressedInteger();
+        return blob.ReadCompressedInteger();
+    }
+
+    private static AwaitSlot AwaitSlotOf(MetadataReader reader, MethodDefinitionHandle method)
+    {
+        // A TypeNode scope is the defining assembly's simple name, as every other scoped owner in BIR carries it.
+        var (scope, name) = NativeSignatureReader.NominalLeaf(reader, reader.GetMethodDefinition(method).GetDeclaringType());
+        return new AwaitSlot(new TypeNode.Fqn(name) { Assembly = new System.Reflection.AssemblyName(scope).Name },
+            RawSignatureTypeProvider.MethodKey(reader, method));
     }
 
     private static KType SubstituteTypeParameters(
@@ -4043,6 +4085,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         KType resultType,
         IEnumerable<TypeParameter>? typeParameters,
         bool captureContext,
+        AwaitProtocol protocol,
         NameTable names,
         SignatureDecoder signatures)
     {
@@ -4064,10 +4107,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name = names.String("captureContext"),
                 Type = signatures.NamedType("kotlin.Boolean"),
             });
-        function.FunctionAnnotation.Add(new Annotation
-        {
-            Id = names.Class("kotlin.clr.ClrAwaitBridge"),
-        });
+        var bridge = new Annotation { Id = names.Class("kotlin.clr.ClrAwaitBridge") };
+        AddStringAnnotationArgument(bridge, names, "protocol", protocol.Encode());
+        function.FunctionAnnotation.Add(bridge);
         function.Flags |= 1;
         declarations.Add(function);
     }
@@ -4740,38 +4782,24 @@ internal sealed partial class AssemblyScanner : IDisposable
                 methodHandle,
                 function,
                 PhysicalParameterKeys(method, context)));
-            var isGetAwaiter = _md.GetString(method.Name) == "GetAwaiter";
-            KType? awaitResult = null;
-            var hasAwaitResult = isGetAwaiter &&
-                TryAwaitResult(methodHandle, sig.ReturnType, names, signatures, out awaitResult);
-            if (isGetAwaiter && Environment.GetEnvironmentVariable("DOTKT_DLL2KLIB_DEBUG_AWAIT") == "1")
-                Console.Error.WriteLine(
-                    $"dll2klib: await extension {MetadataTypeName(owner)}.{_md.GetString(method.Name)} " +
-                    $"params={sig.ParameterTypes.Length} recv={(function.ReceiverType is null ? "no" : "yes")} " +
-                    $"awaiter={(sig.ReturnType.HasClassName ? names.ClassName(sig.ReturnType.ClassName) : "<non-class>")} " +
-                    $"conforms={hasAwaitResult}");
-            if (isGetAwaiter &&
+            // An extension GetAwaiter is itself the selected provider of its bridge. Its receiver is the exact
+            // definition named by the parameter; only an awaitable declared in this assembly offers the
+            // capture-control overload, because this assembly owns that type's ConfigureAwait declaration.
+            if (_md.GetString(method.Name) == "GetAwaiter" &&
                 function.ReceiverType is { } receiver &&
-                sig.ParameterTypes.Length == 1 &&
-                hasAwaitResult)
+                sig.ParameterTypes.Length == 1)
             {
-                AddAwaitBridge(
-                    package.Function,
-                    receiver,
-                    awaitResult!,
-                    function.TypeParameter,
-                    captureContext: false,
-                    names,
-                    signatures);
-                if (SupportsConfigureAwait(receiver, names, signatures))
-                    AddAwaitBridge(
-                        package.Function,
-                        receiver,
-                        awaitResult!,
-                        function.TypeParameter,
-                        captureContext: true,
-                        names,
-                        signatures);
+                var provider = new ResolvedTypeApplication(new(_md, owner, _definitionPath));
+                var selected = TrySelectAwaitChain(provider, methodHandle, sig.ReturnType, names, signatures, out var direct);
+                if (Environment.GetEnvironmentVariable("DOTKT_DLL2KLIB_DEBUG_AWAIT") == "1")
+                    Console.Error.WriteLine(
+                        $"dll2klib: await extension {MetadataTypeName(owner)}.GetAwaiter selected={selected}");
+                if (selected)
+                {
+                    var awaitable = _publicTypeCatalog.ResolveExactMethodParameter(provider, methodHandle, 0)?.Definition;
+                    AddAwaitBridges(package.Function, receiver, function.TypeParameter, direct,
+                        awaitable is not null && IsCurrentAssembly(awaitable.Reader) ? awaitable : null, names, signatures);
+                }
             }
         }
         if (!_attrs.IsDotKtAssembly)

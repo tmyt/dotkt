@@ -244,7 +244,7 @@ static partial class NullableRepresentationMaterialization
         var getter = TestMethod("extensionValue", property.Type.Value); getter.PropertyAssociation = "p"; getter.PropertyAccessor = "get";
         getter.TypeParams = new[] { TestParameter("T") };
         var awaiting = new BirCallInstance { Method = "await", OwnerType = TestType("ForeignTask", TestType("kotlin.Int")),
-            ClrAwaitBridge = true, AwaitResult = TestTv(0, "type"), Args = Array.Empty<IBirExpression>() };
+            AwaitProtocol = "selected-await-protocol", AwaitResult = TestTv(0, "type"), Args = Array.Empty<IBirExpression>() };
         var dispatch = new BirCallInline { Owner = TestType("Base"), TypeArgs = Array.Empty<TypeNode>(), Ga = 0,
             Recvs = new BirInlineReceivers { DispatchTypeArgs = new TypeNode[] { TestType("kotlin.String") },
                 Dispatch = new BirLocal { Name = "receiver", Sty = TestType("Base", TestType("kotlin.String")) } } };

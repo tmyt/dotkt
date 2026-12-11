@@ -8,7 +8,8 @@
 #
 # The receiver CALL, evaluated into the bound field ahead of the suspension:
 ?any(.[] | .. | objects; ir_matches({"name":"__awaitable$1","value":{"k":"callStatic","owner":null,"method":"awaitCaptureReceiver"}}))
-# a field, so it survives the resume — a MoveNext local would not:
-+"name":"__awaitable$1","type":{"t":"fqn","name":"System.Threading.Tasks.Task","args":[{"t":"fqn","name":"System.Int32"}]}
+# a field, so it survives the resume — a MoveNext local would not. Its type is the awaitable as the bridge call names
+# it: Task<T>'s scoped definition (the emitted document escapes the arity backtick):
++"name":"__awaitable$1","type":{"t":"fqn","name":"System.Threading.Tasks.Task\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"System.Runtime"}
 # and it is what ConfigureAwait is called on after the resume:
 ?any(.[] | .. | objects; ir_matches({"method":"ConfigureAwait","recv":{"k":"field","ownerType":{"t":"fqn","name":"AwaitCaptureSuspendingArgumentKt_awaitCaptureSuspendingArgument$sm"},"recv":{"k":"this"},"name":"__awaitable$1"}}))

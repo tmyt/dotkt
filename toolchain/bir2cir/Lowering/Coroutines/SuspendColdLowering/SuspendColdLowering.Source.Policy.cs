@@ -42,8 +42,8 @@ static partial class SuspendColdLowering
     }
 
     internal static bool IsAwaitMarkerSource(BirGraphValue node) => node switch {
-        BirCallStatic call => call.SuspendCall.OrDefault() && call.ClrAwaitBridge.OrDefault(),
-        BirCallInstance call => call.SuspendCall.OrDefault() && call.ClrAwaitBridge.OrDefault(),
+        BirCallStatic call => call.SuspendCall.OrDefault() && call.AwaitProtocol.HasValue,
+        BirCallInstance call => call.SuspendCall.OrDefault() && call.AwaitProtocol.HasValue,
         _ => false,
     };
 

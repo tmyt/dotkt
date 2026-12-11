@@ -1635,12 +1635,12 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 				val suspension = sourceCallSuspension(callee)
 				return if (isStatic)
 					BirCallStatic(ownerType = clrType, method = member, typeArgs = instantiatedArgs, shapeTypes = shapeTypes,
-						args = args, suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge,
+						args = args, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
 						awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall)
 				else
 					BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member, typeArgs = instantiatedArgs,
 						shapeTypes = shapeTypes, recv = expr(recv!!), args = args, suspendCall = suspension.suspendCall,
-						clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult, anySlot = anySlot,
+						awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, anySlot = anySlot,
 						superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 			}
 		}
@@ -1735,7 +1735,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		if (isStatic && extRecv != null) {
 			val (allArgs, allArgTypes) = clrCallArgsWithRecv(call, callee, extRecv)
 			return BirCallStatic(ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = allArgTypes,
-				ret = ret, args = allArgs, suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge,
+				ret = ret, args = allArgs, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
 				awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall)
 		}
 		// A restored MEMBER extension function (`class C { fun T.f() }`): an INSTANCE method on the dispatch receiver
@@ -1744,7 +1744,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val (allArgs, allArgTypes) = clrCallArgsWithRecv(call, callee, extRecv)
 			return BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = allArgTypes, ret = ret, recv = expr(recv), args = allArgs,
-				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
+				suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
 				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 		}
 		// A2 (#61): a PLAIN static/instance call by the .NET owner's FQN identity; bir2cir's NetInteropBinding
@@ -1752,7 +1752,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val (cArgs, cArgTypes) = clrCallArgs(call, callee)
 		return if (isStatic)
 			BirCallStatic(ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = cArgTypes,
-				ret = ret, args = cArgs, suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge,
+				ret = ret, args = cArgs, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
 				awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall)
 		else
 			BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
@@ -1761,7 +1761,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 				// Only publish them when memberType was constructed in that same frame.
 				overrides = if (declClass != null && isExternalNetType(declClass))
 					inMemberDeclarationFrame(callee) { overrideDeclarations(callee) } else null,
-				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
+				suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
 				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 	}
 
@@ -2176,7 +2176,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val suspension = sourceCallSuspension(callee)
 		return BirCallStatic(ownerType = ownerType, method = name, sig = signature, typeArgs = ta,
 			ret = effRet.takeIf { !ta.isNullOrEmpty() || selectedOwner != null }, args = regArgs,
-			suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge,
+			suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
 			awaitResult = suspension.awaitResult)
 	}
 	// #199 DESIGN B — TWO-AXIS top-level call encoding. `owner:null` is LOAD-BEARING BIR vocabulary meaning "this is
@@ -2199,14 +2199,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val suspension = sourceCallSuspension(callee)
 			return BirCallInstance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = name,
 				sig = signature, typeArgs = ta, ret = effRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null },
-				args = all, suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge,
+				args = all, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
 				awaitResult = suspension.awaitResult, superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 		val signature = overloadSignature(callee)
 		val suspension = sourceCallSuspension(callee)
 		return BirCallStatic(owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
 			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = all, suspendCall = suspension.suspendCall,
-			clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult, calleeOwner = calleeOwnerType(callee))
+			awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, calleeOwner = calleeOwnerType(callee))
 	}
 	// Instance method on a user class, or a sibling top-level call.
 	return if (recv != null) {
@@ -2236,7 +2236,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		BirCallInstance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = mname,
 			sig = signature, typeArgs = ta, dynRet = dynRet,
 			ret = effRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null }, args = regArgs,
-			suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge,
+			suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
 			awaitResult = suspension.awaitResult, overrides = overrides, anySlot = anySlot,
 			superCall = true.takeIf { call.superQualifierSymbol != null })
 	} else {
@@ -2244,7 +2244,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val suspension = sourceCallSuspension(callee)
 		BirCallStatic(owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
 			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = regArgs, suspendCall = suspension.suspendCall,
-			clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
+			awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
 			calleeOwner = calleeOwnerType(callee), companionReceiver = companionReceiver)
 	}
 }
@@ -2285,7 +2285,7 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 			val suspension = sourceCallSuspension(callee)
 			return BirCallStatic(ownerType = fileClass, method = name, typeArgs = typeArgs,
 				shapeTypes = shapeTypes, args = a, suspendCall = suspension.suspendCall,
-				clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
+				awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
 				companionReceiver = companionReceiver)
 		}
 	}
@@ -2305,14 +2305,14 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 	val suspension = sourceCallSuspension(callee)
 	return BirCallStatic(ownerType = fileClass, method = name, sig = signature,
 		argTypes = argTypeNodes, ret = ret, args = arguments, suspendCall = suspension.suspendCall,
-		clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult, companionReceiver = companionReceiver)
+		awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, companionReceiver = companionReceiver)
 }
 
 /** Neutral metadata tag marking a call whose callee is a `suspend` function. kotc records only the FACT
  *  (mirroring the `"suspend":true` fn-decl flag); the coroutine LOWERING (await / state machine / Task ABI)
  *  is a DEFERRED downstream layer that consumes this tag. kotc does NO coroutine lowering. */
 internal data class SourceCallSuspension(
-	val suspendCall: Boolean?, val clrAwaitBridge: Boolean?, val awaitResult: TypeNode?,
+	val suspendCall: Boolean?, val awaitProtocol: String?, val awaitResult: TypeNode?,
 ) {
 	companion object {
 		val None = SourceCallSuspension(null, null, null)
@@ -2322,9 +2322,12 @@ internal data class SourceCallSuspension(
 
 internal fun BirEmitter.sourceCallSuspension(callee: IrFunction): SourceCallSuspension {
 	if ((callee as? IrSimpleFunction)?.isSuspend != true) return SourceCallSuspension.None
-	if (callee.annotations.none { it.type.classFqName?.asString() == "kotlin.clr.ClrAwaitBridge" })
-		return SourceCallSuspension.Plain
-	return SourceCallSuspension(true, true, birType(callee.returnType))
+	val bridge = callee.annotations.singleOrNull { it.type.classFqName?.asString() == "kotlin.clr.ClrAwaitBridge" }
+		?: return SourceCallSuspension.Plain
+	// dll2klib's selected await protocol travels unread: its CLR members are bir2cir's to bind.
+	val protocol = (regularArgs(bridge).singleOrNull() as? IrConst)?.value as? String
+		?: error("A @ClrAwaitBridge declaration carries no selected await protocol")
+	return SourceCallSuspension(true, protocol, birType(callee.returnType))
 }
 
 /** Preserve dll2klib's compiler-owned semantic role for a metadata-only CLR [Flags] enum operation. kotc does not

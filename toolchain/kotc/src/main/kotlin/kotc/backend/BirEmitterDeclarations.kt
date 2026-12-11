@@ -2673,7 +2673,7 @@ internal fun BirEmitter.isInlineWithLambda(fn: IrSimpleFunction): Boolean =
 // (+ `resultType`), suspend call sites carry `"suspendCall":true`, and a suspend lambda emits `newSuspendLambda`.
 // bir2cir consumes those facts to build the `ContinuationImpl` state machine + the public `Task<T>` bridge; kotc
 // bakes NO coroutine ABI. Platform await declarations arrive from reference KLIBs and therefore are never emitted as
-// source declarations; their `ClrAwaitBridge` fact is copied onto the suspend call for bir2cir.
+// source declarations; their selected `ClrAwaitBridge` protocol is copied onto the suspend call for bir2cir.
 
 /**
  * The source declaration's generic frame. Every slot is a declaration record;

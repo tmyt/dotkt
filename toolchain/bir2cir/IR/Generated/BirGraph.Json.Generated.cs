@@ -2270,7 +2270,7 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode> field9 = default;
         OptionalField<IBirExpression[]> field10 = default;
         OptionalField<bool> field11 = default;
-        OptionalField<bool> field12 = default;
+        OptionalField<string> field12 = default;
         OptionalField<TypeNode> field13 = default;
         OptionalField<TypeNode> field14 = default;
         OptionalField<TypeNode> field15 = default;
@@ -2374,9 +2374,9 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 11);
                     field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "clrAwaitBridge":
+                case "awaitProtocol":
                     Seen(ref seen, 1UL << 12);
-                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "awaitResult":
                     Seen(ref seen, 1UL << 13);
@@ -2584,7 +2584,7 @@ internal static partial class BirGraphJson
             Ret = field9,
             Args = field10,
             SuspendCall = field11,
-            ClrAwaitBridge = field12,
+            AwaitProtocol = field12,
             AwaitResult = field13,
             CalleeOwner = field14,
             CompanionReceiver = field15,
@@ -2654,7 +2654,7 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode> field12 = default;
         OptionalField<IBirExpression[]> field13 = default;
         OptionalField<bool> field14 = default;
-        OptionalField<bool> field15 = default;
+        OptionalField<string> field15 = default;
         OptionalField<TypeNode> field16 = default;
         OptionalField<BirOverride[]> field17 = default;
         OptionalField<bool> field18 = default;
@@ -2770,9 +2770,9 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 14);
                     field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "clrAwaitBridge":
+                case "awaitProtocol":
                     Seen(ref seen, 1UL << 15);
-                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "awaitResult":
                     Seen(ref seen, 1UL << 16);
@@ -2983,7 +2983,7 @@ internal static partial class BirGraphJson
             Ret = field12,
             Args = field13,
             SuspendCall = field14,
-            ClrAwaitBridge = field15,
+            AwaitProtocol = field15,
             AwaitResult = field16,
             Overrides = field17,
             AnySlot = field18,
