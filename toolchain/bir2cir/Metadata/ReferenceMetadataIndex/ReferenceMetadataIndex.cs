@@ -2143,20 +2143,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // A referenced Literal FieldDef has no storage to load. Read the selected definition's exact Constant-table
     // value and Kotlin surface type so ConstFieldLowering can author an owning BIR constant; ilemit must not
-    // rediscover this representation. False only for a FieldDef that is not a literal.
-    internal bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
+    // rediscover this representation. No expression for a FieldDef that is not a literal.
+    internal BirGraphValue ReadLiteralFieldValue(FieldInfo field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        type = null;
-        value = null;
-        if (!field.IsLiteral) return false;
+        if (!field.IsLiteral) return null;
         var raw = field.GetRawConstantValue();
-        type = SlotFacts(field)?.Exact
-            ?? TypeNodeOf(field.FieldType);
-        value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
-        if (type == null || value == null)
+        var physicalType = field.FieldType;
+        var semanticType = SlotFacts(field)?.Exact;
+        if (raw == null && physicalType.IsValueType)
+            throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has a null Constant for a value type");
+        if (physicalType.IsEnum)
+            return new BirEnumValue {
+                Type = semanticType ?? LinkFieldSignature(field, required: true),
+                Underlying = physicalType.GetEnumUnderlyingType().FullName,
+                PhysicalValue = EnumConstantText(raw),
+            };
+        var type = semanticType ?? TypeNodeOf(physicalType) ?? LinkFieldSignature(field, required: true);
+        var value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
+        if (value == null)
             throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has no representable Constant value");
-        return true;
+        return new BirConstant { Type = type, Value = value };
     }
 
     // Reference constants enter the same typed scalar vocabulary as Kotlin constants.

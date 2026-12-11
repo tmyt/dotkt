@@ -20,17 +20,18 @@ sealed partial class ReferenceMetadataIndex
         }
         // MetadataLoadContext types retain the existing TypeNodeOf FQN here;
         // this reader does not perform the later CLR shorthand lowering.
-        Require(refs.ReadLiteralFieldValue(Selected(typeof(int), nameof(int.MaxValue)), out var type, out var literal)
-            && type == new TypeNode.Fqn("System.Int32") && literal == new BirLiteral.IntegerLiteral(int.MaxValue),
+        Require(refs.ReadLiteralFieldValue(Selected(typeof(int), nameof(int.MaxValue))) is BirConstant integer
+            && integer.Type.Value == new TypeNode.Fqn("System.Int32")
+            && integer.Value.Value == new BirLiteral.IntegerLiteral(int.MaxValue),
             "real Constant-table reader lost the physical scalar type/value");
-        Require(!refs.ReadLiteralFieldValue(Selected(typeof(string), nameof(string.Empty)), out var storageType, out var storage)
-            && storageType == null && storage == null, "initonly storage was read as a literal");
-        Require(refs.ReadLiteralFieldValue(Selected(typeof(uint), nameof(uint.MaxValue)), out _, out var unsigned32)
-            && unsigned32 == new BirLiteral.IntegerLiteral(-1)
-            && refs.ReadLiteralFieldValue(Selected(typeof(ulong), nameof(ulong.MaxValue)), out _, out var unsigned64)
-            && unsigned64 == new BirLiteral.IntegerLiteral(-1)
-            && refs.ReadLiteralFieldValue(Selected(typeof(char), nameof(char.MaxValue)), out _, out var character)
-            && character == new BirLiteral.IntegerLiteral(char.MaxValue), "unsigned widths or char normalization changed");
+        Require(refs.ReadLiteralFieldValue(Selected(typeof(string), nameof(string.Empty))) == null,
+            "initonly storage was read as a literal");
+        BirLiteral Scalar(Type owner, string name) =>
+            ((BirConstant)refs.ReadLiteralFieldValue(Selected(owner, name))).Value.Value;
+        Require(Scalar(typeof(uint), nameof(uint.MaxValue)) == new BirLiteral.IntegerLiteral(-1)
+            && Scalar(typeof(ulong), nameof(ulong.MaxValue)) == new BirLiteral.IntegerLiteral(-1)
+            && Scalar(typeof(char), nameof(char.MaxValue)) == new BirLiteral.IntegerLiteral(char.MaxValue),
+            "unsigned widths or char normalization changed");
         // A selection whose recorded signature names no FieldDef on its declaring type is not re-found by name.
         var mismatched = BirMemberReference.FromPhysical(ClrMemberReferences.MetadataDeclaration(refs,
             typeof(int).GetField(nameof(int.MaxValue)), new TypeNode.Fqn("System.Int32")));

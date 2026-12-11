@@ -53,16 +53,9 @@ static partial class ConstFieldLowering
             // A singleton load names its classifier, never a literal; its storage is selected from that classifier.
             if (node is not BirStaticFieldGet field || field.ObjectValue.OrDefault() || field.PendingStdlibSingleton.HasValue)
                 return node;
-            Literal literal;
-            if (field.LocalFieldDefinition is { } selected)
-            {
-                if (!local.TryGetValue(selected, out literal)) return node;
-            }
-            else
-            {
-                if (!refs.ReadLiteralFieldValue(SelectedReferencedField(field, refs), out var type, out var value)) return node;
-                literal = new(type, value);
-            }
+            if (field.LocalFieldDefinition is not { } selected)
+                return refs.ReadLiteralFieldValue(SelectedReferencedField(field, refs)) ?? node;
+            if (!local.TryGetValue(selected, out var literal)) return node;
             return new BirConstant { Type = BirGraphValue.CopyType(literal.Type), Value = literal.Value };
         }
     }

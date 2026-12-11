@@ -28,10 +28,13 @@ public class ConstBase
     public static readonly int Storage = 64;
 }
 public class ConstMiddle : ConstBase { public new static readonly int Shadowed = 62; }
+public enum WideLiteral : long { Zero = 0, One = 1 }
 public class ConstLeaf : ConstMiddle
 {
     public new const int Shadowed = 63;
     public new const int Storage = 65;
+    public const System.Action EmptyAction = null;
+    public const WideLiteral Wide = WideLiteral.One;
 }
 
 public class GenericBase<T>

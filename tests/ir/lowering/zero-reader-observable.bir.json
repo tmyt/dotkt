@@ -1,6 +1,13 @@
 {
   "fileClass": "LoweringProbeKt",
-  "fields": [],
+  "fields": [
+    {
+      "name": "ticks",
+      "sourceFieldId": "zero-reader-observable:ticks",
+      "static": true,
+      "type": { "t": "fqn", "name": "kotlin.Int" }
+    }
+  ],
   "types": [],
   "refTypes": [],
   "methods": [
@@ -26,6 +33,7 @@
                   "k": "staticField",
                   "ownerType": { "t": "fqn", "name": "LoweringProbeKt" },
                   "name": "ticks",
+                  "sourceFieldId": "zero-reader-observable:ticks",
                   "sty": { "t": "fqn", "name": "kotlin.Int" }
                 }
               }

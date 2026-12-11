@@ -48,10 +48,10 @@ sealed partial class ReferenceMetadataIndex
                 var literalField = index.ResolveRefTypeIn("CarrierScanSubject", Path.GetFileNameWithoutExtension(file))
                     ?.GetField("Literal", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
                     ?? throw new InvalidOperationException("Carrier scan lost its literal FieldDef");
-                if (!index.ReadLiteralFieldValue(literalField, out var fieldType, out var value)
-                    || (trusted ? !TypeNodeDataEquality.Equal(fieldType, semantic)
-                        : fieldType != new TypeNode.Fqn("System.String"))
-                    || value is not BirLiteral.TextLiteral { Value: "literal" })
+                if (index.ReadLiteralFieldValue(literalField) is not BirConstant literal
+                    || (trusted ? !TypeNodeDataEquality.Equal(literal.Type.Value, semantic)
+                        : literal.Type.Value != new TypeNode.Fqn("System.String"))
+                    || literal.Value.Value is not BirLiteral.TextLiteral { Value: "literal" })
                     throw new InvalidOperationException("Physical field lookup accepted a foreign carrier or lost its CLR fallback");
             }
             finally { File.Delete(file); }

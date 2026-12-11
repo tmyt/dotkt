@@ -111,6 +111,8 @@ class InheritedStaticTests {
         val literal = ConstLeaf::Storage
         check(base.get() == 61 && middle.get() == 62 && leaf.get() == 63 && inherited.get() == "base const")
         check(storage.get() == 64 && literal.get() == 65)
+        check(ConstLeaf.EmptyAction == null && ConstLeaf::EmptyAction.get() == null)
+        check(ConstLeaf::Wide.get() == WideLiteral.One)
     }
 
     @TestAttribute fun referenceArgumentSelectsConstructedStaticStorage() {
