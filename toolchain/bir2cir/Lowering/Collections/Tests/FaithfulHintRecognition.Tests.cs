@@ -31,6 +31,7 @@ static partial class FaithfulHintRecognition
                     new BirCast { Type = star, E = Local("opaque") },
                 } }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Double"), Method = "compareTo",
+                    Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
                     Recv = new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(-0.0) },
                     Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(0.0) } } }),
                 Statement(new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] { Local("value") } }),
@@ -129,8 +130,30 @@ static partial class FaithfulHintRecognition
             || !ReferenceEquals(payloadPrint.Args.Value[0], payloadOperand))
             throw new InvalidOperationException("Source recognition entered an opaque executable carrier");
         var late = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
+            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind);
+        // The selected overload, not the receiver, picks the domain: Float.compareTo(Double) compares as Double
+        // with the receiver widened, and Int.compareTo(Float) compares as Float.
+        var widened = (BirCallStatic)Apply(new BirCallInstance {
+            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
+            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+        }, Bind);
+        var integral = (BirCallStatic)Apply(new BirCallInstance {
+            OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
+            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+        }, Bind);
+        var exactInteger = new BirCallInstance {
+            OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
+            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+        };
+        if (widened.Method.OrDefault() != "clrDoubleCompare"
+            || widened.Args.Value[0] is not BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Double" } }
+            || widened.Args.Value[1] is not BirLocal
+            || integral.Method.OrDefault() != "clrFloatCompare"
+            || integral.Args.Value[0] is not BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Float" } }
+            || !ReferenceEquals(Apply(exactInteger, Bind), exactInteger))
+            throw new InvalidOperationException("A primitive comparison took its domain from the receiver instead of the selected overload");
         if (late.DeclarationId.IsPresent || late.Method.OrDefault() != "clrFloatCompare" || late.TypeArgs.IsPresent)
             throw new InvalidOperationException("Late recognition eagerly bound a helper outside the source binding scope");
         Console.WriteLine("[typed faithful recognition] self-test OK (lexical rendering, exact helper facts, Map views, opaque payloads, late unbound helper)");

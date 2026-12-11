@@ -576,7 +576,7 @@ sealed class Pipeline
         // actual post-inline graph before closure ingredients become TypeDefs.
         foreach (var source in captured)
         {
-            if (!referenceBuild) KClassMemberBinding.Apply(source, refs);
+            if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs);
             valueRepresentations.BindOperations(source);
         }
         ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
@@ -599,24 +599,22 @@ sealed class Pipeline
         // Classify source loops, realize range access, then consume membership
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
-        bool SelectsStdlibMember(string id, string owner) => SelectedStdlibDeclaration(id)?.Owner == owner;
         // The selected stdlib declaration decides a role. Reference metadata names a generic owner by its
         // CLR metadata name while the stdlib's own source index uses the Kotlin name; both denote one TypeDef.
         bool SelectsStdlibDeclaration(string id, string owner, string name, int parameters, bool isStatic) =>
             SelectedStdlibDeclaration(id) is { } selected
             && ReferenceMetadataIndex.BareOwnerFqn(selected.Owner) == owner && selected.Name == name
             && selected.ParameterCount == parameters && selected.Static == isStatic;
-        bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
         var localProgression = new Lazy<LocalRangeAccessors>(() => RangeForLowering.SelectLocalAccessors(captured));
         var rangeConstructors = RangeConstructionLowering.SelectConstructors(captured, refs, local: !appBuild);
         foreach (var source in captured)
         {
-            ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
+            ForInLowering.Apply(source, !appBuild, SelectsStdlibDeclaration, refs.TrySelectStdlibType);
             RangeForLowering.Apply(source, role => refs.CompilerRuntimeInstanceSlot(ForInLowering.IntProgressionFqn, role, 0, getter: true),
                 appBuild ? null : () => localProgression.Value);
-            RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
+            RangeMembershipLowering.Apply(source, SelectsStdlibDeclaration, SelectsStdlibType);
             RangeConstructionLowering.Apply(source, rangeConstructors);
         }
         var enumRuntimeLookup = false;
@@ -628,7 +626,8 @@ sealed class Pipeline
             // already denotes a cached list and must not become an array value.
             EnumIntrinsicLowering.Apply(source, richEnums, SelectedStdlibDeclaration, refs,
                 representationMethodFrames);
-            enumRuntimeLookup |= EnumValueLowering.Apply(source, refs, richEnumFields, basicEnums, explicitEnums, parseEnums);
+            enumRuntimeLookup |= EnumValueLowering.Apply(source, refs, richEnumFields, basicEnums, explicitEnums, parseEnums,
+                SelectsStdlibDeclaration);
         }
         var enums = new EnumPreparation(richEnums.Keys.ToHashSet(StringComparer.Ordinal), basicEnums, enumRuntimeLookup);
         // Enum values now state their array type. Derive array elements and
@@ -673,7 +672,7 @@ sealed class Pipeline
             {
                 // Resolve inherited enum/Object dispatch before alias substitution,
                 // then consume the remaining semantic equality and super intent.
-                EnumMemberBinding.Apply(source, basicEnums);
+                EnumMemberBinding.Apply(source, basicEnums, SelectsStdlibDeclaration);
                 AnySlotRebind.Apply(source, localReferenceTypes, refs);
                 KotlinEqualityLowering.Apply(source);
             }

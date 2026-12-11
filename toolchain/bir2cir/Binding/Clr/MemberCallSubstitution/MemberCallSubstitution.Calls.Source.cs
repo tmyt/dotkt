@@ -361,12 +361,29 @@ static partial class MemberCallSubstitution
                 name, arguments, staticProperty, mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
         { BindAuthoredHelper(mutation, refs, context); return mutation; }
-        if (instance && name == "compareTo" && arguments.Length == 1
-            && (CompareToBclTarget(ownerName) ?? (context?.Receiver(node.Receiver.OrDefault(), true) is TypeNode.Fqn receiver
-                ? CompareToBclTarget(receiver.Name) : null)) is string primitive)
-            return new BirNativeInstance { Type = new TypeNode.Fqn(primitive), Method = "CompareTo",
-                ArgTypes = new TypeNode[] { new TypeNode.Fqn(primitive) }, Ret = new TypeNode.Fqn("System.Int32"),
-                Recv = CopyCallExpression(node.Receiver.OrDefault()), Args = CloneCallExpressions(arguments) };
+        // A selected Kotlin primitive overload compares in its own domain, both operands widened to it. Otherwise a
+        // physical primitive owner, or a `Comparable<P>` call on a primitive receiver, compares in that type.
+        if (instance && name == "compareTo" && arguments.Length == 1)
+        {
+            var compared = node.Sig.OrDefault() is [var parameter] ? parameter : null;
+            var domain = PrimitiveComparisonDomain(owner, compared);
+            var primitive = domain != null ? CompareToBclTarget(domain)
+                : CompareToBclTarget(ownerName) ?? (context?.Receiver(node.Receiver.OrDefault(), true) is TypeNode.Fqn receiver
+                    ? CompareToBclTarget(receiver.Name) : null);
+            if (primitive != null)
+            {
+                var receiverValue = CloneCallExpression(node.Receiver.OrDefault());
+                var argumentValue = CloneCallExpressions(arguments)[0];
+                if (domain != null)
+                {
+                    receiverValue = ComparisonOperand(receiverValue, owner, domain);
+                    argumentValue = ComparisonOperand(argumentValue, compared, domain);
+                }
+                return new BirNativeInstance { Type = new TypeNode.Fqn(primitive), Method = "CompareTo",
+                    ArgTypes = new TypeNode[] { new TypeNode.Fqn(primitive) }, Ret = new TypeNode.Fqn("System.Int32"),
+                    Recv = OptionalField<IBirExpression>.Of(receiverValue), Args = new[] { argumentValue } };
+            }
+        }
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");

@@ -988,10 +988,12 @@ internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, argumen
 	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
 	if (property?.getter === declaration && property.name.asString() == "entries")
 		return kotc.bir.BirEnumEntries(classifierHead(owner))
-	return when (declaration.name.asString()) {
-		"values" -> BirEnumValues(classifierHead(owner))
-		"valueOf" -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
-		else -> null
+	// The origin gate admits only Kotlin's synthesized enum operations; their names decode that closed set.
+	val parameters = declaration.parameters.count { isValueParameter(it) }
+	return when (declaration.name.asString() to parameters) {
+		"values" to 0 -> BirEnumValues(classifierHead(owner))
+		"valueOf" to 1 -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
+		else -> error("Selected synthesized enum operation '${owner.name}.${declaration.name}' has no Kotlin enum role")
 	}
 }
 
@@ -1458,9 +1460,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// call. The Kotlin<->CLR relation lives in bir2cir; no physical accessor name is authored here.
 	// Preserve enum name/ordinal as Kotlin operations with the concrete enum identity. bir2cir resolves local and
 	// referenced rich-enum storage from explicit producer facts, and authors the CLR representation of basic enums.
+	// The role is the selected property's kotlin.Enum declaration, reached through its override edges; a
+	// receiver-side member merely spelled `name`/`ordinal` is an ordinary property.
 	dispatchReceiver(call)?.takeIf { (it.type.classifierOrNull?.owner as? IrClass)?.kind == ClassKind.ENUM_CLASS }?.let { rc ->
 		val rec = (rc.type.classifierOrNull?.owner as? IrClass)
-		when (callee.correspondingPropertySymbol?.owner?.name?.asString()) {
+		fun enumDeclaration(property: org.jetbrains.kotlin.ir.declarations.IrProperty): org.jetbrains.kotlin.ir.declarations.IrProperty? =
+			if ((property.parent as? IrClass)?.symbol == checkNotNull(irBuiltIns) { "enum role selection needs the module's IrBuiltIns" }.enumClass) property
+			else property.overriddenSymbols.firstNotNullOfOrNull { enumDeclaration(it.owner) }
+		when (callee.correspondingPropertySymbol?.owner?.let(::enumDeclaration)?.name?.asString()) {
 			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = classifierHead(rec!!))
 			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = classifierHead(rec!!))
 		}

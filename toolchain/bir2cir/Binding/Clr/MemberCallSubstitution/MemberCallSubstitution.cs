@@ -148,6 +148,33 @@ static partial class MemberCallSubstitution
     // Explicit property access bits are shared with the owning call renderer.
     const int ClrPropRead = 1, ClrPropWrite = 2;
 
+    // The comparison domain of a selected Kotlin primitive `compareTo` overload. Primitive members are bodyless in
+    // application BIR, so the selection is the exact builtin owner plus the selected parameter type. Kotlin compares
+    // in the wider numeric type of the two (`Int.compareTo(Double)` compares as Double, `Long.compareTo(Float)` as
+    // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
+    // primitive overload, so the receiver alone never picks the domain.
+    internal static string PrimitiveComparisonDomain(TypeNode owner, TypeNode parameter)
+    {
+        static int Rank(string name) => name switch {
+            "kotlin.Byte" => 1, "kotlin.Short" => 2, "kotlin.Int" => 3, "kotlin.Long" => 4,
+            "kotlin.Float" => 5, "kotlin.Double" => 6, _ => 0,
+        };
+        if (owner is not TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } receiver
+            || parameter is not TypeNode.Fqn { DeclarationAssembly: null, Args: null } argument) return null;
+        var name = ReferenceMetadataIndex.BareOwnerFqn(receiver.Name);
+        if (name == argument.Name && name is "kotlin.Char" or "kotlin.Boolean") return name;
+        var (left, right) = (Rank(name), Rank(argument.Name));
+        if (left == 0 || right == 0) return null;
+        return Math.Max(3, Math.Max(left, right)) switch {
+            3 => "kotlin.Int", 4 => "kotlin.Long", 5 => "kotlin.Float", _ => "kotlin.Double",
+        };
+    }
+
+    // An operand of a primitive comparison widens to the selected overload's domain.
+    internal static IBirExpression ComparisonOperand(IBirExpression value, TypeNode declared, string domain)
+        => declared is TypeNode.Fqn { Name: var name } && ReferenceMetadataIndex.BareOwnerFqn(name) == domain ? value
+            : new BirConvert { To = new TypeNode.Fqn(domain), E = OptionalField<IBirExpression>.Of(value) };
+
     // The physical primitive compareTo target selected from the declared owner or receiver.
     static string CompareToBclTarget(string name) => name switch
     {

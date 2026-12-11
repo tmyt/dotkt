@@ -26,19 +26,26 @@ static partial class EnumMemberBinding
         var super = Call("kotlin.Enum", "ToString"); super.Super = true;
         var ordinalReceiver = new BirLocal { Name = "generic", Sty = new TypeNode.Tv("method", 0) };
         var ordinal = Call("kotlin.Enum", "ordinal"); ordinal.Prop = "get"; ordinal.Recv = ordinalReceiver;
+        ordinal.DeclarationId = "stdlib-enum-ordinal";
+        bool Selects(string id, string owner, string name, int parameters, bool isStatic) =>
+            id == "stdlib-enum-" + name && owner == "kotlin.Enum" && parameters == 0 && !isStatic;
+        // A receiver property spelled `ordinal` that is not the selected Enum getter keeps its own member.
+        var ordinalHomonym = Call("kotlin.Enum", "ordinal"); ordinalHomonym.Prop = "get"; ordinalHomonym.AnySlot = default;
+        ordinalHomonym.DeclarationId = "user-ordinal";
         var ordinalStatement = new BirExpressionStatement { Expr = ordinal };
         var name = Call("kotlin.Enum", "name"); name.Prop = "get";
         var rich = Call("RichEnum", "ToString");
         var body = statements.Cast<IBirStatement>().Concat(new IBirStatement[] {
             genericStatement, new BirExpressionStatement { Expr = nonVirtual }, new BirExpressionStatement { Expr = super },
             ordinalStatement, new BirExpressionStatement { Expr = name }, new BirExpressionStatement { Expr = rich },
+            new BirExpressionStatement { Expr = ordinalHomonym },
         }).ToArray();
         var method = new BirFunctionDeclaration { Name = "use", Body = body };
         var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { method } };
         var basic = CollectBasicEnums(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirEnumDefinition { Name = "LocalEnum", Kind = "enum" }, new BirClassDefinition { Name = "RichEnum", Kind = "class", EnumRich = true },
         } } });
-        Require(ReferenceEquals(Apply(file, basic), file) && ReferenceEquals(file.Methods.Value[0], method)
+        Require(ReferenceEquals(Apply(file, basic, Selects), file) && ReferenceEquals(file.Methods.Value[0], method)
             && ReferenceEquals(method.Body.Value, body), "owning root, declaration and vector identity");
         for (var i = 0; i < statements.Length; i++)
         {
@@ -59,8 +66,10 @@ static partial class EnumMemberBinding
         var homonym = Call("LocalEnum", "GetHashCode"); homonym.AnySlot = default;
         var homonymStatement = new BirExpressionStatement { Expr = homonym };
         Apply(new BirFileDeclaration { FileClass = "Homonym", Methods = new[] {
-            new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { homonymStatement } } } }, basic);
+            new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { homonymStatement } } } }, basic, Selects);
         Require(ReferenceEquals(homonymStatement.Expr.Value, homonym), "an unmarked Object-slot spelling keeps its selected member");
+        Require(((BirExpressionStatement)body[^1]).Expr.Value is BirCallInstance { DeclarationId.Value: "user-ordinal" },
+            "a property spelled `ordinal` that is not the selected Enum getter keeps its own member");
         Console.WriteLine("[typed enum member slots] self-test OK (module enum identity, virtual/super intent, ordinal, operands and result facts)");
 
         static void Require(bool condition, string site)

@@ -4,7 +4,8 @@ using DotKt.Cir;
 
 static partial class EnumMemberBinding
 {
-    public static BirFileDeclaration Apply(BirFileDeclaration root, HashSet<string> basicEnums)
+    public static BirFileDeclaration Apply(BirFileDeclaration root, HashSet<string> basicEnums,
+        Func<string, string, string, int, bool, bool> selectsStdlib)
     {
         Walk(root);
         return root;
@@ -22,7 +23,7 @@ static partial class EnumMemberBinding
             var owner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
             if (owner == "kotlin.Enum" && AnySlotRebind.IsVirtualToString(call))
                 return AnySlotRebind.FromCall(call, consumeAnySlot: true);
-            if (owner == "kotlin.Enum" && call.Method.Value == "ordinal" && call.Prop.OrDefault() == "get")
+            if (call.Prop.OrDefault() == "get" && EnumValueLowering.SelectedEnumProperty(call, selectsStdlib) == "ordinal")
                 // Bind before constrained-member selection: Enum<T>.ordinal is
                 // Kotlin declaration order, not a System.Enum.get_ordinal slot.
                 return LocalRuntimeStaticCalls.KotlinCall(RuntimeOwner, "kotlinEnumOrdinal",

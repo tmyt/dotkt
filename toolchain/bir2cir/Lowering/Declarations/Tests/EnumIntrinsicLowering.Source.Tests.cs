@@ -18,7 +18,7 @@ static partial class EnumIntrinsicLowering
                 new BirEnumEntryDeclaration { Name = "FIRST", Ordinal = 0 }, new BirEnumEntryDeclaration { Name = "SECOND", Ordinal = 1 } } } } };
         var physical = ClrEnumLowering.Apply(new[] { file }, out var parse);
         var runtime = EnumValueLowering.Apply(file, refs, EnumValueLowering.CollectRichInstanceFields(new[] { file }),
-            new HashSet<string> { "Ordinary" }, physical, parse);
+            new HashSet<string> { "Ordinary" }, physical, parse, (_, _, _, _, _) => false);
         if (!runtime || ((BirExpressionStatement)method.Body.Value[0]).Expr.Value is not BirCast { Type.Value: TypeNode.Array { Elem: TypeNode.Tv { Scope: "method", I: 0 } },
                 E.Value: BirCallStatic { Method.Value: "kotlinEnumValues", Args.Value: [BirClassReference { Type.Value: TypeNode.Tv { Scope: "method", I: 0 } }] } }
             || !parse.ContainsKey("Ordinary") || physical.ContainsKey("Ordinary") || ordinary.Type.IsPresent || ordinary.Values.IsPresent)

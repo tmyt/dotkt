@@ -12,16 +12,19 @@ static class RangeMembershipLowering
     static int _counter;
     static readonly HashSet<string> RangeOwners = new(System.StringComparer.Ordinal)
     { "kotlin.ranges.IntRange", "kotlin.ranges.LongRange", "kotlin.ranges.CharRange" };
-    public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, string, bool> selectsStdlibMember,
+    public static BirFileDeclaration Apply(BirFileDeclaration root, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibMember,
         Func<TypeNode.Fqn, bool> selectsStdlibType)
         => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, selectsStdlibMember, selectsStdlibType));
 
-    static BirGraphValue Rewrite(BirGraphValue node, Func<string, string, bool> selectsStdlibMember,
+    // Only the selected stdlib `contains` of a primitive range, over bounds from a selected primitive range operator
+    // or the stdlib `until`, expands; a member merely spelled `contains`/`until` keeps its own declaration.
+    static BirGraphValue Rewrite(BirGraphValue node, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibMember,
         Func<TypeNode.Fqn, bool> selectsStdlibType)
     {
-        if (node is not BirCallInstance call || call.Method.OrDefault() != "contains"
+        if (node is not BirCallInstance call
             || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || !RangeOwners.Contains(owner.Name)
-            || call.DeclarationId.OrDefault() is not { } selected || !selectsStdlibMember(selected, owner.Name) || !selectsStdlibType(owner)
+            || call.DeclarationId.OrDefault() is not { } selected || !selectsStdlibMember(selected, owner.Name, "contains", 1, false)
+            || !selectsStdlibType(owner)
             || call.Args.OrDefault() is not { Length: 1 } args || args[0] == null
             || ExtractBounds(call.Recv.OrDefault(), selectsStdlibMember) is not { } bounds)
             return node;
@@ -59,15 +62,19 @@ static class RangeMembershipLowering
 
     readonly record struct Bounds(IBirExpression Lo, IBirExpression Hi, TypeNode LoType, TypeNode HiType, string Comparison);
 
-    static Bounds? ExtractBounds(IBirExpression receiver, Func<string, string, bool> selectsStdlibMember)
+    static Bounds? ExtractBounds(IBirExpression receiver, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibMember)
     {
-        if (receiver is BirCallInstance member && RangeConstructionLowering.IntrinsicRange(member, selectsStdlibMember) != null
+        if (receiver is BirCallInstance member && RangeConstructionLowering.IntrinsicRange(member, selectsStdlibMember) is { } range
             && member.Recv.HasValue && member.Args.OrDefault() is { Length: 1 } args && args[0] != null)
-            return new(member.Recv.Value, args[0], member.OwnerType.Value,
-                member.Sig.OrDefault() is { Length: > 0 } signature ? signature[0] : null,
+        {
+            // Both bounds take the selected overload's range element, as the constructed range would.
+            var endpoint = RangeConstructionLowering.RangeEndpoint(range);
+            return new(RangeConstructionLowering.Endpoint(member.Recv.Value, member.OwnerType.Value, endpoint),
+                RangeConstructionLowering.Endpoint(args[0], member.Sig.Value[0], endpoint), endpoint, endpoint,
                 member.Method.Value == "rangeUntil" ? "<" : "<=");
-        if (receiver is BirCallStatic extension && extension.Method.OrDefault() == "until"
-            && extension.DeclarationId.OrDefault() is { } id && selectsStdlibMember(id, ForInLowering.RangesFacade)
+        }
+        if (receiver is BirCallStatic extension
+            && extension.DeclarationId.OrDefault() is { } id && selectsStdlibMember(id, ForInLowering.RangesFacade, "until", 2, true)
             && extension.Sig.OrDefault() is { Length: 2 } slots
             && extension.Args.OrDefault() is { Length: 2 } values && values[0] != null && values[1] != null)
             return new(values[0], values[1], slots[0], slots[1], "<");

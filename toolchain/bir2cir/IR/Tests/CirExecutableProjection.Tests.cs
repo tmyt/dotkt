@@ -96,7 +96,7 @@ static partial class CirDeclarationProjection
             var enumFile = new BirFileDeclaration { Methods = new[] {
                 new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { statement } },
             } };
-            EnumMemberBinding.Apply(enumFile, new HashSet<string> { "SampleEnum" });
+            EnumMemberBinding.Apply(enumFile, new HashSet<string> { "SampleEnum" }, (_, _, _, _, _) => false);
             // The selected Any-slot fact is retained for the later equality/Object-slot consumer.
             ((BirObjectMethod)statement.Expr.Value).AnySlot = default;
             var enumSlot = (CirObjectMethod)ReadCirNode(((BirGraphValue)statement.Expr.Value).ToDom());

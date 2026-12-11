@@ -11,7 +11,7 @@ using DotKt.Cir;
 //
 //  (1) CONCRETE receiver (`E.A.toString()`, `#90`): kotc emits `callInstance ownerType=E method=toString anySlot:true`
 //      (the static receiver type is the concrete enum). ObjectSlotRename renames `toString`->`ToString` but keeps
-//      owner `E` — so ilemit's `FindMethod("E","ToString")` fails ("method E.ToString not found"). Rebind to an
+//      owner `E`, which declares no such MethodDef (the value-type enum inherits it). Rebind to an
 //      `objMethod` (box the value-type receiver, then the `System.Object` virtual slot) — `System.Enum` overrides
 //      `ToString`/`Equals`/`GetHashCode`, so virtual dispatch yields the correct result. Concrete `.name`/`.ordinal`
 //      reads arrive as semantic enum operations; bir2cir resolves those against declaration-owned storage.
@@ -27,8 +27,8 @@ static partial class EnumMemberBinding
     const string RuntimeOwner = "DotKt.Runtime.CompilerServices.EnumRuntimeKt";
     // Collect the local BASIC (value-type) enum type names — a `kind:"enum"` decl — across ALL input files. The set
     // MUST span the whole compilation, not one .bir.json: kotc emits one file per source, but a call site
-    // (`E.A.toString()`) may live in a DIFFERENT file from the `enum class E` declaration, while ilemit's emitted-type
-    // table is assembly-wide (a same-assembly cross-file `E.ToString` still dead-ends). A RICH enum is `kind:"class"` +
+    // (`E.A.toString()`) may live in a DIFFERENT file from the `enum class E` declaration, and a same-assembly cross-file
+    // `E.ToString` names the same undeclared member. A RICH enum is `kind:"class"` +
     // `enumRich:true` (a singleton-field reference class that DOES synthesize its own toString) — deliberately excluded.
     public static HashSet<string> CollectBasicEnums(IEnumerable<BirFileDeclaration> roots)
     {

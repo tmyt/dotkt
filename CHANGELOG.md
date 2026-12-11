@@ -6,6 +6,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Classify `toString`/`hashCode`/`equals` and `Comparable.compareTo` by the selected declaration, not by spelling: an ordinary member named `CompareTo(Any)` no longer suppresses the `System.IComparable` face, and an inherited `equals(a, b)`/`hashCode(x)` overload in a `kotlin*` package is no longer called as `System.Object`'s slot (#2390).
+- Lower enum `name`/`ordinal`/`values`/`valueOf` and `KClass.simpleName`/`qualifiedName` only for the selected `kotlin.Enum`/`KClass` declaration, never for another member of the same spelling (#2390).
+- Build the range a mixed-width primitive `rangeTo`/`rangeUntil` overload selects: `1..5L` and `1.toByte()..3L` are now `LongRange`s with correctly widened bounds instead of `IntRange`s over an unconverted `Long` (#2390).
+- Compare primitives in the domain of the selected `compareTo` overload: `1.5.compareTo(2)`, `3.compareTo(2.5)` and `4L.compareTo(4.5f)` no longer emit invalid IL, and a Double/Float domain keeps Kotlin's NaN and signed-zero order (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).

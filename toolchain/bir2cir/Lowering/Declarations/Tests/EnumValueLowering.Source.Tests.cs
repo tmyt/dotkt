@@ -17,20 +17,23 @@ static partial class EnumValueLowering
         var fields = CollectRichInstanceFields(new[] { new BirFileDeclaration(), declaration });
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var none = new Dictionary<string, BasicEnumMetadata>();
+        bool Selects(string id, string owner, string name, int parameters, bool isStatic) =>
+            id == "stdlib-enum-" + name && owner == "kotlin.Enum" && parameters == 0 && !isStatic;
         foreach (var propertyCall in new[] { false, true })
             foreach (var (property, field, result) in new[] { ("name", "display", "kotlin.String"), ("ordinal", "rank", "kotlin.Int") })
             {
                 var owner = new TypeNode.Fqn("MappedRich");
                 var receiver = new BirLocal { Name = "value" };
                 IBirExpression expression = propertyCall
-                    ? new BirCallInstance { OwnerType = owner, Method = property, Prop = "get", Recv = receiver, Args = Array.Empty<IBirExpression>() }
+                    ? new BirCallInstance { OwnerType = owner, Method = property, Prop = "get", DeclarationId = "stdlib-enum-" + property,
+                        Recv = receiver, Args = Array.Empty<IBirExpression>() }
                     : property == "name" ? new BirEnumName { Type = owner, E = receiver } : new BirEnumOrdinal { Type = owner, E = receiver };
                 if (!propertyCall && BirNodeType.Of((BirGraphNode)expression) != new TypeNode.Fqn(result))
                     throw new InvalidOperationException("Semantic enum access lost its node-local result before lowering");
                 var slot = new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) };
                 var method = new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { slot } };
                 var file = new BirFileDeclaration { Methods = new[] { method } };
-                Apply(file, refs, fields, new HashSet<string>(), none, none);
+                Apply(file, refs, fields, new HashSet<string>(), none, none, Selects);
                 if (slot.Expr.Value is not BirFieldGet read || read.Name.Value != field || read.OwnerType.Value != owner
                     || read.LocalFieldDefinition is not { } identity
                     || !ReferenceEquals(identity, (property == "name" ? fields["MappedRich"].Name : fields["MappedRich"].Ordinal).LocalFieldDefinition)
@@ -38,13 +41,23 @@ static partial class EnumValueLowering
                     || read.Ret.Value != new TypeNode.Fqn(result) || !ReferenceEquals(file.Methods.Value[0], method))
                     throw new InvalidOperationException("Typed rich enum access lost its storage map, copied receiver or continuing method");
             }
-        var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("MappedRich.Entry"), Method = "name", Prop = "get", DeclarationId = "selected-name",
+        var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("MappedRich.Entry"), Method = "name", Prop = "get", DeclarationId = "stdlib-enum-name",
             Args = Array.Empty<IBirExpression>(), Recv = new BirLocal { Name = "entry" }, Overrides = new[] { new BirOverride {
-                Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("MappedRich") }), Member = "name", Kind = "getter", DeclarationId = "selected-name" } } };
+                Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("MappedRich") }), Member = "name", Kind = "getter", DeclarationId = "stdlib-enum-name" } } };
         var selectedField = new BirFieldDeclaration { Name = "name", Init = selected };
-        Apply(new BirFileDeclaration { Fields = new[] { selectedField } }, refs, fields, new HashSet<string>(), none, none);
+        Apply(new BirFileDeclaration { Fields = new[] { selectedField } }, refs, fields, new HashSet<string>(), none, none, Selects);
         if (selectedField.Init.Value is not BirFieldGet { OwnerType.Value: TypeNode.Fqn { Name: "MappedRich" }, Name.Value: "display" })
             throw new InvalidOperationException("Typed enum property used an entry-specific dispatch owner instead of its selected declaration");
+        // A property merely spelled `name`/`ordinal` on a rich enum owner is not the selected Enum getter.
+        foreach (var property in new[] { "name", "ordinal" })
+        {
+            var homonym = new BirCallInstance { OwnerType = new TypeNode.Fqn("MappedRich"), Method = property, Prop = "get",
+                DeclarationId = "user-" + property, Recv = new BirLocal { Name = "value" }, Args = Array.Empty<IBirExpression>() };
+            var homonymField = new BirFieldDeclaration { Name = "homonym", Init = homonym };
+            Apply(new BirFileDeclaration { Fields = new[] { homonymField } }, refs, fields, new HashSet<string>(), none, none, Selects);
+            if (!ReferenceEquals(homonymField.Init.Value, homonym))
+                throw new InvalidOperationException("A property spelled like an Enum getter was classified as one");
+        }
         ExplicitValuesSelfTest(refs, fields);
         Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse and both codecs)");
     }
@@ -67,7 +80,7 @@ static partial class EnumValueLowering
             new BirParameter { Name = "entry", Type = type }, new BirParameter { Name = "name", Type = new TypeNode.Fqn("kotlin.String") } },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = statements };
         var file = new BirFileDeclaration { FileClass = "EnumProbe", Methods = new[] { method }, Types = Array.Empty<IBirTypeDeclaration>() };
-        if (!Apply(file, refs, rich, new HashSet<string>(), maps, maps)
+        if (!Apply(file, refs, rich, new HashSet<string>(), maps, maps, (_, _, _, _, _) => false)
             || !ReferenceEquals(((BirExpressionStatement)statements[0]).Expr.Value, entry)
             || entry.Underlying.Value != "System.UInt64" || entry.PhysicalValue.Value != "18446744073709551615"
             || !ordinal.Values.Value.Select(value => value.PhysicalValue.Value).SequenceEqual(new[] { "18446744073709551615", "18446744073709551615", "0" })
