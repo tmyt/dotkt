@@ -3140,8 +3140,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declarationResult = null;
         physicalResult = null;
         if (sourceOwner == null || sourceMember == null) return false;
-        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
-            || !TryMembersByBirOwner(candidateOwner, out var members)) return false;
+        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)) return false;
+        // A referenced property call must have selected its accessor before
+        // it reaches the carrier. Its display name cannot choose a sibling.
+        if (declarationId == null && accessorKind is "get" or "set")
+            throw new InvalidOperationException($"bir2cir: referenced existential accessor '{sourceOwner.Name}.{sourceMember}' has no selected declaration");
+        if (!TryMembersByBirOwner(candidateOwner, out var members)) return false;
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
         semanticMembers ??= new List<MemberBinding>();
 
@@ -3159,9 +3163,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var declarations = semanticMembers.Where(m => !m.IsStatic
             && (declarationId != null
                 ? (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId
-                : accessorKind is "get" or "set"
-                    ? !m.IsPropertyBridge && m.SourcePropertyName == sourceMember && m.AccessorKind == accessorKind
-                    : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
+                : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
             && m.MethodArity == methodArity && m.ParamCount == paramCount
             && (declarationId != null || authoredSignature == null
                 || SourceParameters(m) is { } ps && ps.Length == authoredSignature.Count
