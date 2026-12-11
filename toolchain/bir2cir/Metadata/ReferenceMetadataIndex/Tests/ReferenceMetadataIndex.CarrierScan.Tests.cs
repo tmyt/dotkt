@@ -43,12 +43,15 @@ sealed partial class ReferenceMetadataIndex
                         ? !TypeNodeDataEquality.Equal(method.KotlinReturnType, semantic)
                         : method.KotlinReturnType != null))
                     throw new InvalidOperationException("Complete carrier scan lost its current payload or trusted/foreign distinction");
-                // The late field lookup must use the same declaring-module row
-                // even when the assembly is not DotKt-owned.
-                if (!index.TryResolveLiteralFieldValue(new TypeNode.Fqn("CarrierScanSubject"), "Literal", out var fieldType, out var value)
-                    || (trusted ? !TypeNodeDataEquality.Equal(fieldType, semantic)
-                        : fieldType != new TypeNode.Fqn("System.String"))
-                    || value is not BirLiteral.TextLiteral { Value: "literal" })
+                // The literal reader must use the selected FieldDef's own declaring-module
+                // row even when the assembly is not DotKt-owned.
+                var literalField = index.ResolveRefTypeIn("CarrierScanSubject", Path.GetFileNameWithoutExtension(file))
+                    ?.GetField("Literal", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                    ?? throw new InvalidOperationException("Carrier scan lost its literal FieldDef");
+                if (index.ReadLiteralFieldValue(literalField) is not BirConstant literal
+                    || (trusted ? !TypeNodeDataEquality.Equal(literal.Type.Value, semantic)
+                        : literal.Type.Value != new TypeNode.Fqn("System.String"))
+                    || literal.Value.Value is not BirLiteral.TextLiteral { Value: "literal" })
                     throw new InvalidOperationException("Physical field lookup accepted a foreign carrier or lost its CLR fallback");
             }
             finally { File.Delete(file); }

@@ -3,6 +3,7 @@ import InheritedStatics.*
 
 private class StaticKotlinLeaf : Base()
 private class StaticKotlinDeepLeaf : Middle()
+private class StaticKotlinConstLeaf : ConstLeaf()
 private class StaticKotlinStringLeaf : GenericBase<String>()
 private class StaticKotlinIntLeaf : GenericBase<Int>()
 private class StaticKotlinPairLeaf : Swap<Int, String>()
@@ -94,6 +95,24 @@ class InheritedStaticTests {
         check(Middle.Property == 53 && DeepLeaf.Property == 53)
         check(Base.Field == "base")
         check(DeepLeaf.Method() == "middle method" && StaticKotlinDeepLeaf.Method() == "middle method")
+    }
+
+    @TestAttribute fun literalAndStorageNamesakesKeepTheirSelectedFieldDef() {
+        check(ConstBase.Shadowed == 61 && ConstMiddle.Shadowed == 62 && ConstLeaf.Shadowed == 63)
+        check(ConstLeaf.Inherited == "base const" && ConstMiddle.Inherited == "base const")
+        check(ConstBase.Storage == 64 && ConstMiddle.Storage == 64 && ConstLeaf.Storage == 65)
+        check(StaticKotlinConstLeaf.Shadowed == 63 && StaticKotlinConstLeaf.Storage == 65)
+        // A property reference reads the field in a generated body, where the backend folds the selected literal.
+        val base = ConstBase::Shadowed
+        val middle = ConstMiddle::Shadowed
+        val leaf = ConstLeaf::Shadowed
+        val inherited = ConstMiddle::Inherited
+        val storage = ConstBase::Storage
+        val literal = ConstLeaf::Storage
+        check(base.get() == 61 && middle.get() == 62 && leaf.get() == 63 && inherited.get() == "base const")
+        check(storage.get() == 64 && literal.get() == 65)
+        check(ConstLeaf.EmptyAction == null && ConstLeaf::EmptyAction.get() == null)
+        check(ConstLeaf::Wide.get() == WideLiteral.One)
     }
 
     @TestAttribute fun referenceArgumentSelectsConstructedStaticStorage() {

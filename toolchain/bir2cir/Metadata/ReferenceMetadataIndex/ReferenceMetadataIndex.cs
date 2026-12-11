@@ -871,14 +871,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return definingName != null && _compileRefs.TryGet(new AssemblyName { Name = definingName }, out var selected)
             ? selected.Identity.Name : definingName;
     }
-    readonly record struct FieldLookup(string Assembly, string Owner, int Arity, string Name)
-    {
-        public FieldLookup(TypeNode.Fqn owner, string name)
-            : this(owner.DeclarationAssembly, owner.Name, owner.Args?.Length ?? 0, name) { }
-    }
-
-    readonly Dictionary<FieldLookup, (bool Found, TypeNode Type, BirLiteral Value)> _literalFieldCache = new();
-
     // The bare FQNs of every type DECLARED in THIS compilation (this run's BIR `types`). A local declaration is the
     // AUTHORITY for its identity — it wins over a referenced .NET/Kotlin dll that exports the SAME FQN (the #15
     // pathological layout: an app whose `**/*.kt` glob pulls in a nested ProjectReference lib's SOURCE — so it compiles
@@ -2135,36 +2127,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         catch { return false; }
     }
 
-    // A referenced Literal FieldDef has no storage to load. Select its exact Constant-table value and Kotlin surface
-    // type here so ConstFieldLowering can author an owning BIR constant; ilemit must not rediscover this representation.
-    internal bool TryResolveLiteralFieldValue(TypeNode.Fqn owner, string name, out TypeNode type, out BirLiteral value)
-    {
-        type = null;
-        value = null;
-        if (owner == null || string.IsNullOrEmpty(name)) return false;
-        var cacheKey = new FieldLookup(owner, name);
-        if (_literalFieldCache.TryGetValue(cacheKey, out var cached))
-        {
-            type = cached.Type;
-            value = cached.Value;
-            return cached.Found;
-        }
-        var reflectedOwner = ResolveRefType(owner);
-        FieldInfo field;
-        try
-        {
-            field = reflectedOwner?.GetField(name,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-        }
-        catch { return CacheLiteralMiss(cacheKey, out type, out value); }
-        if (!ReadLiteralFieldValue(field, out type, out value)) return CacheLiteralMiss(cacheKey, out type, out value);
-        _literalFieldCache[cacheKey] = (true, type, value);
-        return true;
-    }
-
-    internal bool TryResolveLiteralFieldValue(BirMemberReference selected, out TypeNode type, out BirLiteral value)
-        => ReadLiteralFieldValue(ResolveSelectedField(selected, isStatic: true), out type, out value);
-
     internal FieldInfo ResolveSelectedField(BirMemberReference selected, bool isStatic)
     {
         if (selected.Kind.OrDefault() == MemberRefNode.Kinds.Field
@@ -2179,26 +2141,29 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return null;
     }
 
-    internal bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
+    // A referenced Literal FieldDef has no storage to load. Read the selected definition's exact Constant-table
+    // value and Kotlin surface type so ConstFieldLowering can author an owning BIR constant; ilemit must not
+    // rediscover this representation. No expression for a FieldDef that is not a literal.
+    internal BirGraphValue ReadLiteralFieldValue(FieldInfo field)
     {
-        type = null;
-        value = null;
-        if (field == null || !field.IsLiteral) return false;
-        object raw;
-        try { raw = field.GetRawConstantValue(); }
-        catch { return false; }
-        type = SlotFacts(field)?.Exact
-            ?? TypeNodeOf(field.FieldType);
-        value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
-        return type != null && value != null;
-    }
-
-    bool CacheLiteralMiss(FieldLookup cacheKey, out TypeNode type, out BirLiteral value)
-    {
-        _literalFieldCache[cacheKey] = (false, null, null);
-        type = null;
-        value = null;
-        return false;
+        ArgumentNullException.ThrowIfNull(field);
+        if (!field.IsLiteral) return null;
+        var raw = field.GetRawConstantValue();
+        var physicalType = field.FieldType;
+        var semanticType = SlotFacts(field)?.Exact;
+        if (raw == null && physicalType.IsValueType)
+            throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has a null Constant for a value type");
+        if (physicalType.IsEnum)
+            return new BirEnumValue {
+                Type = semanticType ?? LinkFieldSignature(field, required: true),
+                Underlying = physicalType.GetEnumUnderlyingType().FullName,
+                PhysicalValue = EnumConstantText(raw),
+            };
+        var type = semanticType ?? TypeNodeOf(physicalType) ?? LinkFieldSignature(field, required: true);
+        var value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
+        if (value == null)
+            throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has no representable Constant value");
+        return new BirConstant { Type = type, Value = value };
     }
 
     // Reference constants enter the same typed scalar vocabulary as Kotlin constants.
@@ -2561,7 +2526,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         _shippedCache.Clear();
         _physicalDefinitions.Clear();
-        _literalFieldCache.Clear(); _awaitPlanCache.Clear();
+        _awaitPlanCache.Clear();
         _nativeSignatures = null;
         _universe.Dispose();
     }
