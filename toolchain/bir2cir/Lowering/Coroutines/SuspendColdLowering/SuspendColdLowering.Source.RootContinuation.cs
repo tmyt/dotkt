@@ -17,11 +17,11 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, TypeNode projectedResult)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
-        var tcs = new TypeNode.Fqn(tcsBcl, new TypeNode[] { variable });
+        var tcs = module.TaskCompletionOf(variable);
         var result = module.References.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [variable] };
         var context = module.References.CompilerRuntimeDeclaration(CoroutineContextFqn);
         var throwable = new TypeNode.Fqn("kotlin.Throwable");
@@ -38,8 +38,8 @@ static partial class SuspendColdLowering
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         BirBranchIf Branch(IBirExpression condition, int label) => new() {
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };
-        var cancellation = new TypeNode.Fqn("System.OperationCanceledException");
-        var token = new TypeNode.Fqn("System.Threading.CancellationToken");
+        var cancellation = module.FrameworkType("System.OperationCanceledException");
+        var token = module.FrameworkType("System.Threading.CancellationToken");
         var kotlinCancellationType = module.References.CompilerRuntimeDeclaration("kotlin.coroutines.cancellation.CancellationException");
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,

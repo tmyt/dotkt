@@ -46,6 +46,19 @@ static partial class SuspendColdLowering
         internal IReadOnlyDictionary<string, TypeNode> CalleeReturns { get; }
         internal IReadOnlyDictionary<string, TypeNode> MethodReturns { get; }
         internal IReadOnlyDictionary<string, TypeNode> FieldTypes { get; }
+        TypeNode.Fqn task, genericTask, taskCompletionSource;
+        internal TypeNode.Fqn Task => task ??= FrameworkType(TaskBclFqn);
+        internal TypeNode.Fqn TaskOf(TypeNode result) =>
+            (genericTask ??= FrameworkType(TaskBclFqn + "`1")) with { Args = [result] };
+        internal TypeNode.Fqn TaskCompletionOf(TypeNode result) =>
+            (taskCompletionSource ??= FrameworkType(TaskCompletionSourceBclFqn + "`1")) with { Args = [result] };
+
+        // These types belong to the compiler-authored CLR ABI, not the
+        // source-name lookup universe. Carry the selected TypeDef to every use.
+        internal TypeNode.Fqn FrameworkType(string metadataName) =>
+            ReferenceMetadataIndex.ClrDefinitionType(References.CoreType(metadataName)
+                ?? throw new NotSupportedException($"The target framework does not provide '{metadataName}' for the suspend ABI"));
+
         TypeNode continuationStar;
         internal TypeNode ContinuationStar => continuationStar ??= ResolveContinuationStar();
         internal TypeNode.Fqn ContinuationOf(TypeNode argument) =>

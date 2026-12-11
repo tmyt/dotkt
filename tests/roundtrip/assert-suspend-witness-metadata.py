@@ -63,7 +63,7 @@ for method in declarations(document):
                 ],
             }
         assert method["ret"] == {
-            "t": "fqn", "name": "System.Threading.Tasks.Task",
+            "t": "fqn", "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
             "args": [{"t": "fqn", "name": "System.Boolean"}],
         }, method["ret"]
 

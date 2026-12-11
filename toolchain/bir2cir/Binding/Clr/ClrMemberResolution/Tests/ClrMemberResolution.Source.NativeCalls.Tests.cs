@@ -205,6 +205,16 @@ static partial class ClrMemberResolution
             ResolveNativeCallsSource(localTypes, references, alreadyResolved);
             Need(alreadyResolved.ResolvedMemberReturn.IsNull && ReferenceEquals(alreadyResolved.MemberRef.Value, empty.MemberRef.Value)
                 && !alreadyResolved.ResolvedMemberParams.IsPresent, "generic explicit-null return presence short-circuit changed");
+            var task = ReferenceMetadataIndex.ClrDefinitionType(references.CoreType("System.Threading.Tasks.Task`1")) with { Args = [text] };
+            var taskAwaiter = BindDeclaredParameterlessInstance(references, task, "GetAwaiter", new BirLocal { Name = "task" });
+            var awaiterLink = taskAwaiter.MemberRef.Value;
+            // No reference catalog is available to this second pass: it must
+            // consume the exact plan, not reselect even an identical MemberRef.
+            ResolveNativeCallsSource(localTypes, null, taskAwaiter);
+            Need(ReferenceEquals(awaiterLink, taskAwaiter.MemberRef.Value) && taskAwaiter.Dispatch.Value == "call"
+                && taskAwaiter.ResolvedMemberReturn.Value is TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
+                && taskAwaiter.Ret.Value is TypeNode.Fqn { Args: [var result] } && result == text,
+                "compiler-authored parameterless call did not retain its full plan and close the selected return");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirGenericStatic { ResolvedMemberReturn = OptionalField<TypeNode>.Null }),
                 "declared-return stamp without its resolved memberRef");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirGenericStatic { Type = new TypeNode.Fqn("System.Array"), Method = "Empty",

@@ -19,12 +19,6 @@ static partial class SuspendColdLowering
         }
         module.PrepareStage0();
         if (module.NamedEntries.Count == 0) return;
-        if (module.AppBuild && !module.ContinuationBaseIsLocal
-            && (module.References.ResolveNetType(TaskBclFqn, 0) == null
-                || module.References.ResolveNetType(TaskBclFqn + "`1", 1) == null
-                || module.References.ResolveNetType(TaskCompletionSourceBclFqn + "`1", 1) == null))
-            throw new NotSupportedException("bir2cir: suspend-lowering: the compile-reference set does not provide "
-                + "System.Threading.Tasks.Task, Task<T>, and TaskCompletionSource<T>; the public suspend ABI cannot be emitted.");
 
         var suffixes = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);
         foreach (var group in module.NamedEntries.GroupBy(entry =>
@@ -85,7 +79,7 @@ static partial class SuspendColdLowering
         }
         void PublishRoot(BirFileDeclaration host, TypeNode projected)
         {
-            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(module, TaskCompletionSourceBclFqn, projected));
+            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(module, projected));
             host.Types = host.Types.OrEmpty().Append(sink).ToArray();
             module.Transitions.PublishTypes(host, new IBirTypeDeclaration[] { sink });
         }

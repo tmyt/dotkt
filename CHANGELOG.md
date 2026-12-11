@@ -6,6 +6,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Preserve the declared CLR provider and generic application of Kotlin stdlib aliases when other references define same-named types (#2390).
+- Keep compiler-generated suspend Task types bound to the target framework when references contain namesakes (#2390).
 
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
