@@ -22,10 +22,37 @@ static partial class SuspendColdLowering
 
     const string ContinuationImplFqn = "kotlin.coroutines.clr.internal.ContinuationImpl";
     const string SuspendLambdaFqn = "kotlin.coroutines.clr.internal.SuspendLambda";
-    // The CLR Task ABI is a physical lowering decision owned here. These identities are resolved and validated
-    // against the exact compile-reference universe; no kotlin.clr alias declaration participates in the bridge.
+    // The CLR Task ABI is a physical lowering decision owned here. Its runtime types are compiler-authored picks:
+    // each is selected from the configured core assembly (CoreRuntimeType) and carried scoped, so a same-named type in
+    // another reference is never a candidate. No kotlin.clr alias declaration participates in the bridge.
     const string TaskBclFqn = "System.Threading.Tasks.Task";
     const string TaskCompletionSourceBclFqn = "System.Threading.Tasks.TaskCompletionSource";
+
+    static TypeNode.Fqn CoreRuntimeType(ReferenceMetadataIndex refs, string metadataName, params TypeNode[] args) =>
+        ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(metadataName) ?? throw new InvalidOperationException(
+            $"bir2cir: suspend-lowering: the core assembly does not define '{metadataName}'"))
+        with { Args = args.Length == 0 ? null : args };
+
+    static TypeNode.Fqn CoreTaskType(ReferenceMetadataIndex refs, TypeNode result = null) => result == null
+        ? CoreRuntimeType(refs, TaskBclFqn) : CoreRuntimeType(refs, TaskBclFqn + "`1", result);
+
+    static TypeNode.Fqn CoreTaskCompletionSourceType(ReferenceMetadataIndex refs, TypeNode result) =>
+        CoreRuntimeType(refs, TaskCompletionSourceBclFqn + "`1", result);
+
+    // Whether a selected suspend declaration's physical return is the suspend ABI's completion type: the core Task
+    // (no result) or Task<T>. The definition the reference denotes decides, never its spelling: a same-named Task in
+    // another reference is a different declaration.
+    internal static bool DenotesSuspendTask(ReferenceMetadataIndex refs, TypeNode.Fqn type) =>
+        refs.DenotesCoreType(type, type.Args is { Length: > 0 } ? TaskBclFqn + "`1" : TaskBclFqn);
+
+    internal static bool IsSuspendTaskDefinition(ReferenceMetadataIndex refs, Type type) => type.IsGenericType
+        ? refs.IsCoreTypeDefinition(type.GetGenericTypeDefinition(), TaskBclFqn + "`1")
+        : refs.IsCoreTypeDefinition(type, TaskBclFqn);
+
+    // A selected referenced declaration's physical return spelling is a value-signature view that need not carry
+    // its scope; its MethodDef states the Task it returns.
+    internal static bool ReturnsSuspendTask(ReferenceMetadataIndex refs, ReferencedMethodDeclaration declaration) =>
+        declaration.MethodDefinition is { } method && IsSuspendTaskDefinition(refs, method.ReturnType);
     // One module-private sink is synthesized into each app assembly that needs a Task bridge or suspend-main drain.
     // It implements the Kotlin Continuation protocol but completes a CLR TaskCompletionSource<T>.
     const string RootContinuationFqn = "kotlin.coroutines.clr.internal.RootContinuation";

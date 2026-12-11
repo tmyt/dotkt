@@ -582,7 +582,7 @@ static partial class KotlinOverrideSlotBridge
                     // when it already has that representation (notably nullable Unit).
                     slotRet0 = suspendDeclaration.Return;
                     if (suspendDeclaration.PhysicalReturn is TypeNode.Fqn { Args: [var completion] } task
-                        && ReferenceMetadataReader.StripGenericArity(task.Name) == "System.Threading.Tasks.Task"
+                        && SuspendColdLowering.ReturnsSuspendTask(refs, suspendDeclaration)
                         && !BirTypeLowering.SamePhysicalSlotType(slotRet0,
                             completion,
                             new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),

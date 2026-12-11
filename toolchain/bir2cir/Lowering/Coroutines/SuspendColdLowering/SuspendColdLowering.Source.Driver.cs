@@ -19,11 +19,13 @@ static partial class SuspendColdLowering
         }
         module.PrepareStage0();
         if (module.NamedEntries.Count == 0) return;
+        // The public suspend ABI is compiler-authored: its Task/TaskCompletionSource runtime is the configured core
+        // assembly's, never a same-named type found elsewhere in the reference set.
         if (module.AppBuild && !module.ContinuationBaseIsLocal
-            && (module.References.ResolveNetType(TaskBclFqn, 0) == null
-                || module.References.ResolveNetType(TaskBclFqn + "`1", 1) == null
-                || module.References.ResolveNetType(TaskCompletionSourceBclFqn + "`1", 1) == null))
-            throw new NotSupportedException("bir2cir: suspend-lowering: the compile-reference set does not provide "
+            && (module.References.CoreType(TaskBclFqn) == null
+                || module.References.CoreType(TaskBclFqn + "`1") == null
+                || module.References.CoreType(TaskCompletionSourceBclFqn + "`1") == null))
+            throw new NotSupportedException("bir2cir: suspend-lowering: the core assembly does not provide "
                 + "System.Threading.Tasks.Task, Task<T>, and TaskCompletionSource<T>; the public suspend ABI cannot be emitted.");
 
         var suffixes = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);
@@ -85,7 +87,7 @@ static partial class SuspendColdLowering
         }
         void PublishRoot(BirFileDeclaration host, TypeNode projected)
         {
-            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(TaskCompletionSourceBclFqn, projected));
+            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(module.References, projected));
             host.Types = host.Types.OrEmpty().Append(sink).ToArray();
             module.Transitions.PublishTypes(host, new IBirTypeDeclaration[] { sink });
         }

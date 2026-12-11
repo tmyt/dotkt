@@ -2371,6 +2371,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return selected == core;
     }
 
+    // Whether a scoped type reference denotes the configured core assembly's TypeDef `coreMetadataName`. The
+    // reference's scope decides; an unscoped or same-named reference never does.
+    internal bool DenotesCoreType(TypeNode.Fqn type, string coreMetadataName) =>
+        _universe.CoreType(coreMetadataName) is { } core && ScopeDenotes(type, core);
+
+    // Whether a reflected definition is the configured core assembly's TypeDef `coreMetadataName`.
+    internal bool IsCoreTypeDefinition(Type definition, string coreMetadataName) =>
+        _universe.CoreType(coreMetadataName) is { } core && (definition == core
+            || definition.Module.ModuleVersionId == core.Module.ModuleVersionId && definition.MetadataToken == core.MetadataToken);
+
     internal bool IsCoreSignaturePrimitive(Type type) =>
         ExactReferenceTypeName.IsPrimitiveName(type.FullName) && _universe.CoreType(type.FullName) is { } core &&
         (type == core || type.Module.ModuleVersionId == core.Module.ModuleVersionId &&
