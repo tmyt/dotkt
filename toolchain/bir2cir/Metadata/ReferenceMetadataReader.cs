@@ -80,21 +80,19 @@ static class ReferenceMetadataReader
     // CLR metadata arity punctuation, which is the only decoration normalized here.
     public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName);
 
-    internal static TypeNode.Fqn ExactDeclaringView(Type type) => ExactDeclaringView(type, null);
-
     internal static TypeNode.Fqn ExactDeclaringView(Type type, ReferenceMetadataIndex references)
     {
-        var projected = references == null ? HierarchyView(type)
-            : DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
+        var projected = DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
         if (projected is not TypeNode.Fqn view) return null;
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
         return view with { Name = ExactPhysicalMetadataName(definition) };
     }
 
-    // Total arity disambiguates a top-level hierarchy edge, not a nested one:
-    // Outer<T>.Face<U> and Outer.Face<T,U> have the same flattened signature.
-    static TypeNode.Fqn HierarchyView(Type type) =>
-        DeclarationTypeNode(type, nominalDelegates: false, preserveNestedIdentity: true) as TypeNode.Fqn;
+    // The reflection walk has already resolved every edge and nested argument. Record those TypeDefs,
+    // including for an entry whose starting type was written as an ECMA primitive token.
+    static TypeNode.Fqn SelectedHierarchyView(Type type, Assembly coreAssembly, bool nominalDelegates) =>
+        DeclarationTypeNode(type, nominalDelegates, preserveNestedIdentity: true,
+            hierarchyCoreAssembly: coreAssembly) as TypeNode.Fqn;
 
     internal static string CompanionExtensionKey(string owner, string receiverJson, string kind, string sourceName)
     {
@@ -218,6 +216,7 @@ static class ReferenceMetadataReader
             var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
+            var hierarchyCore = mlc.CoreAssembly;
             // A load context can return an existing assembly. Never seed
             // that assembly's handles with rows from a different image.
             if (moduleVersion != Guid.Empty && asm.ManifestModule.ModuleVersionId == moduleVersion)
@@ -411,8 +410,9 @@ static class ReferenceMetadataReader
                     var semanticTypeShape = new ReferenceTypeShape(
                         type.IsGenericType ? type.GetGenericArguments().Length : 0,
                         TypeKind(type),
-                        HierarchyView(type.BaseType),
-                        type.GetInterfaces().Select(HierarchyView).OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
+                        SelectedHierarchyView(type.BaseType, hierarchyCore, nominalDelegates: false),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, nominalDelegates: false))
+                            .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
                     metadata.TypeShapes.Add(exactPhysicalOwner, semanticTypeShape);
                     // Inheritance edges are declaration identities just like member owners. The exact index retains
@@ -422,8 +422,9 @@ static class ReferenceMetadataReader
                     metadata.PhysicalTypeShapes[exactPhysicalOwner] = new ReferenceTypeShape(
                         semanticTypeShape.TypeParamCount,
                         semanticTypeShape.Kind,
-                        ExactDeclaringView(type.BaseType),
-                        type.GetInterfaces().Select(ExactDeclaringView).OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
+                        SelectedHierarchyView(type.BaseType, hierarchyCore, nominalDelegates: true),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, nominalDelegates: true))
+                            .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: semanticTypeShape.NativeDeclaration);
                     if (type.IsGenericType)
                     {
@@ -2029,19 +2030,25 @@ static class ReferenceMetadataReader
             references: references, linkScopes: linkScopes);
 
     static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates, bool preserveNestedIdentity, bool nativeNames = false,
-        ReferenceMetadataIndex references = null, bool linkScopes = true)
+        ReferenceMetadataIndex references = null, bool linkScopes = true, Assembly hierarchyCoreAssembly = null)
     {
-        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames, references, linkScopes);
+        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames,
+            references, linkScopes, hierarchyCoreAssembly);
         string Name(Type def) => nativeNames || preserveNestedIdentity && def.IsNested ? ExactPhysicalMetadataName(def)
             : DottedFqn(StripGenericArity(def.FullName ?? def.Name));
+        bool IsCorePrimitive(Type definition) => references != null ? references.IsCoreSignaturePrimitive(definition)
+            : hierarchyCoreAssembly == null || definition.Assembly == hierarchyCoreAssembly
+                && ExactReferenceTypeName.IsPrimitiveName(definition.FullName);
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
-            references == null ? new TypeNode.Fqn(Name(definition), arguments)
+            references == null && hierarchyCoreAssembly == null ? new TypeNode.Fqn(Name(definition), arguments)
             : new TypeNode.Fqn(ExactPhysicalMetadataName(definition), arguments) {
-                Assembly = references.IsCoreSignaturePrimitive(definition) ? null
-                    : linkScopes ? references.LinkAssemblyName(definition.Assembly.GetName().Name) : definition.Assembly.GetName().Name,
+                Assembly = IsCorePrimitive(definition) ? null
+                    : linkScopes && references != null ? references.LinkAssemblyName(definition.Assembly.GetName().Name)
+                    : definition.Assembly.GetName().Name,
             };
-        bool IsCore(Type definition) => references == null || references.ResolvesToCoreType(
-            definition.FullName, definition.Assembly.GetName().Name);
+        bool IsCore(Type definition) => references != null ? references.ResolvesToCoreType(
+            definition.FullName, definition.Assembly.GetName().Name)
+            : hierarchyCoreAssembly == null || definition.Assembly == hierarchyCoreAssembly;
         if (type == null) return null;
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer)
@@ -2075,7 +2082,7 @@ static class ReferenceMetadataReader
         }
         // This is an exact reflected declaration, not Kotlin's Unit-return convention. A real Unit class must stay
         // a value-position token here, particularly beneath constructed interfaces; only System.Void denotes no value.
-        var prim = type.FullName == "kotlin.Unit" || references != null && !references.IsCoreSignaturePrimitive(type)
+        var prim = type.FullName == "kotlin.Unit" || !IsCorePrimitive(type)
             ? null : PrimitiveBirName(type);
         return prim != null ? new TypeNode.Fqn(prim) : Nominal(type);
     }

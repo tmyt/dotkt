@@ -10,15 +10,16 @@ static partial class KotlinCollectionIdentitySynthesis
         foreach (var classifier in new[] { Iterable, MutableIterable, Collection, MutableCollection, List, MutableList, Set, MutableSet })
             metadata.Declare(classifier + "`1", kind: "interface", arity: 1, kotlin: true, sourceName: classifier);
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+        static TypeNode.Fqn Face(string name) => new(name, [new TypeNode.Fqn("System.String")]);
         var mutableSet = new BirClassDefinition { Name = "MutableSetOwner", Kind = "class",
-            Interfaces = new TypeNode[] { new TypeNode.Fqn(MutableSet) } };
+            Interfaces = new TypeNode[] { Face(MutableSet) } };
         var split = new BirInterfaceDefinition { Name = "SeparateSetAndMutation", Kind = "interface",
-            Interfaces = new TypeNode[] { new TypeNode.Fqn(Set), new TypeNode.Fqn(MutableCollection) } };
+            Interfaces = new TypeNode[] { Face(Set), Face(MutableCollection) } };
         var mixed = new BirClassDefinition { Name = "CollectionAndMutableIteration", Kind = "class",
-            Interfaces = new TypeNode[] { new TypeNode.Fqn(Collection), new TypeNode.Fqn(MutableIterable) } };
+            Interfaces = new TypeNode[] { Face(Collection), Face(MutableIterable) } };
         var inherited = new BirClassDefinition { Name = "Derived", Kind = "class", Base = new TypeNode.Fqn("MutableSetOwner") };
         var plain = new BirEnumDefinition { Name = "Plain", Kind = "enum", Interfaces = OptionalField<TypeNode[]>.Null };
-        var sourceFacts = SourceTypeFacts.Empty.Merge(null, new TypeNode[] { new TypeNode.Fqn(Set) }, null);
+        var sourceFacts = SourceTypeFacts.Empty.Merge(null, [Face(Set)], null);
         split.KotlinSupertypesPre = sourceFacts;
         var first = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { inherited, split, plain } };
         var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { mutableSet, mixed } };

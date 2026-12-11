@@ -5127,11 +5127,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 NativeDeclaration: definition);
             return true;
         }
-        // An unscoped exact metadata spelling reads its TypeDef's physical edges; a Kotlin spelling reads the semantic
-        // edges of the TypeDef it names at its stated arity.
-        shape = HasExactOwnerPunctuation(owner.Name)
-            ? Unscoped.Type(owner.Name) is { } physical ? PhysicalShapeOf(physical) : null
-            : Unscoped.Type(owner.Name, owner.Args?.Length ?? 0) is { } semantic ? SemanticShapeOf(semantic) : null;
+        // ECMA signature primitives have no assembly field: their identity comes from the selected core image,
+        // not from the set of references with the same spelling. Its catalog still carries exact nominal edges.
+        var exact = HasExactOwnerPunctuation(owner.Name);
+        var arity = owner.Args?.Length ?? 0;
+        var key = arity == 0 && ExactReferenceTypeName.IsPrimitiveName(owner.Name)
+            ? TypeKeyOf(_universe.CoreType(owner.Name))
+            : Unscoped.Type(owner.Name, exact ? null : arity);
+        shape = key is { } selected ? exact ? PhysicalShapeOf(selected) : SemanticShapeOf(selected) : null;
         return shape != null;
     }
 
