@@ -56,6 +56,28 @@ static partial class DeclarationIdentityBinding
         var reverse = AllocatePhysicalNames(new[] { collisions }, out _);
         Require(forward["left"] != forward["right"] && forward.All(p => reverse[p.Key] == p.Value),
             "equal signatures must remain distinct independently of declaration order");
+        // The kotlin.Any override owns its System.Object slot spelling; an interface member of the same CLR
+        // signature is the one displaced, whatever order the identities sort in.
+        static BirFunctionDeclaration Returning(BirFunctionDeclaration method, string type) => method with { Ret = new TypeNode.Fqn(type) };
+        var interfaceHomonym = Returning(Method("aa-interface-hash", "GetHashCode"), "kotlin.Int") with { Virtual = true, Override = true,
+            Overrides = new[] { new BirOverride { Owner = Named("HashLike"), Member = "GetHashCode", Kind = "method", Arity = 0 } } };
+        var objectSlot = Returning(Method("zz-object-hash", "GetHashCode"), "kotlin.Int") with { Virtual = true, Override = true, ObjectOverride = true,
+            Overrides = new[] { new BirOverride { Owner = Named("kotlin.Any"), Member = "hashCode", Kind = "method", Arity = 0 } } };
+        var slotOwner = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+            Name = "SlotOwner", Kind = "class", Methods = new[] { interfaceHomonym, objectSlot } } } };
+        var slotNames = AllocatePhysicalNames(new[] { slotOwner }, out _);
+        Require(slotNames["zz-object-hash"] == "GetHashCode" && slotNames["aa-interface-hash"] != "GetHashCode",
+            "an ordinary homonym displaced the System.Object override from its slot");
+        // Without any override in the class, an ordinary Object-slot spelling still yields to the inherited virtual
+        // (a subclass override must be able to take it); an interface member, which inherits no Object virtual, keeps it.
+        var plain = Returning(Method("plain-to-string", "ToString"), "kotlin.String");
+        var declared = Returning(Method("declared-to-string", "ToString"), "kotlin.String") with { Abstract = true, Virtual = true };
+        var plainNames = AllocatePhysicalNames(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = "PlainOwner", Kind = "class", Methods = new[] { plain } },
+            new BirInterfaceDefinition { Name = "TextLike", Kind = "interface", Methods = new[] { declared } } } } }, out _);
+        Require(plainNames["plain-to-string"] != "ToString" && plainNames["declared-to-string"] == "ToString",
+            "an Object-slot spelling was not reserved for the class's kotlin.Any override");
+
         var generated = Method("generated") with { Generated = true };
         AllocatePhysicalNames(new[] { new BirFileDeclaration { FileClass = "Generated", Methods = new[] { generated, generated with { } } } }, out _);
         Refused(() => AllocatePhysicalNames(new[] { new BirFileDeclaration { Methods = new[] {

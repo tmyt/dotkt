@@ -937,6 +937,13 @@ and string hashes remain CLR-native. Collection contents are read on each call, 
 Consequently, the same native `List<int>` can have a structural hash through Kotlin `hashCode()` while C#
 `Object.GetHashCode()` still returns its native identity hash.
 
+A class's `System.Object` virtual spellings belong to its `kotlin.Any` overrides. `override fun toString()`,
+`hashCode()` and `equals(Any?)` become the CLR `ToString()`, `GetHashCode()` and `Equals(object)` overrides; any other
+instance member with one of those names and CLR signatures (`fun GetHashCode(): Int`, an interface member
+`fun ToString(): String` implemented by the class) keeps its Kotlin meaning under a generated CLR name, implementing
+its interface slot explicitly. Kotlin callers are unaffected, but C# sees such a member only through its interface,
+never as the `Object` virtual. Kotlin interfaces inherit no `Object` virtuals and keep those spellings.
+
 Kotlin `HashMap` and `LinkedHashMap` use private non-null hash keys that retain Kotlin equality and hashing,
 including the null key. `HashSet`, set factories and explicit native map copies install a native `IEqualityComparer`
 using that same relation. This also governs lookup from C# and native copies' `Comparer` property;

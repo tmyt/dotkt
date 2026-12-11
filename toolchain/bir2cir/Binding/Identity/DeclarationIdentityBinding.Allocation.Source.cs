@@ -10,7 +10,7 @@ static partial class DeclarationIdentityBinding
         string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentName,
         int MethodArity, int ParamCount, bool IsStatic, string Property, string Accessor,
         bool HasBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
-        bool FixedGeneratedName, bool GeneratedPropertySurface);
+        bool FixedGeneratedName, bool GeneratedPropertySurface, bool ObjectOverride);
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
@@ -33,12 +33,16 @@ static partial class DeclarationIdentityBinding
                                 && method.Overrides.OrEmpty().Length == 0),
                         method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, method.Static.OrDefault(),
                         method.PropertyName.OrDefault(), method.PropertyAccessor.OrDefault(),
-                        method.PendingOverrideMember.HasValue || method.RequiresClrOverride.OrDefault()
+                        // A kotlin.Any override implements its System.Object virtual: that base slot owns the
+                        // spelling, so a same-signature ordinary member is the one displaced.
+                        method.ObjectOverride.OrDefault()
+                            || method.PendingOverrideMember.HasValue || method.RequiresClrOverride.OrDefault()
                             || method.ClrBaseImpls.OrEmpty().Length != 0 || DeclarationSignatureIdentity.HasSelectedClassSlot(method),
                         method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
                         ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
                         method.Generated.OrDefault() && !method.ExtensionCoreDeclarationId.HasValue,
-                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault())));
+                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault()),
+                        method.ObjectOverride.OrDefault()));
         }
         foreach (var root in physicalProjectionRoots)
         {
@@ -183,6 +187,9 @@ static partial class DeclarationIdentityBinding
             if (!visiting.Add(owner)) throw new InvalidOperationException($"Cyclic override name allocation for '{owner}'");
             var rows = rowsByOwner[owner];
             var baseBound = new HashSet<string>(StringComparer.Ordinal);
+            int AllocationPriority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
+                || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface
+                    || d.Generated && SourceOf(d).Accessor != null ? 1 : 0;
             // An object expression has a generated owner but user-authored overrides.
             foreach (var d in rows.Where(d => !d.FixedGeneratedName && d.Id != null && d.OverrideIds.Length != 0))
             {
@@ -210,14 +217,22 @@ static partial class DeclarationIdentityBinding
                 if (inherited.Length == 1 && !d.HasBaseSlot && d.ExplicitName == null)
                     Displace(d.Id, inherited[0]);
             }
+            // A class's System.Object virtual spellings belong to its kotlin.Any overrides. Any other instance member
+            // with an Object slot's name and CLR signature would hide that virtual (and collide with a subclass's
+            // override), so it is displaced like any colliding allocatable member; a fixed one is left to validation.
+            foreach (var d in rows.Where(d => d.Id != null && !d.ObjectOverride && !d.InterfaceOwner && !d.IsStatic
+                         && IsObjectSlotSignature(NameOf(d), d.Sig, refs)))
+            {
+                if (AllocationPriority(d) == 2) continue;
+                Displace(d.Id, "fun<" + NameOf(d) + ">" + StableSuffix(AllocationIdentity(d.Id)));
+                carrierIds.Add(d.Id);
+            }
             var occupied = rows.Select(d => (Name: NameOf(d), d.Sig)).ToHashSet();
             foreach (var group in rows.GroupBy(d => (Name: NameOf(d), d.Sig)).Where(g => g.Skip(1).Any())
                          .OrderBy(g => g.Key.Name, StringComparer.Ordinal).ThenBy(g => g.Key.Sig, StringComparer.Ordinal))
             {
                 var members = group.DistinctBy(d => d.Generated ? (d.Owner, d.Id, d.Name) : (d.Owner, d.Id, d.SourceName)).ToArray();
-                int Priority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
-                    || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface
-                        || d.Generated && SourceOf(d).Accessor != null ? 1 : 0;
+                int Priority(NameAllocationRow d) => AllocationPriority(d);
                 var ordered = members.OrderByDescending(Priority).ThenBy(d => d.Accessor != null)
                     .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
                 foreach (var move in ordered.Skip(1))
@@ -277,5 +292,22 @@ static partial class DeclarationIdentityBinding
                 string.Join(Environment.NewLine, collisionDiagnostics));
         semanticCarrierIds = carrierIds;
         return physicalById;
+    }
+
+    // The CLR signatures of System.Object's overridable virtuals, in either nullability of the Kotlin spelling.
+    static bool IsObjectSlotSignature(string name, string signature, ReferenceMetadataIndex refs)
+    {
+        string Signature(TypeNode result, params TypeNode[] parameters) => PhysicalSignature(0, parameters, result, refs);
+        var any = new TypeNode.Fqn("kotlin.Any");
+        return name switch {
+            "ToString" => signature == Signature(new TypeNode.Fqn("kotlin.String"))
+                || signature == Signature(new TypeNode.Fqn("System.String")),
+            "GetHashCode" => signature == Signature(new TypeNode.Fqn("kotlin.Int"))
+                || signature == Signature(new TypeNode.Fqn("System.Int32")),
+            "Equals" => signature == Signature(new TypeNode.Fqn("kotlin.Boolean"), new TypeNode.Nullable(any))
+                || signature == Signature(new TypeNode.Fqn("kotlin.Boolean"), any)
+                || signature == Signature(new TypeNode.Fqn("System.Boolean"), new TypeNode.Fqn("System.Object")),
+            _ => false,
+        };
     }
 }
