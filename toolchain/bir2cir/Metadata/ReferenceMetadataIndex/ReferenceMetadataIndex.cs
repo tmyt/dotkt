@@ -133,20 +133,25 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
             && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
 
+    // The MethodDef a referenced Kotlin owner allocated for an inherited view: the producer publishes it under the
+    // projection identity of the declarations the view reaches. A Kotlin owner is either scoped to its producer
+    // assembly or an unscoped stdlib (`kotlin.*`) declaration read through the stdlib reference; a native CLR owner
+    // allocates no Kotlin projection.
     internal string PublishedInheritedProjection(TypeNode.Fqn owner, BirOverride edge, bool cold = false)
     {
-        if (owner.KotlinAssembly == null || edge == null
+        if (owner.Assembly != null || owner.KotlinAssembly == null && !HasDotKtOwner(owner.Name) || edge == null
             || RoundtripMetadata.InheritedKotlinTargetIds(edge) is not { Length: > 0 } targets
             || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || IsAliasedOwner(owner))
             return null;
         var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner), targets);
         if (cold) id += "|cold";
-        return HasPublishedMethodDefinition(owner, id) ? id : null;
+        return TryPublishedMethodDefinition(CallerDefinition(owner), id, out _) ? id : null;
     }
 
     internal MethodInfo ReadPublishedMethodDefinition(TypeNode.Fqn owner, string id)
     {
-        if (owner.DeclarationAssembly != null && TryPublishedMethodDefinition(CallerDefinition(owner), id, out var binding)
+        if ((owner.DeclarationAssembly != null || HasDotKtOwner(owner.Name))
+            && TryPublishedMethodDefinition(CallerDefinition(owner), id, out var binding)
             && SelectedReferenceMethod(binding) is { } method)
             return method;
         throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no published MethodDef for '{id}'");
