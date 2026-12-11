@@ -12,6 +12,9 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import NUnit.Framework.Legacy.ClassicAssert.IsFalse as assertFalse
 import roundtrip.companionstatics.Box
+import roundtrip.companionstatics.ConstHierarchyBase
+import roundtrip.companionstatics.ConstHierarchyDerived
+import roundtrip.companionstatics.ConstHierarchyLeaf
 import roundtrip.companionstatics.Counter
 import roundtrip.companionstatics.ConstrainedBox
 import roundtrip.companionstatics.FBoundedBox
@@ -66,8 +69,28 @@ private fun companionExtensionInlineReturn(): Int {
     return 0
 }
 
+private class ConsumerConstHierarchyLeaf : ConstHierarchyDerived() {
+    fun inherited(): Int = OBJECT_SHADOWED
+}
+
 @Suppress("DEPRECATION_ERROR")
 class CompanionStaticRoundtripTests {
+    @TestAttribute
+    fun namesakeConstantsKeepTheirSelectedDeclaration() {
+        assertEquals(71, ConstHierarchyBase.SHADOWED)
+        assertEquals(72, ConstHierarchyDerived.SHADOWED)
+        assertEquals(73, ConstHierarchyBase.OBJECT_SHADOWED)
+        assertEquals(74, ConstHierarchyDerived.OBJECT_SHADOWED)
+        assertEquals(71, ConstHierarchyBase().nearest())
+        assertEquals(72, ConstHierarchyDerived().nearest())
+        assertEquals(74, ConstHierarchyLeaf().inherited())
+        assertEquals(74, ConsumerConstHierarchyLeaf().inherited())
+        val baseObject = ConstHierarchyBase.Companion::OBJECT_SHADOWED
+        val derivedObject = ConstHierarchyDerived.Companion::OBJECT_SHADOWED
+        assertEquals(73, baseObject.get())
+        assertEquals(74, derivedObject.get())
+    }
+
     @TestAttribute
     fun companionBlockMembersRoundTripAsStaticDeclarations() {
         assertEquals(42, Counter.twice(21))
