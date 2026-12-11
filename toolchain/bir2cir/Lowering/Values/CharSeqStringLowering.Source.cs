@@ -90,7 +90,7 @@ static partial class CharSeqStringLowering
         // declaration or a structured function-type return is collapsed.
         var exempt = new HashSet<string>(StringComparer.Ordinal);
         var statics = new HashSet<string>(StringComparer.Ordinal);
-        var closures = new HashSet<string>(StringComparer.Ordinal);
+        var closures = new Dictionary<string, string>(StringComparer.Ordinal);
         void Collect(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
@@ -101,7 +101,13 @@ static partial class CharSeqStringLowering
             }
             if (node is BirNewClosure closure && FuncTypeHasCharSeqRet(closure.FuncType.OrDefault())
                 && closure.ClosureType.OrDefault() is TypeNode.Fqn owner)
-                closures.Add(owner.Name);
+            {
+                var body = closure.Method.OrDefault()
+                    ?? throw new InvalidOperationException($"bir2cir: closure '{owner.Name}' names no body method");
+                if (closures.TryGetValue(owner.Name, out var known) && known != body)
+                    throw new InvalidOperationException($"bir2cir: closure '{owner.Name}' names two body methods '{known}' and '{body}'");
+                closures[owner.Name] = body;
+            }
             // delegateInvoke has no method field in the current owning vocabulary.
             node.VisitChildren(Collect);
         }

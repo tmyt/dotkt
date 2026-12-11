@@ -35,7 +35,9 @@ static partial class CharSeqStringLowering
 
     // Facts collected before collapse, consumed by the actual later bridge to
     // restore lifted method/closure returns to their declared delegate view.
-    public sealed record CharSeqRetLambdas(HashSet<string> Statics, HashSet<string> Closures);
+    // Closures maps each closure class to the body method its construction names; that named method, not a member
+    // merely spelled `invoke`, is the function value's return.
+    public sealed record CharSeqRetLambdas(HashSet<string> Statics, Dictionary<string, string> Closures);
 
     // Nullable returns are a separate boundary. Only a bare CharSequence return
     // participates in this lifted-return handoff.

@@ -488,7 +488,7 @@ static partial class StringCharSequenceBridge
     }
 
     internal static bool RestoresClosureReturn(string owner, BirFunctionDeclaration method, CharSeqStringLowering.CharSeqRetLambdas returns)
-        => returns.Closures.Contains(owner) && method.Name.OrDefault() == "invoke" && IsStringTokT(method.Ret.OrDefault());
+        => returns.Closures.TryGetValue(owner, out var body) && method.Name.OrDefault() == body && IsStringTokT(method.Ret.OrDefault());
 
     static IBirExpression SourceCollapsedConstructorArgument(IBirExpression value, SourceBridgeEnv env, TypeNode declared, TypeNode slot)
         => (IsScalarCharSequence(declared) || IsSourceCharSeqT(declared))
@@ -503,7 +503,7 @@ static partial class StringCharSequenceBridge
             if (returns.Statics.Contains(method.Name.OrDefault()) && IsStringTokT(method.Ret.OrDefault()))
                 method.Ret = new TypeNode.Fqn(CharSeq);
         foreach (var type in file.Types.OrEmpty())
-            if (returns.Closures.Contains(type.Name.OrDefault()))
+            if (type.Name.OrDefault() is { } closureName && returns.Closures.ContainsKey(closureName))
                 foreach (var method in type.Methods.OrEmpty())
                     if (RestoresClosureReturn(type.Name.Value, method, returns))
                         method.Ret = new TypeNode.Fqn(CharSeq);
@@ -514,7 +514,7 @@ static partial class StringCharSequenceBridge
         if (_retLambdas == null) return;
         var target = node switch {
             BirNewDelegate value => _retLambdas.Statics.Contains(value.Method.OrDefault()),
-            BirNewClosure value => value.ClosureType.OrDefault() is TypeNode.Fqn type && _retLambdas.Closures.Contains(type.Name),
+            BirNewClosure value => value.ClosureType.OrDefault() is TypeNode.Fqn type && _retLambdas.Closures.ContainsKey(type.Name),
             _ => false,
         };
         if (!target || node.FunctionTypeStamp is not TypeNode.Fn function || !IsStringTokT(function.Ret)) return;

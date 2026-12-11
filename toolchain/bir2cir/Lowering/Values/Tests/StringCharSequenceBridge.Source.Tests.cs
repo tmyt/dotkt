@@ -131,10 +131,23 @@ static partial class StringCharSequenceBridge
             var literal = new BirNewDelegate { Method = "lifted", FuncType = new TypeNode.Fn(false, T("kotlin.String"), Array.Empty<TypeNode>()) };
             var liftedFile = new BirFileDeclaration { Methods = new[] { lifted, new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
                 Body = new IBirStatement[] { Statement(literal) } } }, Types = Array.Empty<IBirTypeDeclaration>() };
-            Apply(liftedFile, null, new(new HashSet<string>(StringComparer.Ordinal) { "lifted" }, new HashSet<string>(StringComparer.Ordinal)));
+            Apply(liftedFile, null, new(new HashSet<string>(StringComparer.Ordinal) { "lifted" }, new Dictionary<string, string>(StringComparer.Ordinal)));
             Require(lifted.Ret.Value is TypeNode.Fqn { Name: CharSeq }
                 && lifted.Body.Value[0] is BirReturn { Value.Value: BirNew }
                 && literal.FuncType.Value is TypeNode.Fn { Ret: TypeNode.Fqn { Name: CharSeq } }, "lifted return/body/delegate signature synchronization");
+
+            // Only the body method the closure construction names is the function value's return; a sibling member
+            // merely spelled `invoke` keeps its declared String result.
+            BirFunctionDeclaration ClosureMethod(string name) => new() { Name = name, Params = Array.Empty<BirParameter>(), Ret = T("kotlin.String"),
+                Body = new IBirStatement[] { new BirReturn { Value = Text(name) } } };
+            var namedBody = ClosureMethod("body");
+            var spelledInvoke = ClosureMethod("invoke");
+            var closureFile = new BirFileDeclaration { Methods = Array.Empty<BirFunctionDeclaration>(), Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Name = "NamedBodyClosure", Kind = "class", Generated = true, Methods = new[] { namedBody, spelledInvoke } } } };
+            Apply(closureFile, null, new(new HashSet<string>(StringComparer.Ordinal),
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["NamedBodyClosure"] = "body" }));
+            Require(namedBody.Ret.Value is TypeNode.Fqn { Name: CharSeq } && spelledInvoke.Ret.Value is TypeNode.Fqn { Name: "kotlin.String" },
+                "closure return restoration followed a member's spelling instead of the constructed body method");
 
             var outer = new BirClassDefinition { Kind = "class", Name = "Derived", Base = new TypeNode.Fqn("Base", new[] { T(CharSeq) }),
                 Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), DelegationSig = new TypeNode[] { new TypeNode.Tv("type", 0) },

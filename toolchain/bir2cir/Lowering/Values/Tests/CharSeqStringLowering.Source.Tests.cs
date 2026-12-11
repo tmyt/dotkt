@@ -153,7 +153,7 @@ static partial class CharSeqStringLowering
             && ReferenceEquals(((BirExpressionStatement)exempt.Body.Value[0]).Expr.Value, exemptBody),
             "a CharSequence-parameter delegate target must retain its entire original subtree");
         Require(returnedTargets.Statics.SetEquals(new[] { "parameterTarget", "returnTarget" })
-            && returnedTargets.Closures.SetEquals(new[] { "ReturnClosure" }) && StringType(returnTarget.Ret.Value)
+            && returnedTargets.Closures.Count == 1 && returnedTargets.Closures["ReturnClosure"] == "invoke" && StringType(returnTarget.Ret.Value)
             && StringType(((BirClassDefinition)delegateRoot.Types.Value[0]).Methods.Value[0].Ret.Value)
             && parameterTarget.FuncType.Value is TypeNode.Fn { Ret: TypeNode.Fqn { Name: "kotlin.String" } }
             && ((TypeNode.Fn)((TypeNode.Fqn)exemptType.Type.Value).Args[0]).Ret == cs,
