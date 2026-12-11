@@ -88,7 +88,7 @@ static partial class CapturedGenericInvocation
             // neither an out bound nor an in bound is the CLR construction.
             bool NeedsCapture(TypeNode type) => type is TypeNode.Star or TypeNode.Projection ||
                 CaptureOwner(type) is { Args.Length: > 0 } component && refs != null &&
-                (component.DeclarationAssembly == null ? !refs.HasDotKtOwner(component.Name)
+                (component.DeclarationAssembly == null ? !refs.HasDotKtOwner(component)
                     : component.Assembly != null && !refs.DescribeSelectedType(component).KotlinAbi)
                 && refs.ResolveNetType(component) is { } native &&
                 !native.IsValueType && FBoundStarProjectionErasure.ContainsExistentialProjection(component);
@@ -249,10 +249,15 @@ static partial class CapturedGenericInvocation
         var references = ReferenceMetadataIndex.SourceCaptureTestIndex();
         var integer = new TypeNode.Fqn("kotlin.Int");
         var methodArguments = Enumerable.Repeat<TypeNode>(integer, 8).ToArray();
-        TypeNode.Fqn Formal(string name, params int[] indices) => new(name,
-            indices.Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray());
-        BirConstant Actual(string name, int arity) => new() { Type = new TypeNode.Fqn(name,
-            Enumerable.Range(0, arity).Select(_ => (TypeNode)new TypeNode.Star()).ToArray()) };
+        // kotc scopes a referenced classifier; an unscoped `external.*` below names a local declaration.
+        static TypeNode.Fqn Scope(TypeNode.Fqn type, bool reference) =>
+            reference ? type with { KotlinAssembly = ReferenceMetadataIndex.SourceCaptureReference } : type;
+        TypeNode.Fqn Formal(string name, params int[] indices) => Scope(new(name,
+            indices.Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray()), name.StartsWith("external.", StringComparison.Ordinal));
+        BirConstant Actual(string name, int arity) => new() { Type = Scope(new TypeNode.Fqn(name,
+            Enumerable.Range(0, arity).Select(_ => (TypeNode)new TypeNode.Star()).ToArray()), name.StartsWith("external.", StringComparison.Ordinal)) };
+        static TypeNode Local(TypeNode type) => type is TypeNode.Fqn fqn ? fqn with { KotlinAssembly = null } : type;
+        static BirConstant LocalActual(IBirExpression actual) => (BirConstant)actual with { Type = Local(((BirConstant)actual).Type.Value) };
         var call = new BirCallStatic { Method = "selected", TypeArgs = methodArguments,
             Sig = new TypeNode[] { Formal("Local", 1, 2, 1), Formal("external.Frame", 4, 7) },
             Args = new IBirExpression[] { Actual("Local", 3), Actual("external.Frame", 2) },
@@ -283,7 +288,10 @@ static partial class CapturedGenericInvocation
             || ((BirCallStatic)((BirExpressionStatement)body[3]).Expr.Value)._capturedGenericArgument.IsPresent
             || call._capturedGenericArgument.IsPresent || instance._capturedGenericArgument.IsPresent)
             throw new InvalidOperationException("Typed capture facts changed argument slots, variance, declaration or generic frames");
-        var localShadow = input with { Types = new IBirTypeDeclaration[] {
+        var localCall = call with { Sig = call.Sig.Value.Select(Local).ToArray(), Args = call.Args.Value.Select(LocalActual).ToArray() };
+        var localShadow = input with { Methods = new[] { input.Methods.Value[0] with { Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = localCall },
+        } } }, Types = new IBirTypeDeclaration[] {
             input.Types.Value[0],
             new BirInterfaceDefinition { Name = "external.Frame", Kind = "interface", TypeParams = new[] {
                 new BirTypeParameter { Name = "O", Variance = "out" }, new BirTypeParameter { Name = "T", Variance = "out" },
@@ -301,14 +309,17 @@ static partial class CapturedGenericInvocation
         BirCallStatic Imported(BirFileDeclaration file) => (BirCallStatic)((BirExpressionStatement)
             PreserveSourceFacts(new[] { file }, references).Single().Methods.Value[0].Body.Value[0]).Expr.Value;
         if (!Imported(externalInput)._capturedGenericArgument.Value.Single().OwnerPositions.Value.SequenceEqual(new[] { 0 })
-            || Imported(externalInput with { Types = new IBirTypeDeclaration[] {
+            || Imported(externalInput with { Methods = new[] { input.Methods.Value[0] with { Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = externalCall with { Sig = externalCall.Sig.Value.Select(Local).ToArray(),
+                    Args = externalCall.Args.Value.Select(LocalActual).ToArray() } },
+            } } }, Types = new IBirTypeDeclaration[] {
                 new BirInterfaceDefinition { Name = "external.Invariant", Kind = "interface" },
             } })._capturedGenericArgument.IsPresent)
             throw new InvalidOperationException("Missing local type parameters fell back to a same-named reference declaration");
         bool CapturesOblivious(TypeNode slot) => Imported(externalInput with {
             Methods = new[] { input.Methods.Value[0] with { Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = externalCall with {
-                    Sig = new TypeNode[] { new TypeNode.Fqn("external.Invariant", new TypeNode[] { new TypeNode.Oblivious(slot) }) },
+                    Sig = new TypeNode[] { Scope(new TypeNode.Fqn("external.Invariant", new TypeNode[] { new TypeNode.Oblivious(slot) }), true) },
                 } },
             } } },
         })._capturedGenericArgument.IsPresent;

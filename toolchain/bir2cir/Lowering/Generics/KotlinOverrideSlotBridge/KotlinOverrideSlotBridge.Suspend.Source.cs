@@ -17,7 +17,7 @@ static partial class KotlinOverrideSlotBridge
         var files = new Dictionary<IBirTypeDeclaration, BirFileDeclaration>(ReferenceEqualityComparer.Instance);
         foreach (var file in roots)
             foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
-        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Vocabulary.NullableFrames);
         foreach (var definition in index.Definitions.Values)
             if (views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
         var applications = new InnerApplicationFrames(roots, refs).Project(frames, retainPhysicalOrder: true);
@@ -79,7 +79,7 @@ static partial class KotlinOverrideSlotBridge
                 // Inheriting both the class body and its interface map introduces no new obligation.
                 var inheritedDefault = slot.IsInterface && definition.Kind == "class" && !reimplements
                     && slot.HasDefault && (selectedBody?.IsDefault != false || slot.Referenced
-                        && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MetadataToken, slot.DescriptorSpec));
+                        && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MethodDefinition, slot.DescriptorSpec));
                 if (slot.IsInterface && definition.Kind == "class" && !reimplements && !inheritedDefault) return;
                 var fit = AssessFit(implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn,
                     slot.Signature, slot.IsInterface, slot.Referenced, slot.DescriptorSpec, slot.PropertyAccessor,

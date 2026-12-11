@@ -42,7 +42,7 @@ static partial class KotlinOverrideSlotBridge
                 !context.SourceInserts.ContainsKey(owner) && !owner.Methods.OrEmpty().Any(IsIndexedSourceInsert)) continue;
             selected ??= context.References.CompilerRuntimeInstanceSlot(InsertContract, TryInsertMember, parameters: 3);
             var (signature, result) = selected.Signature(
-                context.Index.Declarations.GetValueOrDefault(InsertContract)?.Methods.OrEmpty() ?? []);
+                context.Index.Declarations.GetValueOrDefault(InsertContract)?.Methods.OrEmpty() ?? [], context.References);
             var name = "dotkt$trySourceInsert";
             for (var suffix = 0; owner.Methods.OrEmpty().Any(method => method.Name.OrDefault() == name); suffix++)
                 name = "dotkt$trySourceInsert$" + suffix;

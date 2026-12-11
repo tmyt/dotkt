@@ -601,7 +601,7 @@ static partial class CapturedGenericInvocation
                         var open = new TypeNode.Fqn(receiver.Name, frame.Length == 0 ? null : Enumerable.Range(0, frame.Length)
                             .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
                         var declaring = SupertypeGraph.ReachableFromClass(open, classGraph.Value, refs)
-                            .First(e => !e.isInterface && SupertypeGraph.SameDeclaration(e.spec,owner,refs.Unscoped.PhysicalTypeNames)).spec;
+                            .First(e => !e.isInterface && SupertypeGraph.SameDeclaration(e.spec,owner,refs)).spec;
                         lexical = LexicalAdapter(call, target, declaring, receiver.Name, frame, false, true, definition) with { Owner = receiver };
                     }
                     else lexical = LexicalAdapter(call, target, owner, lexicalOwner, ownerFrame, false, true);
@@ -711,8 +711,8 @@ static partial class CapturedGenericInvocation
 
         string PhysicalName(TypeNode.Fqn type, ReferenceMetadataIndex refs) => type.Name switch {
             "object" => "System.Object", "int" => "System.Int32", "string" => "System.String",
-            _ => definitions.ContainsKey(type.Name) ? LocalMetadataName(type.Name)
-                : refs.TryExactPhysicalTypeName(type.Name, type.Args?.Length ?? 0, out var name) ? name : type.Name,
+            _ => type.DeclarationAssembly == null && definitions.ContainsKey(type.Name) ? LocalMetadataName(type.Name)
+                : refs.TryExactPhysicalTypeName(type, out var name) ? name : type.Name,
         };
         string LocalMetadataName(string name)
         {

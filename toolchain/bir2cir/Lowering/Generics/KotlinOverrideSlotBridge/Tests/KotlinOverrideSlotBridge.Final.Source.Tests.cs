@@ -164,6 +164,10 @@ static partial class KotlinOverrideSlotBridge
                 [localDerived.Name] = new BirClassDefinition { Name = localDerived.Name, Methods = new[] { localBody } },
             });
             var owner = localViews.Owner(localDerived);
+            // The module under test is the stdlib whose reference twin "name-only-alias" plays: the local face
+            // declares the twin's spelling, so it is the local declaration and reads its alias from the twin.
+            index.SetLocalEmittedTypes(defs.Keys.ToHashSet());
+            index.AsFixtureCompileStdlib("name-only-alias", compiling: true);
             SelectedSlot LocalSelection(bool refBuild)
             {
                 var slots = new List<SelectedSlot>();
@@ -327,7 +331,9 @@ static partial class KotlinOverrideSlotBridge
             metadata.Member("LocalSurface",new("LocalSurface","ReadForeign",0,null,true,false,ParamTypeNodes:[],
                 ReturnTypeNode:obj,SourcePropertyName:"value",AccessorKind:"get",AssociatedPropertyName:"value"));
             using var namesakes=ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
-            ApplyAll([file],_=>false,namesakes,new HashSet<string> { "LocalSurface","LocalConsumer" },
+            var localTypes=new HashSet<string> { "LocalSurface","LocalConsumer" };
+            namesakes.SetLocalEmittedTypes(localTypes);
+            ApplyAll([file],_=>false,namesakes,localTypes,
                 false,new GenericRepresentationPolicy(new Dictionary<string,string>()),null,null,_=>true);
             var descriptor=owner.Methods.Value.SelectMany(method=>method.ClrInterfaceImpls.OrEmpty()).Single();
             Require(descriptor.Member.Value=="ReadLocal" && descriptor.LocalOverrideTarget=="local-slot",

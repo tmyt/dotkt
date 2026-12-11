@@ -108,7 +108,7 @@ static partial class FBoundStarProjectionErasure
         // dotkt$CharSequence interface and needs an adapter. Reflection above remains authoritative when both
         // endpoints are external; a local target cannot be inferred from the Kotlin hierarchy of an aliased source.
         if (reflectedSource != null && reflectedTarget == null
-            && (sourceFqn.DeclarationAssembly == null ? refs.TryResolveClrOwner(sourceFqn.Name, out _, out _)
+            && (sourceFqn.DeclarationAssembly == null ? refs.TryResolveClrOwner(sourceFqn, out _, out _)
                 : sourceFqn.KotlinAssembly != null && refs.DescribeSelectedType(sourceFqn).ClrAlias != null))
             return false;
 

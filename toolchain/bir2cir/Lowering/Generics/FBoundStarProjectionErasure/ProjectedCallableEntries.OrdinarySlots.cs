@@ -261,7 +261,7 @@ sealed partial class ProjectedCallableEntries
             var ownerRows = TypeParameterFrame.Declarations(owner).ToArray();
             var selectedEdges = local.Method != null ? local.Method.OwnerDependentSourceSlots
                 : references.SelectedOwnerUpperSlots(id, selectedOwner.Name);
-            var layout = local.Method == null ? references.Unscoped.NullableFrames.GetValueOrDefault(selectedOwner.Name) : null;
+            var layout = local.Method == null ? references.Vocabulary.NullableFrames.GetOwnerOrDefault(selectedOwner) : null;
             var rigid = new List<(int, TypeNode)>();
             var dependent = new List<((int Position, TypeNode Bound) Anchor, int Upper, TypeNode Owner)>();
             foreach (var a in anchors)

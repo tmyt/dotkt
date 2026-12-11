@@ -77,7 +77,7 @@ static partial class FBoundStarProjectionErasure
                     TypeParams = new[] { Parameter("Native"), Parameter("Other") }, Fields = new[] { nativeField } },
             } };
         var original = root.DeepClone();
-        var values = GenericRepresentationPolicy.CreateSource(new[] { root }, refs.Unscoped.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(new[] { root }, refs.Vocabulary.Aliases, refs);
         var bindings = PrepareCurrentDeclarations(new[] { root }, values, out var preparation);
         var plan = PrepareNativeProofs(bindings, refs, values);
         var donorBinding = bindings.GetSource(donor);

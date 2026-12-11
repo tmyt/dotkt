@@ -70,7 +70,7 @@ static partial class FBoundStarProjectionErasure
         var start = owner.DeclarationAssembly == null ? state.Owners.GetValueOrDefault(owner.Name) : null;
         var projected = state.ProjectedType(call.Receiver as BirGraphValue);
         var ownerArguments = projected is { Args: { } projectedArgs } && (projected.Name == owner.Name
-            || refs.TryExactPhysicalTypeName(projected.Name, projectedArgs.Length, out var exact) && exact == owner.Name)
+            || refs.TryExactPhysicalTypeName(projected, out var exact) && exact == owner.Name)
             ? projectedArgs : args;
         var lexical = call.Receiver is BirThis || call.Receiver is BirGraphValue receiver && SourceExactOuter(receiver)
             && !state.SharedOuters.Contains(owner.Name);
