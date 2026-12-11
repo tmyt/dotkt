@@ -273,7 +273,7 @@ static partial class CovariantInterfaceReturnBridge
                             if (!refs.TryExternalPropertyAccessor(semanticOwner, sourceMember, accessor, parameters.Length, arity,
                                     parameters, ownerArguments, out _, out _, out descriptorMember)) continue;
                         }
-                        else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
+                        else if (refs.TryExactMemberIntrinsic(semanticOwner, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
                             descriptorMember = intrinsic;
                         var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, context, typeArg: false)).ToArray();
                         selectedMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs, descriptorOwner, descriptorMember, arity,
@@ -337,7 +337,7 @@ static partial class CovariantInterfaceReturnBridge
         IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs,
         ValueTypeOracle isValue, GenericRepresentationPolicy representations)
     {
-        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Vocabulary.NullableFrames);
         foreach (var declaration in definitions.Values)
             if (NullableRepresentationViews.TypeFacts((BirGraphValue)declaration.Declaration)?.NullableFrame is { } frame)
                 frames[declaration.Name] = frame;

@@ -50,7 +50,7 @@ static class RuntimeMethodDefinitions
             TypeArgs = typeArguments,
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
             Ret = ClrMemberReferences.MethodHandleResult(refs),
-            _resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(declaration, typeArguments.Length),
+            _resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(declaration, typeArguments.Length, refs),
         };
 
     internal static BirFieldInfo SelectExternalField(MemberRefNode reference, bool applied, ReferenceMetadataIndex refs)

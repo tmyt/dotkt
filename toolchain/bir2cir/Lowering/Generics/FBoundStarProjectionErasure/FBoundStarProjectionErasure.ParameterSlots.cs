@@ -11,6 +11,7 @@ static partial class FBoundStarProjectionErasure
         foreach (var owner in overrideOwners)
         {
             if (owner == null) continue;
+            // Only an unscoped owner can be a local declaration; a referenced owner is read in its own assembly.
             if (owner.DeclarationAssembly == null && localAlias(owner.Name) is { } alias)
             {
                 if (alias) return false;

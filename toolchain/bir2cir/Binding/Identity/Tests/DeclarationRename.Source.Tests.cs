@@ -12,7 +12,10 @@ static partial class DeclarationRename
         BirOverride Marker(string owner, string member, string kind = "method", int arity = 1, TypeNode[] arguments = null,
             string selected = null)
         {
-            var marker = new BirOverride { Owner = new TypeNode.Fqn(owner, arguments), Member = member, Kind = kind, Arity = arity };
+            // Fixture declarations belong to the "declaration-rename" reference; the BCL owner belongs to the platform.
+            var scoped = owner.StartsWith("System.", StringComparison.Ordinal)
+                ? refs.PlatformTypeNode(owner, arguments) : new TypeNode.Fqn(owner, arguments) { KotlinAssembly = "declaration-rename" };
+            var marker = new BirOverride { Owner = scoped, Member = member, Kind = kind, Arity = arity };
             if (selected != null) marker.DeclarationId = selected;
             return marker;
         }
@@ -25,14 +28,14 @@ static partial class DeclarationRename
         ordinary.KotlinSourceMember = "original-source";
         var parameters = ordinary.Params.Value;
         var marker = ordinary.Overrides.Value[0];
-        var call = new BirCallInstance { Method = "source", OwnerType = new TypeNode.Fqn("Slots"),
+        var call = new BirCallInstance { Method = "source", OwnerType = new TypeNode.Fqn("Slots") { KotlinAssembly = "declaration-rename" },
             Sig = new TypeNode[] { text }, Args = new IBirExpression[] { new BirLocal { Name = "p" } },
             Overrides = ordinary.Overrides, DeclarationId = "source-id" };
         var arguments = call.Args.Value;
         var propertyCall = (BirCallInstance)call.DeepClone();
         propertyCall.PropertyName = "value"; propertyCall.PropertyAccessor = "get";
-        var aliasCall = (BirCallInstance)call.DeepClone(); aliasCall.OwnerType = new TypeNode.Fqn("AliasClass");
-        var interfaceCall = (BirCallInstance)aliasCall.DeepClone(); interfaceCall.OwnerType = new TypeNode.Fqn("AliasInterface");
+        var aliasCall = (BirCallInstance)call.DeepClone(); aliasCall.OwnerType = new TypeNode.Fqn("AliasClass") { KotlinAssembly = "declaration-rename" };
+        var interfaceCall = (BirCallInstance)aliasCall.DeepClone(); interfaceCall.OwnerType = new TypeNode.Fqn("AliasInterface") { KotlinAssembly = "declaration-rename" };
         ordinary.Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = propertyCall },
             new BirExpressionStatement { Expr = aliasCall }, new BirExpressionStatement { Expr = interfaceCall },
@@ -45,11 +48,14 @@ static partial class DeclarationRename
             PropertyName = "message", PropertyAccessor = "get", PropertyAssociation = "property-id", Ret = text,
             Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(),
             Overrides = new[] { Marker("System.Exception", "message", "getter", 0) }, Override = false, Vis = "protected" };
+        // kotc states the native accessor it overrides on a scoped CLR owner.
+        property.Overrides.Value[0].NativeMethodKey = refs.NativeMethodKeyOf(
+            refs.PlatformDefinition("System.Exception").GetProperty("Message")!.GetMethod!);
         var propertyRow = new BirPropertyDeclaration { Name = "message", KotlinAccessors = new[] { "get" },
             Overrides = property.Overrides, PropertyAssociation = "property-id" };
         var eventRead = new BirEventGet { Name = "message", Type = new TypeNode.Fqn("Owner"), Overrides = property.Overrides };
         property.Body = new IBirStatement[] { new BirExpressionStatement { Expr = eventRead } };
-        var priorOwner = new TypeNode.Fqn("System.Exception");
+        var priorOwner = refs.PlatformTypeNode("System.Exception");
         property.PendingOverrideOwner = priorOwner;
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>(), storageIndices: new[] { 0 });
         var source = new TypeNode.Tv("type", 0);

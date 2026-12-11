@@ -1658,9 +1658,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             result.Flags = Flags.AsProtected(result.Flags);
         if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
-        var binding = ClrExternalAnnotation(names, handle);
-        if (_md.IsAssembly)
-            AddStringAnnotationArgument(binding, names, kotlinAbi ? "kotlinAssembly" : "declaringAssembly", AssemblySimpleName(_md));
+        var binding = ScopedExternalAnnotation(names, handle);
         result.ClassAnnotation.Add(binding);
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));
@@ -4874,7 +4872,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     eraseBlockArguments: entry.KotlinGetterImplementation != entry.GetterImplementation));
             ApplyCSharp14PropertyStorageFacts(
                 property, entry.KotlinGetterImplementation, names);
-            property.PropertyAnnotation.Add(ClrExternalAnnotation(names, owner));
+            property.PropertyAnnotation.Add(ScopedExternalAnnotation(names, owner));
             if (!_attrs.OwnsKotlinAbi(owner))
             {
                 AttachAccessorKey(property, names, owner, _md, entry.KotlinGetterImplementation, setter: false);
@@ -6011,6 +6009,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         return semanticParameters.Count;
     }
 
+    // The owner is named in this image either way: as a Kotlin declaration or as a CLR TypeDef.
+    private Annotation ScopedExternalAnnotation(NameTable names, TypeDefinitionHandle owner)
+    {
+        var annotation = ClrExternalAnnotation(names, owner);
+        if (_md.IsAssembly)
+            AddStringAnnotationArgument(annotation, names, _attrs.OwnsKotlinAbi(owner) ? "kotlinAssembly" : "declaringAssembly",
+                AssemblySimpleName(_md));
+        return annotation;
+    }
+
     private Annotation ClrExternalFacadeAnnotation(NameTable names, TypeDefinitionHandle owner)
     {
         var annotation = ClrExternalAnnotation(names, owner);
@@ -6172,9 +6180,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         var existing = function.FunctionAnnotation.SingleOrDefault(a => a.Id == names.Class("kotlin.clr.ClrExternal"));
         if (existing != null) return existing;
-        var binding = ClrExternalAnnotation(names, owner);
-        if (_md.IsAssembly && !_attrs.OwnsKotlinAbi(owner))
-            AddStringAnnotationArgument(binding, names, "declaringAssembly", AssemblySimpleName(_md));
+        var binding = ScopedExternalAnnotation(names, owner);
         function.FunctionAnnotation.Add(binding);
         function.Flags |= 1;
         return binding;

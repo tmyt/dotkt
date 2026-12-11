@@ -53,7 +53,7 @@ static partial class FBoundStarProjectionErasure
         var original = new IBirTypeDeclaration[] { owned, frameOwner, laterPhysicalOccurrence,
             earlierRetired, lastRetired, sameNameRetired, blocksReferenceVariance, hostedAlias };
         var file = new BirFileDeclaration { FileClass = "ProjectionTests", Types = original };
-        var aliases = new Dictionary<string, string>(refs.Unscoped.Aliases, StringComparer.Ordinal) {
+        var aliases = new Dictionary<string, string>(refs.Vocabulary.Aliases, StringComparer.Ordinal) {
             ["RetiredList"] = "System.Collections.Generic.List`1",
             ["HostedAlias"] = "System.Collections.Generic.IReadOnlyCollection",
             ["kotlin.Any"] = "System.Object",

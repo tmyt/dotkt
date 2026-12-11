@@ -128,7 +128,7 @@ static partial class FBoundStarProjectionErasure
 
         internal NullableRepresentationFrame ClassApplicationLayout(string name) =>
             SelectLocalPhysicalClass(name) is { } local ? ClassLayout(local)
-                : References.Unscoped.NullableFrames.GetValueOrDefault(name);
+                : References.Vocabulary.NullableFrames.GetValueOrDefault(name);
 
         internal NullableRepresentationFrame ClassApplicationLayout(TypeNode.Fqn owner) =>
             owner.KotlinAssembly != null ? References.OwnerRepresentationFrame(owner)
@@ -259,7 +259,7 @@ static partial class FBoundStarProjectionErasure
                     ClassLayout(local), TypeParameterFrame.Declarations(local).ToArray(), application.Args ?? []);
             return new(WitnessBinder.Owner, application, null, null,
                 application.KotlinAssembly != null ? References.OwnerRepresentationFrame(application)
-                    : application.Assembly == null ? References.Unscoped.NullableFrames.GetValueOrDefault(application.Name) : null,
+                    : application.Assembly == null ? References.Vocabulary.NullableFrames.GetValueOrDefault(application.Name) : null,
                 ReferencedConstraintParameters(application), application.Args ?? []);
         }
 
@@ -473,7 +473,7 @@ static partial class FBoundStarProjectionErasure
             foreach (var (parent, isInterface) in parents)
             {
                 if (parent?.Args == null || isInterface && (parent.DeclarationAssembly == null
-                    ? Preparation.SourceSupertypes.ContainsKey(parent.Name) || References.HasDotKtOwner(parent.Name)
+                    ? Preparation.SourceSupertypes.ContainsKey(parent.Name) || References.HasDotKtOwner(parent)
                     : !References.UsesNativeInterfaceSlots(parent))) continue;
                 if (isInterface)
                 {
@@ -784,7 +784,7 @@ static partial class FBoundStarProjectionErasure
                 return AliasVarianceRepresentation.RequiresErasure(application, References);
             var local = LocalDeclaration(application.Name);
             return AliasVarianceRepresentation.RequiresErasureFromSource(application, References, local?.Variances,
-                Values?.BindingAlias(application.Name) ?? LocalClrAliases?.GetValueOrDefault(application.Name), local?.Frame);
+                Values?.BindingAlias(application) ?? LocalClrAliases?.GetValueOrDefault(application.Name), local?.Frame);
         }
 
         internal bool RequiresKotlinValueCarrier(TypeNode.Fqn application)
@@ -796,16 +796,13 @@ static partial class FBoundStarProjectionErasure
                 return selected.KotlinAbi && selected.ClrAlias == null
                     && (IsCapturedInner(application) || CanUseCarrier(selected.Definition));
             }
-            if (Values?.IsBindingAlias(application.Name) == true) return false;
+            if (Values?.IsBindingAlias(application) == true) return false;
             if (LocalDeclaration(application.Name) is { } local)
-                return local.Kind is "class" or "interface" && local.SourceGeneric && Values.OwnsValueSlots(application.Name)
+                return local.Kind is "class" or "interface" && local.SourceGeneric && Values.OwnsValueSlots(application)
                     && (!local.NamedLocal || TryExistentialCarrier(application, out _));
             if (IsCapturedInner(application)) return true;
-            if (!References.HasDotKtOwner(application.Name) || !Values.OwnsValueSlots(application.Name)) return false;
-            var physicalOwner = References.TryExactPhysicalTypeName(application.Name, application.Args.Length, out var exact)
-                && exact != null ? exact : application.Name;
-            return CanUseCarrier(References.ResolveRefType(physicalOwner,
-                physicalOwner.Contains('`') || physicalOwner.Contains('+') ? 0 : application.Args.Length));
+            if (!References.HasDotKtOwner(application) || !Values.OwnsValueSlots(application)) return false;
+            return CanUseCarrier(References.DefinitionOf(application));
 
             static bool CanUseCarrier(Type reflected) => reflected != null && !reflected.IsValueType
                 && !typeof(MulticastDelegate).IsAssignableFrom(reflected);

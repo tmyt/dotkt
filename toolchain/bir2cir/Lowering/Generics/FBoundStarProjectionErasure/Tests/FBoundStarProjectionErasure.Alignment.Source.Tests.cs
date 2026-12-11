@@ -94,7 +94,7 @@ static partial class FBoundStarProjectionErasure
         var types = root.Types.Value;
         var parameters = method.Params.Value;
         var body = method.Body.Value;
-        var values = GenericRepresentationPolicy.CreateSource(new[] { root }, refs.Unscoped.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(new[] { root }, refs.Vocabulary.Aliases, refs);
         var bindings = PrepareCurrentDeclarations(new[] { root }, values, out var preparation);
         var demand = PrepareCarrierDemand(preparation, PrepareNativeProofs(bindings, refs, values), refs, values);
         AlignCapturedInnerBaseValuesSource(root, demand, refs);
@@ -144,7 +144,7 @@ static partial class FBoundStarProjectionErasure
                     TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
             } };
         var roots = new[] { root };
-        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Vocabulary.Aliases, refs);
         var bindings = PrepareCurrentDeclarations(roots, values, out var preparation);
         var proofs = PrepareNativeProofs(bindings, refs, values);
         var donorBinding = bindings.GetSource(donor);

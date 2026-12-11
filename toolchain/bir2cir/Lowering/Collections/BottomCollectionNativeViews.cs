@@ -24,6 +24,7 @@ static partial class BottomCollectionNativeViews
     const string Enumerator = "System.Collections.Generic.IEnumerator`1";
     const string RawEnumerable = "System.Collections.IEnumerable";
     const string RawEnumerator = "System.Collections.IEnumerator";
+    static readonly HashSet<string> Defined = [Runtime, Capability, CollectionView, ListView, EnumeratorView, CollectionStorage, ListStorage];
     static readonly TypeNode Obj = new TypeNode.Fqn("System.Object");
     static readonly TypeNode Void = new TypeNode.Fqn("System.Void");
     static readonly TypeNode Int = new TypeNode.Fqn("System.Int32");
@@ -111,9 +112,18 @@ static partial class BottomCollectionNativeViews
         var nextMethodSlot = recoverySlot + 1;
         var links = new Dictionary<MemberRefNode, int>();
         var tv = new TypeNode.Tv("type", 0);
+        // These declarations are physical CIR: a framework face carries its platform assembly here, and the runtime
+        // declarations this file defines stay local. A compiler runtime classifier it only tests is local while the
+        // stdlib's own source compiles, and otherwise names the compile stdlib's declaration.
+        TypeNode.Fqn Face(string name, TypeNode element = null) =>
+            name.StartsWith("System.", StringComparison.Ordinal) ? refs.PlatformTypeNode(name, element == null ? null : [element])
+            : !Defined.Contains(name) && !refs.IsLocalEmittedTypeName(name)
+                && refs.VocabularyDefinition(name, element == null ? 0 : 1) is { } definition
+                ? refs.ScopedTypeNode(definition, element == null ? null : [element])
+            : BottomCollectionNativeViews.Face(name, element);
         MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
         {
-            var definition = refs.ResolveRefType(owner.Name);
+            var definition = refs.DefinitionOf(owner);
             var selected = definition.GetMethods().Single(m => m.Name == method && m.GetParameters().Length == parameterCount);
             return ClrMemberResolution.MemberRefOf(null, refs, selected, "method", definition, owner.Args) with { DeclaringType = owner };
         }

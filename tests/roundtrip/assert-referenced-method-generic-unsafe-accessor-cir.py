@@ -22,7 +22,8 @@ assert len(target["typeParams"]) == 2
 assert target["typeParams"][0]["constraints"] == [{"t": "tv", "scope": "method", "i": 1}]
 closure, = [owner for owner in root["types"] if owner.get("nestedIn") == "ReferencedProtectedMethodGenericText"]
 base = {"t": "fqn", "name": "roundtrip.protectedmethodgeneric.ReferencedProtectedMethodGenericBase"}
-storage = {"t": "fqn", "name": "System.Array"}
+# CIR names the platform System.Array in its defining assembly, as the memberRef wire does.
+storage = {"t": "fqn", "name": "System.Array", "assembly": "System.Runtime"}
 assert target["ret"] == storage and [param["type"] for param in target["params"]] == [storage]
 string = {"t": "fqn", "name": "System.String"}
 call, = [node for node in objects(closure["methods"]) if node.get("k") == "callInstance"

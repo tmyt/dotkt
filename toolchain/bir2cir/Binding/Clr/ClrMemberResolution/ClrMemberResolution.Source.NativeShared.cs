@@ -26,10 +26,10 @@ static partial class ClrMemberResolution
                 || arguments.Length == method.GetGenericArguments().Length);
 
     internal static OptionalField<BirTypeParameter[]> NativeResolvedMethodTypeParameters(
-        MethodInfo target, int argumentCount)
+        MethodInfo target, int argumentCount, ReferenceMetadataIndex refs)
     {
         var parameters = ResolvedMethodTypeParameters(target, argumentCount);
         return parameters == null ? default : OptionalField<BirTypeParameter[]>.Of(
-            parameters.Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray());
+            parameters.Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray());
     }
 }

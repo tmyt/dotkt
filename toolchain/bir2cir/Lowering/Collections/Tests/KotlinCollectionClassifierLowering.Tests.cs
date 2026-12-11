@@ -78,7 +78,8 @@ sealed partial class ReferenceMetadataIndex
         index.WithFixtureReference("collection-classifier", new ReferenceDotKtMetadata()
             .Declare("kotlin.collections.MutableList`1", kind: "interface", arity: 1, kotlin: true,
                 sourceName: "kotlin.collections.MutableList", alias: "System.Collections.Generic.IList",
-                typeParameters: new[] { new BirTypeParameter { Name = "T" } }));
+                typeParameters: new[] { new BirTypeParameter { Name = "T" } }))
+            .AsFixtureCompileStdlib("collection-classifier");
         index._kotlinMapStorageDefinitions = [
             new("Storage.First") { Assembly = "SelectedStorage" },
             new("Storage.Second") { Assembly = "SelectedStorage" },

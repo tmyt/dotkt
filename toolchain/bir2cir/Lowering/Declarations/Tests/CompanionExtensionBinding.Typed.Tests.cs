@@ -47,7 +47,7 @@ static partial class CompanionExtensionBinding
         {
             var index = Apply(new[] { root }, refs);
             var binding = index.Bindings[Key("ExtensionProbe.File", TypeNode.ToJson(receiver), "function", "echo")];
-            var container = (BirClassDefinition)root.Types.Value.Single(type => type.Name.OrDefault() == binding.PhysicalOwner);
+            var container = (BirClassDefinition)root.Types.Value.Single(type => type.Name.OrDefault() == binding.PhysicalOwner.Name);
             var core = container.Methods.Value.Single(method => method.DeclarationId.OrDefault() == "echo-id");
             var wrapper = container.Methods.Value.Single(method => method.ExtensionCoreDeclarationId.OrDefault() == "echo-id");
             var group = (BirClassDefinition)root.Types.Value.Single(type => type.NestedIn.OrDefault() == container.Name.Value);
@@ -69,7 +69,7 @@ static partial class CompanionExtensionBinding
                 || container.Methods.Value.Single(method => method.DeclarationId.OrDefault() == "state-get").Name.Value != getter.Method.Value
                 || container.Methods.Value.Single(method => method.DeclarationId.OrDefault() == "state-set").Name.Value != setter.Method.Value
                 || DefaultBirCarrier.OfParameter(parameter) is not BirCallStatic carried
-                || carried.Method.Value != binding.PhysicalName || carried.Owner.Value != new TypeNode.Fqn(binding.PhysicalOwner))
+                || carried.Method.Value != binding.PhysicalName || carried.Owner.Value != binding.PhysicalOwner)
                 throw new InvalidOperationException("Typed companion extension uses or frozen defaults lost their allocated binding");
 
             // Late materialized payloads use the same scalar index after the one
@@ -80,7 +80,7 @@ static partial class CompanionExtensionBinding
             };
             BindMaterializedUses(materialized, index, refs);
             if (materialized["method"].GetValue<string>() != binding.PhysicalName
-                || TypeJson.Read(materialized["owner"]) != new TypeNode.Fqn(binding.PhysicalOwner))
+                || TypeJson.Read(materialized["owner"]) != binding.PhysicalOwner)
                 throw new InvalidOperationException("Late companion extension use lost the original scalar placement decision");
         }
         finally { refs.Dispose(); }

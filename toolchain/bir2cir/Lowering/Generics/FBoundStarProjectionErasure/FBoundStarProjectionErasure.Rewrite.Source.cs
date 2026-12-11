@@ -296,7 +296,7 @@ static partial class FBoundStarProjectionErasure
         node = BindProjectedFieldStorageSource(node, state);
         node = BindInheritedStarMemberSource(node, state);
         if (node is BirCallInstance call && call.OwnerType.OrDefault() is TypeNode.Fqn erased
-            && (state.Owners.Values.Any(owner => owner.ErasedName == erased.Name) || state.References.IsExistentialPhysicalOwner(erased.Name)))
+            && (state.Owners.Values.Any(owner => owner.ErasedName == erased.Name) || state.References.IsExistentialPhysicalOwner(erased)))
             call.Virtual = true;
         slot.Replace(node);
         if (SourceCallableBody(node).HasValue && SourceCallableHasParameters(node)) NormalizeInnerFactoryLocalsSource(node, state);

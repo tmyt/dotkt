@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Carry the defining assembly of every referenced type through BIR, CIR and IL, so a type from another reference is never looked up again by its name. Same-named types in two references, or a local type with the same name as a referenced one, now bind to the declaration Kotlin selected, including through base types, generic arguments, star-projected existentials, companions, inline bodies and suspend lambdas. A referenced type that arrives without its assembly is now a compile error naming the type (#2390).
 - Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
 - Preserve the declared CLR provider and generic application of Kotlin stdlib aliases when other references define same-named types (#2390).
 - Key bir2cir reference metadata by the defining assembly and exact metadata name, rather than merging same-named declarations (#2390).

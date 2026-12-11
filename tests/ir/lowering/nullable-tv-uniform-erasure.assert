@@ -7,7 +7,7 @@
 +"name":"x","type":{"t":"fqn","name":"object"}
 +"name":"slot","type":{"t":"fqn","name":"object"}
 +"name":"acc","type":{"t":"fqn","name":"object"},"init":{"k":"const","type":{"t":"fqn","name":"object"},"value":{"a":"null"}}
-+"name":"cells","type":{"t":"fqn","name":"System.Array"}
++"name":"cells","type":{"t":"fqn","name":"System.Array","assembly":"System.Runtime"}
 +"name":"holder","type":{"t":"fqn","name":"NullableTvProbeBox$star"}
 +"name":"map","type":{"t":"mod","req":false,"m":{"t":"fqn","name":"System.Func\u00602","args":[{"t":"tv","scope":"method","i":0},{"t":"tv","scope":"method","i":1}],"assembly":"System.Runtime"},"of":{"t":"fqn","name":"System.Func\u00602","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}],"assembly":"System.Runtime"}}
 # The actual store receives the selected nullable element witness, boxed only after conversion.

@@ -415,8 +415,12 @@ sealed class Pipeline
         }
         if (!referenceBuild)
             refs.SetModulePrivateTypes(StringCharSequenceBridge.ModulePrivateTypes.Concat(SuspendColdLowering.ModulePrivateTypes));
+        // A file facade is an emitted type even though it has no Types row: its spelling names this module's
+        // declaration, not a namesake facade of a reference.
         refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
-            .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal));
+            .Select(type => type.Name.OrDefault())
+            .Concat(captured.Select(root => root.FileClass.OrDefault()))
+            .Where(name => !string.IsNullOrEmpty(name)).ToHashSet(StringComparer.Ordinal));
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
@@ -441,7 +445,7 @@ sealed class Pipeline
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
-        var sourceIndex = new SourceModuleIndex(captured, refs.Unscoped.Aliases, captureDeclarations: !appBuild);
+        var sourceIndex = new SourceModuleIndex(captured, refs.Vocabulary.Aliases, captureDeclarations: !appBuild);
         SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => appBuild
             ? sourceIndex.DeclarationIds.Contains(id) ? null : refs.SelectedStdlibDeclaration(id)
             : sourceIndex.SelectedDeclaration(id);
@@ -847,6 +851,11 @@ sealed class Pipeline
         var carrierSurface = FBoundStarProjectionErasure.PrepareCarrierSurface(
             currentDeclarationPreparation, nativeProofs, refs, genericRepresentations,
             (owner, appended) => pendingOverrideParameters.AdmitMaterializedMethods(owner, appended, currentDeclarations));
+        // The plan fixes every carrier this module synthesizes. From here on their spellings name this module's
+        // carriers, never a reference's carrier for a namesake declaration.
+        inventory.EmittedTypeFqns.UnionWith(carrierSurface.Demand.Owners.Values.Where(owner => owner.Needed)
+            .Select(owner => owner.ErasedName));
+        refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
 
         // Surface preparation snapshots the original method parameter types.
         // Align every body's captured-inner values before projecting any source
@@ -1035,7 +1044,12 @@ sealed class Pipeline
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
         {
-            UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions);
+            var holders = UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions);
+            if (holders.Count > 0)
+            {
+                inventory.EmittedTypeFqns.UnionWith(holders);
+                refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
+            }
             foreach (var source in captured)
             {
                 NullableTvErasureCallRealign.CollectNewSyntheticTypes(source, nullableDeclarations);
@@ -1062,7 +1076,7 @@ sealed class Pipeline
             externalCanonicalTypes,
             ExternalGenericConstraintValidation.Prepare(captured, refs, isValueFqn, enums.Basic),
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
-            new SourceModuleIndex(captured, refs.Unscoped.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
+            new SourceModuleIndex(captured, refs.Vocabulary.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy);
         if (!referenceBuild) CollectionBclSlotSynthesis.RecordContracts(captured, refs);
@@ -1113,7 +1127,7 @@ sealed class Pipeline
         // any declaration: the shared selectors retain module-wide records.
         // An alias's nullable companions belong to its logical declaration,
         // including after hoisting has replaced it with a companion host.
-        var physicalTypeFrames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
+        var physicalTypeFrames = new SpellingOverlay<NullableRepresentationFrame>(refs.Vocabulary.NullableFrames);
         var logicalHeaders = captured.SelectMany(source => source.Types.OrEmpty()).Select(aliasTransitions.ReadSelectedLogicalHeader)
             .Concat(aliasTransitions.RetiredLogicalHeaders);
         foreach (var owner in logicalHeaders)
@@ -1516,7 +1530,8 @@ sealed class Pipeline
             .ToDictionary(type => type.Name.Value, type => type.RoundtripTypeFacts.Companion, StringComparer.Ordinal);
         foreach (var root in physicalDocuments)
         {
-            RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, externalCanonicalTypes, publishedCompanions,
+            RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, emittedLocalTypes,
+                externalCanonicalTypes, publishedCompanions,
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
@@ -1598,11 +1613,15 @@ sealed class Pipeline
         // declaration/inline payloads were frozen before this projection.
         TypeNode ProjectPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, name => name,
             delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
-        foreach (var file in pendingOutput)
-            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(ProjectPhysicalType));
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
+        // CIR scope contract (docs/bir-cir-spec.md §2.2.1): past this point an unscoped type names a TypeDef of
+        // this module or an ECMA primitive. Compiler vocabulary still spelled without a scope takes its configured
+        // assembly (the compile stdlib or the target platform) here; any other spelling fails as a dropped scope.
+        var vocabularyScope = new CirVocabularyScope(refs, emitted);
+        foreach (var file in pendingOutput)
+            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(type => vocabularyScope.Apply(ProjectPhysicalType(type))));
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(refs,
             refBuild: _options.RefBuild,
             isValue: isValueFqn,
@@ -1614,8 +1633,10 @@ sealed class Pipeline
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
+            // Dispatch delegates were synthesized outside the source roots; their signatures take the same scope.
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
-                typeVariance.Apply(source, declarations[index], _options.Release), ProjectPhysicalType);
+                typeVariance.Apply(source, declarations[index], _options.Release),
+                type => vocabularyScope.Apply(ProjectPhysicalType(type)));
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));

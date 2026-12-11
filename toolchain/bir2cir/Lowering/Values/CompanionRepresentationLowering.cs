@@ -46,16 +46,12 @@ static partial class CompanionRepresentationLowering
             ? new(semantic?.Name, carrier) : null;
     }
 
-    static UseRepresentation ResolveMarker(string marker, IReadOnlyList<Association> local, ReferenceMetadataIndex refs, bool bindExternal)
+    // A capture marker is the local association key kotc writes for a companion of this module (an imported
+    // capture already carries its scoped classifier). It is never re-resolved against the references.
+    static UseRepresentation ResolveMarker(string marker, IReadOnlyList<Association> local)
     {
         var association = local.SingleOrDefault(a => a.SemanticName == marker);
-        if (association != null) return new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
-        if (!bindExternal) return null;
-        var named = new TypeNode.Fqn(marker);
-        if (refs.TryCompanionPhysicalOwner(named, out var selected)) return new(marker, selected);
-        return refs.TryCompanionSemanticType(named, out var semantic)
-            && refs.TryCompanionPhysicalOwner(semantic, out var carrier)
-            ? new(semantic.Name, carrier) : null;
+        return association == null ? null : new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
     }
 
     static bool SameCompanionMemberOwner(TypeNode.Fqn owner, UseRepresentation representation, ReferenceMetadataIndex refs) =>

@@ -51,11 +51,8 @@ static partial class ClrMemberResolution
         var table = new Dictionary<string, MemberRefNode>(StringComparer.Ordinal);
         foreach (var (role, owner, name, parameters) in WellKnownMembers)
         {
-            var open = ResolveOwnerType(new TypeNode.Fqn(owner), refs: refs)
-                ?? throw new InvalidOperationException(
-                    $"bir2cir: the fixed-member table needs '{owner}' for role '{role}', which does not resolve "
-                    + "to a .NET type");
-            var wanted = parameters.Select(ParseWellKnownParam).ToList();
+            var open = refs.PlatformDefinition(owner);
+            var wanted = parameters.Select(spec => ParseWellKnownParam(refs, spec)).ToList();
             var cands = open.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
                 .Where(m => m.Name == name && m.GetParameters().Length == wanted.Count
                     && !m.IsGenericMethodDefinition).ToList();
@@ -70,12 +67,10 @@ static partial class ClrMemberResolution
         }
         foreach (var (role, owner, parameters) in WellKnownCtors)
         {
-            // A name may state its arity — `System.Nullable`1` is a different type from the static `System.Nullable`
-            // beside it, and the bare name resolves to the wrong one.
-            var open = OwnerOfSpec(refs, owner)
-                ?? throw new InvalidOperationException(
-                    $"bir2cir: the fixed-member table needs '{owner}' for role '{role}'");
-            var wanted = parameters.Select(ParseWellKnownParam).ToList();
+            // A name states its exact metadata arity — `System.Nullable`1` is a different type from the static
+            // `System.Nullable` beside it.
+            var open = refs.PlatformDefinition(owner);
+            var wanted = parameters.Select(spec => ParseWellKnownParam(refs, spec)).ToList();
             var ownerArgs = OwnParameters(open);
             var cands = open.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
                 .Where(c => !c.IsStatic && c.GetParameters().Length == wanted.Count).ToList();
@@ -96,22 +91,14 @@ static partial class ClrMemberResolution
             ? open.GetGenericArguments().Select(p => (TypeNode)new TypeNode.Tv("type", p.GenericParameterPosition)).ToArray()
             : Array.Empty<TypeNode>();
 
-    // `Name`N` -> the arity-N definition; a bare name -> whatever that name alone resolves to.
-    static Type OwnerOfSpec(ReferenceMetadataIndex bindingReferences, string spec)
-    {
-        var tick = spec.IndexOf('`');
-        return tick < 0
-            ? ResolveOwnerType(new TypeNode.Fqn(spec), refs: bindingReferences)
-            : ClrDeclarationMatching.RefDef(bindingReferences, spec[..tick], int.Parse(spec[(tick + 1)..]));
-    }
-
-    static TypeNode ParseWellKnownParam(string spec) =>
+    // The fixed members live in the core assembly, and so do the types their parameters name.
+    static TypeNode ParseWellKnownParam(ReferenceMetadataIndex refs, string spec) =>
         spec.StartsWith("!", StringComparison.Ordinal) ? new TypeNode.Tv("type", int.Parse(spec[1..])) :
         spec.EndsWith("*", StringComparison.Ordinal)
-            ? new TypeNode.Ptr(ParseWellKnownParam(spec[..^1])) :
+            ? new TypeNode.Ptr(ParseWellKnownParam(refs, spec[..^1])) :
         spec.EndsWith("[]", StringComparison.Ordinal)
-            ? new TypeNode.Array(new TypeNode.Fqn(spec[..^2]))
-            : new TypeNode.Fqn(spec);
+            ? new TypeNode.Array(refs.PlatformTypeNode(spec[..^2]))
+            : refs.PlatformTypeNode(spec);
 }
 
 static partial class ClrMemberResolution
@@ -187,7 +174,7 @@ static partial class ClrMemberResolution
             if (wantedShape != null)
             {
                 var declaredTypeParams = method.GetGenericArguments()
-                    .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(physicalOwner))).ToArray();
+                    .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(physicalOwner), refs)).ToArray();
                 if (KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declaredTypeParams, selectionArgs, refs.WitnessConstraintKey)
                     != wantedShape)
                     continue;
@@ -203,7 +190,7 @@ static partial class ClrMemberResolution
                 + $"{distinct.Count} declarations with the requested parameter vector");
         if (distinct.Count == 0) return null;
         var selected = distinct[0];
-        declarationOwner = selected.Reference.DeclaringType as TypeNode.Fqn;
+        declarationOwner = refs.SelectedOwner(selected.Reference) as TypeNode.Fqn;
         if (declarationOwner == null) return null;
         declarationMember = selected.Reference.Name;
         declarationParams = selected.Parameters;

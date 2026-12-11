@@ -11,9 +11,10 @@ static partial class ExactExternalDeclarationIdentity
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var element = new TypeNode.Tv("type", 0);
         var sourceEdge = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { element });
-        var exactEdge = new TypeNode.Fqn(typeof(IEnumerable<>).FullName, new TypeNode[] { element });
+        var core = typeof(object).Assembly.GetName().Name;
+        var exactEdge = new TypeNode.Fqn(typeof(IEnumerable<>).FullName, new TypeNode[] { element }) { Assembly = core };
         var current = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { element });
-        var exactBase = new TypeNode.Fqn(typeof(List<>).FullName, new TypeNode[] { element });
+        var exactBase = new TypeNode.Fqn(typeof(List<>).FullName, new TypeNode[] { element }) { Assembly = core };
         var descriptor = new BirMethodImpl { Owner = sourceEdge, Member = "GetEnumerator", Params = Array.Empty<TypeNode>(),
             Ret = new TypeNode.Fqn("System.Object") };
         var baseDescriptor = new BirMethodImpl { Owner = current, Member = "ToString", Params = Array.Empty<TypeNode>(),

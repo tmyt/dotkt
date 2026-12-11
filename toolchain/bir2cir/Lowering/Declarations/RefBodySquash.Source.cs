@@ -41,7 +41,7 @@ static partial class RefBodySquash
         else
         {
             // Late physical forwarders are born after constructor resolution.
-            var owner = references.ResolveRefType("System.NotImplementedException");
+            var owner = references.PlatformDefinition("System.NotImplementedException");
             exception.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
                 owner.GetConstructor(Type.EmptyTypes), "ctor", owner, null));
             exception.ResolvedMemberReturn = new TypeNode.Fqn("void");

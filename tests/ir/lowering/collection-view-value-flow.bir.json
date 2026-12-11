@@ -383,7 +383,7 @@
         },
         {
           "name": "accessorOwner",
-          "type": { "t": "fqn", "name": "CollectionViewAccessorOwner" }
+          "type": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" }
         }
       ],
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
@@ -737,7 +737,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "field",
-            "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner" },
+            "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "recv": { "k": "local", "name": "accessorOwner" },
             "name": "mutableItems",
             "member": "accessor",
@@ -769,7 +769,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "field",
-            "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner" },
+            "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "recv": { "k": "local", "name": "accessorOwner" },
             "name": "readonlyItems",
             "member": "accessor",

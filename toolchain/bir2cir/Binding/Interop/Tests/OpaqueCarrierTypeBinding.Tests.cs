@@ -177,7 +177,7 @@ static partial class OpaqueCarrierTypeBinding
         var outerMethod = root.Methods.Value[0];
         var defaultAttribute = outerMethod.Attrs.Value[0];
         using var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
-        var local = new SourceModuleIndex([root], refs.Unscoped.Aliases);
+        var local = new SourceModuleIndex([root], refs.Vocabulary.Aliases);
         ApplyAll([root], refs, sourceAliases: local.CollisionAliases);
         var outgoing = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, outerMethod.InlineBir.Value);
         Require(TypeNodeDataEquality.Equal(outgoing.Ret.Value, frozen)

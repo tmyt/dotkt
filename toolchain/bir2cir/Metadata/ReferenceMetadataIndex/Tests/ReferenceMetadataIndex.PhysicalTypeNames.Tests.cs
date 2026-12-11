@@ -17,56 +17,59 @@ sealed partial class ReferenceMetadataIndex
 
     static void SelfTestPhysicalTypeNameSnapshots()
     {
+        // The snapshot is compiler vocabulary: `first` plays the compile stdlib. `second` is an ordinary reference
+        // whose namesake of a stdlib spelling must neither populate the snapshot nor make the spelling ambiguous.
         var firstMetadata = new ReferenceDotKtMetadata();
         Publish(firstMetadata, "Published.Collision", "Physical.Collision`1", 1);
         Publish(firstMetadata, "Published.Outer.Inner", "Physical.Outer`1+Inner`1", 2);
         Publish(firstMetadata, "Published.Other", "Physical.Other");
+        Publish(firstMetadata, "Published.Last", "Physical.Last`2", 2);
+        Publish(firstMetadata, "published.collision", "Physical.LowerCase");
         var secondMetadata = new ReferenceDotKtMetadata();
-        Publish(secondMetadata, "Published.Last", "Physical.Last`2", 2);
-        Publish(secondMetadata, "published.collision", "Physical.LowerCase");
-        ReferenceMetadataIndex NewIndex() => new(new List<ReferenceAssembly> {
+        Publish(secondMetadata, "Published.Other", "Physical.SecondOther");
+        ReferenceMetadataIndex NewIndex() => new ReferenceMetadataIndex(new List<ReferenceAssembly> {
             new("first.dll", "first", "1", firstMetadata),
             new("second.dll", "second", "1", secondMetadata),
-        }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir"));
+        }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir")).AsFixtureCompileStdlib("first");
 
         var index = NewIndex();
-        var original = index.Unscoped.PhysicalTypeNames;
-        if (original.Count != 5 || !ReferenceEquals(original, index.Unscoped.PhysicalTypeNames)
-            || original["Published.Last"] != "Physical.Last`2"
+        var original = index.Vocabulary.PhysicalTypeNames;
+        if (original.Count != 5 || !ReferenceEquals(original, index.Vocabulary.PhysicalTypeNames)
+            || original["Published.Last"] != "Physical.Last`2" || original["Published.Other"] != "Physical.Other"
             || original["Published.Outer.Inner"] != "Physical.Outer`1+Inner`1")
             throw new InvalidOperationException("Physical catalog lost constructor population, exact nested names or stable-phase reuse");
 
         var localNames = new HashSet<string>(StringComparer.Ordinal) { "Published.Collision" };
         index.SetLocalEmittedTypes(localNames);
         localNames.Add("Published.Other");
-        var initial = index.Unscoped.PhysicalTypeNames;
+        var initial = index.Vocabulary.PhysicalTypeNames;
         if (initial.Count != 4 || initial.ContainsKey("Published.Collision")
             || initial["published.collision"] != "Physical.LowerCase"
-            || ReferenceEquals(original, initial) || !ReferenceEquals(initial, index.Unscoped.PhysicalTypeNames))
+            || ReferenceEquals(original, initial) || !ReferenceEquals(initial, index.Vocabulary.PhysicalTypeNames))
             throw new InvalidOperationException("Initial local inventory lost ordinal source precedence or snapshot reuse");
-        if (!initial.ContainsKey("Published.Other") || !ReferenceEquals(initial, index.Unscoped.PhysicalTypeNames))
+        if (!initial.ContainsKey("Published.Other") || !ReferenceEquals(initial, index.Vocabulary.PhysicalTypeNames))
             throw new InvalidOperationException("Caller mutation changed the copied local inventory");
 
         index.SetLocalEmittedTypes(new HashSet<string> {
             "Published.Collision", "Published.Outer`1+Inner`1",
         });
-        var late = index.Unscoped.PhysicalTypeNames;
+        var late = index.Vocabulary.PhysicalTypeNames;
         if (!late.Keys.SequenceEqual(new[] { "Published.Other", "Published.Last", "published.collision" })
             || !initial.ContainsKey("Published.Outer.Inner") || !original.ContainsKey("Published.Collision")
-            || ReferenceEquals(initial, late) || !ReferenceEquals(late, index.Unscoped.PhysicalTypeNames))
+            || ReferenceEquals(initial, late) || !ReferenceEquals(late, index.Vocabulary.PhysicalTypeNames))
             throw new InvalidOperationException("Late local inventory lost nested normalization, enumeration order or prior snapshot isolation");
 
         var other = NewIndex();
-        var independent = other.Unscoped.PhysicalTypeNames;
+        var independent = other.Vocabulary.PhysicalTypeNames;
         index.SetLocalEmittedTypes(new HashSet<string>());
-        if (index.Unscoped.PhysicalTypeNames.Count != 5 || independent.Count != 5
-            || ReferenceEquals(original, independent) || ReferenceEquals(index.Unscoped.PhysicalTypeNames, independent)
-            || !ReferenceEquals(independent, other.Unscoped.PhysicalTypeNames))
+        if (index.Vocabulary.PhysicalTypeNames.Count != 5 || independent.Count != 5
+            || ReferenceEquals(original, independent) || ReferenceEquals(index.Vocabulary.PhysicalTypeNames, independent)
+            || !ReferenceEquals(independent, other.Vocabulary.PhysicalTypeNames))
             throw new InvalidOperationException("Restoring local inventory or a separate index reused another phase's physical catalog");
 
         var empty = Build(Array.Empty<string>());
-        var emptySnapshot = empty.Unscoped.PhysicalTypeNames;
-        if (emptySnapshot.Count != 0 || !ReferenceEquals(emptySnapshot, empty.Unscoped.PhysicalTypeNames))
+        var emptySnapshot = empty.Vocabulary.PhysicalTypeNames;
+        if (emptySnapshot.Count != 0 || !ReferenceEquals(emptySnapshot, empty.Vocabulary.PhysicalTypeNames))
             throw new InvalidOperationException("Empty reference catalog was rebuilt on each lookup");
 
         // A Kotlin classifier can legally have the arity-free name of a physical framework enum.

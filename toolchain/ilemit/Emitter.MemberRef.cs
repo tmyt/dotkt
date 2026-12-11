@@ -384,7 +384,7 @@ sealed partial class Emitter
             var nominalName => nominalName,
         };
         if (type.Args is { Length: > 0 } args && !name.Contains('`')) name += "`" + args.Length;
-        return type.Assembly is { } assembly ? _target.ResolveType(name, assembly) : _target.ResolveType(name);
+        return type.Assembly is { } assembly ? _target.ResolveType(name, assembly) : UnscopedSignatureLeaf(name);
     }
 
     // Native signatures that reflection cannot express are decoded from the
@@ -414,7 +414,7 @@ sealed partial class Emitter
         return ModifiersEqual(wantRequired, required) && ModifiersEqual(wantOptional, optional);
     }
 
-    bool ModifiersEqual(List<TypeNode> declared, Type[] actual, Func<string, Type> resolveLeaf = null)
+    bool ModifiersEqual(List<TypeNode> declared, Type[] actual)
     {
         if (declared.Count != actual.Length) return false;
         // Reflection's two lists are SETS, so membership is what can be compared; order between them is not a
@@ -422,22 +422,22 @@ sealed partial class Emitter
         var remaining = actual.ToList();
         foreach (var want in declared)
         {
-            int index = remaining.FindIndex(a => TypeRefEquals(want, a, resolveLeaf: resolveLeaf));
+            int index = remaining.FindIndex(a => TypeRefEquals(want, a));
             if (index < 0) return false;
             remaining.RemoveAt(index);
         }
         return true;
     }
 
-    bool TypeRefEquals(TypeNode declared, Type actual, Type modified = null, Func<string, Type> resolveLeaf = null)
+    bool TypeRefEquals(TypeNode declared, Type actual, Type modified = null)
     {
         if (!SlotModifiersEqual(ref declared, modified)) return false;
         switch (declared)
         {
             case TypeNode.ByRef byRef:
-                return actual.IsByRef && TypeRefEquals(byRef.Of, actual.GetElementType(), modified?.GetElementType(), resolveLeaf);
+                return actual.IsByRef && TypeRefEquals(byRef.Of, actual.GetElementType(), modified?.GetElementType());
             case TypeNode.Ptr pointer:
-                return actual.IsPointer && TypeRefEquals(pointer.Of, actual.GetElementType(), modified?.GetElementType(), resolveLeaf);
+                return actual.IsPointer && TypeRefEquals(pointer.Of, actual.GetElementType(), modified?.GetElementType());
             case TypeNode.Array array:
             {
                 if (!actual.IsArray) return false;
@@ -445,7 +445,7 @@ sealed partial class Emitter
                 int rank; try { rank = actual.GetArrayRank(); } catch { rank = 1; }
                 // `T[]` and `T[*]` are different types; the reference says which by whether it states a rank.
                 if (array.SzArray != sz || (!array.SzArray && array.Rank != rank)) return false;
-                return TypeRefEquals(array.Elem, actual.GetElementType(), modified?.GetElementType(), resolveLeaf);
+                return TypeRefEquals(array.Elem, actual.GetElementType(), modified?.GetElementType());
             }
             case TypeNode.Tv variable:
                 if (!actual.IsGenericParameter) return false;
@@ -455,13 +455,13 @@ sealed partial class Emitter
             case TypeNode.Nullable nullable:
                 return actual.IsGenericType && !actual.IsGenericTypeDefinition
                     && actual.GetGenericTypeDefinition()?.FullName == "System.Nullable`1"
-                    && TypeRefEquals(nullable.Of, actual.GetGenericArguments()[0], modified?.GetGenericArguments()[0], resolveLeaf);
+                    && TypeRefEquals(nullable.Of, actual.GetGenericArguments()[0], modified?.GetGenericArguments()[0]);
             case TypeNode.Fqn named:
             {
                 if (named.KotlinAssembly != null)
                     throw new InvalidOperationException($"Kotlin declaration '{named.Name}' reached a CIR member signature without a physical owner");
-                bool MatchesName(Type target, Func<string, Type> unscoped = null) => named.Assembly == null
-                    ? NameEquals(named.Name, target, unscoped) : _target.ResolveType(named.Name, named.Assembly) == target;
+                bool MatchesName(Type target) => named.Assembly == null
+                    ? NameEquals(named.Name, target) : _target.ResolveType(named.Name, named.Assembly) == target;
                 if (named.Args is { Length: > 0 })
                 {
                     if (!actual.IsGenericType || actual.IsGenericTypeDefinition) return false;
@@ -471,10 +471,10 @@ sealed partial class Emitter
                     var modifiedArguments = modified?.GetGenericArguments();
                     if (arguments.Length != named.Args.Length) return false;
                     for (int i = 0; i < arguments.Length; i++)
-                        if (!TypeRefEquals(named.Args[i], arguments[i], modifiedArguments?[i], resolveLeaf)) return false;
+                        if (!TypeRefEquals(named.Args[i], arguments[i], modifiedArguments?[i])) return false;
                     return true;
                 }
-                return MatchesName(actual, resolveLeaf);
+                return MatchesName(actual);
             }
             default:
                 throw new NotSupportedException(
@@ -482,25 +482,23 @@ sealed partial class Emitter
         }
     }
 
-    // A signature LEAF is compared by the target universe's own identity, unlike the declaring type, which is
-    // pinned to a stated assembly. That asymmetry is deliberate: a leaf's scope is whatever the universe
-    // resolves it to, exactly as a TypeRef in real metadata resolves, and pinning leaves would make a
-    // reference miss whenever a contract and its implementation disagree about which assembly owns a name.
-    bool NameEquals(string name, Type actual, Func<string, Type> resolveLeaf = null)
+    // A signature LEAF carries the assembly of the TypeDef the target declaration names, exactly as a TypeRef does
+    // (forwarding included), so it is compared by identity, never by spelling. Only the ECMA primitive tokens and
+    // the document's canonical `void` stay unscoped; any other unscoped leaf is an earlier layer's drop.
+    bool NameEquals(string name, Type actual)
     {
         if (actual == null) return false;
-        // `void` is the ONE name inside a reference that is not the target's own spelling — the document's
-        // canonical void, which the spec names as the single exception because it can appear nowhere else in
-        // a signature and so makes no member ambiguous. Asking the universe for "void" asks it for a type
-        // nothing declares, so it is answered here.
-        if (name == "void") return string.Equals(actual.FullName, "System.Void", StringComparison.Ordinal);
-        // EVERY other leaf goes through the universe, and a matching FullName is NOT enough to shortcut it:
-        // two references can define the same full name, which is exactly the ambiguity the universe refuses.
-        // Accepting on the name alone would route around that refusal and let a member whose parameter comes
-        // from one assembly match a reference meaning the other.
-        Type resolved;
-        try { resolved = resolveLeaf == null ? _target.ResolveType(name) : resolveLeaf(name); } catch { return false; }
+        var resolved = UnscopedSignatureLeaf(name);
         return ReferenceEquals(resolved, actual) || resolved == actual;
+    }
+
+    Type UnscopedSignatureLeaf(string name)
+    {
+        if (name == "void") return _target.CoreType("System.Void");
+        if (DotKt.Toolchain.ExactReferenceTypeName.IsPrimitiveName(name)) return _target.CoreType(name);
+        throw new InvalidOperationException(
+            $"ilemit: a member reference signature names '{name}' without its assembly; "
+            + "a referenced type must carry its defining assembly");
     }
 
     InvalidOperationException Mismatch(MemberRefNode reference, Type owner, int hitCount, IEnumerable<MemberInfo> sameName)

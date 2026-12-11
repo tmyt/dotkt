@@ -90,7 +90,7 @@ static partial class KotlinOverrideSlotBridge
     internal sealed record SelectedInheritedSourceMethod(TypeNode.Fqn Owner, SelectedMethodHeader Method,
         BirGraphValue Fact, IReadOnlyList<BirOverride> Overrides, bool IsDefault, TypeNode[] DeclarationSignature,
         string DeclarationId, TypeNode[] QueryBounds, TypeNode[] SelectionParameters, TypeNode.Fqn DefaultProvider = null,
-        int MetadataToken = 0, MemberRefNode NativeReference = null, string NativeMethodKey = null)
+        MethodDefOrigin? MethodDefinition = null, MemberRefNode NativeReference = null, string NativeMethodKey = null)
     {
         internal BirFunctionDeclaration Source => Method.Source;
     }
@@ -177,9 +177,9 @@ static partial class KotlinOverrideSlotBridge
     static Func<TypeNode.Fqn, bool> InheritedOwnerMatcher(TypeNode.Fqn selected, ReferenceMetadataIndex refs)
     {
         if (selected.DeclarationAssembly == null) return reached => reached.Name == selected.Name;
-        var definition = refs?.CallerDefinition(selected);
+        var definition = refs?.DefinitionOf(selected);
         return reached => definition != null && reached.DeclarationAssembly != null
-            && refs.CallerDefinition(reached) == definition;
+            && refs.DefinitionOf(reached) == definition;
     }
 
     // The actual source and physical readers share this one selected-declaration algorithm.
@@ -222,7 +222,7 @@ static partial class KotlinOverrideSlotBridge
                                 : KotlinCollectionSlotSynthesis.GenericQueryBound(header.Params.Value[index].KotlinType.OrDefault()
                                     ?? header.Params.Value[index].NullableGeneric.OrDefault(), HeaderMethodBounds(header), OwnerBounds(owner),
                                     type => type is TypeNode.Fqn named && (definitions.TryGetValue(named.Name, out var definition)
-                                        ? definition.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Unscoped.NullableFrames, isValue)).ToArray();
+                                        ? definition.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames, isValue)).ToArray();
                         var physical = source.Parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter.Type, args)).ToArray();
                         var openRet = source.Return;
                         var logical = suspendValues && source.Suspend
@@ -240,7 +240,7 @@ static partial class KotlinOverrideSlotBridge
                     TypeNode logical = null;
                     string nativeMethodKey = null;
                     var callOwner = spec.DeclarationAssembly != null
-                        ? spec : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name, args.Length), spec.Args);
+                        ? spec : refs.PhysicalOwnerNode(spec);
                     if (suspendValues)
                     {
                         if (!refs.TrySelectedOverrideDeclarationByShape(spec, member, accessor, arity, factParams, args,
@@ -281,7 +281,7 @@ static partial class KotlinOverrideSlotBridge
                                 declarationParams, args, semanticParameters, selectedArgs, false, out source, accessor, fact.DeclarationId)
                             : nativeMethodKey is string key
                             ? refs.TrySelectedInheritedNativeDeclaration(spec, member, key, out source)
-                            : refs.TrySelectedSourceMethodDeclaration(spec.Name, member, selectedArity,
+                            : refs.TrySelectedSourceMethodDeclaration(spec, member, selectedArity,
                                 declarationParams, factReturn, args, semanticParameters, selectedArgs, out source,
                                 selectedDeclarationId: fact.DeclarationId);
                         if (!found) continue;
@@ -296,14 +296,14 @@ static partial class KotlinOverrideSlotBridge
                                 ? source.QueryParameterBound?.Invoke(index) : null).ToArray(), logical,
                         callOwner, null,
                         collectionQueries ? SupertypeGraph.SubstOwnerTvs(source.Return, args) : null,
-                        defaults && accessor != null ? source.KotlinParameters : null, source.MetadataToken, source.NativeReference, nativeMethodKey);
+                        defaults && accessor != null ? source.KotlinParameters : null, source.MethodDefinition, source.NativeReference, nativeMethodKey);
                 }
 
                 void Publish(SelectedMethodHeader selectedSource, TypeNode[] physicalParams, TypeNode physicalRet,
                     bool returnsValue, string physicalMember, BirTypeParameter[] typeParams, NullableRepresentationFrame frame,
                     byte[][] nullableFlags, TypeNode[] signature, string declarationId, TypeNode[] queryBounds,
                     TypeNode logicalResult, TypeNode.Fqn callOwner, OverrideOwner sourceOwner, TypeNode selectedKotlinReturn = null,
-                    TypeNode[] kotlinParameters = null, int metadataToken = 0, MemberRefNode nativeReference = null,
+                    TypeNode[] kotlinParameters = null, MethodDefOrigin? methodDefinition = null, MemberRefNode nativeReference = null,
                     string nativeMethodKey = null)
                 {
                     var projected = selectedSource?.SuspendSourceParameters.HasValue == true;
@@ -323,7 +323,7 @@ static partial class KotlinOverrideSlotBridge
                     if (frame is { RequiresMetadata: true }) header.NullableRepresentationFrame = frame;
                     if (fact.ImplementationBounds is { } bounds)
                     {
-                        var ownerFrame = sourceOwner != null ? sourceOwner.Frame : refs?.Unscoped.NullableFrames.GetValueOrDefault(spec.Name);
+                        var ownerFrame = sourceOwner != null ? sourceOwner.Frame : refs?.Vocabulary.NullableFrames.GetOwnerOrDefault(spec);
                         var ownerArgs = ownerFrame?.OrdinaryArguments(args) ?? args;
                         header.MethodTypeParameterBoundsPre = bounds.RewriteTypes(type => SupertypeGraph.SubstOwnerTvs(type, ownerArgs));
                     }
@@ -337,9 +337,9 @@ static partial class KotlinOverrideSlotBridge
                     result.Add(new(callOwner, header, fact.Source, fact.Header.Overrides.OrEmpty(), defaults,
                         signature, declarationId, queryBounds?.Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
                         physicalParams.Select((type, index) => kotlinParameters?[index] is {} semantic
-                            ? SupertypeGraph.SubstOwnerTvs(semantic, refs.Unscoped.NullableFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(args) ?? args)
+                            ? SupertypeGraph.SubstOwnerTvs(semantic, refs.Vocabulary.NullableFrames.GetOwnerOrDefault(spec)?.OrdinaryArguments(args) ?? args)
                             : index < factParams.Length ? factParams[index] : type).ToArray(), defaults ? spec : null,
-                        metadataToken, nativeReference, nativeMethodKey));
+                        methodDefinition, nativeReference, nativeMethodKey));
                 }
             }
         }

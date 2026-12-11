@@ -49,7 +49,7 @@ sealed partial class ReferenceMetadataIndex
             && physical.Length == frame.PhysicalArity && physical.Length != frame.SourceArity
             && physical.Select(parameter => parameter.Name.Value).SequenceEqual(reflectedOwner.Select(parameter => parameter.Name))
             && physical.All(parameter => !parameter.Variance.IsPresent)
-            && ReferenceEquals(index.Unscoped.NullableFrames[logicalOwner], frame),
+            && ReferenceEquals(index.Vocabulary.NullableFrames[logicalOwner], frame),
             "source rows or nullable correspondence replaced/rewrote physical GenericParam rows");
         physical[0].Name = "mutated";
         var repeated = index.PhysicalOwnerTypeParametersInPhysicalFrame(logicalApplication);

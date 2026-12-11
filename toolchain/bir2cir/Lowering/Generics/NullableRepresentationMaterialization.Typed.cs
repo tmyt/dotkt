@@ -12,7 +12,7 @@ static partial class NullableRepresentationMaterialization
         GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null)
     {
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
-        IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Unscoped.NullableFrames
+        IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Vocabulary.NullableFrames
             ?? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         void FindCalls(BirGraphValue node)
         {
@@ -58,7 +58,7 @@ static partial class NullableRepresentationMaterialization
         NullableRepresentationTypes Mapping(NullableRepresentationFrame owner, NullableRepresentationFrame method, string name = null) =>
             new(owner, method, applicationTypes, isValue, argumentHead, policy,
                 name == null ? owner : dispatchTypes.GetValueOrDefault(name) ?? owner,
-                name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner, policy?.UsesNativeOwnerSlots(name) == true);
+                name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner, name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true);
         NullableRepresentationFrame Lookup(TypeNode.Fqn owner, bool constructor = false)
         {
             if (owner.DeclarationAssembly != null)

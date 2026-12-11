@@ -28,19 +28,23 @@ static partial class AliasHelperHoist
     // Source frame roles, not arity or names, identify each ordinary/storage
     // counterpart. The declaration and the Rule-3 call descriptor use one rule.
     internal static TypeNode ReceiverType(string owner, NullableRepresentationFrame frame,
+        GenericRepresentationPolicy representations) => ReceiverType(new TypeNode.Fqn(owner), frame, representations);
+
+    // The receiver keeps the owner's declaration scope; only its application is rebuilt from the frame.
+    internal static TypeNode ReceiverType(TypeNode.Fqn owner, NullableRepresentationFrame frame,
         GenericRepresentationPolicy representations)
     {
-        if (owner == "kotlin.Array") return new TypeNode.Array(new TypeNode.Tv("type", 0));
-        if (frame.SourceArity == 0) return new TypeNode.Fqn(owner);
+        if (owner.Name == "kotlin.Array" && owner.DeclarationAssembly == null) return new TypeNode.Array(new TypeNode.Tv("type", 0));
+        if (frame.SourceArity == 0) return owner with { Args = null };
         var source = Enumerable.Range(0, frame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
         TypeNode Argument(TypeNode type, NullableRepresentationFrame.Role role) =>
             frame.Variable((TypeNode.Tv)type, representations.ApplicationRole(owner, role));
-        return new TypeNode.Fqn(owner, frame.Close(source,
+        return owner with { Args = frame.Close(source,
             type => Argument(type, NullableRepresentationFrame.Role.Ordinary),
             type => Argument(type, NullableRepresentationFrame.Role.Nullable),
             type => Argument(type, NullableRepresentationFrame.Role.Storage),
             type => Argument(type, NullableRepresentationFrame.Role.NullableStorage),
             type => Argument(type, NullableRepresentationFrame.Role.Element),
-            type => Argument(type, NullableRepresentationFrame.Role.NullableElement)));
+            type => Argument(type, NullableRepresentationFrame.Role.NullableElement)) };
     }
 }

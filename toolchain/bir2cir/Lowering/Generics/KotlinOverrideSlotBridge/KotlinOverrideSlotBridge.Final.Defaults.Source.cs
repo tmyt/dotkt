@@ -72,7 +72,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 var refs = context.References;
                 var selectedArguments = spec.Args ?? [];
-                var semanticArguments = refs.Unscoped.NullableFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
+                var semanticArguments = refs.Vocabulary.NullableFrames.GetOwnerOrDefault(spec)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
                 ReferencedMethodDeclaration selected;
                 var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
                 if (implementationOwner.Assembly != null && selectedId == null && nativeMethodKey == null)
@@ -85,11 +85,11 @@ static partial class KotlinOverrideSlotBridge
                     ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,out selected,
                         selectedDeclarationId:selectedId)
-                    : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
+                    : refs.TrySelectedSourceMethodDeclaration(spec, implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var owner = spec.DeclarationAssembly != null ? spec
-                    : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
+                    : refs.PhysicalOwnerNode(spec);
                 var native = selected.PhysicalDeclaration;
                 // A callable DIM is not necessarily an overridable CLR slot.
                 // A source-only member or a static, nonvirtual or final
@@ -214,7 +214,7 @@ static partial class KotlinOverrideSlotBridge
                     selectedMethod.DeclaringType,kotlinArguments);
                 var parameterTypes = target.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,kotlinArguments)).ToArray();
                 var returnType = SupertypeGraph.SubstOwnerTvs(target.ReturnType,kotlinArguments);
-                var callOwner = (TypeNode.Fqn)target.DeclaringType;
+                var callOwner = (TypeNode.Fqn)refs.SelectedOwner(target);
                 var isCallable = selectedMethod.IsPublic && !selectedMethod.IsAbstract;
                 if (!HasFinalSourceCollision(definition,declaration,selectedMethod.Name,arity,parameterTypes,returnType,
                         context,isCallable)) continue;

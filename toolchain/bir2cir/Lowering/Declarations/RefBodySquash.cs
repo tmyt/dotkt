@@ -55,8 +55,9 @@ static partial class RefBodySquash
         }).ToArray() };
         return CirBodyRewrite.RewriteCirFileDeclaration(root, node =>
         {
-            if (node is CirConstant { Type: TypeNode.Fqn facade } constant)
+            if (node is CirConstant { Type: TypeNode.Fqn scoped } constant)
             {
+                var facade = VocabularyFacade(scoped, context);
                 var native = BirTypeLowering.LowerSlot(facade, context, BirTypeLowering.PhysicalSlotRole.Value, force: true);
                 if (native is TypeNode.Fqn physical && facade.Name != physical.Name)
                     return constant with { Type = new TypeNode.Fqn("System.Object"), Value = new AttributeArgument.NullValue() };
@@ -64,6 +65,12 @@ static partial class RefBodySquash
             return node;
         });
     }
+
+    // CIR projection has already given compiler vocabulary its defining assembly. A literal's Kotlin primitive
+    // facade is still that vocabulary: read it by its unscoped spelling only when the scope is the compile stdlib's
+    // own TypeDef for it, never for another reference's namesake.
+    static TypeNode.Fqn VocabularyFacade(TypeNode.Fqn type, BirTypeLowering.PhysicalTypeContext context) =>
+        context.References?.VocabularyOrScoped(type) ?? type;
 
     static TypeNode[] ConstructorParameters(MemberRefNode selected)
     {
@@ -78,8 +85,9 @@ static partial class RefBodySquash
         if (arguments.Length != parameters.Length)
             throw new InvalidOperationException("bir2cir: selected metadata constructor argument count changed");
         return arguments.Select((argument, index) => {
-            if (argument is CirConstant { Type: TypeNode.Fqn facade } literal)
+            if (argument is CirConstant { Type: TypeNode.Fqn scoped } literal)
             {
+                var facade = VocabularyFacade(scoped, context);
                 var parameter = parameters[index];
                 // Custom modifiers remain on the selected signature, but do not
                 // change the evaluation-stack type of its value operand.

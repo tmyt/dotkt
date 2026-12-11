@@ -494,12 +494,6 @@ sealed partial class Emitter
     // MapType (structured-TypeNode resolution) that returns null instead of throwing.
     Type TryMapType(TypeNode type) { try { return MapType(type); } catch { return null; } }
 
-    // ResolveType but returns null instead of throwing (for optional/best-effort overload resolution).
-    Type TryResolveType(string name)
-    {
-        try { return ResolveType(name); } catch (NotSupportedException) { return null; }
-    }
-
     // W1-S3 (#46 / #121) CONSUME-ONLY property GET. bir2cir (ClrMemberResolution) resolved the member against the ref.dll
     // and stamped a `member` discriminator: "accessor" (a real .NET property — carries the
     // resolved accessor memberRef + `dispatch`) or "field" (a public/const field). ilemit no longer reclassifies

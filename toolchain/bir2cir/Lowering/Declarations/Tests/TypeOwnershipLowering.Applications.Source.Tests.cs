@@ -90,11 +90,16 @@ static partial class TypeOwnershipLowering
             && method.DeclarationId.Value == "selected-owner" && descriptor.GenericArity.Value == 2,
             "physical projection changed declaration/member identity or selected arity");
         Require(PhysicalInner(first.Type.Value) && PhysicalInner(parameter.Type.Value) && PhysicalInner(method.Ret.Value)
-            && PhysicalInner(call.OwnerType.Value) && PhysicalInner(descriptor.DeclaringType.Value)
+            && PhysicalInner(call.OwnerType.Value)
             && descriptor.ParameterTypes.Value[0] is TypeNode.Array { Rank: 2, SzArray: false,
                 Sizes: [], LowerBounds: [0, 0], Elem: var descriptorElement } && PhysicalInner(descriptorElement)
             && PhysicalInner(descriptor.ReturnType.Value),
             "ordinary and selected descriptor applications must use enclosing-first arguments");
+        // The descriptor's declaring type is a TypeDef of its own assembly ("Fixture"), not the local declaration
+        // that shares its spelling: a CLR application is already in metadata order and is not reordered.
+        Require(descriptor.DeclaringType.Value is TypeNode.Fqn { Name: "pkg.Outer.Inner", Assembly: null,
+                Args: [TypeNode.Fqn { Name: "InnerArgument" }, TypeNode.Fqn { Name: "OuterArgument" }] },
+            "a selected descriptor owner was read as the local namesake of its spelling");
         Require(ReferenceEquals(method.Overrides.Value[0].Owner.Value, overrideOwner)
             && overrideOwner.Args is [TypeNode.Fqn { Name: "InnerArgument" }, TypeNode.Fqn { Name: "OuterArgument" }]
             && TypeNode.ToJson(functionField.KotlinType.Value) == frozen

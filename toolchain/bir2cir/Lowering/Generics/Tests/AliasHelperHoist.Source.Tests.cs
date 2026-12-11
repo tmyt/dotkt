@@ -176,7 +176,7 @@ static partial class AliasHelperHoist
         using var refs = ReferenceMetadataIndex.Build([core.Location, path]);
         var integer = new TypeNode.Fqn("kotlin.Int");
         var nullableText = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
-        var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(ownerName), "Read", sourceId,
+        var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(ownerName) { KotlinAssembly = assemblyName }, "Read", sourceId,
             true, true, 1, [nullableText], [], integer, integer, null,
             new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
         if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not {

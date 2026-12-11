@@ -8,7 +8,7 @@ static class PhysicalTypeKindTest
 {
     internal static BirMemberReference Bind(ReferenceMetadataIndex references, string property = nameof(System.Type.IsValueType))
     {
-        var owner = references.ResolveRefType("System.Type");
+        var owner = references.PlatformDefinition("System.Type");
         return BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
             owner.GetProperty(property).GetMethod, MemberRefNode.Kinds.Method, owner, null));
     }

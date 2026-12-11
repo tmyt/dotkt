@@ -122,7 +122,7 @@ static partial class ClrEventSubscriptionBinding
 
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, storageIndices: new[] { 0 });
         var metadata = new ReferenceDotKtMetadata().Declare("kotlin.clr.ClrEvent", arity: 2, kotlin: true, frame: frame);
-        var physicalRefs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+        var physicalRefs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata).AsFixtureCompileStdlib("default-demand");
         var complete = new TypeNode.Fqn("kotlin.clr.ClrEvent", frame.Close(new TypeNode[] { handler },
             ordinary => ordinary, nullable => nullable, _ => new TypeNode.Fqn("object"), nullableStorage => nullableStorage));
         var physicalRead = Read(new BirLocal { Name = "source" }); physicalRead.Sty = complete;

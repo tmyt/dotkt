@@ -154,7 +154,9 @@ static partial class ClrMemberResolution
     internal static AttributeApplication BindFrameworkAttribute(AttributeApplication attribute, ReferenceMetadataIndex refs)
     {
         var reference = BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr, attribute.ArgTypes, attribute.AttrAssembly, refs);
-        return reference == null ? attribute : attribute with { ArgTypes = reference.ParameterTypes, MemberRef = reference };
+        return reference == null ? attribute : attribute with {
+            Attr = (TypeNode.Fqn)attribute.Attr with { Assembly = attribute.AttrAssembly },
+            ArgTypes = reference.ParameterTypes, MemberRef = reference };
     }
 
     internal static MemberRefNode BindFrameworkConstructor(TypeNode.Fqn declaration, TypeNode[] arguments,

@@ -29,9 +29,9 @@ static class NonReifiedCastErasure
         IBirExpression result = Null();
         if (!safe)
         {
-            var exception = refs.ResolveRefType("System.InvalidCastException");
+            var exception = refs.PlatformDefinition("System.InvalidCastException");
             result = new BirThrowExpression { Value = new BirNewClr {
-                Type = new TypeNode.Fqn("System.InvalidCastException"), Args = Array.Empty<IBirExpression>(),
+                Type = refs.PlatformTypeNode("System.InvalidCastException"), Args = Array.Empty<IBirExpression>(),
                 MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs,
                     exception.GetConstructor(System.Type.EmptyTypes), "ctor", exception, null)),
             } };

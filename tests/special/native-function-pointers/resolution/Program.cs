@@ -78,7 +78,7 @@ var expected = new Dictionary<string, TypeNode> {
 };
 // A runtime-named ancestor must resolve through the normal compile catalog's
 // explicit stdlib twin mapping, even when no runtime twin was supplied.
-var contextOwner = new TypeNode.Fqn("NativePointers.IContextSlot");
+var contextOwner = new TypeNode.Fqn("NativePointers.IContextSlot") { Assembly = definingAssembly };
 using (var referenceOnly = OpenIndex(inputs.Where(path => Path.GetFileName(path) != "DotKt.Stdlib.dll").ToArray()))
 {
     object[] contextCall = { null!, referenceOnly, contextOwner, "Ping", 0, Array.Empty<TypeNode>(), null!,
@@ -100,13 +100,15 @@ foreach (var (name, argument) in expected)
         metadata.GetInterfaceImplementation(definition.GetInterfaceImplementations().Single()).Interface);
     var declaration = new TypeNode.Fqn("NativePointers.ISlot`1", [argument]);
     if (edge != declaration) throw new Exception($"Fixture InterfaceImpl changed: {name}: {edge}");
-    var receiver = new TypeNode.Fqn("NativePointers." + name);
+    // A referenced receiver carries its defining assembly, and the selected slot owner is that reference's TypeDef.
+    var linkedDeclaration = declaration with { Assembly = definingAssembly };
+    var receiver = new TypeNode.Fqn("NativePointers." + name) { Assembly = definingAssembly };
     foreach (var member in new[] { "Ping", "Put" })
     {
         TypeNode[] parameters = member == "Ping" ? [] : [argument];
         object[] values = { null!, index, receiver, member, 0, parameters, null!,
             null!, null!, null!, null!, null!, null!, null! };
-        if (!(bool)resolve.Invoke(null, values)! || (TypeNode)values[7] != declaration
+        if (!(bool)resolve.Invoke(null, values)! || (TypeNode)values[7] != linkedDeclaration
             || (string)values[8] != member || !((TypeNode[])values[9]).SequenceEqual(parameters)
             || (TypeNode)values[10] != MemberRefNode.Void)
             throw new Exception($"Ordinary constructed slot lost its exact native signature: {name}.{member}; owner={values[7]}; return={values[10]}");
@@ -120,7 +122,6 @@ foreach (var (name, argument) in expected)
         stamp.Invoke(null, new object[] { null!, BirArray("BirFileDeclaration", root), index, false });
         var slot = Value(descriptor, "MemberRef");
         var openParameters = member == "Ping" ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Tv("type", 0) };
-        var linkedDeclaration = declaration with { Assembly = definingAssembly };
         if ((TypeNode)Value(descriptor, "Owner") != linkedDeclaration || !((TypeNode[])Value(descriptor, "Params")).SequenceEqual(parameters)
             || (TypeNode)Value(slot, "DeclaringType") != declaration || (string)Value(slot, "Name") != member
             || (string)Value(slot, "Assembly") != definingAssembly

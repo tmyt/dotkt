@@ -43,7 +43,7 @@ sealed partial class Emitter
     // lookup binds StringBuilder(String) not StringBuilder(Int32)); every other bare FQN resolves by reflection.
     Type ClrRef(string s) =>
         PrimShorthand.Contains(s) ? MapType(s) :
-        ResolveType(s);
+        UnscopedType(s);
 
     static readonly HashSet<string> PrimShorthand = new(StringComparer.Ordinal)
     { "void", "object", "string", "int", "long", "short", "sbyte", "double", "float", "bool", "char", "uint", "ulong", "ushort", "byte" };
@@ -129,12 +129,7 @@ sealed partial class Emitter
 
     Type GenericDefinition(string name, int arity)
     {
-        if (EmittedDefinition(name, arity) is { } local) return local.AsType;
-        // A NESTED generic whose arity backtick rides an OUTER type already carries a backtick in `name` (e.g. the #3
-        // generic ConfigureAwait(false) awaiter `System...ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter` — arity `1 is
-        // on the OUTER ConfiguredTaskAwaitable, the nested awaiter has none). Appending a SECOND arity suffix here yields
-        // `...ConfiguredTaskAwaiter`1`, which ResolveType can't find — the name is already arity-complete, use it verbatim.
-        return name.Contains('`') ? ResolveType(name) : ResolveType(name + "`" + arity);
+        return UnscopedType(name, arity);
     }
 
     TypeInfo EmittedDefinition(string name, int arity) =>
@@ -149,7 +144,7 @@ sealed partial class Emitter
             return MapType(spec);
         }
         local = EmittedDefinition(spec.Name, spec.Args?.Length ?? 0);
-        return spec.Args is { Length: > 0 } args ? ConstructGeneric(spec.Name, args) : local?.AsType ?? ResolveType(spec.Name);
+        return spec.Args is { Length: > 0 } args ? ConstructGeneric(spec.Name, args) : local?.AsType ?? UnscopedType(spec.Name);
     }
 
     // A System.Type token, unlike a value signature, may denote an open generic TypeDef.
@@ -185,14 +180,8 @@ sealed partial class Emitter
             // .NET-aligned 8-bit tokens (#54): token "sbyte" is SIGNED (kotlin.Byte, -128..127); token "byte" is
             // UNSIGNED (kotlin.UByte, System.Byte, 0..255) — matching int/short/long naming.
             "short" => Bcl("System.Int16"), "sbyte" => Bcl("System.SByte"),
-            // A bare FQN identity (kotc's pure-FQN output — NO `@`/`clr:` marker): an in-assembly emitted type wins;
-            // every other identity must resolve exactly from the declared reference universe.
-            // A dot-LESS name not emitted in THIS assembly but present in a REFERENCED (--ref, LoadFrom'd) assembly is a
-            // real external type — a `dotkt$*` canonical synthetic (`dotkt$CharSequence`) OR a root-package library
-            // class (`Vec`/`Lib`/`Pt`, no namespace). Resolve it by reflection, don't fall to object. Before the TYPE flip
-            // these rode the `@dotkt$X`/`@Name` emitted-type-hint branch; kotc/bir2cir now emit the bare FQN, so a
-            // dot-less name that resolves externally must route to ResolveType here.
-            _ => EmittedDefinition(t, 0)?.AsType ?? ResolveType(t),
+            // Any other bare name is unscoped: this output's own TypeDef or an ECMA primitive token.
+            _ => UnscopedType(t),
         };
     }
 

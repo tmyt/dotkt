@@ -162,7 +162,7 @@ static class AliasVarianceRepresentation
             is not TypeNode.Projection { Variance: "out", Of: TypeNode.Tv { I: 0 } })
             throw new InvalidOperationException("A variant readable owner argument became an exact CLR witness");
         var sourceIndex = ReferenceMetadataIndex.SourceCaptureTestIndex();
-        var referenced = new TypeNode.Fqn("external.Frame", sourceArguments);
+        var referenced = new TypeNode.Fqn("external.Frame", sourceArguments) { KotlinAssembly = ReferenceMetadataIndex.SourceCaptureReference };
         NullableRepresentationFrame absentFrame = null;
         var absent = ResolveSourceVariances(referenced, sourceIndex, null, ref absentFrame);
         NullableRepresentationFrame emptyFrame = null;

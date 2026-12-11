@@ -782,7 +782,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: error("validated static function reference lost its type arguments in its lifted method frame")
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
 			val ownerType = selectedOwner?.let(::birType)
-				?: importedTypeHead(ownerClass) ?: TypeNode.Fqn(clrOwner)
+				?: classifierHead(ownerClass)
 			val callE = enumApiInvocation(physicalIdentityDeclaration) { arguments }
 				?: BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
@@ -1005,10 +1005,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			// A projected CLR member without a DotKt declaration identity still needs the adapter. Emit the same neutral
 			// external-call facts as an ordinary invocation; bir2cir resolves their physical member representation.
 			val argTypes = regs.map { birType(it.type) }
-			val physicalName = clrName(ownerClass)
+			val physicalOwner = importedTypeHead(ownerClass)?.copy(args = (selfT as? TypeNode.Fqn)?.args)
 				?: error("validated external bound reference lost its physical owner")
-			val physicalOwner = (selfT as? TypeNode.Fqn)?.let { TypeNode.Fqn(physicalName, it.args) }
-				?: TypeNode.Fqn(physicalName)
 			val selectedOwner = if (externalDeclaration) callOwner else physicalOwner
 			BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = recv, method = fn.name.asString(),
 				nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"),
@@ -1316,12 +1314,12 @@ internal fun BirEmitter.extensionReferenceCall(
 	// A companion-extension association and the selected accessor/function identity are orthogonal. The former
 	// chooses the CLR container; the latter prevents overload re-resolution after receiver/parameter erasure.
 	val declarationIdentity = declarationIdForPhysicalAllocation(fn)
-	val externalFileClass = clrExternalOwner(fn)
+	val externalFileClass = clrExternalOwnerType(fn)
 	if (externalFileClass != null) {
 		val extRecvParam = extensionReceiverParam(fn)!!
 		val declShapeTypes = (listOf(extRecvParam) + regularParams(fn))
 			.map { birType(it.type) }
-		return BirCallStatic(ownerType = TypeNode.Fqn(externalFileClass), method = fn.name.asString(), typeArgs = refTa,
+		return BirCallStatic(ownerType = externalFileClass, method = fn.name.asString(), typeArgs = refTa,
 			nativeMethodKey = nativeDeclarationKey(fn, "methodKey"),
 			shapeTypes = declShapeTypes.takeIf { hasRefTa }, argTypes = declShapeTypes.takeUnless { hasRefTa },
 			ret = ret.takeUnless { hasRefTa }, args = callArgs, suspendCall = suspendCall,
@@ -1519,7 +1517,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		if (idx in 0 until node.arguments.size) node.arguments[idx] else null
 	} else null
 	// dll2klib carries the physical file-class owner directly on the projected property.
-	val externalExtPropFileClass = if (hasExtRecv) clrExternalOwner(prop) else null
+	val externalExtPropFileClass = if (hasExtRecv) clrExternalOwnerType(prop) else null
 	// A property whose Kotlin declaration has static storage needs no captured singleton receiver. In particular,
 	// `object O { const val X = ... }; O::X` is a KProperty0 over a CLR static Literal field even though FIR supplies
 	// the object value as a dispatch receiver. Preserve that storage fact here instead of turning the reference into
@@ -1657,10 +1655,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			val declShapeTypes = (listOf(extRecvParam) + regularParams(sigFn))
 				.map { birType(it.type) }
 			return if (hasRefTa)
-				BirCallStatic(ownerType = TypeNode.Fqn(externalExtPropFileClass), method = name, prop = kind, typeArgs = refTa,
+				BirCallStatic(ownerType = externalExtPropFileClass, method = name, prop = kind, typeArgs = refTa,
 					shapeTypes = declShapeTypes, args = args, declarationId = declarationIdentity)
 			else
-				BirCallStatic(ownerType = TypeNode.Fqn(externalExtPropFileClass), method = name, prop = kind, argTypes = declShapeTypes,
+				BirCallStatic(ownerType = externalExtPropFileClass, method = name, prop = kind, argTypes = declShapeTypes,
 					ret = retT, args = args, declarationId = declarationIdentity)
 		}
 		return BirCallStatic(owner = BirField.Null, method = name, prop = kind, sig = overloadSignature(sigFn),

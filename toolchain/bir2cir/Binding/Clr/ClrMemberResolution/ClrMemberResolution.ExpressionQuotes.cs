@@ -222,7 +222,8 @@ static partial class ClrMemberResolution
                         || (selected.CallingConvention & CallingConventions.VarArgs) != 0)
                         throw Error(site, $"'{name}' does not resolve to a uniquely selected public CLR declaration");
                     var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes, selected, open, owner.Args ?? []);
-                    var declaring = (TypeNode.Fqn)reference.DeclaringType;
+                    // The receiver is checked against the declaring TypeDef in the MemberRef's own assembly.
+                    var declaring = (TypeNode.Fqn)refs.SelectedOwner(reference);
                     TypeNode Close(TypeNode slot) => RequireType(
                         FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(
                             slot, declaring.Args ?? [], methodArguments), site);

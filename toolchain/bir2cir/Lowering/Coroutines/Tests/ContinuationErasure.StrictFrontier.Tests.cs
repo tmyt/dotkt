@@ -61,7 +61,7 @@ static partial class ContinuationErasure
             TypeParams = Array.Empty<BirTypeParameter>(), Ctors = new[] { constructor } };
         var file = new BirFileDeclaration { FileClass = "ContinuationFrontier", Types = new IBirTypeDeclaration[] { owner, inner } };
         var roots = new[] { file };
-        var generic = GenericRepresentationPolicy.CreateSource(roots, references.Unscoped.Aliases, references);
+        var generic = GenericRepresentationPolicy.CreateSource(roots, references.Vocabulary.Aliases, references);
         var valueSource = ValueRepresentationLowering.CaptureSource(roots);
         var values = ValueRepresentationLowering.CreateSource(roots, references, false,
             new ValueRepresentationSourcePolicy(roots, references, false), valueSource, generic);

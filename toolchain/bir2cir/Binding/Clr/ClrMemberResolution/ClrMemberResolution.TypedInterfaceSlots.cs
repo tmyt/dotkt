@@ -163,7 +163,7 @@ static partial class ClrMemberResolution
                     candidates = candidates.Where(candidate => {
                         var declared = candidate.Method.GetGenericArguments().Select(gp =>
                             descriptor.SelectedReferenceMethod == null && refs.HasDotKtOwner(iface)
-                            ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp) : refs.SelectedNativeTypeParameter(gp)).ToArray();
+                            ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp, refs) : refs.SelectedNativeTypeParameter(gp)).ToArray();
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
                             refs.WitnessConstraintKey) == shape;
                     }).ToList();
@@ -228,6 +228,42 @@ static partial class ClrMemberResolution
 
     // A MethodImpl identifies an exact constructed interface slot. The CLI requires its
     // declaring interface to be implemented here, not solely through the base class.
+    // A selected signature identity names each nominal leaf by spelling and records the definition that selected it
+    // in pre-order. Restore that scope on the leaf so comparison never re-resolves a referenced spelling.
+    static TypeNode ScopedIdentity(NativeSignatureReader.ScopedType selected)
+    {
+        var origins = selected.Origins;
+        var next = 0;
+        TypeNode Visit(TypeNode type) => type switch {
+            TypeNode.Fqn named => Leaf(named),
+            TypeNode.Array array => array with { Elem = Visit(array.Elem) },
+            TypeNode.ByRef reference => reference with { Of = Visit(reference.Of) },
+            TypeNode.Ptr pointer => pointer with { Of = Visit(pointer.Of) },
+            TypeNode.Nullable nullable => nullable with { Of = Visit(nullable.Of) },
+            TypeNode.Oblivious oblivious => oblivious with { Of = Visit(oblivious.Of) },
+            TypeNode.Projection projection => projection with { Of = Visit(projection.Of) },
+            TypeNode.Mod modifier => modifier with { M = Visit(modifier.M), Of = Visit(modifier.Of) },
+            TypeNode.FnPtr pointer => pointer with { Ret = Visit(pointer.Ret), Params = pointer.Params.Select(Visit).ToArray() },
+            TypeNode.Fn function => function with { Ret = Visit(function.Ret), Params = function.Params.Select(Visit).ToArray(),
+                Recv = function.Recv == null ? null : Visit(function.Recv), Ctx = function.Ctx?.Select(Visit).ToArray() },
+            _ => type,
+        };
+        TypeNode.Fqn Leaf(TypeNode.Fqn named)
+        {
+            if (next >= origins.Length) throw new InvalidOperationException($"Selected identity '{named.Name}' has no recorded origin");
+            var origin = origins[next++];
+            var args = named.Args?.Select(Visit).ToArray();
+            var scope = origin.Definition?.Assembly.GetName().Name
+                ?? (origin.UnresolvedScope is { } unresolved && !unresolved.StartsWith("module:", StringComparison.Ordinal)
+                    ? new System.Reflection.AssemblyName(unresolved).Name : null);
+            return named with { Args = args, Assembly = named.DeclarationAssembly != null
+                || DotKt.Toolchain.ExactReferenceTypeName.IsPrimitiveName(named.Name) ? named.Assembly : scope };
+        }
+        var scoped = Visit(selected.Identity);
+        if (next != origins.Length) throw new InvalidOperationException("Selected identity and its origins disagree");
+        return scoped;
+    }
+
     static void DeclareReimplementedInterfaces(IBirTypeDeclaration type,
         List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)> owners,
         IReadOnlyDictionary<(string Name, int Arity), IBirTypeDeclaration> definitions, ReferenceMetadataIndex refs,
@@ -246,7 +282,7 @@ static partial class ClrMemberResolution
             // will actually link against. This applies to both direct and inherited
             // edges without resolving a fresh graph from emitted TypeSpecs.
             return new(refs.LinkedSlotType(external) ?? external,
-                MethodImplComparisonType(selected?.Signature.Identity ?? spec, refs),
+                MethodImplComparisonType(selected == null ? spec : ScopedIdentity(selected.Signature), refs),
                 selected == null ? Array.Empty<NativeSignatureReader.NominalOrigin>() : selected.Signature.Origins
                     .Select(origin => origin with { Definition = refs.LinkedSlotType(origin.Definition) ?? origin.Definition }).ToArray());
         }

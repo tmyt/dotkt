@@ -218,10 +218,9 @@ static partial class FBoundStarProjectionErasure
             var target = (TypeNode.Fqn)BirTypeLowering.LowerPhysicalType(type,
                 new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false);
             arguments = target.Args;
-            return refs.CallerDefinition(target);
+            return refs.DefinitionOf(target);
         }
-        return type.Assembly != null ? refs.ResolveNetType(type)
-            : refs.ResolveNetType(refs.Unscoped.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
+        return type.Assembly != null ? refs.ResolveNetType(type) : refs.PhysicalOwnerDefinition(type);
     }
 
     internal static bool IsReferenceRoot(TypeNode type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
@@ -254,7 +253,7 @@ static partial class FBoundStarProjectionErasure
             refs.TryInnerCapturedOwner(selected, out var count, out _) && count > 0,
         TypeNode.Fqn { Args: { Length: > 0 } } named =>
             owners.TryGetValue(named.Name, out var local) && local.Inner && local.OuterCount > 0
-            || refs.TryInnerCapturedCount(named.Name, out var captured) && captured > 0,
+            || refs.TryInnerCapturedCount(named, out var captured) && captured > 0,
         TypeNode.Nullable nullable => IsCapturedInner(nullable.Of, owners, refs),
         TypeNode.Oblivious oblivious => IsCapturedInner(oblivious.Of, owners, refs),
         _ => false,
@@ -836,10 +835,10 @@ static partial class FBoundStarProjectionErasure
         IReadOnlyDictionary<string, string> localClrAliases)
     {
         if (type.Assembly == null && type.KotlinAssembly == null
-            && localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical))
+            && localClrAliases != null && localClrAliases.TryGetOwner(type, out var physical))
         {
             if (!BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)) return true;
-            var aliases = new SpellingOverlay<string>(refs.Unscoped.Aliases);
+            var aliases = new SpellingOverlay<string>(refs.Vocabulary.Aliases);
             foreach (var (name, target) in localClrAliases) aliases[name] = target;
             return BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args,
                 new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, includeFrames: false));
@@ -854,7 +853,7 @@ static partial class FBoundStarProjectionErasure
             return refs.ResolveForeignProjectionType(type) is { } selected
                 && ReferenceMetadataReader.IsByRefLikeType(selected);
         if (refs.IsByRefLikeFqn(type)) return true;
-        return localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical)
+        return localClrAliases != null && localClrAliases.TryGetOwner(type, out var physical)
             && refs.IsByRefLikeFqn(new TypeNode.Fqn(physical, type.Args));
     }
 

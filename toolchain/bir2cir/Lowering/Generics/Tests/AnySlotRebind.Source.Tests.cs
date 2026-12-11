@@ -78,7 +78,8 @@ static partial class AnySlotRebind
 }
 
 // The same metadata/catalog construction as the reference-reader self-tests;
-// no test mode or production binding fallback is involved.
+// no test mode or production binding fallback is involved. The catalog plays the compile stdlib, so its unscoped
+// existential spelling is compiler vocabulary rather than a dropped reference scope.
 sealed partial class ReferenceMetadataIndex
 {
     internal static ReferenceMetadataIndex ObjectSlotUseTestIndex()
@@ -86,6 +87,6 @@ sealed partial class ReferenceMetadataIndex
         var metadata = new ReferenceDotKtMetadata();
         metadata.ExistentialPhysicalBySemanticOwner["Imported.Semantic"] = "Imported.Physical";
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> { new("slots.dll", "slots", "1", metadata) },
-            Build(Array.Empty<string>())._compileRefs);
+            Build(Array.Empty<string>())._compileRefs).AsFixtureCompileStdlib("slots");
     }
 }

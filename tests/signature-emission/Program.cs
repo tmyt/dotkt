@@ -137,7 +137,7 @@ if (args[0] == "generate")
         generic["typeParams"] = TypeParameters("T");
         var variable = new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
         generic["params"]![0]!["type"]!["m"] = new JsonObject {
-            ["t"] = "fqn", ["name"] = i == 0 ? "System.Action" : "System.Func",
+            ["t"] = "fqn", ["name"] = i == 0 ? "System.Action`1" : "System.Func`2", ["assembly"] = "System.Runtime",
             ["args"] = i == 0 ? new JsonArray(variable.DeepClone()) : new JsonArray(variable.DeepClone(), variable.DeepClone())
         };
         root["methods"]!.AsArray().Add(generic);
@@ -472,7 +472,7 @@ if (args[0] == "generate")
     orderedOwner["args"] = new JsonArray(Named("System.Int32"));
     for (var i = 0; i < 2; i++)
     {
-        var optional = Named("System.Action");
+        var optional = Named("System.Action`1");
         optional["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 });
         var parameter = MixedSlot(i == 0, Named("System.Object"), optional);
         var target = VirtualBody("OrderedSelect", parameter, i + 1);
@@ -671,7 +671,17 @@ if (contract.GetMethods().Sum(method => (int)method.Invoke(instance, [null])!) !
     throw new Exception("Generic explicit interface MethodImpl lost modifiers or the owner argument frame");
 Console.WriteLine("PASS: method/constructor/property/field modifiers, generic frames, exact calls and independent bodies");
 
-static JsonObject Named(string name) => new() { ["t"] = "fqn", ["name"] = name };
+// CIR as bir2cir writes it: a primitive or this module's own type is unscoped; every other type names its assembly.
+static JsonObject Named(string name)
+{
+    var node = new JsonObject { ["t"] = "fqn", ["name"] = name };
+    if (name.StartsWith("System.", StringComparison.Ordinal) && !IsPrimitive(name)) node["assembly"] = "System.Runtime";
+    return node;
+}
+static bool IsPrimitive(string name) => name is "System.Void" or "System.Boolean" or "System.Char" or "System.SByte"
+    or "System.Byte" or "System.Int16" or "System.UInt16" or "System.Int32" or "System.UInt32" or "System.Int64"
+    or "System.UInt64" or "System.Single" or "System.Double" or "System.String" or "System.Object" or "System.IntPtr"
+    or "System.UIntPtr" or "System.TypedReference";
 static JsonObject NewDefinition(JsonNode original)
 {
     var clone = original.DeepClone().AsObject();

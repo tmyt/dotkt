@@ -23,7 +23,9 @@ static class RuntimeMethodDefinitionProbe
         var integer = Fqn("System.Int32");
         var text = Fqn("System.String");
         var fromHandle = Reference("System.Runtime", "System.Reflection.MethodBase", "GetMethodFromHandle", 0,
-            Fqn("System.Reflection.MethodBase"), Fqn("System.RuntimeMethodHandle"), Fqn("System.RuntimeTypeHandle"));
+            // Every non-primitive leaf carries its defining assembly, as bir2cir writes it into CIR.
+            Fqn("System.Reflection.MethodBase", "System.Runtime"), Fqn("System.RuntimeMethodHandle", "System.Runtime"),
+            Fqn("System.RuntimeTypeHandle", "System.Runtime"));
         JsonObject ReadDefinition(string name, int? slot = null, Type? parameter = null)
         {
             var operand = new JsonObject { ["k"] = "methodDefinition", ["fromHandleRef"] = fromHandle.DeepClone(), ["ret"] = methodInfo.DeepClone() };

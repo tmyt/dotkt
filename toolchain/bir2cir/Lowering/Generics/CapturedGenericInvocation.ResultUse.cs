@@ -8,7 +8,7 @@ static partial class CapturedGenericInvocation
     // that selected call and its full signature (including the receiver).
     static (TypeNode.Fqn Owner, TypeNode[] Parameters, TypeNode Return)? ResultConsumer(Invocation site,
         Func<Invocation, BirFunctionDeclaration> local) =>
-        site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn owner ?
+        site.Member.SelectedOwner() is TypeNode.Fqn owner ?
             (owner, site.Member.ParameterTypes.Value, site.Member.ReturnType.Value) :
         site.Node is BirCallStatic { NativeAccessorTarget: { } access, Sig.HasValue: true } bridge &&
             site.Owner is TypeNode.Fqn host ? (host, [bridge.Sig.Value[0], ..access.Member.ParameterTypes.Value], access.Member.ReturnType.Value) :
@@ -231,7 +231,7 @@ static partial class CapturedGenericInvocation
         }
         if (formal is TypeNode.Fqn f && actual is TypeNode.Fqn a && f.Args is { } fs && a.Args is { } xs && fs.Length == xs.Length &&
             (f.Name == a.Name || refs.PhysicalConstraintType(f) is TypeNode.Fqn lowered &&
-                refs.ExactReflectedOwner(lowered.Name, fs.Length) == refs.ExactReflectedOwner(a.Name, xs.Length)))
+                refs.PhysicalOwnerDefinition(lowered) is { } formalOwner && formalOwner == refs.PhysicalOwnerDefinition(a)))
             return fs.Zip(xs).All(pair => BindResult(pair.First, pair.Second, args, refs));
         if (formal is TypeNode.ByRef fr && actual is TypeNode.ByRef ar) return BindResult(fr.Of, ar.Of, args, refs);
         if (formal is TypeNode.Array fa && actual is TypeNode.Array aa && fa.Rank == aa.Rank &&

@@ -46,12 +46,7 @@ static partial class ClrMemberResolution
         // TypeDef spelling; use that association before the ordinary flat-name arity probe.
         if (refs.TryCompanionMetadataCarrier(ownerFqn, out var carrier))
             return refs.ResolveSelectedType(carrier);
-        // A NESTED-generic reflection name already carries backtick arity + `+` separators (`Outer`1+Nested`, the
-        // ConfigureAwait awaiter) — resolve it VERBATIM; BareOwnerFqn/StripGenericArity would truncate at the first
-        // backtick and lose the nested type. (Its `args` instantiate the OUTER; a member whose sig has no outer type-var
-        // — OnCompleted(Action) — matches on the open nested def regardless, so no MakeGenericType is needed.)
-        if (ownerFqn.Name.Contains('`')) return refs.ResolveRefType(ownerFqn.Name, 0);
-        return ClrDeclarationMatching.RefDef(refs, ownerFqn.Name, ownerFqn.Args?.Length ?? 0);
+        return refs.DefinitionOf(ownerFqn);
     }
 
     // A trusted intrinsic extension states a native instance binding, not an already-selected native MethodDef.

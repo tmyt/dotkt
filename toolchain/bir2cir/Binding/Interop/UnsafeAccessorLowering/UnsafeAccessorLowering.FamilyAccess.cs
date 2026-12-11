@@ -75,9 +75,8 @@ static partial class UnsafeAccessorLowering
                     {
                         // Unresolved/nonpublic external types do not grant a new direct-access proof. Keep the
                         // existing accessor path; exact referenced metadata, not a source name, establishes visibility.
-                        var name = _refs?.TryResolveClrOwner(owner.Name, out var alias, out _) == true ? alias : owner.Name;
-                        name = ((TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(name))).Name;
-                        return VisibleReferenced(caller, _refs?.ResolveRefType(name, owner.Args?.Length ?? 0));
+                        return VisibleReferenced(caller, _refs?.PhysicalOwnerDefinition(
+                            (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(owner)));
                     }
                     if (_nested(host) == null) return true; // Every local top-level type is assembly-accessible.
                     if (!Visible(caller, new TypeNode.Fqn(_nested(host)))) return false;
@@ -99,9 +98,10 @@ static partial class UnsafeAccessorLowering
             if (!declaration.IsNested || !VisibleReferenced(caller, declaration.DeclaringType)) return false;
             if (declaration.IsNestedPublic) return true;
             if (!declaration.IsNestedFamily && !declaration.IsNestedFamORAssem) return false;
-            // This is the exact referenced TypeDef identity, including its declared generic arity, not a new
-            // operand construction. Another assembly's internal/private type cannot gain family permission.
-            var enclosing = new TypeNode.Fqn(declaration.DeclaringType.FullName);
+            // This is the exact referenced TypeDef identity in its own assembly, including its declared generic
+            // arity, not a new operand construction. Another assembly's internal/private type cannot gain family
+            // permission.
+            var enclosing = _refs.ScopedTypeNode(declaration.DeclaringType);
             return Contexts(caller).Any(context =>
                 Derives(_self(context), enclosing));
         }

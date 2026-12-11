@@ -38725,27 +38725,27 @@ internal sealed record BirMemberReference : BirGraphValue
 
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
-        if (DeclaringType.HasValue) { visit("declaringType", (TypeNode)DeclaringType.Value); }
+        if (DeclaringType.HasValue) { visit("declaringType", (TypeNode)SelectedMemberOwnerView(DeclaringType.Value, Assembly.OrDefault())); }
         if (ParameterTypes.HasValue) { foreach (var item0 in ParameterTypes.Value) { visit("parameterTypes", (TypeNode)item0); } }
         if (ReturnType.HasValue) { visit("returnType", (TypeNode)ReturnType.Value); }
     }
     public override void RewriteOwnTypeFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
-        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), rewrite));
+        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => rewrite("declaringType", BirGenericFrameRole.Lexical, selected)));
     }
     public override void RewriteOwnFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
-        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), rewrite));
+        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => rewrite("declaringType", BirGenericFrameRole.Lexical, selected)));
     }
     public override void RewritePhysicalFieldsInPlace(
         Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
         Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
         Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
     {
-        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(type("declaringType", BirPhysicalTypeRole.Owner, DeclaringType.Value));
+        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => type("declaringType", BirPhysicalTypeRole.Owner, selected)));
         if (ParameterTypes.HasValue) ParameterTypes = OptionalField<TypeNode[]>.Of(vector("parameterTypes", BirPhysicalTypeRole.Value, ParameterTypes.Value));
         if (ReturnType.HasValue) ReturnType = OptionalField<TypeNode>.Of(type("returnType", BirPhysicalTypeRole.Structural, ReturnType.Value));
     }
@@ -38798,7 +38798,7 @@ internal sealed record BirMemberReference : BirGraphValue
     }
     public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
     {
-        DeclaringType = DeclaringType.HasValue ? OptionalField<TypeNode>.Of(rewrite(DeclaringType.Value)) : DeclaringType,
+        DeclaringType = DeclaringType.HasValue ? OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => rewrite(selected))) : DeclaringType,
         ParameterTypes = ParameterTypes.HasValue ? OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => rewrite(item0)).ToArray()) : ParameterTypes,
         ReturnType = ReturnType.HasValue ? OptionalField<TypeNode>.Of(rewrite(ReturnType.Value)) : ReturnType,
     };
@@ -38806,13 +38806,13 @@ internal sealed record BirMemberReference : BirGraphValue
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
-        DeclaringType = DeclaringType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, DeclaringType.Value)) : DeclaringType,
+        DeclaringType = DeclaringType.HasValue ? OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => type(BirGenericFrameRole.Lexical, selected))) : DeclaringType,
         ParameterTypes = ParameterTypes.HasValue ? OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.ReferencedDeclaration, item0)).ToArray()) : ParameterTypes,
         ReturnType = ReturnType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.ReferencedDeclaration, ReturnType.Value)) : ReturnType,
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
-        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(rewrite(DeclaringType.Value));
+        if (DeclaringType.HasValue) DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => rewrite(selected)));
         if (ParameterTypes.HasValue) ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => rewrite(item0)).ToArray());
         if (ReturnType.HasValue) ReturnType = OptionalField<TypeNode>.Of(rewrite(ReturnType.Value));
     }
@@ -38820,7 +38820,7 @@ internal sealed record BirMemberReference : BirGraphValue
         Action<BirGenericFrameRole, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
-        if (DeclaringType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)DeclaringType.Value); }
+        if (DeclaringType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SelectedMemberOwnerView(DeclaringType.Value, Assembly.OrDefault())); }
         if (ParameterTypes.HasValue) { foreach (var item0 in ParameterTypes.Value) { type(BirGenericFrameRole.ReferencedDeclaration, (TypeNode)item0); } }
         if (ReturnType.HasValue) { type(BirGenericFrameRole.ReferencedDeclaration, (TypeNode)ReturnType.Value); }
     }
@@ -38828,7 +38828,7 @@ internal sealed record BirMemberReference : BirGraphValue
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
-        if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, DeclaringType.Value)); }
+        if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => type(BirGenericFrameRole.Lexical, selected))); }
         if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.ReferencedDeclaration, item0)).ToArray()); }
         if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.ReferencedDeclaration, ReturnType.Value)); }
     }
@@ -38836,7 +38836,7 @@ internal sealed record BirMemberReference : BirGraphValue
         Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
-        if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, DeclaringType.Value)); }
+        if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, selected))); }
         if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.Lexical, ReturnType.Value)); }
     }
@@ -38844,7 +38844,7 @@ internal sealed record BirMemberReference : BirGraphValue
         Func<BirOwnershipRole, TypeNode, TypeNode> type,
         Action<BirOwnershipRole, BirGraphValue> child)
     {
-        if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, DeclaringType.Value)); }
+        if (DeclaringType.HasValue) { DeclaringType = OptionalField<TypeNode>.Of(RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), selected => type(BirOwnershipRole.Lexical, selected))); }
         if (ParameterTypes.HasValue) { ParameterTypes = OptionalField<TypeNode[]>.Of(ParameterTypes.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (ReturnType.HasValue) { ReturnType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, ReturnType.Value)); }
     }

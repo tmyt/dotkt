@@ -203,7 +203,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 		}
 	// The semantic owner is independent of the declaration ID used to retrieve the payload.
 	val owner = (callee.parent as? IrClass)?.let { importedTypeHead(it) ?: TypeNode.Fqn(typeName(it)) }
-		?: TypeNode.Fqn(clrExternalOwner(callee) ?: fileClassOf(callee))
+		?: clrExternalOwnerType(callee) ?: TypeNode.Fqn(fileClassOf(callee))
 	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size
@@ -321,8 +321,9 @@ internal fun BirEmitter.correspondingSupertypeInstantiation(
 	return superType
 }
 
-/** Emit a projected top-level inline call with its known file facade and receiver arguments. */
-internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCallInline {
+/** Emit a projected top-level inline call with its known file facade (scoped to its defining assembly) and receiver
+ *  arguments. */
+internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: TypeNode.Fqn): BirCallInline {
 	val callee = call.symbol.owner
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
@@ -363,7 +364,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCa
 	// carrier's own name); any other supplied arg -> a plan binding; an omitted default -> null.
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
-	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), TypeNode.Fqn(fileClass), pc, ga,
+	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), fileClass, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
 		semanticOwner = activeSemanticOwner ?: this.fileClass, companionReceiver = companionReceiver)
 }

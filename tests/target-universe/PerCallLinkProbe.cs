@@ -59,8 +59,11 @@ static class PerCallLinkProbe
         localDeclaration["localMethodDefinitionSlot"] = 0;
         var known = JsonNode.Parse(File.ReadAllText(template))!["wellKnownRefs"]!.DeepClone();
         var instanceOwner = Fqn(nameof(PerCallProbeOwner));
+        // A type operand carries its defining assembly; a memberRef's declaringType is scoped by the sibling assembly.
         var delegateType = Fqn("System.Func`1");
         delegateType["args"] = new JsonArray(intType.DeepClone());
+        var delegateHead = delegateType.DeepClone();
+        delegateType["assembly"] = "System.Runtime";
         var bound = new JsonObject {
             ["k"] = "newBoundDelegate", ["funcType"] = delegateType.DeepClone(),
             ["ownerType"] = instanceOwner.DeepClone(), ["calleeOwner"] = instanceOwner.DeepClone(),
@@ -71,7 +74,7 @@ static class PerCallLinkProbe
             ["localMethodDefinitionSlot"] = 1,
             ["delegateCtorRef"] = new JsonObject {
                 ["kind"] = "ctor", ["name"] = ".ctor", ["assembly"] = "System.Runtime",
-                ["declaringType"] = delegateType.DeepClone(), ["genericArity"] = 0, ["callingConvention"] = "instance",
+                ["declaringType"] = delegateHead, ["genericArity"] = 0, ["callingConvention"] = "instance",
                 ["returnType"] = Fqn("System.Void"),
                 ["parameterTypes"] = new JsonArray(Fqn("System.Object"), Fqn("System.IntPtr")),
             },

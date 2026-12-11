@@ -17,11 +17,13 @@ using DotKt.Bir;
 // field must not recover the caller's closed CLR T after the value was deliberately boxed/erased.
 static partial class ExistentialCaptureAlignment
 {
-    static bool TrySemanticOwner(string physical,
+    // A local carrier answers by its own spelling; a referenced one through its selected declaration.
+    static bool TrySemanticOwner(TypeNode.Fqn physical,
         IReadOnlyDictionary<string, string> semanticByPhysical, ReferenceMetadataIndex refs,
         out string semantic)
     {
-        if (semanticByPhysical.TryGetValue(physical, out semantic)) return true;
-        return refs.TryExistentialSemanticOwner(physical, out semantic);
+        if (physical.DeclarationAssembly == null && semanticByPhysical.TryGetValue(physical.Name, out semantic)) return true;
+        semantic = refs.TryReferenceExistentialDeclaration(physical, out var owner) ? owner.Name : null;
+        return semantic != null;
     }
 }

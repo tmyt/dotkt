@@ -5,8 +5,8 @@ using DotKt.Cir;
 static partial class RoundtripMetadata
 {
     internal static void BindPublishedClassifiers(BirFileDeclaration file, IReadOnlySet<string> sourceClassifiers,
-        IReadOnlySet<string> externalCanonicalTypes, IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions,
-        bool ownsBuiltinVocabulary)
+        IReadOnlySet<string> emittedTypes, IReadOnlySet<string> externalCanonicalTypes,
+        IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions, bool ownsBuiltinVocabulary)
     {
         TypeNode.Fqn Bind(TypeNode.Fqn type)
         {
@@ -29,6 +29,17 @@ static partial class RoundtripMetadata
                 : type;
         }
         TypeNode BindType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, Bind);
+        // A projected plan's bounds are physical constraints. Every TypeDef an application module emits, a
+        // synthesized star-projection carrier as much as a source class, is named relative to the producer there.
+        // The stdlib's own TypeDefs are the compiler vocabulary and stay unscoped.
+        TypeNode.Fqn BindPhysical(TypeNode.Fqn type)
+        {
+            var bound = Bind(type);
+            return !ownsBuiltinVocabulary && bound is { DeclarationAssembly: null, ProducerRelative: null }
+                && emittedTypes.Contains(bound.Name) && !externalCanonicalTypes.Contains(bound.Name)
+                    ? bound with { ProducerRelative = true } : bound;
+        }
+        TypeNode BindPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, BindPhysical);
         void Visit(BirGraphValue node)
         {
             if (node is IBirExecutablePayload or IBirExpression or IBirStatement) return;
@@ -47,7 +58,7 @@ static partial class RoundtripMetadata
                     method.RoundtripMethodBounds = method.RoundtripMethodBounds.Value.RewriteTypes(BindType);
                 if (method.SuspendResult.HasValue) method.SuspendResult = BindType(method.SuspendResult.Value);
                 if (method.RoundtripInvocationPlan is { Publish: true, Plan: MemberInvocationPlan.Method plan } placement)
-                    method.RoundtripInvocationPlan = placement with { Plan = plan.RewriteBoundTypes(BindType) };
+                    method.RoundtripInvocationPlan = placement with { Plan = plan.RewriteBoundTypes(BindPhysicalType) };
             }
             node.VisitChildren(Visit);
         }

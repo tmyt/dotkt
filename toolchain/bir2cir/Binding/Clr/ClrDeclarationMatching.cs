@@ -255,20 +255,26 @@ static class ClrDeclarationMatching
         // inside a native signature. Compare that projection through its explicit
         // frame, then retain the winning CLR declaration's COMPLETE signature.
         // Never reconstruct companion arguments from the source projection.
-        TypeNode ProjectFrame(TypeNode type) => type switch {
-            TypeNode.Fqn { Args: { } args } named => new TypeNode.Fqn(
-                references.Unscoped.PhysicalTypeNames.GetValueOrDefault(named.Name) ?? named.Name,
-                (references.Unscoped.NullableFrames.TryGetValue(named.Name, out var frame)
-                    && args.Length == frame.PhysicalArity ? frame.OrdinaryArguments(args) : args)
-                    .Select(ProjectFrame).ToArray()),
-            TypeNode.ByRef reference => new TypeNode.ByRef(ProjectFrame(reference.Of)),
-            TypeNode.Array array => new TypeNode.Array(ProjectFrame(array.Elem), array.Rank, array.SzArray),
-            TypeNode.Nullable nullable => new TypeNode.Nullable(ProjectFrame(nullable.Of)),
-            TypeNode.Oblivious oblivious => new TypeNode.Oblivious(ProjectFrame(oblivious.Of)),
+        // The facts belong to the parameter's own TypeDef: `declaration` is the same signature read scoped, node for
+        // node, so each lookup names that TypeDef rather than a spelling another reference could answer.
+        TypeNode ProjectFrame(TypeNode type, TypeNode declaration) => (type, declaration) switch {
+            (TypeNode.Fqn { Args: { } args } named, TypeNode.Fqn { Args: { } declared } owner) =>
+                references.Vocabulary.NullableFrames.TryGetOwner(owner, out var frame) && args.Length == frame.PhysicalArity
+                    ? Framed(named, owner, frame.OrdinaryArguments(args), frame.OrdinaryArguments(declared))
+                    : Framed(named, owner, args, declared),
+            (TypeNode.ByRef reference, TypeNode.ByRef declared) => new TypeNode.ByRef(ProjectFrame(reference.Of, declared.Of)),
+            (TypeNode.Array array, TypeNode.Array declared) =>
+                new TypeNode.Array(ProjectFrame(array.Elem, declared.Elem), array.Rank, array.SzArray),
+            (TypeNode.Nullable nullable, TypeNode.Nullable declared) => new TypeNode.Nullable(ProjectFrame(nullable.Of, declared.Of)),
+            (TypeNode.Oblivious oblivious, TypeNode.Oblivious declared) =>
+                new TypeNode.Oblivious(ProjectFrame(oblivious.Of, declared.Of)),
             _ => type,
         };
+        TypeNode Framed(TypeNode.Fqn named, TypeNode.Fqn owner, TypeNode[] args, TypeNode[] declared) => new TypeNode.Fqn(
+            references.Vocabulary.PhysicalTypeNames.GetOwnerOrDefault(owner) ?? named.Name,
+            args.Zip(declared, ProjectFrame).ToArray());
         var physical = MemberSigOf(references, p);
-        var projected = ProjectFrame(physical);
+        var projected = ProjectFrame(physical, MemberSigOf(references, p, scoped: true));
         if (projected != physical && SignatureValueTypes.Of(a) == SignatureValueTypes.Of(projected))
             return MatchKind.Exact;
         // An unmanaged pointer has its own recursive signature identity. Handle it before the concrete-type fast
@@ -486,39 +492,7 @@ static class ClrDeclarationMatching
     static string AliasKey(Type def) =>
         string.Join('.', (def.FullName ?? def.Name).Split('+').Select(StripArity));
 
-    internal static Type RefDef(ReferenceMetadataIndex references, TypeNode.Fqn owner) =>
-        owner.DeclarationAssembly != null ? references?.ResolveSelectedType(owner)
-            : RefDef(references, owner.Name, owner.Args?.Length ?? 0);
-
-    // Resolve a .NET type by name off the ref.dll, RESPECTING generic arity: probe the arity-suffixed def (`Foo`1`)
-    // FIRST when arity>0, so a same-named NON-generic sibling (`TaskCompletionSource`/the `System.Nullable` static class)
-    // never shadows the generic def (ResolveRefType/ResolveNetType probe the bare name first).
-    internal static Type RefDef(ReferenceMetadataIndex references, string owner, int arity)
-    {
-        if (references == null) return null;
-        var physical = owner.Contains('`') || owner.Contains('+');
-        if (physical)
-            return references.ResolveRefType(ReferenceMetadataIndex.ReflectedOwnerFqn(owner), 0);
-        var bare = ReferenceMetadataIndex.BareOwnerFqn(owner);
-        // A current-format [ClrExternal] classifier may have a collision-free Kotlin source name while naming an
-        // arity-bearing or nested CLR TypeDef (for example Foo1<T> -> Foo`1). The producer-authored mapping is the
-        // identity; do not reconstruct the physical name from the semantic spelling and argument count.
-        if (references.Unscoped.PhysicalTypeNames.TryGetValue(bare, out var mapped))
-            return references.ResolveRefType(mapped, 0);
-        // A flattened nested identity needs each declaring segment's own metadata arity
-        // (`Outer`1+Leaf`1`), not one suffix made from the flattened total (`Outer+Leaf`2`).
-        if (references.TryExactPhysicalTypeName(bare, arity, out var exact))
-        {
-            if (exact == null)
-                throw new InvalidOperationException(
-                    $"ambiguous CLR metadata identity for nested type '{bare}' with flattened arity {arity}");
-            // The exact spelling is authoritative. If local-source precedence rejects it or its declaring reference
-            // is unavailable, do not fall back to a different aggregate-arity TypeDef.
-            return references.ResolveRefType(exact, 0);
-        }
-        if (arity > 0 && !bare.Contains('`') && references.ResolveRefType(bare + "`" + arity, arity) is { } g) return g;
-        return references.ResolveRefType(bare, arity);
-    }
+    internal static Type RefDef(ReferenceMetadataIndex references, TypeNode.Fqn owner) => references?.DefinitionOf(owner);
 
     // A concrete arg TypeNode -> its MLC Type (null when it embeds an open tv / a local-emitted / a delegate / can't construct).
     internal static Type MapMlc(ReferenceMetadataIndex references, TypeNode t)
@@ -556,10 +530,9 @@ static class ClrDeclarationMatching
         return null;
     }
 
-    internal static Type NullableDef(ReferenceMetadataIndex references) => RefDef(references, "System.Nullable", 1);
-    // This is an internal ABI-resolution probe, not a NetInterop ownership decision. Use ResolveRefType so DotKt
-    // declaration ownership filters cannot hide the CLR root array type while matching `T[]` to Array.Copy(Array,...).
-    internal static Type SystemArrayMlc(ReferenceMetadataIndex references) => references.ResolveRefType("System.Array");
+    internal static Type NullableDef(ReferenceMetadataIndex references) => references?.PlatformDefinition("System.Nullable`1");
+    // The CLR root array type, matching `T[]` to Array.Copy(Array,...).
+    internal static Type SystemArrayMlc(ReferenceMetadataIndex references) => references.PlatformDefinition("System.Array");
 
     internal static Type[] SafeInterfaces(Type t) { try { return t.GetInterfaces(); } catch { return Array.Empty<Type>(); } }
 
