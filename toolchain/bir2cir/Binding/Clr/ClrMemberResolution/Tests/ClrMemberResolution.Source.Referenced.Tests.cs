@@ -155,6 +155,8 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(methods[0].Body.Value, body) && ReferenceEquals(methods[0].InlineBir.Value, saved)
                 && ReferenceEquals(call.Args.Value, callArguments),
                 "local/source-bound priority, constrained ID guard or continuing graph identity changed");
+            var stale = new BirCallStatic { Owner = new TypeNode.Fqn("Consumer"), Method = "local",
+                DeclarationId = "referenced-wrapper", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             bool rejectedMismatchedOwner = false;
             try
             {
