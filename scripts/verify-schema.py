@@ -176,6 +176,9 @@ MEMBER_REF_CONDITIONAL_KEYS = {
 # slot). A bare string at any OTHER key = a type node that regressed to a string.
 STR_OK = {
     "lateinitDeclarationId",                    # BIR-only exact property declaration identity for initialization queries.
+    "awaitProtocol",                            # BIR-only opaque @ClrAwaitBridge protocol (base64 MessagePack of the
+                                                # dll2klib-selected GetAwaiter/ConfigureAwait/awaiter member keys);
+                                                # bir2cir binds it to exact native calls, so it never reaches CIR.
     "k", "t", "a",                             # executable/type/physical metadata discriminators
     "name",                                     # decl/local/var/field names AND fqn.name (the type identity string)
     "localClassifierName",                      # BIR local class's source name (empty for an anonymous object).
@@ -1351,6 +1354,8 @@ class V:
                         self.err(f, path, f"{kind} carries member={o['member']!r} without the resolved memberRef beside it")
             elif "requiresClrOverride" in o:
                 self.err(f, path, "requiresClrOverride is a bir2cir-authored CIR instruction and must not appear in BIR")
+            if f.endswith(".cir.json") and "awaitProtocol" in o:
+                self.err(f, path, "awaitProtocol is consumed by bir2cir and must not appear in CIR")
             if isinstance(o.get("mods"), dict):
                 for mk in o["mods"]:
                     if mk not in MOD_KEYS:
