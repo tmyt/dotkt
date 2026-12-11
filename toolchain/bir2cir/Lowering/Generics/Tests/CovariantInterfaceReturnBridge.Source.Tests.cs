@@ -40,7 +40,7 @@ static partial class CovariantInterfaceReturnBridge
         var originalFrame = implementation.TypeParams.Value;
         var originalSnapshot = implementation.DeepClone();
         var callbacks = 0;
-        var bridged = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs),
+        var bridged = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs),
             originalParameters, out _, (actualFile, actualOwner, bridge) => {
                 Require(ReferenceEquals(actualFile, file) && ReferenceEquals(actualOwner, owner)
                     && ReferenceEquals(actualOwner.Methods.Value.Last(), bridge) && bridge.ClrInterfaceImpls.Value.Length == 0,
@@ -100,7 +100,7 @@ static partial class CovariantInterfaceReturnBridge
         foreach (var unselected in new[] { wrongApplication, wrongPhysicalSlot })
         {
             owner.Methods = new[] { unselected };
-            ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs),
+            ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs),
                 new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
             Require(owner.Methods.Value.Length == 1, "a sibling TypeSpec or a different physical slot supplied an override");
         }
@@ -129,7 +129,7 @@ static partial class CovariantInterfaceReturnBridge
             Interfaces = new TypeNode[] { new TypeNode.Fqn("FirstContract"), new TypeNode.Fqn("SecondContract") } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { first, second, owner } };
         var roots = new[] { file };
-        var slots = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs),
+        var slots = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs),
             new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
         var bridge = owner.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault());
         Require(slots.Count == 2 && bridge.ClrInterfaceImpls.Value.Length == 2 && owner.Properties.Value.Length == 1
@@ -156,7 +156,7 @@ static partial class CovariantInterfaceReturnBridge
             Interfaces = new TypeNode[] { new TypeNode.Fqn("DerivedProperty") } };
         var dimFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derivedInterface, baseInterface, implementing } };
         var dimRoots = new[] { dimFile };
-        ApplyAll(dimRoots, refs, isValue, GenericRepresentationPolicy.CreateSource(dimRoots, refs.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
+        ApplyAll(dimRoots, refs, isValue, GenericRepresentationPolicy.CreateSource(dimRoots, refs.Unscoped.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
         var dimBridge = derivedInterface.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault());
         var classBridge = implementing.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault());
         Require(dimBridge.ClrInterfaceSlotBridge.Value && !derivedInterface.Properties.IsPresent
@@ -176,7 +176,7 @@ static partial class CovariantInterfaceReturnBridge
         var erased = new BirClassDefinition { Kind = "class", Name = "ErasedOwner", Interfaces = new TypeNode[] { new TypeNode.Fqn("ErasedContract") }, Methods = new[] { erasedBody } };
         var excludedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { first, second, ambiguous,
             new BirInterfaceDefinition { Kind = "interface", Name = "ErasedContract", Methods = new[] { erasedSlot } }, erased } };
-        ApplyAll(new[] { excludedFile }, refs, isValue, GenericRepresentationPolicy.CreateSource(new[] { excludedFile }, refs.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
+        ApplyAll(new[] { excludedFile }, refs, isValue, GenericRepresentationPolicy.CreateSource(new[] { excludedFile }, refs.Unscoped.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
         Require(ambiguous.Methods.Value.Length == 2 && erased.Methods.Value.Length == 1,
             "ambiguous source member or object-erased slot was claimed as covariance");
     }
@@ -195,7 +195,7 @@ static partial class CovariantInterfaceReturnBridge
             Interfaces = new TypeNode[] { implementation.Overrides.Value[0].Owner.Value } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         var roots = new[] { file };
-        var slots = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
+        var slots = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
         var descriptor = owner.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault()).ClrInterfaceImpls.Value.Single();
         var enumerator = typeof(System.Collections.Generic.IEnumerator<>);
         var selectedReturn = new TypeNode.Fqn(enumerator.FullName, new TypeNode[] { exception }) {
@@ -219,7 +219,7 @@ static partial class CovariantInterfaceReturnBridge
         var suspendedFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { suspended,
             new BirInterfaceDefinition { Kind = "interface", Name = "SuspendContract", Methods = new[] { slot } } } };
         var suspendedRoots = new[] { suspendedFile };
-        ApplyAll(suspendedRoots, refs, isValue, GenericRepresentationPolicy.CreateSource(suspendedRoots, refs.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
+        ApplyAll(suspendedRoots, refs, isValue, GenericRepresentationPolicy.CreateSource(suspendedRoots, refs.Unscoped.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
         var bridge = suspended.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault());
         var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
         Require(bridge.Mods.Value.Suspend.Value && bridge.SuspendRet.Value == Box(broad)

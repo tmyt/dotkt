@@ -337,7 +337,7 @@ static partial class CovariantInterfaceReturnBridge
         IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs,
         ValueTypeOracle isValue, GenericRepresentationPolicy representations)
     {
-        var frames = refs.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
         foreach (var declaration in definitions.Values)
             if (NullableRepresentationViews.TypeFacts((BirGraphValue)declaration.Declaration)?.NullableFrame is { } frame)
                 frames[declaration.Name] = frame;

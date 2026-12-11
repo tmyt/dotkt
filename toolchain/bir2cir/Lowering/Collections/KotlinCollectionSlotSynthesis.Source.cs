@@ -169,7 +169,7 @@ static partial class KotlinCollectionSlotSynthesis
                 && (parameter.KotlinType.OrDefault() ?? parameter.NullableGeneric.OrDefault()) is { } semantic
                 && GenericQueryBound(semantic, SourceMethodBounds(target.Method), SourceOwnerBounds(definition),
                     type => type is TypeNode.Fqn named && (definitions.TryGetValue(named.Name, out var local)
-                        ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.NullableTypeFrames) is { } bound)
+                        ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Unscoped.NullableFrames) is { } bound)
                 return InCaller(bound);
             return InCaller(QueryGuardType(declared[index], target.QueryBounds?.ElementAtOrDefault(index), parameter.NullableFlags.OrDefault()));
         }

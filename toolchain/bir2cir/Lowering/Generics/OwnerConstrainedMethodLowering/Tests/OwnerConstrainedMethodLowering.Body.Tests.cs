@@ -81,7 +81,7 @@ static partial class OwnerConstrainedMethodLowering
             var root = new BirFileDeclaration { FileClass = "BodyOwners", Types = Array.Empty<IBirTypeDeclaration>(),
                 Methods = new[] { holder } };
             var roots = new[] { root };
-            var values = GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs);
+            var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
             var bindings = FBoundStarProjectionErasure.PrepareCurrentDeclarations(roots, values, out var preparation);
             var proofs = FBoundStarProjectionErasure.PrepareNativeProofs(bindings, refs, values);
             var surface = FBoundStarProjectionErasure.PrepareCarrierSurface(preparation, proofs, refs, values);

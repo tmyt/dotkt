@@ -72,7 +72,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 var refs = context.References;
                 var selectedArguments = spec.Args ?? [];
-                var semanticArguments = refs.NullableTypeFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
+                var semanticArguments = refs.Unscoped.NullableFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
                 ReferencedMethodDeclaration selected;
                 var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
                 if (implementationOwner.Assembly != null && selectedId == null && nativeMethodKey == null)

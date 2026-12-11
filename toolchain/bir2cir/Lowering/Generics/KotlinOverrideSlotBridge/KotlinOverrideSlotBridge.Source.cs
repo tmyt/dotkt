@@ -173,7 +173,7 @@ static partial class KotlinOverrideSlotBridge
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
             if (declaration.Name.OrDefault() is string name) declarations[name] = declaration;
         var views = new OverrideViews(declarations);
-        var frames = references.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(references.Unscoped.NullableFrames);
         foreach (var definition in definitions.Values)
             if (views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
         var applications = new InnerApplicationFrames(roots, references).Project(frames, retainPhysicalOrder: true);

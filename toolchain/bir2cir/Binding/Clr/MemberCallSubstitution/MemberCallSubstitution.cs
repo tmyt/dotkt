@@ -294,7 +294,7 @@ static partial class MemberCallSubstitution
 
     static MapPreferencePlan SelectMapPreference(TypeNode.Fqn owner, ReferenceMetadataIndex refs, CollectionOperationPhase phase)
     {
-        var arguments = CollectionPreferenceArguments(owner.Args, refs?.NullableTypeFrames.GetValueOrDefault(owner.Name), phase);
+        var arguments = CollectionPreferenceArguments(owner.Args, refs?.Unscoped.NullableFrames.GetValueOrDefault(owner.Name), phase);
         if (arguments is not { Length: 2 }) return default;
         MapPreferenceArgument Argument(TypeNode argument, int variance)
         {
@@ -671,7 +671,7 @@ static partial class MemberCallSubstitution
             // arguments by the explicit frame correspondence, not by truncating to the CLR arity.
             // A deferred semantic head still owns its complete frame until type lowering selects its head.
             var ownerArguments = head != ownerFqn.Name
-                && refs.NullableTypeFrames.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(ownerFqn.Name), out var frame)
+                && refs.Unscoped.NullableFrames.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(ownerFqn.Name), out var frame)
                     ? frame.OrdinaryArguments(kept) : kept.ToArray();
             if (ownerArguments.Length > 0) return PhysicalHead(ownerArguments);
         }
@@ -683,7 +683,7 @@ static partial class MemberCallSubstitution
     internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string target)
     {
         var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
-            : refs.NullableTypeFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name));
+            : refs.Unscoped.NullableFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name));
         return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame),
             refs.DeclaredClrAlias(owner));
     }

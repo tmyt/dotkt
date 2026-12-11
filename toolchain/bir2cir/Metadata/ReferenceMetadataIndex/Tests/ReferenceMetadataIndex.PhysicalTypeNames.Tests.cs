@@ -6,23 +6,32 @@ using DotKt.Toolchain;
 
 sealed partial class ReferenceMetadataIndex
 {
+    // A DotKt TypeDef published under a relocated Kotlin source spelling.
+    static ReferenceDotKtMetadata Publish(ReferenceDotKtMetadata metadata, string semantic, string exact, int arity = 0)
+    {
+        metadata.Declare(exact, arity: arity);
+        metadata.KotlinAbiTypeDefs.Add(exact);
+        metadata.AddTypeSpelling(semantic, exact, semantic: true);
+        return metadata;
+    }
+
     static void SelfTestPhysicalTypeNameSnapshots()
     {
         var firstMetadata = new ReferenceDotKtMetadata();
-        firstMetadata.PhysicalTypeBySemanticName["Published.Collision"] = "Physical.Collision`1";
-        firstMetadata.PhysicalTypeBySemanticName["Published.Outer.Inner"] = "Physical.Outer`1+Inner`1";
-        firstMetadata.PhysicalTypeBySemanticName["Published.Other"] = "Physical.Other";
+        Publish(firstMetadata, "Published.Collision", "Physical.Collision`1", 1);
+        Publish(firstMetadata, "Published.Outer.Inner", "Physical.Outer`1+Inner`1", 2);
+        Publish(firstMetadata, "Published.Other", "Physical.Other");
         var secondMetadata = new ReferenceDotKtMetadata();
-        secondMetadata.PhysicalTypeBySemanticName["Published.Last"] = "Physical.Last`2";
-        secondMetadata.PhysicalTypeBySemanticName["published.collision"] = "Physical.LowerCase";
+        Publish(secondMetadata, "Published.Last", "Physical.Last`2", 2);
+        Publish(secondMetadata, "published.collision", "Physical.LowerCase");
         ReferenceMetadataIndex NewIndex() => new(new List<ReferenceAssembly> {
             new("first.dll", "first", "1", firstMetadata),
             new("second.dll", "second", "1", secondMetadata),
         }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir"));
 
         var index = NewIndex();
-        var original = index.PhysicalTypeNames;
-        if (original.Count != 5 || !ReferenceEquals(original, index.PhysicalTypeNames)
+        var original = index.Unscoped.PhysicalTypeNames;
+        if (original.Count != 5 || !ReferenceEquals(original, index.Unscoped.PhysicalTypeNames)
             || original["Published.Last"] != "Physical.Last`2"
             || original["Published.Outer.Inner"] != "Physical.Outer`1+Inner`1")
             throw new InvalidOperationException("Physical catalog lost constructor population, exact nested names or stable-phase reuse");
@@ -30,41 +39,41 @@ sealed partial class ReferenceMetadataIndex
         var localNames = new HashSet<string>(StringComparer.Ordinal) { "Published.Collision" };
         index.SetLocalEmittedTypes(localNames);
         localNames.Add("Published.Other");
-        var initial = index.PhysicalTypeNames;
+        var initial = index.Unscoped.PhysicalTypeNames;
         if (initial.Count != 4 || initial.ContainsKey("Published.Collision")
             || initial["published.collision"] != "Physical.LowerCase"
-            || ReferenceEquals(original, initial) || !ReferenceEquals(initial, index.PhysicalTypeNames))
+            || ReferenceEquals(original, initial) || !ReferenceEquals(initial, index.Unscoped.PhysicalTypeNames))
             throw new InvalidOperationException("Initial local inventory lost ordinal source precedence or snapshot reuse");
-        if (!initial.ContainsKey("Published.Other") || !ReferenceEquals(initial, index.PhysicalTypeNames))
+        if (!initial.ContainsKey("Published.Other") || !ReferenceEquals(initial, index.Unscoped.PhysicalTypeNames))
             throw new InvalidOperationException("Caller mutation changed the copied local inventory");
 
         index.SetLocalEmittedTypes(new HashSet<string> {
             "Published.Collision", "Published.Outer`1+Inner`1",
         });
-        var late = index.PhysicalTypeNames;
+        var late = index.Unscoped.PhysicalTypeNames;
         if (!late.Keys.SequenceEqual(new[] { "Published.Other", "Published.Last", "published.collision" })
             || !initial.ContainsKey("Published.Outer.Inner") || !original.ContainsKey("Published.Collision")
-            || ReferenceEquals(initial, late) || !ReferenceEquals(late, index.PhysicalTypeNames))
+            || ReferenceEquals(initial, late) || !ReferenceEquals(late, index.Unscoped.PhysicalTypeNames))
             throw new InvalidOperationException("Late local inventory lost nested normalization, enumeration order or prior snapshot isolation");
 
         var other = NewIndex();
-        var independent = other.PhysicalTypeNames;
+        var independent = other.Unscoped.PhysicalTypeNames;
         index.SetLocalEmittedTypes(new HashSet<string>());
-        if (index.PhysicalTypeNames.Count != 5 || independent.Count != 5
-            || ReferenceEquals(original, independent) || ReferenceEquals(index.PhysicalTypeNames, independent)
-            || !ReferenceEquals(independent, other.PhysicalTypeNames))
+        if (index.Unscoped.PhysicalTypeNames.Count != 5 || independent.Count != 5
+            || ReferenceEquals(original, independent) || ReferenceEquals(index.Unscoped.PhysicalTypeNames, independent)
+            || !ReferenceEquals(independent, other.Unscoped.PhysicalTypeNames))
             throw new InvalidOperationException("Restoring local inventory or a separate index reused another phase's physical catalog");
 
         var empty = Build(Array.Empty<string>());
-        var emptySnapshot = empty.PhysicalTypeNames;
-        if (emptySnapshot.Count != 0 || !ReferenceEquals(emptySnapshot, empty.PhysicalTypeNames))
+        var emptySnapshot = empty.Unscoped.PhysicalTypeNames;
+        if (emptySnapshot.Count != 0 || !ReferenceEquals(emptySnapshot, empty.Unscoped.PhysicalTypeNames))
             throw new InvalidOperationException("Empty reference catalog was rebuilt on each lookup");
 
         // A Kotlin classifier can legally have the arity-free name of a physical framework enum.
         var enumType = typeof(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes);
         var contract = enumType.Assembly.GetName().Name;
         var namesake = new ReferenceDotKtMetadata();
-        namesake.PhysicalTypeBySemanticName[enumType.FullName] = enumType.FullName + "`1";
+        Publish(namesake, enumType.FullName, enumType.FullName + "`1", 1);
         using var scoped = new ReferenceMetadataIndex([new("kotlin.dll", "kotlin", "1", namesake)],
             ManagedReferenceCatalog.Create([enumType.Assembly.Location], "bir2cir"));
         var arg = new DotKt.Bir.TypeNode.Fqn(enumType.FullName);
@@ -81,13 +90,10 @@ sealed partial class ReferenceMetadataIndex
         const string semantic = "Published.Frame";
         const string firstExact = "Physical.Outer`1+Frame`1";
         const string secondExact = "Physical.Frame`2";
-        var first = new ReferenceDotKtMetadata();
-        first.PhysicalTypeBySemanticName[semantic] = firstExact;
+        var first = Publish(new ReferenceDotKtMetadata(), semantic, firstExact, 2);
         first.NullableFrames[firstExact] = new(1, [0], physicalOrder: [1, 0]);
         first.AliasesByTypeDef[firstExact] = new("System.Collections.Generic.List");
-        first.Aliases[semantic] = "System.Collections.Generic.IList";
-        var second = new ReferenceDotKtMetadata();
-        second.PhysicalTypeBySemanticName[semantic] = secondExact;
+        var second = Publish(new ReferenceDotKtMetadata(), semantic, secondExact, 2);
         var argument = new TypeNode.Fqn("System.String");
         var application = new TypeNode.Fqn(semantic, [new TypeNode.Fqn("System.Object"), argument]);
         var aliased = application with { KotlinAssembly = "first" };
@@ -97,6 +103,10 @@ sealed partial class ReferenceMetadataIndex
         {
             using var producers = new ReferenceMetadataIndex(order.ToList(),
                 ManagedReferenceCatalog.Create([typeof(List<>).Assembly.Location], "bir2cir"));
+            var selected = producers.SelectedTypeKey(aliased).Value;
+            if (producers.TypeArity(selected) != 2
+                || producers.ResolveAliasDefinition(selected)?.FullName != typeof(List<>).FullName)
+                throw new InvalidOperationException("Alias target selection used the producer's expanded physical arity");
             var projection = new BirTypeLowering.PhysicalTypeContext(producers, isValue: _ => false);
             TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: false);
             var annotations = BirTypeLowering.AnnotationArguments(aliased,

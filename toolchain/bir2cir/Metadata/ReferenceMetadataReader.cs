@@ -37,7 +37,6 @@ static class ReferenceMetadataReader
     public enum TypeKeyKind
     {
         Named,
-        Reference,
         GenericParameter,
         Function,
         Object,
@@ -60,26 +59,8 @@ static class ReferenceMetadataReader
         Nullable,
     }
 
-    public sealed record TypeKey(TypeKeyKind Kind, string Name = null, TypeKey Element = null);
-
-    public sealed class SignatureKey : IEquatable<SignatureKey>
-    {
-        readonly TypeKey[] _parameters;
-
-        public SignatureKey(IEnumerable<TypeKey> parameters) => _parameters = parameters.ToArray();
-
-        public bool Equals(SignatureKey other) =>
-            other != null && _parameters.SequenceEqual(other._parameters);
-
-        public override bool Equals(object obj) => Equals(obj as SignatureKey);
-
-        public override int GetHashCode()
-        {
-            var hash = new HashCode();
-            foreach (var parameter in _parameters) hash.Add(parameter);
-            return hash.ToHashCode();
-        }
-    }
+    // A Named key keeps the declaration's generic arity: `N.Foo` and `N.Foo`1` are different TypeDefs.
+    public sealed record TypeKey(TypeKeyKind Kind, string Name = null, TypeKey Element = null, int Arity = 0);
 
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
@@ -142,9 +123,7 @@ static class ReferenceMetadataReader
 
     // Canonicalize one already-parsed Fqn identity. No string type grammar is recognized here: wrappers and generic
     // arguments are represented by TypeNode/System.Type and dispatched structurally before this leaf is reached.
-    internal static TypeKey ParamKeyFqn(string t, bool relaxed = false)
-    {
-        var exact = t switch
+    internal static TypeKey ParamKeyFqn(string t, int arity) => t switch
         {
             "kotlin.Byte" or "System.SByte" or "sbyte" => new TypeKey(TypeKeyKind.Int8),
             "kotlin.Short" or "System.Int16" or "short" => new TypeKey(TypeKeyKind.Int16),
@@ -182,45 +161,46 @@ static class ReferenceMetadataReader
             "kotlin.UShortArray" => new TypeKey(TypeKeyKind.Array, Element: new(TypeKeyKind.UInt16)),
             "kotlin.UIntArray" => new TypeKey(TypeKeyKind.Array, Element: new(TypeKeyKind.UInt32)),
             "kotlin.ULongArray" => new TypeKey(TypeKeyKind.Array, Element: new(TypeKeyKind.UInt64)),
-            _ => new TypeKey(TypeKeyKind.Named, StripGenericArity(t)),
+            _ => new TypeKey(TypeKeyKind.Named, StripGenericArity(t), Arity: arity),
         };
-        return relaxed && exact.Kind == TypeKeyKind.Named ? new TypeKey(TypeKeyKind.Reference) : exact;
+
+    // The generic arity a metadata spelling states: the sum of its segments' `N suffixes.
+    static int MetadataArity(string name)
+    {
+        var arity = 0;
+        foreach (var segment in name.Split('+'))
+            if (segment.LastIndexOf('`') is var tick and >= 0 && int.TryParse(segment.AsSpan(tick + 1), out var count))
+                arity += count;
+        return arity;
     }
 
-    internal static TypeKey ParamKey(TypeNode t, bool relaxed) => t switch
+    public static TypeKey ParamKey(TypeNode t) => t switch
     {
-        TypeNode.Oblivious o => ParamKey(o.Of, relaxed),
-        TypeNode.ByRef b => new TypeKey(TypeKeyKind.ByRef, Element: ParamKey(b.Of, relaxed)),
-        TypeNode.Array a => new TypeKey(TypeKeyKind.Array, Element: ParamKey(a.Elem, relaxed)),
-        TypeNode.Nullable n when relaxed && !IsValueKey(ParamKey(n.Of, false)) => ParamKey(n.Of, true),
-        TypeNode.Nullable n => new TypeKey(TypeKeyKind.Nullable, Element: ParamKey(n.Of, relaxed)),
+        TypeNode.Oblivious o => ParamKey(o.Of),
+        TypeNode.ByRef b => new TypeKey(TypeKeyKind.ByRef, Element: ParamKey(b.Of)),
+        TypeNode.Array a => new TypeKey(TypeKeyKind.Array, Element: ParamKey(a.Elem)),
+        TypeNode.Nullable n => new TypeKey(TypeKeyKind.Nullable, Element: ParamKey(n.Of)),
         TypeNode.Fn fn => new TypeKey(fn.Suspend ? TypeKeyKind.Object : TypeKeyKind.Function),
         TypeNode.Tv => new TypeKey(TypeKeyKind.GenericParameter),
-        TypeNode.Fqn f => ParamKeyFqn(f.Name, relaxed),
+        TypeNode.Fqn f => ParamKeyFqn(f.Name, f.Args?.Length ?? MetadataArity(f.Name)),
         _ => new TypeKey(TypeKeyKind.Object),
     };
 
-    internal static TypeKey ParamKey(Type type, bool relaxed)
+    internal static TypeKey ParamKey(Type type)
     {
-        if (type.IsByRef) return new TypeKey(TypeKeyKind.ByRef, Element: ParamKey(type.GetElementType()!, relaxed));
-        if (type.IsArray) return new TypeKey(TypeKeyKind.Array, Element: ParamKey(type.GetElementType()!, relaxed));
+        if (type.IsByRef) return new TypeKey(TypeKeyKind.ByRef, Element: ParamKey(type.GetElementType()!));
+        if (type.IsArray) return new TypeKey(TypeKeyKind.Array, Element: ParamKey(type.GetElementType()!));
         if (type.IsGenericParameter) return new TypeKey(TypeKeyKind.GenericParameter);
         if (IsDelegate(type)) return new TypeKey(TypeKeyKind.Function);
+        var arity = type.IsGenericType ? type.GetGenericArguments().Length : 0;
         if (type.IsConstructedGenericType)
         {
             var def = type.GetGenericTypeDefinition();
-            if (IsNullableDefinition(def))
-            {
-                var inner = type.GetGenericArguments()[0];
-                if (relaxed && !IsValueKey(ParamKey(inner, false))) return ParamKey(inner, true);
-                return new TypeKey(TypeKeyKind.Nullable, Element: ParamKey(inner, relaxed));
-            }
-            return ParamKeyFqn(StripGenericArity(def.FullName ?? def.Name), relaxed);
+            if (IsNullableDefinition(def)) return new TypeKey(TypeKeyKind.Nullable, Element: ParamKey(type.GetGenericArguments()[0]));
+            return ParamKeyFqn(StripGenericArity(def.FullName ?? def.Name), arity);
         }
-        return ParamKeyFqn(PrimitiveBirName(type) ?? StripGenericArity(type.FullName ?? type.Name), relaxed);
+        return ParamKeyFqn(PrimitiveBirName(type) ?? StripGenericArity(type.FullName ?? type.Name), arity);
     }
-
-    public static TypeKey ParamKey(TypeNode t) => ParamKey(t, relaxed: false);
 
     // ParamKey off a structured JSON type slot.
     public static TypeKey ParamKey(JsonNode typeSlot) =>
@@ -258,7 +238,7 @@ static class ReferenceMetadataReader
             // mapping. The current compilation may create its own TypeDef
             // from an inline payload with the same private identity.
             foreach (var kotlinOwner in kotlinAbiOwners.Concat(implementationTypes))
-                metadata.DotKtOwners.Add(StripGenericArity(DottedFqn(kotlinOwner.FullName ?? kotlinOwner.Name)));
+                metadata.KotlinAbiTypeDefs.Add(ExactPhysicalMetadataName(kotlinOwner));
 
             var companionSourcePaths = new Dictionary<Type, string>();
             var companionRepresentations = dotKtAuthored
@@ -268,6 +248,7 @@ static class ReferenceMetadataReader
                     metadata.CompanionSemanticOwnerByCarrier, companionSourcePaths)
                 : new Dictionary<Type, bool>();
             var semanticOwnerByStaticCarrier = new Dictionary<string, string>(StringComparer.Ordinal);
+            var semanticTypeDefByStaticCarrier = new Dictionary<Type, string>();
             if (dotKtAuthored)
                 foreach (var carrierType in types)
                     if (TypeFacts(carrierType)?.Statics is { } statics)
@@ -315,6 +296,7 @@ static class ReferenceMetadataReader
                                     $"protected nested classifier '{name}' of '{carrierType.FullName}' is not a unique public declaration");
                     }
                     var semanticOwner = StripGenericArity(DottedFqn(owner));
+                    semanticTypeDefByStaticCarrier.Add(carrierType, ExactPhysicalMetadataName(semanticTypes[0]));
                     if (!metadata.GenericStaticCarrierBySemanticOwner.TryAdd(semanticOwner, physical))
                         throw new MalformedTrustedStaticCarrierException(
                             $"duplicate trusted [KotlinStaticCarrier] for semantic owner '{semanticOwner}'");
@@ -362,9 +344,7 @@ static class ReferenceMetadataReader
                             new ManagedReferenceMethods(DeclaringReference.Of(type), Selected(referenceContract.SlotId, false),
                                 Selected(referenceContract.InvokerId, true))));
                     }
-                    AddExactPhysicalTypeName(metadata.ExactPhysicalTypeByDottedName,
-                        OwnerIdentity(ownerFqn, type.IsGenericType ? type.GetGenericArguments().Length : 0),
-                        exactPhysicalOwner);
+                    metadata.AddTypeSpelling(ownerFqn, exactPhysicalOwner, semantic: false);
                     if (dotKtAuthored && type.IsInterface && !type.IsGenericType
                         && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
                         && TypeFacts(type)?.Representation is TypeNode.Fqn
@@ -389,7 +369,7 @@ static class ReferenceMetadataReader
                         metadata.ExistentialPhysicalByDefinition.Add(ExactPhysicalMetadataName(declarations[0]), physical);
                         // The logical carrier key is dotted; a TypeRef to a
                         // nested carrier needs its actual arity-bearing owner.
-                        metadata.PhysicalTypeBySemanticName[StripGenericArity(DottedFqn(physical))] = physical;
+                        metadata.AddTypeSpelling(physical, physical, semantic: true);
                         if (!metadata.ExistentialPhysicalBySemanticOwner.TryAdd(semantic, physical)
                             || metadata.ExistentialPhysicalBySemanticOwner[semantic] != physical)
                             throw new InvalidDataException($"duplicate Kotlin existential ABI for '{semantic}'");
@@ -404,44 +384,29 @@ static class ReferenceMetadataReader
                         var physicalName = ExactPhysicalMetadataName(type);
                         // KLIB classifiers use dotted nesting, while a reconstructed external classifier can
                         // legitimately re-enter BIR with the CLR `+` separator. Both spellings name the same
-                        // trusted DotKt declaration; keep the exact arity-bearing metadata identity as the value.
-                        metadata.PhysicalTypeBySemanticName[ownerFqn] = physicalName;
-                        metadata.PhysicalTypeBySemanticName[DottedFqn(ownerFqn)] = physicalName;
+                        // trusted DotKt declaration; the exact arity-bearing metadata identity is what they name.
+                        metadata.AddTypeSpelling(ownerFqn, physicalName, semantic: true);
                         var sourceName = StaticNestedSourceName(type);
                         if (sourceName != StripGenericArity(DottedFqn(ownerFqn)))
-                        {
-                            metadata.PhysicalTypeBySemanticName[sourceName] = physicalName;
-                            metadata.DotKtOwners.Add(sourceName);
-                            AddExactPhysicalTypeName(metadata.ExactPhysicalTypeByDottedName,
-                                OwnerIdentity(sourceName, type.GetGenericArguments().Length), physicalName);
-                        }
+                            metadata.AddTypeSpelling(sourceName, physicalName, semantic: true);
                     }
                     if (dotKtAuthored && TypeFacts(type)?.InnerCaptured is int capturedCount)
                     {
-                        var innerName = StripGenericArity(DottedFqn(ownerFqn));
-                        metadata.InnerCapturedCount[innerName] = capturedCount;
+                        metadata.InnerCapturedCount.Add(exactPhysicalOwner, capturedCount);
                         if (type.DeclaringType is Type declaringType)
-                            metadata.InnerSemanticOwner[innerName] = StripGenericArity(DottedFqn(
-                                declaringType.FullName ?? declaringType.Name));
+                            metadata.InnerSemanticOwner.Add(exactPhysicalOwner, ExactPhysicalMetadataName(declaringType));
                     }
                     if (dotKtAuthored && BasicEnumFacts(type) != null && !type.IsEnum)
                         throw new InvalidDataException("[KotlinBasicEnum] must annotate a CLR enum declaration");
                     if (companionRepresentations.TryGetValue(type, out var companionIsStatic))
                         metadata.CompanionStaticByPhysicalOwner.Add(
                             StripGenericArity(DottedFqn(ownerFqn)), companionIsStatic);
-                    var typeDeclarationIdentity = OwnerIdentity(ownerFqn,
-                        type.IsGenericType ? type.GetGenericArguments().Length : 0);
                     var declarationKind = TypeKind(type);
-                    metadata.TypeKinds[typeDeclarationIdentity] = declarationKind;
-                    metadata.PhysicalTypeKinds[exactPhysicalOwner] = declarationKind;
-                    // Both spellings: the reflection name nests with `+`, every bir2cir type token is DOTTED, and a
-                    // NESTED `ref struct` (`Span<T>.Enumerator`, `MemoryExtensions.SpanSplitEnumerator`) is exactly
+                    metadata.PhysicalTypeKinds.Add(exactPhysicalOwner, declarationKind);
+                    // A NESTED `ref struct` (`Span<T>.Enumerator`, `MemoryExtensions.SpanSplitEnumerator`) is exactly
                     // the shape a spill of `for (x in span)` would mint a field of.
                     if (IsByRefLikeType(type))
-                    {
-                        metadata.ByRefLikeOwners.Add(typeDeclarationIdentity);
                         metadata.ByRefLikePhysicalOwners.Add(exactPhysicalOwner);
-                    }
                     var sourceFacts = dotKtAuthored ? TypeFacts(type)?.Hierarchy : null;
                     var semanticTypeShape = new ReferenceTypeShape(
                         type.IsGenericType ? type.GetGenericArguments().Length : 0,
@@ -449,7 +414,7 @@ static class ReferenceMetadataReader
                         HierarchyView(type.BaseType),
                         type.GetInterfaces().Select(HierarchyView).OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
-                    metadata.TypeShapes[typeDeclarationIdentity] = semanticTypeShape;
+                    metadata.TypeShapes.Add(exactPhysicalOwner, semanticTypeShape);
                     // Inheritance edges are declaration identities just like member owners. The exact index retains
                     // the reflected TypeDef spelling so current-format override markers traverse a physical graph
                     // without falling back to arity-free names. Keep the semantic graph separately: Kotlin aliases
@@ -464,29 +429,12 @@ static class ReferenceMetadataReader
                     {
                         var gargs = type.GetGenericArguments();
                         if (sourceFacts?.NullableFrame is { } frame)
-                        {
-                            metadata.NullableFrames[ownerFqn] = frame;
-                            metadata.NullableFrames[DottedFqn(ownerFqn)] = frame;
-                            metadata.NullableFrames[exactPhysicalOwner] = frame;
-                            // Frame materialization precedes physical type-name binding. A relocated classifier's
-                            // source identity must select the same producer-authored frame as its CLR TypeDef.
-                            if (!HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
-                                metadata.NullableFrames[StaticNestedSourceName(type)] = frame;
-                        }
-                        metadata.TypeArity[ownerFqn] = gargs.Length;
-                        metadata.TypeArity[DottedFqn(ownerFqn)] = gargs.Length;
-                        metadata.TypeParamNames[ownerFqn] = gargs.Select(g => g.Name).ToArray();
-                        metadata.TypeParamNames[DottedFqn(ownerFqn)] = gargs.Select(g => g.Name).ToArray();
+                            metadata.NullableFrames.Add(exactPhysicalOwner, frame);
                         var declarations = gargs.Select(GenericParamSourceDeclaration).ToArray();
                         RestoreKotlinTypeParameterVariances(sourceFacts, declarations);
                         metadata.TypeParamDeclarationsByTypeDef.Add(exactPhysicalOwner, declarations);
-                        metadata.TypeParamDeclarations[ownerFqn] = declarations;
-                        metadata.TypeParamDeclarations[DottedFqn(ownerFqn)] = declarations;
-                        if (dotKtAuthored && !HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
-                            metadata.TypeParamDeclarations[StaticNestedSourceName(type)] = declarations;
-                        // The struct-ness ORACLE for a TYPE VARIABLE (#37/#48): record each type-param's CLR constraint
-                        // class from GenericParameterAttributes so a `T?` on a struct-constrained param stays Nullable<T>.
-                        metadata.TypeParamConstraints[ownerFqn] = gargs.Select(GenericParamConstraintClass).ToArray();
+                        metadata.TypeParamConstraintsByTypeDef.Add(exactPhysicalOwner,
+                            gargs.Select(GenericParamConstraintClass).ToArray());
                     }
                     var classAlias = ClrAliasOf(type.GetCustomAttributesData());
                     if (classAlias != null)
@@ -494,14 +442,6 @@ static class ReferenceMetadataReader
                         metadata.AliasesByTypeDef.Add(exactPhysicalOwner, classAlias);
                         if (representationSource != ownerFqn)
                             representationAliases.Add(representationSource, classAlias);
-                        metadata.Aliases[ownerFqn] = classAlias.Name;
-                        metadata.Aliases[DottedFqn(ownerFqn)] = classAlias.Name;
-                        metadata.AliasKinds[ownerFqn] = TypeKind(type);
-                        metadata.AliasKinds[DottedFqn(ownerFqn)] = TypeKind(type);
-                        metadata.Aliases[representationSource] = classAlias.Name;
-                        metadata.Aliases[DottedFqn(representationSource)] = classAlias.Name;
-                        metadata.AliasKinds[representationSource] = TypeKind(type);
-                        metadata.AliasKinds[DottedFqn(representationSource)] = TypeKind(type);
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
@@ -529,7 +469,7 @@ static class ReferenceMetadataReader
                                 .GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                                 .FirstOrDefault(p => BackingFieldRename.Mangle(p.Name) == backing.Name);
                             if (owningProp?.GetGetMethod(true) is MethodInfo getter)
-                                metadata.InlineBacking[ownerFqn] = (getter.Name, conv);
+                                metadata.InlineBacking.Add(exactPhysicalOwner, (getter.Name, conv));
                         }
                     }
 
@@ -672,6 +612,7 @@ static class ReferenceMetadataReader
                                 ? published.Id : null,
                             SourceMethodDeclaration = sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
+                            SemanticOwnerTypeDef = semanticTypeDefByStaticCarrier.GetValueOrDefault(type) ?? exactPhysicalOwner,
                             IsFinal = method.IsFinal,
                             ReflectedWitnessIndices = declarationIdentity?.ReflectedWitnessIndices,
                             ValueAdapter = valueMember?.ConstructorArguments[0].Value as string,
@@ -712,12 +653,10 @@ static class ReferenceMetadataReader
                         {
                             // Constructor signatures imported from Kotlin retain source vocabulary even when the
                             // owning class has no companions (or no type parameters at all).
-                            var constructorFrame = metadata.NullableFrames.GetValueOrDefault(ownerFqn)
+                            var constructorFrame = metadata.NullableFrames.GetValueOrDefault(exactPhysicalOwner)
                                 ?? new NullableRepresentationFrame(type.IsGenericType ? type.GetGenericArguments().Length : 0,
                                     Array.Empty<int>());
-                            metadata.KotlinConstructorOwnerFrames[ownerFqn] = constructorFrame;
-                            metadata.KotlinConstructorOwnerFrames[DottedFqn(ownerFqn)] = constructorFrame;
-                            metadata.KotlinConstructorOwnerFrames[exactPhysicalOwner] = constructorFrame;
+                            metadata.KotlinConstructorOwnerFrames.TryAdd(exactPhysicalOwner, constructorFrame);
                         }
                         if (constructorIdentity != null)
                             metadata.ConstructorOwners.Add((constructorIdentity, DeclaringReference.Of(type)));
@@ -733,11 +672,11 @@ static class ReferenceMetadataReader
             // An explicit value-representation binding can be declared on a carrier rather than
             // on its source classifier. Link it inside the producer after indexing all declarations.
             foreach (var (source, binding) in metadata.ValueRepresentations.ToArray())
-                if (binding.SourceTypeDef == null && metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition))
+                if (binding.SourceTypeDef == null && metadata.SemanticTypeDef(source) is { } definition)
                     metadata.ValueRepresentations[source] = binding with { SourceTypeDef = definition };
             foreach (var (source, alias) in representationAliases)
             {
-                if (!metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition)) continue;
+                if (metadata.SemanticTypeDef(source) is not { } definition) continue;
                 if (!metadata.AliasesByTypeDef.TryAdd(definition, alias)
                     && metadata.AliasesByTypeDef[definition] != alias)
                     throw new InvalidDataException($"Conflicting CLR representation bindings for '{source}'");
@@ -1689,8 +1628,8 @@ static class ReferenceMetadataReader
                 // The reference build preserves Kotlin primitive declaration types (`kotlin.Int`); runtime builds
                 // later lower those to System.Int32. Validate the shared semantic/physical primitive identity rather
                 // than requiring one build phase's spelling.
-                || ParamKey(ps[start].ParameterType, relaxed: false).Kind != TypeKeyKind.Int32
-                || ParamKey(ps[end].ParameterType, relaxed: false).Kind != TypeKeyKind.Int32)
+                || ParamKey(ps[start].ParameterType).Kind != TypeKeyKind.Int32
+                || ParamKey(ps[end].ParameterType).Kind != TypeKeyKind.Int32)
                 throw new InvalidDataException(
                     $"invalid @ClrCountFromExclusiveEnd on {method.DeclaringType?.FullName}.{method.Name} parameter {end}");
             result = (start, end);
@@ -1977,17 +1916,7 @@ static class ReferenceMetadataReader
         return (access, name);
     }
 
-    internal static SignatureKey SigKeyOf(ParameterInfo[] ps, bool relaxed = false) =>
-        new(ps.Select(p => ParamKey(p.ParameterType, relaxed)));
-
-    /// A signature key with every nominal position that cannot be folded collapsed to [TypeKeyKind.Reference]. The two sides of a
-    /// @KotlinDefault lookup describe the same parameter in DIFFERENT spaces — a call site carries kotc's pre-lowering
-    /// Kotlin type (`kotlin.collections.List`), a reference assembly its lowered CLR form
-    /// (`System.Collections.Generic.IReadOnlyList`) — so only a structurally folded kind is comparable, and
-    /// anything else has to collapse. That still separates an overload differing in a folded position
-    /// (`f(String, String)` from `f(String, List&lt;String&gt;)`), which is what the exact key cannot do here. Two
-    /// overloads differing only between two DIFFERENT class types collapse together, are recorded as a conflict, and are
-    /// refused rather than guessed.
+    // Whether a key is a primitive VALUE type (nullable form is System.Nullable<T>, not a reference annotation).
     internal static bool IsValueKey(TypeKey key) => key.Kind is
         TypeKeyKind.Int8 or TypeKeyKind.Int16 or TypeKeyKind.Int32 or TypeKeyKind.Int64 or
         TypeKeyKind.Float32 or TypeKeyKind.Float64 or TypeKeyKind.Boolean or TypeKeyKind.Char or
@@ -2283,21 +2212,6 @@ static class ReferenceMetadataReader
             result.Append(value[i++]);
         }
         return result.ToString();
-    }
-
-    internal readonly record struct OwnerTypeIdentity(string Name, int Arity);
-
-    internal static OwnerTypeIdentity OwnerIdentity(string name, int arity) =>
-        new(DottedFqn(StripGenericArity(name)), arity);
-
-    // A flattened Kotlin/BIR identity does not encode which nested TypeDef segment owns each generic slot.
-    // Preserve that loss of information as an ambiguous null entry instead of letting reflection or reference order
-    // select between legal spellings such as Outer`1+Leaf`1 and Outer+Leaf`2.
-    internal static void AddExactPhysicalTypeName(
-        Dictionary<OwnerTypeIdentity, string> index, OwnerTypeIdentity identity, string exact)
-    {
-        if (!index.TryAdd(identity, exact) && index[identity] != exact)
-            index[identity] = null;
     }
 
     // The nested-type separator normalizer: a reflected FullName uses `+` between an enclosing type and its nested type

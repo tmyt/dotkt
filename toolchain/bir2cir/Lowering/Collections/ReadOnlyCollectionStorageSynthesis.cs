@@ -23,8 +23,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
         var storageRoots = reached.Where(type =>
             ReferenceMetadataIndex.BareOwnerFqn(type.Name) is "System.Collections.Generic.IDictionary"
                 or "System.Collections.Generic.IReadOnlyDictionary"
-            || mapStorage.Any(name => type.Name == name
-                || type.Name + "`" + (type.Args?.Length ?? 0) == name)).ToArray();
+            || (mapStorage.Count != 0 && refs.ResolveForeignProjectionType(type) is { } definition
+                && mapStorage.Contains(ReferenceMetadataIndex.ClrDefinitionType(definition)))).ToArray();
         bool StorageOwns(TypeNode.Fqn face) => storageRoots.Any(root =>
             SupertypeGraph.Reaches(root, face, definitions, refs, linkedDefinitions: true));
         var independentRoots = reached.Where(type =>

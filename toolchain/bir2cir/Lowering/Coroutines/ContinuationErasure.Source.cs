@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class ContinuationErasure
 {
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
-        => Apply(root, refs.PhysicalTypeNames);
+        => Apply(root, refs.Unscoped.PhysicalTypeNames);
 
     static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, string> physicalTypeNames)
     {

@@ -61,7 +61,7 @@ static partial class MemberCallSubstitution
             KotlinCollectionCopy = node.KotlinCollectionCopy,
             ConstructorNativeKey = viaAlias ? default : node.ConstructorNativeKey,
             SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner) != null };
-        if (viaAlias && refs.IsKotlinHashStorageOwner(owner.Name)) KotlinHashStorageLowering.RequestComparer(lowered);
+        if (viaAlias && refs.IsKotlinHashStorageOwner(owner)) KotlinHashStorageLowering.RequestComparer(lowered);
         // Only a projected CLR declaration keeps the authored native signature.
         if (!viaAlias && node.MemberSignature.HasValue)
             lowered.MemberSignature = node.MemberSignature.Value.Select(FactoryType).ToArray();
@@ -248,6 +248,6 @@ static partial class MemberCallSubstitution
             _ => null,
         };
         return definitions == null ? null : new BirNewArray { Elem = new TypeNode.Fqn("System.Type"),
-            Elems = definitions.Select(name => (IBirExpression)new BirClassReference { Type = new TypeNode.Fqn(name) }).ToArray() };
+            Elems = definitions.Select(type => (IBirExpression)new BirClassReference { Type = type }).ToArray() };
     }
 }

@@ -31,7 +31,7 @@ static partial class FBoundStarProjectionErasure
             TypeParams = new[] { Parameter("OwnerT") }, Methods = new[] { source, privateSource } };
         var root = new BirFileDeclaration { FileClass = "Transfers", Types = new IBirTypeDeclaration[] { owner } };
         var roots = new[] { root };
-        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
         var bindings = PrepareCurrentDeclarations(roots, values);
         var plan = PrepareNativeProofs(bindings, refs, values);
         var original = bindings.GetCapturedSource(source);

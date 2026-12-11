@@ -154,8 +154,7 @@ static partial class NullableRepresentationDemand
         bool changed;
         do
         {
-            var types = new Dictionary<string, NullableRepresentationFrame>(referencedTypes
-                ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
+            var types = new SpellingOverlay<NullableRepresentationFrame>(referencedTypes);
             var methods = new Dictionary<string, NullableRepresentationFrame>(referencedMethods
                 ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
             foreach (var owner in owners)
@@ -167,9 +166,9 @@ static partial class NullableRepresentationDemand
             foreach (var method in owners.SelectMany(owner => owner.Methods).Where(method => method.IsLocal)) locals.Add(method.Declaration, method.Frame);
             var localFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
             foreach (var (use, declaration) in localBindings) localFrames.Add(use, locals[declaration]);
-            if (applicationFrames != null) types = applicationFrames.Project(types);
+            var typeFrames = applicationFrames?.Project(types) ?? types;
             NullableRepresentationFrame Frame(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
-                ? types.GetValueOrDefault(owner.Name) : references?.ScopedApplicationFrame(owner);
+                ? typeFrames.GetValueOrDefault(owner.Name) : references?.ScopedApplicationFrame(owner);
             var before = Count(owners);
             foreach (var owner in owners)
             {

@@ -99,7 +99,7 @@ static partial class CompanionExtensionBinding
         var scoped = receiverType.DeclarationAssembly != null;
         var selected = scoped ? ReferenceMetadataIndex.ClrDefinitionType(refs.ResolveSelectedType(receiverType)) : null;
         var physicalClassifier = classifier;
-        if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Aliases.ContainsKey(classifier)
+        if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Unscoped.Aliases.ContainsKey(classifier)
             && refs.TryExactPhysicalTypeName(classifier, refs.OwnerArity(classifier), out var exact))
             physicalClassifier = exact ?? throw new InvalidOperationException($"ambiguous CLR metadata identity for companion-extension receiver '{classifier}'");
         var graphKey = semanticOwner + "\u001f" + ReceiverIdentity(receiverType);
@@ -112,14 +112,14 @@ static partial class CompanionExtensionBinding
             : ReceiverTypeParameters(classifier, localTypes, refs);
         var frame = (scoped ? refs.OwnerRepresentationFrame(receiverType) : localTypes.TryGetValue(classifier, out var definition)
                 ? NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame
-                : refs.NullableTypeFrames.GetValueOrDefault(classifier))
+                : refs.Unscoped.NullableFrames.GetValueOrDefault(classifier))
             ?? new NullableRepresentationFrame(parameters.Length, Array.Empty<int>());
         var physicalParameters = PhysicalReceiverTypeParameters(parameters);
         var arity = parameters.Length;
         var arguments = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        if (!scoped && refs.Aliases.TryGetValue(classifier, out var alias))
+        if (!scoped && refs.Unscoped.Aliases.TryGetValue(classifier, out var alias))
         {
-            arguments = refs.NullableTypeFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
+            arguments = refs.Unscoped.NullableFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
             physicalClassifier = refs.ResolveNetType(alias, arguments.Length)?.FullName
                 ?? throw new InvalidOperationException("Companion receiver alias has no exact CLR declaration");
         }

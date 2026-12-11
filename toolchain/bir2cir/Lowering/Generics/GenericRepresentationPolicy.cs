@@ -16,7 +16,10 @@ sealed partial class GenericRepresentationPolicy
     internal const string NativeLocationKey = "_nativeLocation";
     internal const string FieldAddressKey = "_nativeFieldAddress";
     internal const string PhysicalDeclarationSignatureKey = "_physicalDeclarationSignature";
-    readonly Dictionary<string, string> _aliases;
+    // The reference alias spellings, read key by key, under this module's own overrides (null: the module emits the
+    // owner, so it has no alias).
+    readonly IReadOnlyDictionary<string, string> _referenceAliases;
+    readonly Dictionary<string, string> _aliasOverrides = new(StringComparer.Ordinal);
     readonly ReferenceMetadataIndex _references;
     readonly HashSet<string> _localOwners = new(StringComparer.Ordinal);
     readonly HashSet<string> _localNativeSlotOwners = new(StringComparer.Ordinal);
@@ -29,7 +32,7 @@ sealed partial class GenericRepresentationPolicy
     GenericRepresentationPolicy(IReadOnlyDictionary<string, string> aliases,
         ReferenceMetadataIndex references, bool sourceOwned)
     {
-        _aliases = new Dictionary<string, string>(aliases, StringComparer.Ordinal);
+        _referenceAliases = aliases;
         _references = references;
         _sourceContinuationPending = sourceOwned;
     }
@@ -43,12 +46,13 @@ sealed partial class GenericRepresentationPolicy
     internal void RegisterCurrentPhysicalOwners(IEnumerable<string> names, IReadOnlyDictionary<string, string> aliases)
     {
         foreach (var name in names)
-            if (_localOwners.Add(name)) _aliases.Remove(ReferenceMetadataIndex.BareOwnerFqn(name));
-        foreach (var (name, target) in aliases) _aliases[name] = target;
+            if (_localOwners.Add(name)) _aliasOverrides[ReferenceMetadataIndex.BareOwnerFqn(name)] = null;
+        foreach (var (name, target) in aliases) _aliasOverrides[name] = target;
     }
 
     internal string BindingAlias(string owner) => owner == null ? null
-        : _aliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner));
+        : _aliasOverrides.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(owner), out var local) ? local
+        : _referenceAliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner));
 
     internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner, bool retainPhysicalOrder) =>
         _references?.ScopedApplicationFrame(owner, retainPhysicalOrder);

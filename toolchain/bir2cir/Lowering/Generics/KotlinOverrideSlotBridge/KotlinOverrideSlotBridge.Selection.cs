@@ -378,7 +378,7 @@ static partial class KotlinOverrideSlotBridge
                     // this native obligation only when both resolve to the same CLR TypeDef. Read the selected
                     // declaration in its own argument frame; do not turn aliases into general source identities.
                     if (!nativeAliases || !supIsInterface
-                        || !refs.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))) continue;
+                        || !refs.Unscoped.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))) continue;
                     var nativeDeclaration = BirTypeLowering.LowerPhysicalType((TypeNode.Fqn)sourceMapping.Slot(owner),
                         new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
                         typeArg: false) as TypeNode.Fqn;
@@ -414,7 +414,7 @@ static partial class KotlinOverrideSlotBridge
                 // base can close the same MethodDef at different representations.
                 // Select the overload in the former frame, emit its slot in the latter.
                 var lookupArgs = phase == Phase.PhysicalBridges && !supIsInterface && (accessorKind == null || nativeSelection.Method != null)
-                    && !refs.HasDotKtOwner(spec.Name) && SupertypeGraph.SameDeclaration(spec, owner, refs.PhysicalTypeNames)
+                    && !refs.HasDotKtOwner(spec.Name) && SupertypeGraph.SameDeclaration(spec, owner, refs.Unscoped.PhysicalTypeNames)
                     ? owner.Args ?? Array.Empty<TypeNode>() : selectedSlotArgs;
                 // A referenced interface can redeclare a Kotlin property while its flattened override facts also name
                 // an inherited semantic declaration whose CLR slot has a different identity. Resolve each property
@@ -444,7 +444,7 @@ static partial class KotlinOverrideSlotBridge
                 else if (phase == Phase.PhysicalBridges && accessorKind != null
                     && refs.HasDotKtOwner(selectedSpec.Name) && !refs.IsInterfaceType(physicalSelectedSpec))
                 {
-                    if (supIsInterface || !SupertypeGraph.SameDeclaration(spec, physicalSelectedSpec, refs.PhysicalTypeNames)) continue;
+                    if (supIsInterface || !SupertypeGraph.SameDeclaration(spec, physicalSelectedSpec, refs.Unscoped.PhysicalTypeNames)) continue;
                     physicalSelectedSpec = spec;
                 }
                 // Kotlin-owned applications close V? as object, while the implementing scalar getter keeps
@@ -509,7 +509,7 @@ static partial class KotlinOverrideSlotBridge
                 if (supIsInterface && methodArity > 0 && accessorKind == null
                     && refs.TryDeclarationSignatureSlot(o.PhysicalDeclarationId ?? o.DeclarationId, out var identified)
                     && identified.IsInterface && !SupertypeGraph.SameDeclaration(spec,
-                        new TypeNode.Fqn(identified.Owner, spec.Args), refs.PhysicalTypeNames)) continue;
+                        new TypeNode.Fqn(identified.Owner, spec.Args), refs.Unscoped.PhysicalTypeNames)) continue;
                 var nativeBaseMethod = nativeSelection.Method ?? (supIsInterface ? null : projectedMethod ?? nativeKeySlot);
                 ReferencedMethodDeclaration selectedClassDeclaration = null;
                 System.Reflection.MethodInfo referencedMethod = null;
