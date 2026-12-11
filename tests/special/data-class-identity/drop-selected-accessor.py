@@ -28,5 +28,6 @@ assert len(calls) == 1, "expected the star-projected inherited getter call"
 call = calls[0]
 selected = call.pop("declarationId")
 assert any(edge.get("declarationId") == selected for edge in call["overrides"])
+call.pop("overrides")
 call["method"] = "other"
 target.write_text(json.dumps(bir), encoding="utf-8")

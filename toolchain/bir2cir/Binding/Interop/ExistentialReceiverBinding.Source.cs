@@ -147,8 +147,11 @@ static partial class ExistentialReceiverBinding
                 accessor, count, methodArguments.Length, signature, identity,
                 authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, selectedSourceOwner);
         var selectedId = node.DeclarationIdentityFact.OrDefault();
+        var referencedReceiver = physicalReceiver.DeclarationAssembly != null
+            || !index.SemanticOwnerByPhysical.ContainsKey(physicalReceiver.Name);
         var inherited = selectedId == null && node.LocalMethodDefinition == null && node is BirCallInstance callWithEdges
-            ? SelectedInheritedReferenceTargets(callWithEdges.Overrides.OrEmpty()).Distinct().ToArray() : [];
+            ? SelectedInheritedReferenceTargets(callWithEdges.Overrides.OrEmpty(), referencedReceiver ? refs : null)
+                .Distinct().ToArray() : [];
         var selected = inherited.Length == 0 ? Select(selectedId) : null;
         if (inherited.Length != 0)
         {
@@ -216,19 +219,28 @@ static partial class ExistentialReceiverBinding
         return (BirGraphValue)FBoundStarProjectionErasure.AlignCallResultSource(replacement, physical, protectExactCast: false);
     }
 
-    static IEnumerable<(TypeNode.Fqn Owner, string Identity)> SelectedInheritedReferenceTargets(IEnumerable<BirOverride> edges)
+    static IEnumerable<(TypeNode.Fqn Owner, string Identity)> SelectedInheritedReferenceTargets(IEnumerable<BirOverride> edges,
+        ReferenceMetadataIndex refs)
     {
+        // A metadata build's source edge can be unscoped even when the
+        // receiver is being lowered against the stdlib reference. The selected
+        // declaration's published identity supplies its defining scope.
+        TypeNode.Fqn DeclaringOwner(TypeNode type, string id) => type switch {
+            TypeNode.Fqn { KotlinAssembly: not null } owner => owner with { Args = null },
+            TypeNode.Fqn { DeclarationAssembly: null } => refs?.SelectedReferenceMemberOwner(id),
+            _ => null,
+        };
         foreach (var edge in edges)
         {
             if (edge.DeclarationId.HasValue)
             {
-                if (edge.Owner.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner)
-                    yield return (owner with { Args = null }, edge.DeclarationId.Value);
+                if (DeclaringOwner(edge.Owner.OrDefault(), edge.DeclarationId.Value) is { } owner)
+                    yield return (owner, edge.DeclarationId.Value);
                 continue;
             }
             foreach (var target in edge.InheritedTargets.OrEmpty())
-                if (target.DeclarationId.HasValue && target.Owner.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner)
-                    yield return (owner with { Args = null }, target.DeclarationId.Value);
+                if (target.DeclarationId.HasValue && DeclaringOwner(target.Owner.OrDefault(), target.DeclarationId.Value) is { } owner)
+                    yield return (owner, target.DeclarationId.Value);
         }
     }
 

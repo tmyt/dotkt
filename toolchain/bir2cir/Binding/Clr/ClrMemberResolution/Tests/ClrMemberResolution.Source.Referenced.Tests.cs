@@ -140,7 +140,7 @@ static partial class ClrMemberResolution
             Require(direct.MemberRef.Value.Name.Value == "Concat" && direct.DotktDeclarationIdentityBound.HasValue
                 && !direct.DotktDeclarationIdentityBound.Value && !direct._resolvedMethodTypeParams.IsPresent,
                 "static delegate declaration or optional false presence changed");
-            Require(ReferenceEquals(bound.MemberRef.OrDefault(), selectedBound)
+            Require(ReferenceEquals(bound.MemberRef.OrDefault(), selectedBound) && !bound.ArgTypes.IsPresent
                 && ReferenceEquals(bound.Recv.Value, boundReceiver), "bound delegate declaration or receiver ownership changed");
             Require(argument.DeclarationId.Value == "local-method" && ReferenceEquals(registration.Args.Value[0], argument),
                 "local delegate identity or argument ownership changed");

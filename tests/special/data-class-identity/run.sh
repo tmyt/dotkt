@@ -58,7 +58,7 @@ for codec in json msgpack; do
                 "$run/$view/keyless.bir.json" > "$run/$view/keyless.log" 2>&1; then
                 die "a sibling accessor was selected after removing the getter identity"
             fi
-            rg -q 'referenced existential accessor .* has no selected declaration' "$run/$view/keyless.log" \
+            grep -Eq 'imported call .* has no selected declaration' "$run/$view/keyless.log" \
                 || { tail -n 20 "$run/$view/keyless.log"; die "missing selected-accessor diagnostic"; }
         fi
         dotnet "$ILEMIT_DLL" "$run/$view/consumer-il" DataIdentityConsumer \

@@ -22,7 +22,9 @@ static partial class SuspendColdLowering
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
         var tcs = new TypeNode.Fqn(tcsBcl, new TypeNode[] { variable });
-        var result = module.References.CompilerRuntimeDeclaration("kotlin.Result") with { Args = [variable] };
+        var resultValue = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "value", 0, getter: true, ownerArity: 1);
+        var resultException = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "exceptionOrNull", 0, ownerArity: 1);
+        var result = resultValue.Owner with { Args = [variable] };
         var context = module.References.CompilerRuntimeDeclaration(CoroutineContextFqn);
         var throwable = new TypeNode.Fqn("kotlin.Throwable");
         var nullableThrowable = new TypeNode.Nullable(throwable);
@@ -44,13 +46,15 @@ static partial class SuspendColdLowering
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,
                 Init = new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                    Method = "exceptionOrNull", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable } },
+                    Method = "exceptionOrNull", DeclarationId = resultException.Identity,
+                    Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable } },
             new BirBlock { Body = new IBirStatement[] {
                 Branch(new BirBinaryOperation { Op = "===", Lhs = Local(exceptionName),
                     Rhs = new BirConstant { Type = nullableThrowable, Value = new BirLiteral.NullLiteral() } }, failure),
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
                     new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                        Method = "value", Prop = "get", Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
+                        Method = "value", Prop = "get", DeclarationId = resultValue.Identity,
+                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
                 Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, new BirPropertyGet {
