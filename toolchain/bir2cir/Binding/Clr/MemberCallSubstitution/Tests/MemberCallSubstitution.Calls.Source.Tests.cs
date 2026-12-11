@@ -9,15 +9,13 @@ static partial class MemberCallSubstitution
         var refs = ReferenceMetadataIndex.SourceCallsTestIndex();
         var oldValue = _isValue;
         var oldProperties = _localPropertyAccessors;
-        var oldOwners = _localPropertyOwners;
         var oldFactories = _localFactories;
         var oldIds = _localDeclarationIds;
         try
         {
             _isValue = _ => false;
             _localFactories = new Dictionary<string, LocalFactory>();
-            _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
-            _localPropertyOwners = new HashSet<string>(StringComparer.Ordinal);
+            _localPropertyAccessors = new Dictionary<string, string>();
             var context = new CollectionHelperBinding.CollectionSourceContext();
             var integer = new TypeNode.Fqn("kotlin.Int");
             var text = new TypeNode.Fqn("kotlin.String");
@@ -190,13 +188,16 @@ static partial class MemberCallSubstitution
 
             var receiver = Effect("CompanionOnce", new TypeNode.Fqn("Probe.Companion"));
             var property = new BirCallInstance { OwnerType = new TypeNode.Fqn("Probe.Companion"), Recv = receiver,
-                Method = "pi", DeclarationId = "selected-pi", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = real };
+                Method = "processorCount", DeclarationId = "selected-processor-count", Sig = Array.Empty<TypeNode>(),
+                Args = Array.Empty<IBirExpression>(), Ret = integer };
             var propertyResult = TransformCall(property, refs, context);
             Require(propertyResult is BirValueBlock block
                 && block.Stmts.Value.Single() is BirVariable {
                     Init.Value: BirCallStatic { Method.Value: "CompanionOnce" } saved, _callEvalTemporary.Value: true }
                 && !ReferenceEquals(saved, receiver)
-                && block.Result.Value is BirPropertyGet { Name.Value: "PI", Static.Value: true, Ret.Value: TypeNode.Fqn { Name: "kotlin.Double" } },
+                && block.Result.Value is BirPropertyGet { Name.Value: "ProcessorCount", Static.Value: true,
+                    Ret.Value: TypeNode.Fqn { Name: "kotlin.Int" }, NativeMethodKey.HasValue: true,
+                    NativeDeclaringOwner.Value: TypeNode.Fqn { Name: "System.Environment" } },
                 "mapping a companion must preserve its unread receiver before the native property read");
 
             var slice = new BirCallInstance { OwnerType = new TypeNode.Fqn("Probe.String"), Recv = Effect("ReceiverOnce", text),
@@ -250,12 +251,15 @@ static partial class MemberCallSubstitution
                 && InferArgType(new BirLocal { Sty = text }) is TypeNode.Fqn { Name: "object" },
                 "argument/result readers must retain their distinct exact priorities and ignore Sty inference");
             var localProperty = new BirCallInstance { OwnerType = new TypeNode.Fqn("Own"), Method = "size", Prop = "get",
-                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
-            _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> {
-                [new("Own", "size", "get", 0, 0)] = new[] { new LocalPropertyAccessor("allocated", Array.Empty<TypeNode>()) },
-            };
-            Require(TransformCall(localProperty, refs, context) == null && localProperty.Method.Value == "size" && localProperty.Prop.Value == "get",
-                "the owning local property must remain selected without predicting its final allocated name");
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), DeclarationId = "own-size" };
+            var inheritedProperty = new BirCallInstance { OwnerType = new TypeNode.Fqn("Derived"), Method = "size", Prop = "get",
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Overrides = new[] { new BirOverride {
+                    Owner = new TypeNode.Fqn("Derived"), Member = "size", Kind = "getter", InheritedTargets = new[] {
+                        new BirInheritedOverrideTarget { Owner = new TypeNode.Fqn("Own"), DeclarationId = "own-size" } } } } };
+            _localPropertyAccessors = new Dictionary<string, string> { ["own-size"] = "allocated" };
+            Require(TransformCall(localProperty, refs, context) == null && localProperty.Method.Value == "size" && localProperty.Prop.Value == "get"
+                && TransformCall(inheritedProperty, refs, context) == null && inheritedProperty.Method.Value == "size",
+                "the owning local property must remain selected, directly or through a fake override, without predicting its final allocated name");
 
             var projected = new BirCast { Type = new TypeNode.Fqn("kotlin.collections.List"), DotktProjectedCollection = true };
             var nestedArgument = new BirCallStatic { Args = new IBirExpression[] { (BirCast)projected.DeepClone() } };
@@ -271,7 +275,7 @@ static partial class MemberCallSubstitution
         {
             refs.Dispose();
             _isValue = oldValue; _localPropertyAccessors = oldProperties;
-            _localPropertyOwners = oldOwners; _localFactories = oldFactories;
+            _localFactories = oldFactories;
             _localDeclarationIds = oldIds;
         }
         Console.WriteLine("[typed member calls] self-test OK (exact IDs/byref, companion effects, ordered count adaptation, constrained frames, property ownership, scalar readers)");
@@ -296,7 +300,7 @@ sealed partial class ReferenceMetadataIndex
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
         foreach (var (owner, physical, kind) in new[] {
-            ("Probe.String", "System.String", "class"), ("Probe.Math", "System.Math", "class"),
+            ("Probe.String", "System.String", "class"), ("Probe.Environment", "System.Environment", "class"),
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
             ("Probe.RawComparable", "System.IComparable", "interface"),
@@ -334,16 +338,16 @@ sealed partial class ReferenceMetadataIndex
         var collectionType = nominalCollection.FullName;
         metadata.PhysicalTypeBySemanticName["Probe.Collection"] = collectionType;
         metadata.PhysicalTypeKinds[collectionType] = "interface";
-        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
-        metadata.PhysicalTypeBySemanticName["Probe.Math"] = "Probe.Math";
-        metadata.PhysicalTypeKinds["Probe.Math"] = "class";
-        metadata.AliasesByTypeDef["Probe.Math"] = "System.Math";
+        metadata.AliasesByTypeDef[collectionType] = new("System.Collections.Generic.ICollection`1");
+        metadata.PhysicalTypeBySemanticName["Probe.Environment"] = "Probe.Environment";
+        metadata.PhysicalTypeKinds["Probe.Environment"] = "class";
+        metadata.AliasesByTypeDef["Probe.Environment"] = new("System.Environment");
         index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
-        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
+        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Environment");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
-        index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,
-            PropertyAccess: 1, PropertyName: "PI", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: real);
+        index._declarationById["selected-processor-count"] = new MemberBinding("Probe.Carrier", "processorCount", 0, null, true, false,
+            PropertyAccess: 1, PropertyName: "ProcessorCount", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: integer);
         index._declarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
             ByrefPositions: Array.Empty<int>(), ParamTypeNodes: new TypeNode[] { integer, integer }, ReturnTypeNode: text, CountStart: 0, CountEnd: 1);
         return index;

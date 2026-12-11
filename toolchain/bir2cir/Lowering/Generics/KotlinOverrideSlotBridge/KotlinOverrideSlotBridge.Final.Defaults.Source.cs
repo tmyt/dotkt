@@ -20,9 +20,9 @@ static partial class KotlinOverrideSlotBridge
 
         void Add(string name,string accessor,TypeNode.Fqn callOwner,SelectedMethodHeader source,
             string association,IEnumerable<BirMethodImpl> descriptors,TypeNode[] sourceArguments,
-            TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference=null,string nativeMethodKey=null)
+            TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference=null)
             => AddFinalSourceDefaultBridge(definition,declaration,context,bridges,ref ordinal,name,accessor,
-                callOwner,source,association,descriptors,sourceArguments,descriptorArguments,virtualCall,callReference,nativeMethodKey);
+                callOwner,source,association,descriptors,sourceArguments,descriptorArguments,virtualCall,callReference);
 
         // The selected default body and the slot the bridge implements are different declarations.
         MemberRefNode ImportedBody(ReferencedMethodImpl slot, TypeNode[] arguments) =>
@@ -92,9 +92,10 @@ static partial class KotlinOverrideSlotBridge
                     : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
                 var native = selected.PhysicalDeclaration;
                 // A callable DIM is not necessarily an overridable CLR slot.
-                // A nonvirtual or final declaration cannot be captured by a
-                // class member with the same physical signature.
-                if (native is { IsVirtual: false } or { IsFinal: true }) continue;
+                // A source-only member or a static, nonvirtual or final
+                // shipped declaration cannot be captured by a class method.
+                if (native != null && refs.EmittedMethodOf(native, requireCounterpart:false)
+                    is not { IsStatic:false, IsVirtual:true, IsFinal:false }) continue;
                 var nativeSignature = native == null ? null : ClrMemberResolution.NativeInterfaceDeclarationReference(
                     refs,context.LocalNames,native,owner,context.ReferenceBuild);
                 var declaringArguments = (nativeSignature?.DeclaringType as TypeNode.Fqn)?.Args ?? selectedArguments;
@@ -107,7 +108,7 @@ static partial class KotlinOverrideSlotBridge
                 var exactSlot = SourceImplDescriptor(owner,selected.PhysicalMember,arity,
                     physicalParameters,physicalReturn,selectedParameters,false);
                 exactSlot.SelectedReferenceMethod = selected.PhysicalDeclaration;
-                Add(fact.Member.Value,null,owner,header,null,[exactSlot],[],[],false,nativeMethodKey:nativeMethodKey);
+                Add(fact.Member.Value,null,owner,header,null,[exactSlot],[],[],false,callReference:nativeSignature);
                 foreach (var slot in refs.ReferencedMethodImpls(spec,selected.DeclarationId))
                     Add(fact.Member.Value,null,owner,header,null,
                         [ImportedMethodImplDescriptor(slot,slot.DeclarationOwner,slot.Parameters,slot.Return,slot.TypeParams)],
@@ -245,7 +246,7 @@ static partial class KotlinOverrideSlotBridge
     static void AddFinalSourceDefaultBridge(Def definition,IBirTypeDeclaration declaration,FinalSourceContext context,
         Dictionary<string,BirFunctionDeclaration> bridges,ref int ordinal,string name,string accessor,TypeNode.Fqn callOwner,
         SelectedMethodHeader source,string association,IEnumerable<BirMethodImpl> descriptors,
-        TypeNode[] sourceArguments,TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference,string nativeMethodKey)
+        TypeNode[] sourceArguments,TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference)
     {
         if (!source.Params.HasValue || !source.Ret.HasValue) return;
         var sourceParameters = source.Params.Value.Select(parameter=>parameter.Type.OrDefault() is {} type
@@ -289,7 +290,7 @@ static partial class KotlinOverrideSlotBridge
                 bridge=BuildBridgeSource(declaration,header,slotParameters,slotReturn,
                     $"dotkt${(property ? "$dimprop" : "$dimmethod")}${SafeName(name)}${ordinal++}",
                     context.IsValue,context.References,callOwner,dispatch,member,physicalImplementation:true,
-                    declarationSignature:callSignature,nativeReference:callReference,nativeMethodKey:nativeMethodKey);
+                    declarationSignature:callSignature,nativeReference:callReference);
                 if (!property) RoundtripMetadata.AddSourceMethodIdentity(bridge,name);
                 else KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,name,accessor,association);
                 bridges[key]=bridge;

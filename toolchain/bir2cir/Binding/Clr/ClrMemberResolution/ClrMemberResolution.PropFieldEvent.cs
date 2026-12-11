@@ -6,15 +6,11 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// W1-S3 (#46 / #121) — the RESOLVED-CLR-IR carry extended to the remaining un-carried member axes: PROPERTY accessors
-// (clrPropGet/clrPropSet), FIELDS (an external private-backing-field property read as a `field`/`setFieldExpr`), and
-// EVENTS (clrEventAdd/clrEventRemove). Until now ilemit RE-DERIVED the member KIND at codegen (a clrPropGet reclassified
-// into real-property vs public FIELD; a `field` on an external type reinterpreted into a property accessor
-// accessor with a field fallback; an event's add/remove resolved via an unchecked `GetEvent`), and RE-DERIVED the
-// call/callvirt/constrained dispatch from the reflected accessor. This pass makes bir2cir the sole resolver: it reads
-// the owner off the ref.dll MLC (ResolveOwnerType — null for a LOCAL emitted owner, whose backing field is directly
-// accessible, so that node is LEFT untouched), decides the member KIND, and authors the exact scalar memberRef plus
-// dispatch. ilemit consumes those facts one-to-one — zero member-kind derivation, zero first-pick.
+// The resolved CLR carry for the property-accessor, field and event axes (clrPropGet/clrPropSet, an external
+// field read, clrEventAdd/clrEventRemove). Each access arrives carrying the member its producer selected: a property
+// access its accessor's native key and declaring TypeDef, a field its FieldDef, an event its accessor key or published
+// declaration. This pass decodes that selection on the access's owner and authors the exact scalar memberRef plus
+// dispatch; ilemit consumes those facts one-to-one. No member kind, accessor or field is found by name here.
 static partial class ClrMemberResolution
 {
     // Selection is separate from owning rendering. No renderer searches again
@@ -33,28 +29,6 @@ static partial class ClrMemberResolution
     static TypeNode NativeStorageWrittenSlot(string kind, TypeNode result, IReadOnlyList<TypeNode> parameters, TypeNode declaringType) =>
         SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(kind == MemberRefNode.Kinds.Field ? result : parameters[^1]),
             (declaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
-
-    static NativeStorageSelection SelectNativePropertyStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name,
-        bool write, bool isStatic, bool superCall)
-    {
-        if (owner is not TypeNode.Fqn ownerFqn)
-            throw new InvalidOperationException($"bir2cir: clrProp{(write ? "Set" : "Get")} owner is not a .NET FQN slot ({TypeNode.ToJson(owner)})");
-        var open = ResolveOwnerType(ownerFqn, refs: bindingReferences) ?? throw new InvalidOperationException(
-            $"bir2cir: clrProp{(write ? "Set" : "Get")} owner '{ownerFqn.Name}' does not resolve to a .NET type");
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy
-            | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        if (FindPropAccessor(open, name, write, flags) is { } accessor)
-        {
-            var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor,
-                MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
-            var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
-            return new(target, "accessor", reference.Name, reference,
-                isStatic ? null : Dispatch(accessor, open, superCall), write);
-        }
-        if (FindFieldMember(open, name, flags) is { } field)
-            return new(ownerFqn, "field", null, ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, ownerFqn.Args), null, write);
-        throw new InvalidOperationException($"bir2cir: no readable/writable property, accessor method, or field '{name}' on .NET type '{open}' (clrProp{(write ? "Set" : "Get")})");
-    }
 
     internal static (Type Open, MethodInfo Accessor) SelectedEventAccessor(ReferenceMetadataIndex refs, TypeNode declaringOwner,
         bool isStatic, string key)
@@ -117,105 +91,6 @@ static partial class ClrMemberResolution
             .Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray();
         isPublic = declaration.IsPublic;
         return ClrMemberReferences.FieldRefOf(refs, null, field, open, owner.Args);
-    }
-
-    // ---- property get / set --------------------------------------------------------------------
-
-
-    // Early nullable-slot coercion must inspect the same declaration that final physical binding will select.
-    // In particular, interface slots cannot take precedence over a visible field in the class hierarchy.
-    internal static Type PropertySlotType(Type owner, string name, bool write, bool isStatic)
-    {
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy |
-            (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        var accessor = FindPropAccessor(owner, name, write, flags);
-        if (accessor != null)
-            return write ? accessor.GetParameters()[^1].ParameterType : accessor.ReturnType;
-        return FindFieldMember(owner, name, flags)?.FieldType;
-    }
-
-    // The property accessor MethodInfo for `name`: a real .NET PropertyDef's authoritative MethodSemantics accessor
-    // (GetProperty walks base CLASSES for a class owner). Reflection does not expose an explicitly
-    // implemented property on its class under the interface name, nor does interface GetProperty traverse base
-    // interfaces, so both probes fall back to the implemented/base-interface walk (mirrors S2 Candidates). null when
-    // the name is not an accessor (a public field, or absent).
-    static MethodInfo FindPropAccessor(Type open, string name, bool write, BindingFlags flags)
-    {
-        MethodInfo Accessor(Type type, bool declaredOnly)
-        {
-            try
-            {
-                var property = type.GetProperty(name,
-                    declaredOnly ? flags | BindingFlags.DeclaredOnly : flags);
-                var method = write
-                    ? property?.GetSetMethod(nonPublic: true)
-                    : property?.GetGetMethod(nonPublic: true);
-                return method != null && IsPublicOrProtected(method) ? method : null;
-            }
-            catch { return null; }
-        }
-
-        // Kotlin sees projected fields and CLR properties in the same member namespace. Resolve each class level
-        // before advancing to its base: a visible field hides an inherited property (and an explicit interface
-        // property), just as a nearer property hides a base field. An inaccessible backing field is not a candidate.
-        for (var current = open; current != null; current = current.BaseType)
-        {
-            var own = Accessor(current, declaredOnly: true);
-            if (own != null) return own;
-            if (FindFieldMember(current, name, flags | BindingFlags.DeclaredOnly) != null) return null;
-        }
-        // Reflection does not inherit PropertyInfo across interface edges. Only use those slots after exhausting
-        // the visible class declarations, retaining the exact MethodSemantics accessor rather than its spelling.
-        if ((flags & BindingFlags.Instance) == 0) return null;
-        try
-        {
-            var hits = ClrDeclarationMatching.MostDerived(ClrDeclarationMatching.SafeInterfaces(open).Select(type => Accessor(type, declaredOnly: true))
-                .Where(method => method != null)
-                .GroupBy(method => (method.Module, method.MetadataToken)).Select(group => group.First()).ToList());
-            return hits.Count == 0 ? null : UniqueAccessor(hits, open, name);
-        }
-        catch { return null; }
-    }
-
-    // Find the UNIQUE method named `accName` with `argc` params on the owner (own members incl. inherited class members),
-    // else on its implemented/base interfaces (class GetMethods hides private explicit MethodImpl bodies under their
-    // qualified CLR names; interface GetMethods excludes base-interface slots). Most-derived-declaring-type wins
-    // (shared MostDerived), matching S2's Candidates. A >1 survivor set is AMBIGUOUS -> hard error (never a first-pick,
-    // the pass charter). null when absent.
-    static MethodInfo FindAccessorMethod(Type open, string accName, int argc, BindingFlags flags)
-    {
-        MethodInfo[] Named(Type t)
-        {
-            try
-            {
-                return t.GetMethods(flags).Where(m =>
-            m.Name == accName && m.GetParameters().Length == argc && IsPublicOrProtected(m)).ToArray();
-            }
-            catch { return Array.Empty<MethodInfo>(); }
-        }
-        var own = ClrDeclarationMatching.MostDerived(Named(open).ToList());
-        if (own.Count > 0) return UniqueAccessor(own, open, accName);
-        if ((flags & BindingFlags.Instance) == 0) return null;
-        var baseHits = ClrDeclarationMatching.MostDerived(ClrDeclarationMatching.SafeInterfaces(open).SelectMany(Named).GroupBy(m => (m.Module, m.MetadataToken)).Select(g => g.First()).ToList());
-        return baseHits.Count > 0 ? UniqueAccessor(baseHits, open, accName) : null;
-    }
-
-    static MethodInfo UniqueAccessor(List<MethodInfo> hits, Type open, string accName)
-    {
-        if (hits.Count == 1) return hits[0];
-        throw new InvalidOperationException($"bir2cir: accessor '{accName}' on '{open}' is AMBIGUOUS — {hits.Count} members match (malformed): {string.Join("; ", hits.Select(m => m.ToString()))}");
-    }
-
-    // A public property surfaced as a FIELD (a .NET public/static/const field, or a Kotlin backing-field property).
-    // GetField walks base classes. null when absent.
-    static FieldInfo FindFieldMember(Type open, string name, BindingFlags flags)
-    {
-        try
-        {
-            var field = open.GetField(name, flags);
-            return field != null && (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly) ? field : null;
-        }
-        catch { return null; }
     }
 
     internal static bool IsPublicOrProtected(MethodBase method) =>

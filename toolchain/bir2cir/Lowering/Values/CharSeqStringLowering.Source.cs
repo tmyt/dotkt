@@ -371,8 +371,8 @@ static partial class CharSeqStringLowering
         switch (call.Method.OrDefault())
         {
             case "length" when call.Prop.OrDefault() == "get":
-                return new BirPropertyGet { Type = SourceType("System.String"), Name = "Length",
-                    Ret = SourceType("System.Int32"), Static = false, Recv = ExpressionField(receiver) };
+                return ClrMemberResolution.Authored(env.References, new BirPropertyGet { Type = SourceType("System.String"),
+                    Name = "Length", Ret = SourceType("System.Int32"), Static = false, Recv = ExpressionField(receiver) });
             case "get":
                 return ClrMemberResolution.Authored(env.References, new BirNativeInstance { Type = SourceType("System.String"),
                     Method = "get_Chars", ArgTypes = new[] { SourceType("System.Int32") }, Ret = SourceType("System.Char"),

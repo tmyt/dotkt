@@ -187,6 +187,13 @@ static partial class FBoundStarProjectionErasure
                     return BindReference(refs.ImportManagedReferenceContract(referenceOwner, member, methods),
                         application, member.SourceMethodDeclaration ?? call.Identity);
                 }
+        // A fake override can select a property through its inherited targets
+        // without declaring a getter/setter on the receiver's source view.
+        // The later receiver binder already resolves those exact edges in the
+        // carrier frame; do not interpret an inherited selection as keyless.
+        if (call.Identity == null && accessor is "get" or "set" && node is BirCallInstance inheritedProperty
+            && inheritedProperty.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue
+                && edge.Kind.OrDefault() == (accessor == "get" ? "getter" : "setter"))) return node;
         if (refs.TryStarProjectionMember(owner, sourceMember, accessor, arity, authored, count, call.Identity,
             out var erasedOwner, out var erasedMethod, out var erasedSignature, out var declarationReturn, out var physicalReturn, out var selection))
         {

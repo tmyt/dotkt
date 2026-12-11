@@ -17,12 +17,15 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(ReferenceMetadataIndex refs, string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, string tcsBcl, TypeNode projectedResult)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
         var tcs = new TypeNode.Fqn(tcsBcl, new TypeNode[] { variable });
-        var result = new TypeNode.Fqn("kotlin.Result", new TypeNode[] { variable });
+        var resultValue = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "value", 0, getter: true, ownerArity: 1);
+        var resultException = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "exceptionOrNull", 0, ownerArity: 1);
+        var result = resultValue.Owner with { Args = [variable] };
+        var context = module.References.CompilerRuntimeDeclaration(CoroutineContextFqn);
         var throwable = new TypeNode.Fqn("kotlin.Throwable");
         var nullableThrowable = new TypeNode.Nullable(throwable);
         const string fieldName = "$tcs", exceptionName = "$exception";
@@ -33,30 +36,33 @@ static partial class SuspendColdLowering
             OwnerType = root, Recv = new BirThis(), Name = fieldName,
         }, sink);
         BirNativeInstance SinkCall(string method, TypeNode[] parameters, params IBirExpression[] arguments) =>
-            ClrMemberResolution.Authored(refs, new BirNativeInstance {
+            ClrMemberResolution.Authored(module.References, new BirNativeInstance {
                 Type = tcs, Method = method, Recv = Sink(), ArgTypes = parameters, Args = arguments, Ret = BoolTn });
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         BirBranchIf Branch(IBirExpression condition, int label) => new() {
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };
         var cancellation = new TypeNode.Fqn("System.OperationCanceledException");
         var token = new TypeNode.Fqn("System.Threading.CancellationToken");
+        var kotlinCancellationType = module.References.CompilerRuntimeDeclaration("kotlin.coroutines.cancellation.CancellationException");
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,
                 Init = new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                    Method = "exceptionOrNull", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable } },
+                    Method = "exceptionOrNull", DeclarationId = resultException.Identity,
+                    Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable } },
             new BirBlock { Body = new IBirStatement[] {
                 Branch(new BirBinaryOperation { Op = "===", Lhs = Local(exceptionName),
                     Rhs = new BirConstant { Type = nullableThrowable, Value = new BirLiteral.NullLiteral() } }, failure),
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
                     new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                        Method = "value", Prop = "get", Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
+                        Method = "value", Prop = "get", DeclarationId = resultValue.Identity,
+                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
-                Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, new BirPropertyGet {
-                    Type = cancellation, Name = "CancellationToken", Static = false,
-                    Recv = new BirCast { Type = cancellation, E = Local(exceptionName) }, Ret = token })),
+                Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, ClrMemberResolution.Authored(module.References,
+                    new BirPropertyGet { Type = cancellation, Name = "CancellationToken", Static = false,
+                        Recv = new BirCast { Type = cancellation, E = Local(exceptionName) }, Ret = token }))),
                 new BirGoto { Id = done }, new BirLabel { Id = kotlinCancellation },
-                Branch(new BirIsInstance { Type = new TypeNode.Fqn("kotlin.coroutines.cancellation.CancellationException"),
+                Branch(new BirIsInstance { Type = kotlinCancellationType,
                     E = Local(exceptionName) }, fault),
                 Expr(SinkCall("TrySetCanceled", Array.Empty<TypeNode>())),
                 new BirGoto { Id = done }, new BirLabel { Id = fault },
@@ -67,7 +73,7 @@ static partial class SuspendColdLowering
         return new BirClassDefinition {
             Name = root.Name, Kind = "class", Abstract = false, Vis = "internal",
             TypeParams = projectedResult != null ? Array.Empty<BirTypeParameter>() : new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
-            Interfaces = new TypeNode[] { new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { variable }) },
+            Interfaces = new TypeNode[] { module.ContinuationOf(variable) },
             Fields = new[] { sink },
             Ctors = new[] { new BirConstructor { DeclarationId = RootConstructorIdentity(root),
                 Params = new[] { new BirParameter { Name = "tcs", Type = tcs } },
@@ -82,12 +88,12 @@ static partial class SuspendColdLowering
                     Ret = VoidTn, Body = resumeBody, Attrs = Array.Empty<BirAttribute>() },
                 new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
                     Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false, Vis = "public",
-                    Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn(CoroutineContextFqn),
+                    Params = Array.Empty<BirParameter>(), Ret = context,
                     Body = new IBirStatement[] { new BirReturn {
                         Value = ClrMemberResolution.RequestStdlibSingleton("kotlin.coroutines.EmptyCoroutineContext") } },
                     Attrs = Array.Empty<BirAttribute>() },
             },
-            Properties = new[] { new BirPropertyDeclaration { Name = "context", Type = new TypeNode.Fqn(CoroutineContextFqn),
+            Properties = new[] { new BirPropertyDeclaration { Name = "context", Type = context,
                 KotlinAccessors = new[] { "get" }, PropertyAssociation = "continuation-context" } },
             Attrs = Array.Empty<BirAttribute>(),
         };

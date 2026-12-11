@@ -146,7 +146,7 @@ sealed partial class ReferenceMetadataIndex
         var metadata = index._assembliesByName[producer].DotKt;
         metadata.PhysicalTypeBySemanticName[alias.Name] = exact;
         metadata.PhysicalTypeKinds[exact] = "interface";
-        metadata.AliasesByTypeDef[exact] = target.FullName;
+        metadata.AliasesByTypeDef[exact] = new(target.FullName);
         metadata.NullableFrames[exact] = new NullableRepresentationFrame(2, new[] { 0 }, new[] { 0, 2, 1 });
         return index;
     }

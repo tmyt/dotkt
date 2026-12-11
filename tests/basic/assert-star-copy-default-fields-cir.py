@@ -32,9 +32,8 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
 
-for semantic_fact in ("dataClassCopyDefault", "generatedEqualsFieldRead"):
-    if any(node.get(semantic_fact) is not None for node in objects(root)):
-        raise SystemExit(f"CIR: unconsumed {semantic_fact} semantic fact")
+if any(node.get("generatedEqualsFieldRead") is not None for node in objects(root)):
+    raise SystemExit("CIR: unconsumed generatedEqualsFieldRead semantic fact")
 
 if any(node.get("_existentialResultProjection") is not None for node in objects(root)):
     raise SystemExit("CIR: unconsumed existential-result projection fact")

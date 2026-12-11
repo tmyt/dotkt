@@ -377,7 +377,7 @@ static partial class ForeignStarProjectionBinding
             && GenericRepresentationPolicy.IsMutableListStorage(refs.Aliases.GetValueOrDefault(owner.Name))
             && hint is BirClassReference { Type.Value: TypeNode.Fqn { Args.Length: > 0 } nativeClass }
             && !ContainsExistential(nativeClass))
-            return ExactMutableViewDispatch.Wrap(receiver, nativeClass, null,
+            return ExactMutableViewDispatch.Wrap(refs, receiver, nativeClass, null,
                 selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : projected, arguments,
                 (recv, args) => ClrMemberResolution.ExactInstanceCall(null, refs, selected.Method, nativeClass, recv, args),
                 (recv, args) => {
@@ -389,8 +389,8 @@ static partial class ForeignStarProjectionBinding
                 out var nativeView, out var family))
         {
             var directOwner = ExactMutableViewDispatch.CloseDeclaring((TypeNode.Fqn)selected.DeclaringView, nativeView.Args);
-            return SourceExactViewCall(receiver, arguments, nativeView, family,
-                selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : projected,
+            return ExactMutableViewDispatch.Wrap(refs, receiver, nativeView, family,
+                selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : projected, arguments,
                 (recv, args) => ClrMemberResolution.ExactInstanceCall(null, refs, selected.Method, directOwner, recv, args),
                 (recv, args) => {
                     var fallback = Fallback(recv, args);
@@ -413,12 +413,6 @@ static partial class ForeignStarProjectionBinding
         ReferenceMetadataIndex refs) => OpenType(owner, refs) is { } open
         ? SourceCall("starProjectionHasView", new[] { Type, Type }, Bool,
             runtimeType, SourceClassRef(open)) : null;
-
-    static IBirExpression SourceExactViewCall(IBirExpression receiver, IBirExpression[] arguments,
-        TypeNode.Fqn view, int family, TypeNode result,
-        Func<BirLocal, IReadOnlyList<IBirExpression>, IBirExpression> direct,
-        Func<BirLocal, IReadOnlyList<IBirExpression>, IBirExpression> fallback)
-        => ExactMutableViewDispatch.Wrap(receiver, view, family, result, arguments, direct, fallback);
 
     static OptionalField<IBirExpression> Expr(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
     static BirLocal SourceLocal(string name) => new() { Name = name };

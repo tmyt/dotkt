@@ -49,8 +49,8 @@ static partial class SuspendColdLowering
                 IBirExpression value = ProjectColdResult(Local(BridgeResultLocal), resultSlot);
                 body.Add(new BirExpressionStatement { Expr = TcsCall(tcs, "TrySetResult", resultSlot, value) });
                 body.Add(Label(skip));
-                IBirExpression task = new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
-                    Recv = Local(TaskCompletionSourceLocal), Ret = taskType };
+                IBirExpression task = ClrMemberResolution.Authored(_refs, new BirPropertyGet { Type = tcs, Name = "Task",
+                    Static = false, Recv = Local(TaskCompletionSourceLocal), Ret = taskType });
                 if (isUnit) task = new BirCast { Type = taskReturn, E = OptionalField<IBirExpression>.Of(task) };
                 body.Add(Ret(task));
                 method.Body = body.ToArray();
@@ -221,8 +221,8 @@ static partial class SuspendColdLowering
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
             var skip = NextLabel();
             body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, false, skip));
-            var taskValue = new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
-                Recv = Local(TaskCompletionSourceLocal), Ret = task };
+            var taskValue = ClrMemberResolution.Authored(_refs, new BirPropertyGet { Type = tcs, Name = "Task",
+                Static = false, Recv = Local(TaskCompletionSourceLocal), Ret = task });
             var getAwaiter = BuildGetAwaiter(plan, task, awaiter, taskValue, captureValue: null,
                 resultTok: UnitTn, methodTypeArgs: Array.Empty<TypeNode>());
             body.Add(new BirExpressionStatement { Expr = ClrMemberResolution.Authored(_refs, new BirNativeInstance { Type = awaiter,

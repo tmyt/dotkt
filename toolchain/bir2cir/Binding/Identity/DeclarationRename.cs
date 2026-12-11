@@ -30,7 +30,7 @@ static partial class DeclarationRename
 
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string member, string overrideKind, string selectedDeclarationId, string nativeMethodKey,
-        out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn,
+        BirInheritedOverrideTarget[] inheritedTargets, out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn,
         out MethodInfo selectedNativeMethod)
     {
         physicalOwner = physicalProperty = physicalMethod = null;
@@ -80,16 +80,15 @@ static partial class DeclarationRename
         // view, not a declaration. The closure also carries the real accessor;
         // do not build a CLR descriptor from this edge's projected signature.
         if (owner.KotlinAssembly != null) return false;
-        if (!refs.TryExternalPropertyAccessor(owner.Name, member,
-            overrideKind == "setter" ? "set" : "get", signature.Length, methodArity, signature,
-            owner.Args ?? Array.Empty<TypeNode>(), out physicalOwner, out physicalProperty, out physicalMethod)
-            || !refs.TryNullableGenericPropertySlot(owner.Name, member,
-                overrideKind == "setter" ? "set" : "get", isStatic: false, signature.Length, methodArity,
-                signature, owner.Args ?? Array.Empty<TypeNode>(), out var declaredReturn, out _, out var refused,
-                includeUnchanged: true)
-            || declaredReturn == null || refused?.Any(value => value) == true)
-            return false;
-        slotReturn = SupertypeGraph.SubstOwnerTvs(declaredReturn, owner.Args ?? Array.Empty<TypeNode>());
-        return true;
+        // Any other edge without its own declaration is a fake override. The real declarations it reaches state the
+        // slot, each closed in the frame its own owner supplies; neither the edge owner nor the member name selects one.
+        foreach (var target in inheritedTargets ?? [])
+            if (target.Owner.OrDefault() is TypeNode.Fqn { Assembly: null } reachedOwner
+                && target.DeclarationId.OrDefault() is { } reached
+                && TryExactPropertySlot(signature, methodArity, refs, reachedOwner, member, overrideKind, reached,
+                    nativeMethodKey: null, inheritedTargets: [], out physicalOwner, out physicalProperty, out physicalMethod,
+                    out slotReturn, out selectedNativeMethod))
+                return true;
+        return false;
     }
 }

@@ -1259,7 +1259,6 @@ data class BirFieldGet(
     val companionCall: Boolean? = null,
     val sourceFieldId: String? = null,
     val outer: Boolean? = null,
-    val dataClassCopyDefault: Boolean? = null,
     val generatedEqualsFieldRead: Boolean? = null,
     val ret: TypeNode? = null,
     val sty: TypeNode? = null,
@@ -1286,10 +1285,6 @@ data class BirFieldGet(
         }
         outer?.let { value ->
             output.append(",\"outer\":")
-            output.append(value)
-        }
-        dataClassCopyDefault?.let { value ->
-            output.append(",\"dataClassCopyDefault\":")
             output.append(value)
         }
         generatedEqualsFieldRead?.let { value ->
@@ -2326,6 +2321,7 @@ data class BirFieldDeclaration(
     val companionPropertyAttrs: List<BirAttribute>? = null,
     val annotationBackingGetter: String? = null,
     val annotationBackingRole: String? = null,
+    val canonicalGetterId: String? = null,
     val ctxFnType: Int? = null,
     val executableFieldId: String? = null
 ) : BirValue {
@@ -2463,6 +2459,10 @@ data class BirFieldDeclaration(
         }
         annotationBackingRole?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"annotationBackingRole\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        canonicalGetterId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"canonicalGetterId\":")
             TypeNodeJson.writeString(value, output)
         }
         ctxFnType?.let { value ->

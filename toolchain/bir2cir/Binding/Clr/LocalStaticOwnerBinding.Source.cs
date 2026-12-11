@@ -19,8 +19,8 @@ static partial class LocalStaticOwnerBinding
                     // Physical helpers do not declare Kotlin static members.
                     if (method.Static.OrDefault() && !method.Generated.OrDefault() && method.Name.HasValue)
                     {
-                        var accessor = KotlinPropertyAccessors.TryIdentity(method, out var property, out var kind);
-                        AddStatic(result, semantic, physical, method.Name.Value, accessor ? property : null, kind);
+                        AddStatic(result, semantic, physical, method.Name.Value, method.DeclarationId.OrDefault(),
+                            KotlinPropertyAccessors.TryIdentity(method, out _, out _));
                     }
             }
         return result;
@@ -41,18 +41,18 @@ static partial class LocalStaticOwnerBinding
             {
                 var method = call.Method.Value;
                 var kind = call.Prop.OrDefault();
-                // A property marker selects a declared accessor, never creates one.
-                var accessor = kind is "get" or "set"
-                    && statics.PropertyAccessors.TryGetValue(method + "\u001f" + kind, out var physical)
-                    ? physical : null;
-                if (accessor != null)
+                // The call's selected declaration names the member, not its source name; a property marker selects a
+                // declared accessor, never creates one.
+                if (call.DeclarationId.OrDefault() is { } selected
+                    && statics.Declarations.TryGetValue(selected, out var declared)
+                    && (declared.Accessor || kind is not ("get" or "set")))
                 {
-                    KotlinPropertyAccessors.PreserveCallIdentity(call, method, kind);
-                    call.Prop = default;
-                    call.Method = accessor;
-                }
-                if (accessor != null || kind is not ("get" or "set") && statics.Methods.Contains(method))
-                {
+                    if (kind is "get" or "set")
+                    {
+                        KotlinPropertyAccessors.PreserveCallIdentity(call, method, kind);
+                        call.Prop = default;
+                    }
+                    call.Method = declared.Method;
                     // The complete signature is also the later overload key.
                     if (!call.Sig.HasValue && call.ArgTypes.HasValue)
                         call.Sig = call.ArgTypes.Value.Select(BirGraphValue.CopyType).ToArray();

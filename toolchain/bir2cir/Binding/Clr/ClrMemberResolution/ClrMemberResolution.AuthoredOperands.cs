@@ -61,6 +61,12 @@ static partial class ClrMemberResolution
                 construction.ConstructorNativeKey = AuthoredConstructorKey(refs, construction.Type.OrDefault(),
                     construction.MemberSignature.OrDefault() ?? construction.ArgTypes.OrDefault());
                 break;
+            case BirPropertyGet read:
+                AuthoredPropertyAccessor(refs, read);
+                break;
+            case BirPropertySet write:
+                AuthoredPropertyAccessor(refs, write);
+                break;
             default:
                 throw new InvalidOperationException($"bir2cir: {node.GetType().Name} is not a native operand");
         }
@@ -120,7 +126,7 @@ static partial class ClrMemberResolution
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException($"bir2cir: authored operation '{name}' carries no exact parameter vector");
-        owner = PhysicalBindingSignature(refs, new[] { owner })[0];
+        owner = PhysicalBindingOwner(refs, owner);
         var provider = AuthoredProvider(refs, owner, $"operation '{name}'");
         var signature = PhysicalBindingSignature(refs, parameters);
         var ownerArguments = AuthoredOwnerArguments(owner);
@@ -172,7 +178,7 @@ static partial class ClrMemberResolution
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException($"bir2cir: bound operation '{name}' carries no parameter vector");
-        owner = PhysicalBindingSignature(refs, new[] { owner })[0];
+        owner = PhysicalBindingOwner(refs, owner);
         var provider = AuthoredProvider(refs, owner, $"bound operation '{name}'");
         var signature = PhysicalBindingSignature(refs, parameters);
         var ownerArguments = AuthoredOwnerArguments(owner);
@@ -204,6 +210,21 @@ static partial class ClrMemberResolution
             BirTypeLowering.LowerPhysicalType(WithoutProjectionShells(type), physical, typeArg: false))).ToList();
     }
 
+    // The owner names its operation's provider. A receiver application may
+    // already be spelled in its alias's physical representation frame (its
+    // ordinary arguments followed by their representation companions); fold
+    // that frame before lowering, exactly as the frame-aware lowering does.
+    static TypeNode PhysicalBindingOwner(ReferenceMetadataIndex refs, TypeNode owner)
+    {
+        var framed = owner is TypeNode.Fqn { Args: { } args } named
+            && refs.NullableTypeFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(named.Name)) is { } frame
+            && frame.PhysicalArity != frame.SourceArity && args.Length == frame.PhysicalArity;
+        if (!framed) return PhysicalBindingSignature(refs, new[] { owner })[0];
+        var physical = new BirTypeLowering.PhysicalTypeContext(refs, isValue: _ => false);
+        return BirTypeLowering.CanonicalPhysicalSlotType(
+            BirTypeLowering.LowerPhysicalType(WithoutProjectionShells(owner), physical, typeArg: false));
+    }
+
     static TypeNode WithoutProjectionShells(TypeNode type) => type switch
     {
         TypeNode.Star => new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
@@ -224,7 +245,7 @@ static partial class ClrMemberResolution
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException("bir2cir: authored construction carries no exact parameter vector");
-        owner = PhysicalBindingSignature(refs, new[] { owner })[0];
+        owner = PhysicalBindingOwner(refs, owner);
         var provider = AuthoredProvider(refs, owner, "construction");
         var signature = PhysicalBindingSignature(refs, parameters);
         var ownerArguments = AuthoredOwnerArguments(owner);
@@ -260,7 +281,7 @@ static partial class ClrMemberResolution
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException("bir2cir: alias construction carries no exact parameter vector");
-        var owner = PhysicalBindingSignature(refs, new[] { aliasOwner })[0];
+        var owner = PhysicalBindingOwner(refs, aliasOwner);
         var provider = AuthoredProvider(refs, owner, "alias construction");
         var signature = PhysicalBindingSignature(refs, parameters);
         var ownerArguments = AuthoredOwnerArguments(owner);

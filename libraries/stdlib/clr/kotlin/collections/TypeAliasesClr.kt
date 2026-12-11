@@ -21,7 +21,7 @@ public actual interface RandomAccess
 
 
 @SinceKotlin("1.1")
-@kotlin.clr.ClrTypeAlias("System.Collections.Generic.List")
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.List", "System.Collections")
 public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     public actual constructor()
     public actual constructor(initialCapacity: Int)
@@ -176,15 +176,15 @@ private class ArrayListSubList<E>(
 // Native dictionary declarations retain their Kotlin map-only storage meaning for
 // classifier/equality bindings. Kotlin's null-capable implementations are actual
 // classes, not these native views; explicit projected constructors remain native.
-@kotlin.clr.ClrTypeAlias("System.Collections.Generic.Dictionary")
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.Dictionary", "System.Collections")
 internal abstract class ClrNativeHashMap<K, V> : MutableMap<K, V>
 
-@kotlin.clr.ClrTypeAlias("System.Collections.Generic.OrderedDictionary")
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.OrderedDictionary", "System.Collections")
 internal abstract class ClrNativeOrderedMap<K, V> : MutableMap<K, V>
 
 
 @SinceKotlin("1.1")
-@kotlin.clr.ClrTypeAlias("System.Collections.Generic.HashSet")
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.HashSet", "System.Collections")
 public actual class HashSet<E> : MutableSet<E> {
     public actual constructor()
     public actual constructor(initialCapacity: Int)

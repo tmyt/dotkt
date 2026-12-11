@@ -172,16 +172,6 @@ static partial class NetInteropBinding
                 _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign,
             };
         }
-        if (plan.Kind == NativeCallKind.PropertyGet)
-            return new BirPropertyGet { Type = plan.Owner, Name = plan.Method, Static = plan.Static,
-                Ret = call.Ret, Recv = plan.Static ? default : receiver, Sty = sty, Super = plan.Static ? default : super,
-                _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
-        if (plan.Kind == NativeCallKind.PropertySet)
-            return new BirPropertySet { Type = plan.Owner, Name = plan.Method, Static = plan.Static,
-                Sig = call.Signature,
-                Recv = plan.Static ? default : receiver, Value = args.Length == 0 ? default : OptionalField<IBirExpression>.Of(args[0]),
-                Sty = sty, Super = plan.Static ? default : super,
-                _capturedGenericArgument = captured, _capturedGenericResult = capturedResult, _foreignDeclarationSignature = foreign };
         if (plan.Kind == NativeCallKind.ReceiverAsArgument)
             return new BirNativeStatic { Type = plan.Owner, Method = plan.Method,
                 NativeMethodKey = nativeKey,

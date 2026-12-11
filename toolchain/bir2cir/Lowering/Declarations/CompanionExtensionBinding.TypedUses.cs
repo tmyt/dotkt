@@ -59,7 +59,12 @@ static partial class CompanionExtensionBinding
             BirStaticFieldSet value => value.Name.OrDefault(), BirLateinitGet value => value.Name.OrDefault(), _ => null,
         };
         var id = node.DeclarationIdentityFact.OrDefault();
-        var plan = PlanUse(new(kind, id, TypeNode.ToJson(receiver), owner, name,
+        var sourceField = node switch {
+            BirStaticFieldGet value => value.SourceFieldId.OrDefault(),
+            BirStaticFieldSet value => value.SourceFieldId.OrDefault(),
+            BirLateinitGet value => value.SourceFieldId.OrDefault(), _ => null,
+        };
+        var plan = PlanUse(new(kind, id, sourceField, TypeNode.ToJson(receiver), owner, name,
             (node as BirCallStatic)?.Prop.OrDefault()), bindings, refs);
         var target = plan.Target;
         switch (node)
@@ -91,9 +96,12 @@ static partial class CompanionExtensionBinding
                     BirStaticFieldGet value => value.Sty,
                     BirLateinitGet value => value.Sty, _ => default,
                 };
+                // A storage use becomes a call of the property's own accessor;
+                // that accessor is the binding's declaration, never a name.
+                var selected = target.AccessorDeclarationId ?? throw new InvalidOperationException(
+                    $"bir2cir: companion-extension storage '{owner}.{name}' has no selected {plan.Kind} accessor declaration");
                 return new BirCallStatic {
-                    OwnerType = new TypeNode.Fqn(target.PhysicalOwner), Method = target.PhysicalName,
-                    DeclarationId = target.AccessorDeclarationId is { } selected ? selected : default(OptionalField<string>),
+                    OwnerType = new TypeNode.Fqn(target.PhysicalOwner), Method = target.PhysicalName, DeclarationId = selected,
                     PropertyName = plan.SourceName, PropertyAccessor = plan.Kind, Sty = style,
                     Sig = plan.Kind == "set" && target.ValueType != null ? new[] { TypeNode.Parse(target.ValueType) } : Array.Empty<TypeNode>(),
                     Args = argument == null ? Array.Empty<IBirExpression>() : new[] { argument },

@@ -17,7 +17,7 @@ static partial class ExactMutableViewDispatch
                 out var declaring, out _, out _, out var method)) return false;
         var receiver = arguments[0];
         var declaration = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
-        rewritten = Wrap(receiver, view, (int)literal.Value, call.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Int"),
+        rewritten = Wrap(refs, receiver, view, (int)literal.Value, call.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Int"),
             local => ClrMemberResolution.ExactInstanceCall(null, refs, method, declaration, local, Array.Empty<IBirExpression>()),
             local => {
                 // Move the original receiver into Wrap's sole initializer;
@@ -93,16 +93,16 @@ static partial class ExactMutableViewDispatch
         IBirExpression Query(IBirExpression receiver) => ClrMemberResolution.ExactInstanceCall(null, refs, query,
             CloseDeclaring((TypeNode.Fqn)queryOwner, view.Args), receiver,
             hasIndex ? new[] { CloneRead(captured[2]) } : Array.Empty<IBirExpression>());
-        TypeNode slot = operation switch {
-            "clrProjectedListAdd" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableCollectionAddSlot"),
-            "clrProjectedListSet" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableListSetSlot"),
-            "clrProjectedListRemoveAt" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableListRemoveAtSlot"),
+        var slotName = operation switch {
+            "clrProjectedListAdd" => KotlinCollectionSlotSynthesis.CollectionAddSlot,
+            "clrProjectedListSet" => KotlinCollectionSlotSynthesis.ListSetSlot,
+            "clrProjectedListRemoveAt" => KotlinCollectionSlotSynthesis.ListRemoveAtSlot,
             _ => null,
         };
         var helperResult = HelperSlot(SignatureValueTypes.Of(helperReturn));
         var resultType = helperResult is TypeNode.Fqn { Name: "void" or "System.Void" }
             ? helperResult : call.Ret.OrDefault() ?? helperResult;
-        var dispatch = Wrap(captured[0], view, 6, resultType,
+        var dispatch = Wrap(refs, captured[0], view, 6, resultType,
             receiver => {
                 var native = ClrMemberResolution.ExactInstanceCall(null, refs, mutation, mutationOwner,
                     CloneRead(receiver), NativeArguments());
@@ -132,7 +132,7 @@ static partial class ExactMutableViewDispatch
                 fallback[0] = receiver;
                 call.Args = fallback;
                 return call;
-            }, slot);
+            }, slotName == null ? null : refs.CompilerRuntimePhysicalDeclaration(slotName));
         rewritten = new BirValueBlock { Stmts = statements.ToArray(), Result = E(dispatch) };
         return true;
 

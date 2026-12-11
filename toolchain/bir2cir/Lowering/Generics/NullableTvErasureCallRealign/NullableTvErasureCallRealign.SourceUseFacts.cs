@@ -27,7 +27,8 @@ static partial class NullableTvErasureCallRealign
     // A selected use's scalar declaration facts. Neither representation invents
     // a declaration or rebuilds a graph to ask the common lookup policy.
     sealed record UseSelection(string Identity, string PropertyName, string AccessorKind,
-        string CalleeOwner, TypeNode[] Signature)
+        string CalleeOwner, TypeNode[] Signature, string NativeKey = null, string[] Reached = null,
+        LocalRuntimeStaticSlot RuntimeMethod = null)
     {
         internal bool Property => PropertyName != null;
     }
@@ -101,8 +102,15 @@ static partial class NullableTvErasureCallRealign
             _ => ((string)null, null, null, null, (TypeNode)null, (TypeNode[])null),
         };
         KotlinPropertyAccessors.TryCallIdentity(name, role, method, prop, out var property, out var accessor);
+        var (nativeKey, overrides, runtime) = node switch {
+            BirCallStatic call => (call.NativeMethodKey.OrDefault(), (BirOverride[])null, call.RuntimeStaticSlot),
+            BirCallInstance call => (call.NativeMethodKey.OrDefault(), call.Overrides.OrDefault(), (LocalRuntimeStaticSlot)null),
+            _ => ((string)null, (BirOverride[])null, (LocalRuntimeStaticSlot)null),
+        };
+        var edgeRole = accessor switch { "get" => "getter", "set" => "setter", _ => "method" };
         return new(node.DeclarationIdentityFact.OrDefault(), property, accessor,
-            (owner as TypeNode.Fqn)?.Name, signature);
+            (owner as TypeNode.Fqn)?.Name, signature, nativeKey,
+            ReferenceMetadataIndex.DeclaredPropertyChain(null, overrides, edgeRole), runtime);
     }
 
     static TypeNode SourceOwnType(BirGraphValue node, string field)

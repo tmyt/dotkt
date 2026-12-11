@@ -16,7 +16,7 @@ private class ExactMutableTypeCell public constructor() {
     var stableInterfaces: Boolean = false
 }
 
-@kotlin.clr.ClrTypeAlias("System.Runtime.InteropServices.IDynamicInterfaceCastable")
+@kotlin.clr.ClrTypeAlias("System.Runtime.InteropServices.IDynamicInterfaceCastable", "System.Runtime.InteropServices")
 private interface ExactMutableDynamicInterfaces
 
 private class ExactMutableChoiceCell public constructor() {

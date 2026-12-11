@@ -56,6 +56,7 @@ static partial class NetInteropBinding
         var createKey = CoreKey(typeof(Activator).GetMethods().Single(candidate => candidate.Name == "CreateInstance"
             && candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 0));
         var charsKey = CoreKey(typeof(string).GetMethod("get_Chars")!);
+        var lengthKey = CoreKey(typeof(System.Text.StringBuilder).GetProperty("Length")!.GetMethod!);
         var call = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance",
             NativeMethodKey = createKey, TypeArgs = new TypeNode[] { builder }, ShapeTypes = Array.Empty<TypeNode>(),
             Args = Array.Empty<IBirExpression>(), Ret = builder, Sty = builder };
@@ -94,7 +95,7 @@ static partial class NetInteropBinding
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.String"), Method = "get", Prop = "index-get",
                     NativeMethodKey = charsKey, Recv = indexReceiver, Args = new IBirExpression[] { index }, Sig = new TypeNode[] { integer }, Ret = new TypeNode.Fqn("kotlin.Char") }),
                 Statement(new BirCallInstance { OwnerType = wrappedBuilder, Method = "Length", Prop = "get", Recv = memberReceiver,
-                    Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer, Sty = integer, Super = false }),
+                    NativeMethodKey = lengthKey, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer, Sty = integer, Super = false }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Func", new TypeNode[] { text }),
                     Method = "invoke", Recv = boundReceiver, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = text, Sty = text }),
@@ -122,9 +123,9 @@ static partial class NetInteropBinding
             || At(2) is not BirNativeInstance { Method.Value: "get_Chars" } indexed
             || !ReferenceEquals(indexed.Recv.Value, indexReceiver) || !ReferenceEquals(indexed.Args.Value.Single(), index)
             || indexed.ArgTypes.Value.Single() != integer || indexed.ResolvedMemberParams.Value.Single() != integer
-            || At(3) is not BirPropertyGet { Name.Value: "Length", Super.Value: false } property
+            || At(3) is not BirNativeInstance { Method.Value: "get_Length", Super.Value: false } property
             || property.Type.OrDefault() != wrappedBuilder || !ReferenceEquals(property.Recv.Value, memberReceiver)
-            || !property._foreignDeclarationSignature.HasValue || property._foreignDeclarationSignature.Value.Types.Count != 0
+            || property.NativeMethodKey.Value != lengthKey
             || indexed.NativeMethodKey.Value != charsKey
             || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0, NativeMethodKey.HasValue: true } reference
             || !ReferenceEquals(reference.Recv.Value, boundReceiver) || reference.Ret.Value != text || reference.Sty.Value != text
@@ -156,6 +157,18 @@ static partial class NetInteropBinding
             Apply(new BirFileDeclaration { FileClass = "KeylessProbeKt", Methods = new[] { keyless },
                 Types = Array.Empty<IBirTypeDeclaration>() }, refs);
             throw new InvalidOperationException("Native binding selected a CLR overload by name for a call without a recorded selection");
+        }
+        catch (InvalidOperationException failure) when (failure.Message.Contains("carries no selected native method")) { }
+        // A keyless CLR property read is the same dropped selection.
+        var keylessProperty = new BirFunctionDeclaration { Name = "keylessProperty", DeclarationId = "keyless-property-probe",
+            Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
+            Body = new IBirStatement[] { Statement(new BirCallInstance { OwnerType = builder, Method = "Length", Prop = "get",
+                Recv = Local("builder"), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer }) } };
+        try
+        {
+            Apply(new BirFileDeclaration { FileClass = "KeylessPropertyProbeKt", Methods = new[] { keylessProperty },
+                Types = Array.Empty<IBirTypeDeclaration>() }, refs);
+            throw new InvalidOperationException("Native binding selected a CLR property by name for an access without a recorded selection");
         }
         catch (InvalidOperationException failure) when (failure.Message.Contains("carries no selected native method")) { }
         var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);

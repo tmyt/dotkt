@@ -1380,7 +1380,6 @@ internal static class BirGraphDom
                 case "name": break;
                 case "sourceFieldId": break;
                 case "outer": break;
-                case "dataClassCopyDefault": break;
                 case "generatedEqualsFieldRead": break;
                 case "ret": break;
                 case "sty": break;
@@ -1414,7 +1413,6 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
-            DataClassCopyDefault = Field<bool>(fields, "dataClassCopyDefault", value => value!.GetValue<bool>()),
             GeneratedEqualsFieldRead = Field<bool>(fields, "generatedEqualsFieldRead", value => value!.GetValue<bool>()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -2320,6 +2318,7 @@ internal static class BirGraphDom
                 case "companionPropertyAttrs": break;
                 case "annotationBackingGetter": break;
                 case "annotationBackingRole": break;
+                case "canonicalGetterId": break;
                 case "ctxFnType": break;
                 case "executableFieldId": break;
                 case "suspendFnTypePre": break;
@@ -2370,6 +2369,7 @@ internal static class BirGraphDom
             CompanionPropertyAttrs = Field<BirAttribute[]>(fields, "companionPropertyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             AnnotationBackingGetter = Field<string>(fields, "annotationBackingGetter", value => value!.GetValue<string>()),
             AnnotationBackingRole = Field<string>(fields, "annotationBackingRole", value => value!.GetValue<string>()),
+            CanonicalGetterId = Field<string>(fields, "canonicalGetterId", value => value!.GetValue<string>()),
             CtxFnType = Field<int>(fields, "ctxFnType", value => value!.GetValue<int>()),
             ExecutableFieldId = Field<string>(fields, "executableFieldId", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -5540,6 +5540,8 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "super": break;
                 case "sty": break;
+                case "nativeMethodKey": break;
+                case "nativeDeclaringOwner": break;
                 case "_capturedGenericArgument": break;
                 case "_capturedGenericResult": break;
                 case "_erasedConstraintDispatch": break;
@@ -5569,6 +5571,8 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            NativeDeclaringOwner = Field<TypeNode>(fields, "nativeDeclaringOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
@@ -5603,6 +5607,8 @@ internal static class BirGraphDom
                 case "clrOwnerResolved": break;
                 case "name": break;
                 case "super": break;
+                case "nativeMethodKey": break;
+                case "nativeDeclaringOwner": break;
                 case "sty": break;
                 case "_capturedGenericArgument": break;
                 case "_capturedGenericResult": break;
@@ -5632,6 +5638,8 @@ internal static class BirGraphDom
             ClrOwnerResolved = Field<bool>(fields, "clrOwnerResolved", value => value!.GetValue<bool>()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
+            NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            NativeDeclaringOwner = Field<TypeNode>(fields, "nativeDeclaringOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),

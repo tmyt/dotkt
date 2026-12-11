@@ -112,6 +112,9 @@ static partial class ClrMemberResolution
         };
         if (selected != null)
         {
+            // A linked access is final; a carried accessor key was its selection.
+            if (node is BirPropertyGet linkedRead) { linkedRead.NativeMethodKey = default; linkedRead.NativeDeclaringOwner = default; }
+            if (node is BirPropertySet linkedWrite) { linkedWrite.NativeMethodKey = default; linkedWrite.NativeDeclaringOwner = default; }
             if (value != null)
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value,
                     NativeStorageWrittenSlot(selected.Kind.Value, selected.ReturnType.Value,
@@ -122,11 +125,13 @@ static partial class ClrMemberResolution
         switch (node)
         {
             case BirPropertyGet read:
-                WriteNativeStorage(read, SelectNativePropertyStorage(bindingLocalTypes, bindingReferences, read.Type.OrDefault(), read.Name.OrDefault(),
+                WriteNativeStorage(read, SelectedNativePropertyStorage(bindingLocalTypes, bindingReferences, read.Type.OrDefault(),
+                    read.NativeDeclaringOwner.OrDefault(), read.NativeMethodKey.OrDefault(), read.Name.OrDefault(),
                     false, read.Static.OrDefault(), read.Super.OrDefault()));
                 break;
             case BirPropertySet write:
-                var property = SelectNativePropertyStorage(bindingLocalTypes, bindingReferences, write.Type.OrDefault(), write.Name.OrDefault(),
+                var property = SelectedNativePropertyStorage(bindingLocalTypes, bindingReferences, write.Type.OrDefault(),
+                    write.NativeDeclaringOwner.OrDefault(), write.NativeMethodKey.OrDefault(), write.Name.OrDefault(),
                     true, write.Static.OrDefault(), write.Super.OrDefault());
                 WriteNativeStorage(write, property);
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), property.WrittenSlot);
@@ -176,6 +181,7 @@ static partial class ClrMemberResolution
 
     static void WriteNativeStorage(BirPropertyGet node, NativeStorageSelection selected)
     {
+        node.NativeMethodKey = default; node.NativeDeclaringOwner = default;
         node.Type = selected.Owner; node.Member = selected.Member;
         if (selected.Accessor != null) node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference); node.DeclarationId = default;
@@ -185,6 +191,7 @@ static partial class ClrMemberResolution
 
     static void WriteNativeStorage(BirPropertySet node, NativeStorageSelection selected)
     {
+        node.NativeMethodKey = default; node.NativeDeclaringOwner = default;
         node.Type = selected.Owner; node.Member = selected.Member;
         if (selected.Accessor != null) node.Accessor = selected.Accessor;
         node.MemberRef = BirMemberReference.FromPhysical(selected.Reference); node.DeclarationId = default;

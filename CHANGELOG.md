@@ -5,8 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind every CLR property read and write to the accessor selected where the access is created, so a `new` member or a same-named field in a base type can no longer redirect it; a backing field's default getter is now stated by the frontend instead of being recognized from the getter body, and an access that carries no selection fails at compile time (#2390).
 - Bind every compiler-generated CLR call, construction, delegate and base delegation to the exact declaration selected when it is created, so homonyms, reordered overloads, same-named types in two references and `new`-hidden members can no longer redirect it; an operand that carries no selection now fails compilation instead of being matched by name or applicability (#2390).
 - Construct the producer's own cell for a mutable local captured inside an imported default argument or inline body, so an object literal and a lambda that capture the same local agree on its storage type and the emitted IL verifies; such a cell's constructor and field are selected by published identity instead of by arity (#2390).
+- Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
+- Bind a Kotlin property to a CLR property, a local accessor, a local static function or accessor, or a companion-extension member only through the declaration the frontend selected (or the declarations a fake override reaches), and read a referenced member's nullable-generic slot types from that same declaration in the use's frame, so a namesake with the same owner, source name and signature can no longer capture the access or supply its slot types; a companion-extension use or an override edge that carries no selected declaration now fails compilation (#2390).
+- Preserve the declared CLR provider and generic application of Kotlin stdlib aliases when other references define same-named types (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).
@@ -19,6 +23,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the defining assembly of generic constraints read from selected CLR declarations, including inherited Kotlin methods (#2390).
 - Preserve both selected CLR comparison operators when Kotlin projects a `compareTo` view (#2390).
 - Keep generated closures, coroutines, and rich enums bound to their standard-library declarations even when an application defines a namesake (#2390).
+- Preserve the selected stdlib completion type in coroutine signatures, construction, and generated Task bridges (#2390).
 - Preserve the exact CLR signature of a selected field, including modifier order and array shape (#2390).
 - Preserve ordered CLR custom modifiers in emitted method signatures and references, including generic calls and override slots (#2352).
 - Preserve the CLR generic constraints and interface dispatch of star-projected Kotlin implementations when native type arguments must share a representation (#2340).

@@ -61,20 +61,12 @@ static partial class CompanionExtensionBinding
         return "dotkt$companion$" + encoded + "$" + sourceName;
     }
 
-    static string Key(string owner, string receiver, string kind, string sourceName) =>
-        NormalizeOwner(owner) + "\u001f" + CanonicalReceiver(receiver) + "\u001f" + kind + "\u001f" + sourceName;
+    // A use selects its companion member by the declaration the frontend resolved: a call, accessor call or delegate
+    // by its declaration id, a storage read or write by its source field and role. Owner, receiver and source name
+    // describe the use; they select nothing.
+    static string DeclarationKey(string declarationId) => "declaration\u001f" + declarationId;
 
-    static string NormalizeOwner(string owner) => owner.Replace('+', '.');
-
-    internal static string CanonicalReceiver(string receiver)
-    {
-        var classifier = ReceiverHead(TypeNode.Parse(receiver))
-            ?? throw new InvalidOperationException(
-                "companion extension receiver is not a classifier type: " + receiver);
-        // Kotlin accepts only a bare classifier here. A projected generic classifier may be rehydrated by the
-        // consumer frontend as C<Any>, but those arguments are not part of the companion association.
-        return TypeNode.ToJson(classifier with { Args = null, Classifier = null });
-    }
+    static string StorageKey(string sourceFieldId, string role) => "storage\u001f" + sourceFieldId + "\u001f" + role;
 
     static string ReceiverIdentity(TypeNode.Fqn receiver) => receiver.DeclarationAssembly is { } assembly
         ? assembly + "\u001f" + receiver.Name : receiver.Name;
@@ -111,7 +103,8 @@ static partial class CompanionExtensionBinding
         }
     }
 
-    readonly record struct UseFacts(string NodeKind, string DeclarationId, string Receiver, string Owner, string Name, string Accessor);
+    readonly record struct UseFacts(string NodeKind, string DeclarationId, string SourceFieldId, string Receiver,
+        string Owner, string Name, string Accessor);
     sealed record UsePlan(Binding Target, string SourceName, string Kind, bool Identified);
 
     static UsePlan PlanUse(UseFacts facts, IReadOnlyDictionary<string, Binding> bindings, ReferenceMetadataIndex refs)
@@ -123,21 +116,26 @@ static partial class CompanionExtensionBinding
                 throw new InvalidOperationException($"identified companion extension appears on unsupported BIR node '{facts.NodeKind ?? "<missing>"}'");
             return new(new Binding(exactName, exactOwner), facts.Name, null, true);
         }
-        var kind = facts.NodeKind switch {
-            "callInline" or "newDelegate" => "function",
-            "callStatic" => facts.Accessor is "get" or "set" ? facts.Accessor : "function",
-            "staticField" or "lateinitGet" => "get", "staticFieldSet" => "set",
+        var (kind, key) = facts.NodeKind switch {
+            "callInline" or "newDelegate" => ("function", DeclarationKeyOf(facts.DeclarationId)),
+            "callStatic" => (facts.Accessor is "get" or "set" ? facts.Accessor : "function", DeclarationKeyOf(facts.DeclarationId)),
+            "staticField" or "lateinitGet" => ("get", StorageKeyOf(facts.SourceFieldId, "get")),
+            "staticFieldSet" => ("set", StorageKeyOf(facts.SourceFieldId, "set")),
             _ => throw new InvalidOperationException($"companion extension tag appears on unsupported BIR node '{facts.NodeKind ?? "<missing>"}'"),
         };
         var name = facts.Name;
-        if (facts.NodeKind == "callInline")
+        if (facts.NodeKind == "callInline" && name != null)
         {
-            if (facts.Owner == null || name == null) throw Missing(facts.Owner, facts.Receiver, kind, name, facts.NodeKind);
             var dot = name.LastIndexOf('.');
             name = dot < 0 ? name : name[(dot + 1)..];
         }
-        return new(Resolve(facts.Owner, facts.Receiver, kind, name, bindings, refs, facts.NodeKind), name, kind, false);
+        if (key == null || !bindings.TryGetValue(key, out var binding)) throw Missing(facts, kind, name);
+        return new(binding, name, kind, false);
     }
+
+    static string DeclarationKeyOf(string declarationId) => declarationId == null ? null : DeclarationKey(declarationId);
+
+    static string StorageKeyOf(string sourceFieldId, string role) => sourceFieldId == null ? null : StorageKey(sourceFieldId, role);
 
     static void RewriteUse(JsonObject node, IReadOnlyDictionary<string, Binding> bindings, ReferenceMetadataIndex refs)
     {
@@ -152,7 +150,8 @@ static partial class CompanionExtensionBinding
         };
         var name = nodeKind == "callInline" ? TypeJson.OwnerName(node["callee"])
             : Str(node[nodeKind is "staticField" or "staticFieldSet" or "lateinitGet" ? "name" : "method"]);
-        var plan = PlanUse(new(nodeKind, Str(node[DeclarationIdentityBinding.Key]), receiver, owner, name, Str(node["prop"])), bindings, refs);
+        var plan = PlanUse(new(nodeKind, Str(node[DeclarationIdentityBinding.Key]), Str(node["sourceFieldId"]), receiver, owner,
+            name, Str(node["prop"])), bindings, refs);
         var target = plan.Target;
         switch (nodeKind)
         {
@@ -181,42 +180,13 @@ static partial class CompanionExtensionBinding
                 node["ownerType"] = TypeJson.Fqn(target.PhysicalOwner);
                 node["method"] = target.PhysicalName;
                 KotlinPropertyAccessors.PreserveCallIdentity(node, plan.SourceName, plan.Kind);
-                if (target.AccessorDeclarationId is { } selected) node[DeclarationIdentityBinding.Key] = selected;
+                node[DeclarationIdentityBinding.Key] = target.AccessorDeclarationId ?? throw new InvalidOperationException(
+                    $"bir2cir: companion-extension storage '{owner}.{name}' has no selected {plan.Kind} accessor declaration");
                 node["sig"] = plan.Kind == "set" && target.ValueType != null ? new JsonArray(JsonNode.Parse(target.ValueType)) : new JsonArray();
                 node["args"] = value == null ? new JsonArray() : new JsonArray(value);
                 break;
         }
         node.Remove("companionReceiver");
-    }
-
-    static Binding Resolve(
-        string owner,
-        string receiver,
-        string kind,
-        string sourceName,
-        IReadOnlyDictionary<string, Binding> bindings,
-        ReferenceMetadataIndex refs,
-        string nodeKind)
-    {
-        if (TryResolve(owner, receiver, kind, sourceName, bindings, refs, out var binding)) return binding;
-        throw Missing(owner, receiver, kind, sourceName, nodeKind);
-    }
-
-    static bool TryResolve(
-        string owner,
-        string receiver,
-        string kind,
-        string sourceName,
-        IReadOnlyDictionary<string, Binding> bindings,
-        ReferenceMetadataIndex refs,
-        out Binding binding)
-    {
-        binding = null;
-        if (owner == null || sourceName == null) return false;
-        if (bindings.TryGetValue(Key(owner, receiver, kind, sourceName), out binding)) return true;
-        if (!refs.TryCompanionExtensionMember(owner, receiver, kind, sourceName, out var physical)) return false;
-        binding = new Binding(physical, owner);
-        return true;
     }
 
     static void RewriteStaticOwner(JsonObject node, string physicalOwner)
@@ -227,10 +197,10 @@ static partial class CompanionExtensionBinding
         else node["calleeOwner"] = TypeJson.Fqn(physicalOwner);
     }
 
-    static InvalidOperationException Missing(
-        string owner, string receiver, string kind, string sourceName, string nodeKind) =>
-        new($"no trusted companion-extension binding for '{owner ?? "<missing>"}.{sourceName ?? "<missing>"}' " +
-            $"(receiver {receiver}, kind {kind}, BIR node {nodeKind})");
+    static InvalidOperationException Missing(UseFacts facts, string kind, string sourceName) =>
+        new($"no companion-extension declaration selected by {(facts.NodeKind is "staticField" or "staticFieldSet" or "lateinitGet"
+                ? $"source field '{facts.SourceFieldId ?? "<missing>"}'" : $"declaration '{facts.DeclarationId ?? "<missing>"}'")} " +
+            $"for '{facts.Owner ?? "<missing>"}.{sourceName ?? "<missing>"}' (receiver {facts.Receiver}, kind {kind}, BIR node {facts.NodeKind})");
 
     static string Str(JsonNode node) =>
         node is JsonValue value && value.TryGetValue<string>(out var result) ? result : null;

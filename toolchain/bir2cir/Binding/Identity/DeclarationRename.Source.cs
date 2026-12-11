@@ -109,7 +109,7 @@ static partial class DeclarationRename
             var owner = marker.Owner;
             if (refs.ResolveNetType(owner) is not { IsClass: true } native) continue;
             if (!callable.Declaration || callable.Signature == null
-                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
+                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey, marker.InheritedTargets,
                     out _, out var property, out var accessor, out var result, out var selected)
                 || owner.Assembly == null && !HasOverridableAccessor(native, property, marker.Kind)) continue;
             return (owner, accessor, result, selected);
@@ -121,7 +121,7 @@ static partial class DeclarationRename
             var owner = marker.Owner;
             if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true } native
                 && callable.Declaration && callable.Signature != null
-                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
+                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey, marker.InheritedTargets,
                     out _, out var property, out var accessor, out var result, out var selected)
                 // Exact alias selection has already checked the selected MethodDef.
                 && (marker.DeclarationId != null || HasOverridableAccessor(native, property, marker.Kind)))

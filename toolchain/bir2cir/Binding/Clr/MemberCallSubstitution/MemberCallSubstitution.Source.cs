@@ -8,7 +8,7 @@ static partial class MemberCallSubstitution
     // no projected DOM graph is re-read to recover the source decision.
     internal static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
         ValueTypeOracle isValue,
-        IReadOnlyDictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> localPropertyAccessors,
+        IReadOnlyDictionary<string, string> localPropertyAccessors,
         GenericRepresentationPolicy representations, IReadOnlyDictionary<string, LocalFactory> localFactories,
         IReadOnlySet<string> localDeclarationIds, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics)
     {
@@ -16,9 +16,7 @@ static partial class MemberCallSubstitution
         _representations = representations;
         _localFactories = localFactories;
         _localDeclarationIds = localDeclarationIds;
-        _localPropertyAccessors = localPropertyAccessors
-            ?? new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
-        _localPropertyOwners = _localPropertyAccessors.Keys.Select(key => key.Owner).ToHashSet(StringComparer.Ordinal);
+        _localPropertyAccessors = localPropertyAccessors ?? new Dictionary<string, string>();
         _typesWithDeclaredIterator = CollectDeclaredIteratorTypes(root);
         _iteratorTypeDefinitions = SupertypeGraph.CollectSource(new[] { root });
         RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(), localIntrinsics);

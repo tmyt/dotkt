@@ -9,7 +9,9 @@ using System.Collections.Generic;
 // verbatim onto `owner`, the axis ilemit dispatches from.
 //
 // The discriminator is structural and local: this compilation declares a type of that name, and that declaration
-// carries a static member of that name. Nothing else qualifies — a reference-KLIB or .NET owner is bound by
+// carries the static member the call selected — keyed by the declaration id the frontend stamped on the call, never by
+// the member's name, so a namesake (an overload, a shadowing helper, an id-less call) is not mistaken for it. Nothing
+// else qualifies — a reference-KLIB or .NET owner is bound by
 // NetInteropBinding / MemberCallSubstitution off the reference universe, and both of those key on the ownerless axis.
 // Moving the token (rather than copying it) keeps ONE owner axis on the node, so the later generic-owner closure has a
 // single key to rewrite and cannot leave the two spellings disagreeing.
@@ -21,20 +23,22 @@ static partial class LocalStaticOwnerBinding
     internal sealed class LocalStatics
     {
         public string PhysicalOwner;
-        public readonly HashSet<string> Methods = new(System.StringComparer.Ordinal);
-        public readonly Dictionary<string, string> PropertyAccessors = new(System.StringComparer.Ordinal);
+        // Static member declaration id -> its physical static method, and whether it is a property accessor.
+        public readonly Dictionary<string, (string Method, bool Accessor)> Declarations =
+            new(System.StringComparer.Ordinal);
     }
 
-
     static void AddStatic(Dictionary<string, LocalStatics> index, string semanticOwner, string physicalOwner,
-        string method, string property, string accessor)
+        string method, string declarationId, bool accessor)
     {
         if (!index.TryGetValue(semanticOwner, out var statics))
             index[semanticOwner] = statics = new LocalStatics { PhysicalOwner = physicalOwner };
         else if (statics.PhysicalOwner != physicalOwner)
             throw new System.InvalidOperationException($"multiple local static owners claim semantic type '{semanticOwner}'");
-        statics.Methods.Add(method);
-        if (property != null) statics.PropertyAccessors[property + "\u001f" + accessor] = method;
+        if (declarationId == null) return;
+        if (statics.Declarations.TryGetValue(declarationId, out var prior) && prior != (method, accessor))
+            throw new System.InvalidOperationException(
+                $"local static declaration '{declarationId}' has two physical methods: {prior.Method}, {method}");
+        statics.Declarations[declarationId] = (method, accessor);
     }
-
 }

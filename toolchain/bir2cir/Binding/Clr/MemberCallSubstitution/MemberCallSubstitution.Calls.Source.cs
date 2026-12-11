@@ -63,7 +63,7 @@ static partial class MemberCallSubstitution
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
         var frame = representation.Frame;
-        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
+        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0, representation.AliasBinding)
                 is not { IsInterface: true }) return null;
         ExactClrMemberBinding selected = null;
         (string Declaration, TypeNode.Fqn Owner) selectedSlot = default;
@@ -84,7 +84,7 @@ static partial class MemberCallSubstitution
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
             BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
-                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null));
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null), representation.AliasBinding);
         return (receiver, selected);
     }
 
@@ -113,14 +113,20 @@ static partial class MemberCallSubstitution
             if (instance || string.IsNullOrEmpty(member)) return null;
             if (node.Prop.OrDefault() is ("get" or "set") and var injectedKind
                 && call.OwnerType.OrDefault() is TypeNode.Fqn injectedOwner
-                && ResolveInjectedPropertyOwnerValue(refs, injectedOwner) is var injected
-                && injected.Type != null && NetInteropBinding.MemberIsPropertyOrField(injected.Type, member))
+                && ResolveInjectedPropertyOwnerValue(refs, injectedOwner) is { Type: { } injectedType } injected
+                && call.NativeMethodKey.OrDefault() is { } accessorKey)
             {
-                var closed = NetInteropBinding.CloseStaticOwner(injected.Owner, injected.Type);
+                // The frontend selected this static CLR accessor; the access
+                // carries that MethodDef and the TypeDef declaring it.
+                var accessor = ClrDeclarationMatching.MethodForNativeKey(refs, injectedType, 0, false, accessorKey);
+                var closed = NetInteropBinding.CloseStaticOwner(injected.Owner, injectedType);
+                var declaring = ClrMemberResolution.SelectedAccessorOwner(refs, accessor);
                 return injectedKind == "get"
-                    ? new BirPropertyGet { Type = closed, Name = member, Static = true, Ret = CopyCallType(node.Ret) }
+                    ? new BirPropertyGet { Type = closed, Name = member, Static = true, Ret = CopyCallType(node.Ret),
+                        NativeMethodKey = accessorKey, NativeDeclaringOwner = declaring }
                     : new BirPropertySet { Type = closed, Name = member, Static = true,
-                        Value = CopyCallExpression(node.Args.OrEmpty().FirstOrDefault()) };
+                        Value = CopyCallExpression(node.Args.OrEmpty().FirstOrDefault()),
+                        NativeMethodKey = accessorKey, NativeDeclaringOwner = declaring };
             }
             var propertyKind = node.Prop.OrDefault();
             var exactFactory = call.DeclarationReferencedFactory.OrDefault();
@@ -235,19 +241,27 @@ static partial class MemberCallSubstitution
         if (instance && !refs.TryResolveClrOwner(owner, out _, out _)
             && node.HasIdentity(out var localProperty, out var localKind))
         {
-            var signature = node.Sig.OrDefault() ?? node.ArgTypes.OrDefault();
-            if (signature != null && (signature.Length != companionArguments.Length || signature.Any(type => type == null))) signature = null;
-            if (TryResolveLocalPropertyAccessor(_localPropertyAccessors, ReferenceMetadataIndex.BareOwnerFqn(ownerToken),
-                localProperty, localKind, methodArity, companionArguments.Length, signature,
-                owner.Args ?? Array.Empty<TypeNode>(), out var accessor)) return null;
-            if (refs.TryKotlinPropertyAccessor(ReferenceMetadataIndex.BareOwnerFqn(ownerToken), localProperty, localKind,
-                companionArguments.Length, methodArity, signature, owner.Args ?? Array.Empty<TypeNode>(), out accessor, out var virtualAccessor))
-            {
-                node.PreserveIdentity(localProperty, localKind);
-                node.Prop = default;
-                node.Method = accessor;
-                if (virtualAccessor) node.Virtual = true;
+            // A call selecting a declaration emitted in this module (directly, or through the declarations a fake
+            // override reaches) is recognized before any external ancestor PropertyInfo is considered, notably a
+            // Kotlin newslot overriding a non-virtual CLR property. Its physical name is consumed only after the
+            // declaration rename passes have run.
+            if (ReferenceMetadataIndex.DeclaredPropertyChain(selectedId, node.Overrides, localKind == "set" ? "setter" : "getter")
+                    .Any(_localPropertyAccessors.ContainsKey))
                 return null;
+            if (selectedId == null && owner.KotlinAssembly != null && !node.Instance.NativeMethodKey.HasValue
+                && !node.Instance.MemberRef.HasValue && node.Instance.LocalMethodDefinition == null)
+            {
+                // An inherited view can own a physical MethodDef without
+                // owning a Kotlin declaration. Bind the projection published
+                // on this exact TypeDef for the selected source lineage.
+                var role = localKind == "get" ? "getter" : "setter";
+                var selectedSlots = node.Overrides.Where(edge => edge.Kind.OrDefault() == role)
+                    .Select(edge => edge.DeclarationId.OrDefault()).OfType<string>().ToArray();
+                if (refs.PublishedInheritedProjection(owner, selectedSlots) is { } entry)
+                {
+                    node.DeclarationId = entry;
+                    return null;
+                }
             }
         }
         {
@@ -255,8 +269,9 @@ static partial class MemberCallSubstitution
             node.HasIdentity(out var property, out var kind);
             var directProperty = instance && !string.IsNullOrEmpty(propertyMember)
                 && refs.TryResolveClrOwner(owner, out _, out _) && property != null
-                && refs.TryExternalPropertyAccessor(memberOwner, property, kind, companionArguments.Length, methodArity,
-                    declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out _, out _);
+                && refs.TryDeclaredPropertyAccessor(memberOwner, owner.Args ?? Array.Empty<TypeNode>(),
+                    ReferenceMetadataIndex.DeclaredPropertyChain(selectedId, node.Overrides, kind == "set" ? "setter" : "getter"),
+                    kind, out _, out _, out _);
             if (instance && !directProperty && property != null && !string.IsNullOrEmpty(propertyMember))
             {
                 var access = kind == "set" ? ClrPropWrite : ClrPropRead;
@@ -274,7 +289,7 @@ static partial class MemberCallSubstitution
                         {
                             var application = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(propertyOwner, owner.Args ?? []);
                             if (SelectedPropertyMappingOwner(refs, application) is { } mappedOwner)
-                                return ClrPropNode(node, mappedOwner, mappedProperty, access,
+                                return ClrPropNode(node, refs, mappedOwner, mappedProperty, access,
                                     propertyMember, companionArguments, kind);
                         }
                 }
@@ -282,13 +297,15 @@ static partial class MemberCallSubstitution
                 // authored accessor; a projected receiver may not implement
                 // that native view at all.
                 else if (!IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
+                    // Each edge is this accessor's own override closure. A declaration emitted in this module keeps
+                    // its local call; an external one states its CLR Property itself.
                     foreach (var candidate in node.Overrides)
-                        if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner
-                            && candidate.Member.OrDefault() == property && candidate.Kind.OrDefault() == role
-                            && !_localPropertyOwners.Contains(propertyOwner.Name)
-                            && refs.TryExternalPropertyAccessor(propertyOwner.Name, property, kind, companionArguments.Length, methodArity,
-                                declarationSignature, Array.Empty<TypeNode>(), out var bclPropertyOwner, out var physicalProperty, out _))
-                            return ClrPropNode(node, ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, new TypeNode.Fqn(propertyOwner.Name))
+                        if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner && candidate.Kind.OrDefault() == role
+                            && ReferenceMetadataIndex.DeclaredPropertyChain(candidate) is { Length: > 0 } edgeChain
+                            && !edgeChain.Any(_localPropertyAccessors.ContainsKey)
+                            && refs.TryDeclaredPropertyAccessor(propertyOwner.Name, Array.Empty<TypeNode>(), edgeChain, kind,
+                                out var bclPropertyOwner, out var physicalProperty, out _))
+                            return ClrPropNode(node, refs, ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, new TypeNode.Fqn(propertyOwner.Name))
                                 ?? new TypeNode.Fqn(bclPropertyOwner), physicalProperty, access,
                                 propertyMember, companionArguments, kind);
             }
@@ -348,16 +365,17 @@ static partial class MemberCallSubstitution
                 var write = (companionBinding.PropertyAccess & ClrPropWrite) != 0;
                 marker = write && (!read || arguments.Length == 1) ? "set" : "get";
             }
-            return PreserveMapped(ClrPropNode(node, clrOwner, companionBinding.PropertyName, companionBinding.PropertyAccess,
+            return PreserveMapped(ClrPropNode(node, refs, clrOwner, companionBinding.PropertyName, companionBinding.PropertyAccess,
                 name, arguments, marker, true), $"mapped companion property '{companionOwner}.{name}'");
         }
         var semanticProperty = node.HasIdentity(out var sourceProperty, out var sourceKind);
-        if (semanticProperty && refs.TryExternalPropertyAccessor(ownerName, sourceProperty, sourceKind, arguments.Length,
-            methodArity, declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out var physical, out _))
-            return PreserveMapped(ClrPropNode(node, clrOwner, physical, sourceKind == "set" ? ClrPropWrite : ClrPropRead,
+        if (semanticProperty && refs.TryDeclaredPropertyAccessor(ownerName, owner.Args ?? Array.Empty<TypeNode>(),
+            ReferenceMetadataIndex.DeclaredPropertyChain(selectedId, node.Overrides, sourceKind == "set" ? "setter" : "getter"),
+            sourceKind, out _, out var physical, out _))
+            return PreserveMapped(ClrPropNode(node, refs, clrOwner, physical, sourceKind == "set" ? ClrPropWrite : ClrPropRead,
                 name, arguments, sourceKind, mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (!semanticProperty && (instance || staticProperty is "get" or "set") && hasExact && bindingExact.PropertyName != null)
-            return PreserveMapped(ClrPropNode(node, clrOwner, bindingExact.PropertyName, bindingExact.PropertyAccess,
+            return PreserveMapped(ClrPropNode(node, refs, clrOwner, bindingExact.PropertyName, bindingExact.PropertyAccess,
                 name, arguments, staticProperty, mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
         { BindAuthoredHelper(mutation, refs, context); return mutation; }
@@ -373,8 +391,8 @@ static partial class MemberCallSubstitution
         if (hasExact && bindingExact.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
-        if (ownerKind != "interface" && node.HasIdentity(out var rule3Property, out var rule3Kind)
-            && refs.TryRule3PropertyAccessor(ownerName, rule3Property, rule3Kind, out var helperAccessor))
+        if (ownerKind != "interface" && node.HasIdentity(out _, out var rule3Kind)
+            && refs.TryRule3PropertyAccessor(selectedId, rule3Kind, out var helperAccessor))
             return Rule3HelperCall(node, refs, owner, helperAccessor, arguments, instance);
         if (ownerKind != "interface" && refs.IsRule3Member(ownerName, name)) return Rule3HelperCall(node, refs, owner, name, arguments, instance);
         if (ownerKind != "interface" && instance)
@@ -383,7 +401,8 @@ static partial class MemberCallSubstitution
                     && refs.TryResolveClrOwner(ancestor, out _, out var ancestorKind) && ancestorKind != "interface")
                 {
                     var accessorKind = candidate.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
-                    if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor.Name, candidate.Member.Value, accessorKind, out var inheritedAccessor))
+                    if (accessorKind != null
+                        && refs.TryRule3PropertyAccessor(candidate.DeclarationId.OrDefault(), accessorKind, out var inheritedAccessor))
                         return Rule3HelperCall(node, refs, ancestor with { Args = null }, inheritedAccessor, arguments, true);
                     if (accessorKind == null && refs.IsRule3Member(ancestor.Name, candidate.Member.Value))
                         return Rule3HelperCall(node, refs, ancestor with { Args = null }, candidate.Member.Value, arguments, true);
@@ -568,11 +587,11 @@ static partial class MemberCallSubstitution
         if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
         var selected = refs.SelectedKotlinType(owner);
         return selected.Alias == null ? null : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame));
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame), selected.AliasBinding);
     }
 
-    static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,
-        IBirExpression[] arguments, string marker = null, bool forceStatic = false)
+    static BirGraphValue ClrPropNode(SourceCall node, ReferenceMetadataIndex refs, TypeNode owner, string property, int access,
+        string member, IBirExpression[] arguments, string marker = null, bool forceStatic = false)
     {
         var read = (access & ClrPropRead) != 0;
         var write = (access & ClrPropWrite) != 0;
@@ -587,15 +606,15 @@ static partial class MemberCallSubstitution
         var propertyName = hasIdentity ? OptionalField<string>.Of(sourceProperty) : default;
         var propertyAccessor = hasIdentity ? OptionalField<string>.Of(sourceKind) : default;
         var super = isStatic ? default : node.Super;
-        // This is now a CLR property binding request. The Kotlin declaration
-        // selected its mapping; its source ID does not name the CLR accessor.
+        // The Kotlin declaration selected this CLR property mapping; its source
+        // ID does not name the CLR accessor. Select that accessor here, once.
         return writes
-            ? new BirPropertySet { Type = CopyCallType(owner), Name = property, Static = isStatic, Recv = receiver,
+            ? ClrMemberResolution.Authored(refs, new BirPropertySet { Type = CopyCallType(owner), Name = property, Static = isStatic, Recv = receiver,
                 PropertyName = propertyName, PropertyAccessor = propertyAccessor,
-                Value = arguments.Length > 0 ? CopyCallExpression(extension != null ? arguments[^1] : arguments[0]) : default, Super = super }
-            : new BirPropertyGet { Type = CopyCallType(owner), Name = property, Static = isStatic, Recv = receiver,
-                PropertyName = propertyName, PropertyAccessor = propertyAccessor,
-                Ret = RetToken(node) is { } result ? OptionalField<TypeNode>.Of(result) : default, Sty = CopyCallType(node.Sty), Super = super };
+                Value = arguments.Length > 0 ? CopyCallExpression(extension != null ? arguments[^1] : arguments[0]) : default, Super = super })
+            : ClrMemberResolution.Authored(refs, new BirPropertyGet { Type = CopyCallType(owner), Name = property, Static = isStatic,
+                Recv = receiver, PropertyName = propertyName, PropertyAccessor = propertyAccessor,
+                Ret = RetToken(node) is { } result ? OptionalField<TypeNode>.Of(result) : default, Sty = CopyCallType(node.Sty), Super = super });
     }
 
     static BirGraphValue ClrCallNode(SourceCall node, TypeNode owner, string intrinsic, string member, IBirExpression[] arguments,
@@ -607,7 +626,7 @@ static partial class MemberCallSubstitution
                 if (index >= 0 && index < types.Length && types[index] is not TypeNode.ByRef && types[index] != null)
                     types[index] = new TypeNode.ByRef(types[index]);
         if (instance && node.HasIdentity(out _, out var accessor) && arguments.Length == (accessor == "set" ? 1 : 0))
-            return ClrPropNode(node, owner, intrinsic, accessor == "set" ? ClrPropWrite : ClrPropRead, member, arguments, accessor);
+            return ClrPropNode(node, refs, owner, intrinsic, accessor == "set" ? ClrPropWrite : ClrPropRead, member, arguments, accessor);
         var values = CloneCallExpressions(arguments);
         CoerceCharSeqArgsToString(types, values);
         var result = RetToken(node);

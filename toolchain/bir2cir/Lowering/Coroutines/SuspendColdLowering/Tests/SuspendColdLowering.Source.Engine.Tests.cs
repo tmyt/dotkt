@@ -16,7 +16,9 @@ static partial class SuspendColdLowering
         // for fixtures that compile as the stdlib which owns them.
         internal static IBirTypeDeclaration[] TestContinuationBases()
         {
-            var completion = new BirParameter { Name = "completion", Type = NullableContAny() };
+            // The fixture compiles as the stdlib, so its Continuation is the local declaration.
+            var completion = new BirParameter { Name = "completion", Type = new TypeNode.Nullable(
+                new TypeNode.Fqn(ContinuationFqn, [new TypeNode.Nullable(AnyTn)])) };
             BirConstructor Row(string owner, string role, bool primary, params BirParameter[] parameters) => new() {
                 DeclarationId = owner + ":" + role, Primary = primary, Params = parameters };
             BirClassDefinition Lambda(string name) => new() { Kind = "class", Name = name, Ctors = new[] {
@@ -36,10 +38,12 @@ static partial class SuspendColdLowering
             { if (!condition) throw new InvalidOperationException("Typed suspend engine: " + reason); }
             // A stdlib build owns the continuation bases: machines delegate to
             // their selected constructor rows and override them as local slots.
-            var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, metadataBuild: true);
+            using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
             var continuationBases = TestContinuationBases();
             references.SetLocalEmittedTypes(continuationBases.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal));
-            references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration { Types = continuationBases }]);
+            references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
+                Types = new IBirTypeDeclaration[] { TestContinuationDeclaration() }.Concat(continuationBases).ToArray(),
+            }]);
             using var callSignatures = new ReferencedCallSignatures();
             var method = new BirFunctionDeclaration { Name = "core", Mods = new BirModifiers { Suspend = true },
                 Ret = IntTn, SuspendRet = IntTn, SuspendResult = IntTn,

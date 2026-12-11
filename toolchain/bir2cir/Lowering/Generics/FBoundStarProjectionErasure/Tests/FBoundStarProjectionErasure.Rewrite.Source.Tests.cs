@@ -45,7 +45,16 @@ static partial class FBoundStarProjectionErasure
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { getter, setter, method, eventAccessor },
                 Fields = new[] { storage } };
             var file = new BirFileDeclaration { FileClass = "BodySourceTest", Types = new IBirTypeDeclaration[] { type } };
+            storage.CanonicalGetterId = "get-value";
             CaptureCanonicalSourceFieldGetters([file]);
+            Require(!storage.CanonicalGetterId.IsPresent, "the stated default-getter relation survived its consumption");
+            var dropped = new BirFieldDeclaration { Name = "dropped", Type = variable, CanonicalGetterId = "get-missing" };
+            var droppedOwner = new BirClassDefinition { Name = "DroppedBox", Kind = "class", Vis = "public",
+                Methods = Array.Empty<BirFunctionDeclaration>(), Fields = new[] { dropped } };
+            var refused = false;
+            try { CaptureCanonicalSourceFieldGetters([new BirFileDeclaration { FileClass = "DroppedTest", Types = new IBirTypeDeclaration[] { droppedOwner } }]); }
+            catch (InvalidOperationException) { refused = true; }
+            Require(refused, "a field naming an undeclared default getter was accepted");
             ((BirReturn)getter.Body.Value[0]).Value = new BirCast { Type = any, E = getterRead };
             var context = SourceSynthesisTestContext(file, refs);
             SynthesizeSource(context.Owners["BodyBox"], context);
@@ -61,9 +70,9 @@ static partial class FBoundStarProjectionErasure
                 && !field.GeneratedEqualsFieldRead.IsPresent,
                 "the selected getter was lost after the field label or getter body representation changed");
             var addressed = new BirFieldGet { OwnerType = logical, Name = "value", Recv = receiver,
-                MemberType = variable, _nativeFieldAddress = true, DataClassCopyDefault = true };
+                MemberType = variable, _nativeFieldAddress = true, GeneratedEqualsFieldRead = true };
             Require(ReferenceEquals(BindStarFieldThroughCanonicalGetterSource(addressed, state), addressed)
-                && addressed.DataClassCopyDefault.Value, "an addressed storage field entered getter binding");
+                && addressed.GeneratedEqualsFieldRead.Value, "an addressed storage field entered getter binding");
             getter.Virtual = true;
             var overridable = LocalFieldDefinitions.Select(new BirFieldGet {
                 OwnerType = logical, Name = "value", Recv = receiver, MemberType = variable }, storage);

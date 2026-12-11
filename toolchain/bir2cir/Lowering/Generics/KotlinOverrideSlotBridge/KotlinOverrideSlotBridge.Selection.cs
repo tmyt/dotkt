@@ -319,9 +319,10 @@ static partial class KotlinOverrideSlotBridge
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 var nativeKey = o.Row?.NativeMethodKey.OrDefault();
+                // The cold entry of a suspend override implements the cold MethodDef of the selected declaration.
+                var coldEntry = impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false;
                 var inheritedProjectionId = inheritedAliasTarget == null
-                    ? refs.PublishedInheritedProjection(owner, o.Row,
-                        cold: impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false)
+                    ? refs.PublishedInheritedProjection(owner, o.Row, cold: coldEntry)
                     : null;
                 if (inheritedProjectionId != null)
                 {
@@ -487,15 +488,12 @@ static partial class KotlinOverrideSlotBridge
                     projectedMethod = selectedProjection;
                     if (supIsInterface) nativeInterfaceSlot = projectedMethod;
                 }
-                var bindingReturn = impl.Return;
                 if (!suspendValues && physicalProjection == null)
                 {
                     var methodFrame = impl.Frame;
                     implementationSignature = implementationSignature.Select((type, index) =>
                         NullableRepresentationTypes.BindingScalarFromSource(type, ps[index].NullableSource,
                             sourceMapping.OwnerFrame, methodFrame)).ToArray();
-                    bindingReturn = NullableRepresentationTypes.BindingScalarFromSource(bindingReturn,
-                        impl.NullableReturn, sourceMapping.OwnerFrame, methodFrame);
                 }
                 // Reachable enumerates the declaration's ancestors independently. A
                 // class can expose an abstract interface member without declaring a
@@ -608,11 +606,15 @@ static partial class KotlinOverrideSlotBridge
                         ? selectedAccessor != null
                             ? refs.NullableSlotsOfSelectedDeclaration(selectedAccessor, property: true,
                                 includeClosedPropertyReturn: true, out slotRet0, out slotParams0, out refused)
-                            : refs.TryNullableGenericPropertySlot(selectedSpec.Name, member, accessorKind, isStatic: false,
-                            ps.Length, methodArity, implementationSignature, selectedArgs,
-                            out slotRet0, out slotParams0, out refused, out discovered, includeUnchanged: true)
-                        : refs.TrySelectedNullableGenericSlotByShape(sourceSlotOwner, member, isStatic: false, ps.Length, methodArity,
-                            implementationSignature, bindingReturn,
+                            : o.Row.NativeMethodKey.OrDefault() is { } accessorKey
+                                ? refs.TryNullableSlotsOfNativeDeclaration(selectedSpec, accessorKey, accessorKind,
+                                    isStatic: false, ps.Length, methodArity, includeClosedPropertyReturn: true,
+                                    includeUnchanged: true, out slotRet0, out slotParams0, out refused, out discovered)
+                                : refs.TryNullableSlotsOfReachedDeclaration(selectedSpec,
+                                    ReferenceMetadataIndex.DeclaredPropertyChain(o.Row), accessorKind, isStatic: false,
+                                    ps.Length, methodArity, includeClosedPropertyReturn: true, includeUnchanged: true,
+                                    out slotRet0, out slotParams0, out refused, out discovered)
+                        : refs.TrySelectedNullableGenericSlotByShape(sourceSlotOwner, isStatic: false, ps.Length, methodArity,
                             inheritedAliasTarget == null ? lookupArgs : sourceSlotArgs,
                             nativeKeySlot != null ? null : MethodTypeParameterShapeKey(
                                 phase == Phase.DeclarationMoves ? AuthoredParameters(impl) : impl.TypeParameters, ownArgs,
@@ -624,7 +626,9 @@ static partial class KotlinOverrideSlotBridge
                             // Suspend lowering supplied the physical MethodDef and preserved the unchanged source
                             // override marker. Match its cold/Task projection exactly, as the local-slot arm does;
                             // a cold entry is not another Kotlin method with the marker's source name.
-                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot);
+                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot,
+                            reachedDeclarations: ReferenceMetadataIndex.DeclaredPropertyChain(o.Row),
+                            coldReachedDeclarations: coldEntry);
                     if (!foundSlot) continue;
                     hasSelectedBody = (discovered ?? selectedAccessor) is { IsPublic: true, IsAbstract: false, IsStatic: false };
                     if (phase == Phase.PhysicalBridges && discovered != null)
@@ -684,8 +688,8 @@ static partial class KotlinOverrideSlotBridge
                 }
                 else if (accessorKind != null && selectedSpec.Assembly == null && selectedAccessorId == null)
                 {
-                    if (refs.TryExternalPropertyAccessor(selectedSpec.Name, member, accessorKind,
-                            ps.Length, methodArity, implementationSignature, selectedArgs,
+                    if (refs.TryDeclaredPropertyAccessor(selectedSpec.Name, selectedArgs,
+                            ReferenceMetadataIndex.DeclaredPropertyChain(o.Row), accessorKind,
                             out var physicalOwner, out _, out var externalAccessor))
                     {
                         var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true
@@ -780,7 +784,7 @@ static partial class KotlinOverrideSlotBridge
                     var isAlias = refs.IsAliasedOwner(selectedDescriptorOwner);
                     if (isAlias && loweredOwner is { DeclarationAssembly: null }
                         && loweredOwner.Name != selectedDescriptorOwner.Name)
-                        loweredOwner = refs.BindAliasTarget(loweredOwner);
+                        loweredOwner = refs.BindAliasTarget(loweredOwner, refs.DeclaredClrAlias(selectedDescriptorOwner));
                     // An explicit alias selects a CLR face even if its target
                     // was produced by DotKt. Keep the reflected surface method
                     // only for unaliased Kotlin slots, not as the alias's target.

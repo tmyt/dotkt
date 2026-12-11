@@ -29,8 +29,10 @@ static partial class ClrMemberResolution
             var text = Type("System.String"); var integer = Type("System.Int32");
             var list = Type("System.Collections.Generic.IReadOnlyList", text);
             var receiver = new BirLocal { Name = "actual", Sty = list };
-            var read = new BirPropertyGet { Type = list, Name = "Count", Recv = receiver, Ret = integer,
-                DeclarationId = "selected-before-physical-storage" };
+            var read = Authored(references, new BirPropertyGet { Type = list, Name = "Count", Recv = receiver, Ret = integer,
+                DeclarationId = "selected-before-physical-storage" });
+            Need(read.NativeDeclaringOwner.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection`1" },
+                "an authored property access did not record the interface declaring its accessor");
             Resolve(read);
             Need(read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [var argument] } target
                 && target.Assembly == read.MemberRef.Value.Assembly.Value
@@ -38,13 +40,14 @@ static partial class ClrMemberResolution
                 && read.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor
                 && read.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var referenceArgument] } && referenceArgument == text
                 && read.ResolvedMemberReturn.Value == integer && !read.DeclarationId.IsPresent
-                && ReferenceEquals(read.Recv.Value, receiver) && read.Ret.Value == integer,
+                && ReferenceEquals(read.Recv.Value, receiver) && read.Ret.Value == integer
+                && !read.NativeMethodKey.IsPresent && !read.NativeDeclaringOwner.IsPresent,
                 "base-interface owner projection, selected declaration, return stamp or actual receiver changed");
 
             var listClass = Type("System.Collections.Generic.List", text);
             var capacity = new BirLocal { Name = "capacity", Sty = integer };
-            var setter = new BirPropertySet { Type = listClass, Name = "Capacity", Value = capacity,
-                Recv = new BirLocal { Name = "list", Sty = listClass }, DeclarationId = OptionalField<string>.Null };
+            var setter = Authored(references, new BirPropertySet { Type = listClass, Name = "Capacity", Value = capacity,
+                Recv = new BirLocal { Name = "list", Sty = listClass }, DeclarationId = OptionalField<string>.Null });
             Resolve(setter);
             Need(setter.Accessor.Value == "set_Capacity" && setter.Member.Value == "accessor"
                 && setter.MemberRef.Value.ParameterTypes.Value.Single() == integer
@@ -52,17 +55,23 @@ static partial class ClrMemberResolution
                 && setter.ResolvedMemberReturn.Value == setter.MemberRef.Value.ReturnType.Value && !setter.DeclarationId.IsPresent
                 && ReferenceEquals(setter.Value.Value, capacity), "property setter physical slot or value ownership changed");
 
-            var now = new BirPropertyGet { Type = Type("System.DateTime"), Name = "Now", Static = true, Dispatch = "authored" };
+            var now = Authored(references, new BirPropertyGet { Type = Type("System.DateTime"), Name = "Now", Static = true, Dispatch = "authored" });
             Resolve(now);
             Need(now.MemberRef.Value.Name.Value == "get_Now" && now.Dispatch.Value == "authored",
                 "static property binding overwrote a dispatch fact the old owner did not write");
-            var superMessage = new BirPropertyGet { Type = Type("System.Exception"), Name = "Message", Super = true, Recv = new BirThis() };
+            var superMessage = Authored(references, new BirPropertyGet { Type = Type("System.Exception"), Name = "Message", Super = true,
+                Recv = new BirThis() });
             Resolve(superMessage);
             Need(superMessage.Dispatch.Value == "call" && superMessage.MemberRef.Value.Name.Value == "get_Message",
                 "lexical super property call lost direct base dispatch");
             var tuple = Type("System.ValueTuple", integer, text);
             var tupleReceiver = new BirLocal { Name = "tuple", Sty = tuple };
-            var directProperty = new BirPropertyGet { Type = tuple, Name = "Item1", Recv = tupleReceiver };
+            // A property access carries its selected accessor. One that names
+            // only a member is a dropped selection, never a name search; and a
+            // field is not a property accessor to select.
+            Reject(() => Resolve(new BirPropertyGet { Type = list, Name = "Count", Recv = receiver }));
+            Reject(() => Resolve(new BirPropertySet { Type = listClass, Name = "Capacity", Value = capacity }));
+            Reject(() => Authored(references, new BirPropertyGet { Type = tuple, Name = "Item1", Recv = tupleReceiver }));
             using var pe = new PEReader(File.OpenRead(typeof(ValueTuple<,>).Assembly.Location));
             var itemOne = typeof(ValueTuple<,>).GetField("Item1")!;
             var key = RawSignatureTypeProvider<object>.FieldKey(pe.GetMetadataReader(),
@@ -76,8 +85,7 @@ static partial class ClrMemberResolution
             var statementWrite = new BirSetField {
                 OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
             };
-            var directPropertySet = new BirPropertySet { Type = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
-            foreach (var node in new BirGraphValue[] { directProperty, directPropertySet, field, fieldWrite, statementWrite })
+            foreach (var node in new BirGraphValue[] { field, fieldWrite, statementWrite })
             {
                 var instruction = node as IBirStatement ?? new BirExpressionStatement {
                     Expr = OptionalField<IBirExpression>.Of((IBirExpression)node),
@@ -85,8 +93,7 @@ static partial class ClrMemberResolution
                 NetInteropBinding.Apply(Document(instruction), references);
                 Resolve(node);
             }
-            Need(directProperty.Member.Value == "field" && directProperty.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
-                && field.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Field && !field.Member.IsPresent
+            Need(field.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Field && !field.Member.IsPresent
                 && field.ResolvedMemberReturn.Value is TypeNode.Tv { Scope: "type", I: 0 }
                 && fieldWrite.MemberRef.Value.Name.Value == "Item1" && statementWrite.MemberRef.Value.Name.Value == "Item1"
                 && ReferenceEquals(fieldWrite.Value.Value, fieldValue) && ReferenceEquals(statementWrite.Value.Value, fieldValue)
@@ -113,16 +120,14 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(store.Recv.Value, tupleReceiver) && ReferenceEquals(store.Value.Value, fieldValue),
                 "projected field address or store was reselected by its display name");
 
-            var getReference = directProperty.MemberRef.Value;
-            var setReference = directPropertySet.MemberRef.Value;
-            directProperty.Name = directPropertySet.Name = "Item2";
-            Resolve(directProperty);
-            Resolve(directPropertySet);
-            Need(ReferenceEquals(directProperty.MemberRef.Value, getReference)
-                && ReferenceEquals(directPropertySet.MemberRef.Value, setReference)
-                && directProperty.Member.Value == "field" && directPropertySet.Member.Value == "field"
-                && ReferenceEquals(directPropertySet.Value.Value, fieldValue),
-                "a surviving descriptor replaced the exact field of a bound CLR property");
+            var getReference = read.MemberRef.Value;
+            var setReference = setter.MemberRef.Value;
+            read.Name = setter.Name = "Item2";
+            Resolve(read);
+            Resolve(setter);
+            Need(ReferenceEquals(read.MemberRef.Value, getReference) && ReferenceEquals(setter.MemberRef.Value, setReference)
+                && ReferenceEquals(setter.Value.Value, capacity),
+                "a surviving display name replaced the accessor of a bound CLR property");
 
             var accessorReference = read.MemberRef.Value;
             var accessorOwner = read.Type.Value;
@@ -232,19 +237,30 @@ static partial class ClrMemberResolution
             Reject(() => Resolve(new BirFunctionDeclaration { Name = "get_Message",
                 PendingOverrideOwner = Type("System.Exception"), Params = Array.Empty<BirParameter>() }));
 
-            // Real CLR declarations pin the nearest-member/protected/interface
-            // policies without a second DOM resolver or fabricated metadata.
-            var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
-            Need(FindPropAccessor(typeof(NativeStorageNearestField), "Slot", false, flags) == null
-                && FindFieldMember(typeof(NativeStorageNearestField), "Slot", flags)?.DeclaringType == typeof(NativeStorageNearestField)
-                && FindPropAccessor(typeof(NativeStorageNearestProperty), "Slot", false, flags)?.DeclaringType == typeof(NativeStorageNearestProperty)
-                && FindPropAccessor(typeof(NativeStorageProtected), "Slot", true, flags)?.IsFamily == true,
-                "nearest field/property precedence or protected accessor visibility changed");
             var eventAssembly = typeof(NativeStorageEventChild).Assembly;
             var eventScope = eventAssembly.GetName().Name;
             using var eventPe = new PEReader(File.OpenRead(eventAssembly.Location));
             using var eventRefs = ReferenceMetadataIndex.Build(
                 [typeof(object).Assembly.Location, Assembly.Load("System.Runtime").Location, eventAssembly.Location]);
+            // Real CLR declarations pin the creation-time selection policy
+            // (nearest member, protected accessor) without fabricated metadata.
+            TypeNode.Fqn Scoped(string name) => Type(name) with { Assembly = eventScope };
+            Reject(() => Authored(eventRefs, new BirPropertyGet { Type = Scoped(nameof(NativeStorageNearestField)), Name = "Slot" }));
+            var nearest = Authored(eventRefs, new BirPropertyGet { Type = Scoped(nameof(NativeStorageNearestProperty)), Name = "Slot" });
+            var protectedSlot = Authored(eventRefs, new BirPropertySet { Type = Scoped(nameof(NativeStorageProtected)), Name = "Slot" });
+            Need(nearest.NativeDeclaringOwner.Value is TypeNode.Fqn { Name: nameof(NativeStorageNearestProperty) }
+                && SelectedPropertyAccessor(eventRefs, protectedSlot).IsFamily,
+                "nearest field/property precedence or protected accessor visibility changed");
+            // A carried accessor is decoded on its declaring TypeDef, even where
+            // a nearer member of the same name hides it from a name search.
+            var hiddenBase = typeof(NativeStoragePropertyBase).GetProperty("Slot")!.GetMethod!;
+            var hidden = new BirPropertyGet { Type = Scoped(nameof(NativeStorageNearestField)), Name = "Slot",
+                Recv = new BirLocal { Name = "nearest", Sty = Scoped(nameof(NativeStorageNearestField)) },
+                NativeMethodKey = Key(eventPe, hiddenBase), NativeDeclaringOwner = Scoped(nameof(NativeStoragePropertyBase)) };
+            Apply(hidden, eventRefs, localTypes);
+            Need(hidden.Member.Value == "accessor" && hidden.MemberRef.Value.Name.Value == "get_Slot"
+                && hidden.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: nameof(NativeStoragePropertyBase) },
+                "a carried base accessor was replaced by the nearer same-named member");
             var ambiguousOwner = Type(nameof(INativeStorageAmbiguousEvents)) with { Assembly = eventScope };
             var selectedInterface = Type(nameof(INativeStorageEventRight)) with { Assembly = eventScope };
             var selectedEvent = typeof(INativeStorageEventRight).GetEvent("Changed").GetAddMethod();
@@ -282,7 +298,7 @@ static partial class ClrMemberResolution
             // exact MemberRef, rather than independently walking reflection.
             ReferenceMetadataIndex.AddNativeStorageTestAlias(eventRefs, nameof(NativeStorageEventChild), "System.String");
             var valueOwner = Type(nameof(NativeStorageValueOwner)) with { Assembly = eventScope };
-            var readValue = new BirPropertyGet { Type = valueOwner, Name = "Value", Ret = text };
+            var readValue = Authored(eventRefs, new BirPropertyGet { Type = valueOwner, Name = "Value", Ret = text });
             var stored = typeof(NativeStorageValueOwner).GetField(nameof(NativeStorageValueOwner.Stored))!;
             var storedKey = RawSignatureTypeProvider<object>.FieldKey(eventPe.GetMetadataReader(),
                 (FieldDefinitionHandle)MetadataTokens.Handle(stored.MetadataToken));
@@ -318,7 +334,9 @@ static partial class ClrMemberResolution
                 "referenced constrained result stamp reinterpreted the selected declaration type");
 
             var storage = Type("NativeStorageValueDerived`2", text, Type("System.Action`1", integer)) with { Assembly = eventScope };
-            var writeValue = SelectNativePropertyStorage(localTypes, eventRefs, storage, "Value", true, false, false);
+            var valueSetter = SelectAuthoredPropertyAccessor(eventRefs, storage, "Value", write: true, isStatic: false);
+            var writeValue = SelectedNativePropertyStorage(localTypes, eventRefs, storage, SelectedAccessorOwner(eventRefs, valueSetter),
+                eventRefs.NativeMethodKeyOf(valueSetter), "Value", true, false, false);
             Need(writeValue.Reference.ParameterTypes is [TypeNode.Tv { Scope: "type", I: 0 }]
                 && writeValue.Reference.DeclaringType is TypeNode.Fqn { Name: "NativeStorageValueBase`1", Args: [var closed] }
                 && writeValue.WrittenSlot == closed && closed is TypeNode.Fqn { Name: "System.Action`1", Args: [var argumentType] }

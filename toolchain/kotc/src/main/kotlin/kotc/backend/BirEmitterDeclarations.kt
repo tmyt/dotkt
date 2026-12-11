@@ -1153,6 +1153,9 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		// This exact association distinguishes backing storage from a field
 		// next to an unrelated property with the same name.
 		val backingGetter = p.getter?.takeIf { routed }?.let { declarationIdForPhysicalAllocation(it) }
+		// A default getter reads exactly this storage. State that relation so
+		// no consumer has to recognize it from the getter's body or name.
+		val canonicalGetter = backingGetter?.takeIf { !p.isDelegated && hasDefaultGetter(p) }
 		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			sourceFieldId = sourceFieldId(bf),
@@ -1162,7 +1165,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
 			annotationBackingGetter = backingGetter,
-			annotationBackingRole = backingGetter?.let { if (p.isDelegated) "delegate" else "field" })
+			annotationBackingRole = backingGetter?.let { if (p.isDelegated) "delegate" else "field" },
+			canonicalGetterId = canonicalGetter)
 	}
 	// Standalone frontend-synthesized fields (chiefly class-delegation storage) follow the same instance-initializer
 	// expansion below as property backing fields.
@@ -1783,12 +1787,9 @@ internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: 
 	val extRecv = extensionReceiverParam(acc)
 	val extRecvName = extRecv?.let { extensionReceiverSlotName(acc) }
 	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
-	val savedDelegateType = activeDelegateType
-	activeDelegateType = acc.correspondingPropertySymbol?.owner?.takeIf { it.isDelegated }?.backingField?.type
 	// #6 non-null parameter PRECONDITIONS + getter return POSTCONDITION, gated on the accessor's real IR visibility.
 	val bodyStmts = accessorBodyStmts(acc)
 	val body = preconditionChecks(acc) + bodyStmts
-	activeDelegateType = savedDelegateType
 	if (extRecv != null) selfSubst.remove(extRecv)
 	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
@@ -1825,8 +1826,6 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
 	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
-	val savedDelegateType = activeDelegateType
-	activeDelegateType = acc.correspondingPropertySymbol?.owner?.takeIf { it.isDelegated }?.backingField?.type
 	// [isValueParameter], not `Regular`: `context(c: Ctx) val C.p get() = c.n` carries its context parameter as an
 	// ordinary slot here exactly as the top-level accessor path does, so the accessor's arity matches its call sites'.
 	// The `mods.context` marker rides with it for the cross-module restore ([KotlinContextParameter]).
@@ -1845,7 +1844,6 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	// which a precondition can run, and its BIR body must remain empty all the way to ilemit.
 	val bodyStmts = if (isAbstract) emptyList() else accessorBodyStmts(acc)
 	val body = if (isAbstract) emptyList() else preconditionChecks(acc) + bodyStmts
-	activeDelegateType = savedDelegateType
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
 	if (extRecv != null) selfSubst.remove(extRecv)
