@@ -45,6 +45,11 @@ static partial class DeclarationRename
             PropertyName = "message", PropertyAccessor = "get", PropertyAssociation = "property-id", Ret = text,
             Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(),
             Overrides = new[] { Marker("System.Exception", "message", "getter", 0) }, Override = false, Vis = "protected" };
+        // A fake-override edge owns no declaration: the real accessor it reaches selects the slot.
+        property.Overrides.Value[0].InheritedTargets = new[] { new BirInheritedOverrideTarget {
+            Owner = new TypeNode.Fqn("System.Exception"), DeclarationId = "exception-message" } };
+        var unreached = (BirFunctionDeclaration)property.DeepClone();
+        unreached.Overrides.Value[0].InheritedTargets = default;
         var propertyRow = new BirPropertyDeclaration { Name = "message", KotlinAccessors = new[] { "get" },
             Overrides = property.Overrides, PropertyAssociation = "property-id" };
         var eventRead = new BirEventGet { Name = "message", Type = new TypeNode.Fqn("Owner"), Overrides = property.Overrides };
@@ -67,7 +72,8 @@ static partial class DeclarationRename
                 new BirFieldDeclaration { Name = "unselected", Init = unselectedCall } } };
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class",
             Methods = new[] { ordinary, missingFlags, emptyOverride, unbound, property }, Properties = new[] { propertyRow } };
-        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner,
+        var unreachedOwner = new BirClassDefinition { Name = "UnreachedOwner", Kind = "class", Methods = new[] { unreached } };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, unreachedOwner,
             new BirInterfaceDefinition { Name = "Interface", Kind = "interface", Methods = new[] { interfaceMethod } }, framedOwner } };
         var owners = file.Types.Value; var methods = owner.Methods.Value;
         Apply(file, refs);
@@ -91,6 +97,8 @@ static partial class DeclarationRename
             && ReferenceEquals(property.PendingOverrideOwner.Value, priorOwner) && eventRead.Name.Value == "message"
             && property.PendingOverrideReturn.Value == text && property.PendingOverrideMember.Value == "get_Message",
             "the override must take the native accessor name without changing the Kotlin property identity");
+        Check(unreached.Name.Value == KotlinPropertyAccessors.PhysicalName("message", "get"),
+            "an edge without a declaration or a reached declaration must not select a slot by owner and member name");
         Check(framed.Name.Value == "FramePhysical" && selectedCall.Method.Value == "FramePhysical" && unselectedCall.Method.Value == "source"
             && ReferenceEquals(framedOwner.KotlinSupertypesPre.Value.NullableFrame, frame)
             && framed.Params.Value[0].Type.Value == storage,
@@ -131,8 +139,10 @@ sealed partial class ReferenceMetadataIndex
         }
         index._membersByOwner["System.Exception"] = new List<MemberBinding> {
             new("System.Exception", "get_Message", 0, null, false, false, ParamTypeNodes: Array.Empty<TypeNode>(),
-                SourcePropertyName: "message", AccessorKind: "get", AssociatedPropertyName: "Message", ReturnTypeNode: text),
+                SourcePropertyName: "message", AccessorKind: "get", AssociatedPropertyName: "Message", ReturnTypeNode: text,
+                DeclarationId: "exception-message"),
         };
+        index._declarationById["exception-message"] = index._membersByOwner["System.Exception"][0];
         return index;
     }
 }

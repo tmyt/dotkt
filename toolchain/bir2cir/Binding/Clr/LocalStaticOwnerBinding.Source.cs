@@ -19,8 +19,9 @@ static partial class LocalStaticOwnerBinding
                     // Physical helpers do not declare Kotlin static members.
                     if (method.Static.OrDefault() && !method.Generated.OrDefault() && method.Name.HasValue)
                     {
-                        var accessor = KotlinPropertyAccessors.TryIdentity(method, out var property, out var kind);
-                        AddStatic(result, semantic, physical, method.Name.Value, accessor ? property : null, kind);
+                        var accessor = KotlinPropertyAccessors.TryIdentity(method, out _, out _);
+                        AddStatic(result, semantic, physical, method.Name.Value,
+                            accessor ? method.DeclarationId.OrDefault() : null);
                     }
             }
         return result;
@@ -41,9 +42,10 @@ static partial class LocalStaticOwnerBinding
             {
                 var method = call.Method.Value;
                 var kind = call.Prop.OrDefault();
-                // A property marker selects a declared accessor, never creates one.
-                var accessor = kind is "get" or "set"
-                    && statics.PropertyAccessors.TryGetValue(method + "\u001f" + kind, out var physical)
+                // A property marker selects a declared accessor, never creates one; the call's selected declaration
+                // names it, not its source name and role.
+                var accessor = kind is "get" or "set" && call.DeclarationId.OrDefault() is { } selected
+                    && statics.PropertyAccessors.TryGetValue(selected, out var physical)
                     ? physical : null;
                 if (accessor != null)
                 {

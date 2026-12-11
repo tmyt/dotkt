@@ -270,8 +270,9 @@ static partial class CovariantInterfaceReturnBridge
                     {
                         if (accessor != null)
                         {
-                            if (!refs.TryExternalPropertyAccessor(semanticOwner.Name, sourceMember, accessor, parameters.Length, arity,
-                                    parameters, ownerArguments, out _, out _, out descriptorMember)) continue;
+                            if (!refs.TryDeclaredPropertyAccessor(semanticOwner.Name, ownerArguments,
+                                    ReferenceMetadataIndex.DeclaredPropertyChain(edge), accessor,
+                                    out _, out _, out descriptorMember)) continue;
                         }
                         else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
                             descriptorMember = intrinsic;

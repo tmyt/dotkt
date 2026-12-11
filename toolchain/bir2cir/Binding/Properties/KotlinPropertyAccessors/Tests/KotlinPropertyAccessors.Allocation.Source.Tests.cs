@@ -20,7 +20,7 @@ static partial class KotlinPropertyAccessors
             Sig = Array.Empty<TypeNode>(), ArgTypes = new TypeNode[] { text } };
         var constrained = new BirConstrainedCall { Method = "bound", Prop = "get",
             Iface = new TypeNode.Fqn("Bound", new TypeNode[] { text }),
-            Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text } };
+            Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text }, DeclarationId = "bound-call" };
         var ordinaryStatic = new BirCallStatic { Method = "value", Prop = "get", Owner = new TypeNode.Fqn("Own"),
             Args = new IBirExpression[] { new BirLocal { Name = "static" } }, Sig = new TypeNode[] { text } };
         var foreignOwner = new TypeNode.Fqn("Property.Ref") { KotlinAssembly = "External" };
@@ -30,7 +30,15 @@ static partial class KotlinPropertyAccessors
         var super = new BirConstrainedCall { Method = "local", Prop = "get", Iface = foreignOwner,
             Args = Array.Empty<IBirExpression>(), Super = true, MemberRef = selectedAccessor };
         var localBeforeRef = new BirCallInstance { Method = "local", Prop = "get", OwnerType = new TypeNode.Fqn("Property.Ref"),
-            Args = Array.Empty<IBirExpression>() };
+            Args = Array.Empty<IBirExpression>(), DeclarationId = "local-call" };
+        // A fake-override call owns no declaration; the declarations its edge reaches select the local accessor.
+        var fakeOverride = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Derived"),
+            Args = Array.Empty<IBirExpression>(), Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Derived"),
+                Member = "value", Kind = "getter", InheritedTargets = new[] { new BirInheritedOverrideTarget {
+                    Owner = new TypeNode.Fqn("Base"), DeclarationId = "base-getter" } } } } };
+        // A namesake on the same owner and with the same signature is not a selection.
+        var namesake = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Own"),
+            Args = new IBirExpression[] { operand }, Sig = new TypeNode[] { text }, DeclarationId = "other-call" };
         var getter = new BirFunctionDeclaration { Name = "item", PropertyName = "item", PropertyAccessor = "get",
             PropertyAssociation = "item-association", DeclarationId = "getter", Ret = text, Params = Array.Empty<BirParameter>() };
         var setter = new BirFunctionDeclaration { Name = "already-narrow", PropertyName = "item", PropertyAccessor = "set",
@@ -41,23 +49,18 @@ static partial class KotlinPropertyAccessors
         var (typeGeneric, typeProperty) = Generic("type");
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class", Methods = new[] { typeGeneric },
             Properties = new[] { typeProperty } };
-        var calls = new BirGraphValue[] { selected, ambiguous, constrained, ordinaryStatic, referenced, super, localBeforeRef };
+        var calls = new BirGraphValue[] { selected, ambiguous, constrained, ordinaryStatic, referenced, super, localBeforeRef,
+            fakeOverride, namesake };
         getter.Body = calls.Select(call => (IBirStatement)new BirExpressionStatement {
             Expr = OptionalField<IBirExpression>.Of((IBirExpression)call) }).ToArray();
         var methods = new[] { getter, setter, fileGeneric };
         var root = new BirFileDeclaration { Methods = methods, Properties = new[] { kept, fileProperty },
             Types = new IBirTypeDeclaration[] { owner } };
-        var locals = new Dictionary<MemberCallSubstitution.LocalPropertyAccessorKey, IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> {
-            [new("Own", "value", "get", 0, 1)] = new[] {
-                new MemberCallSubstitution.LocalPropertyAccessor("selected-string", new TypeNode[] { text }),
-                new MemberCallSubstitution.LocalPropertyAccessor("selected-int", new TypeNode[] { integer }),
-            },
-            [new("Bound", "bound", "get", 0, 1)] = new[] {
-                new MemberCallSubstitution.LocalPropertyAccessor("closed-owner", new TypeNode[] { new TypeNode.Tv("type", 0) }),
-            },
-            [new("Property.Ref", "local", "get", 0, 0)] = new[] {
-                new MemberCallSubstitution.LocalPropertyAccessor("local-first", Array.Empty<TypeNode>()),
-            },
+        var locals = new Dictionary<string, string> {
+            ["selected-call"] = "selected-string",
+            ["bound-call"] = "closed-owner",
+            ["local-call"] = "local-first",
+            ["base-getter"] = "inherited-base",
         };
         var retired = new List<BirPropertyDeclaration>();
         AllocateAll(root, locals, (actualOwner, properties) => {
@@ -73,6 +76,8 @@ static partial class KotlinPropertyAccessors
         Need(ambiguous.Method.Value == PhysicalName("value", "get") && !ambiguous.Virtual.IsPresent
             && constrained.Method.Value == "closed-owner" && constrained.PropertyName.Value == "bound",
             "incomplete signature ambiguity or constructed-owner substitution changed");
+        Need(fakeOverride.Method.Value == "inherited-base" && namesake.Method.Value == PhysicalName("value", "get"),
+            "a fake override lost its reached declaration, or a namesake was selected by owner and signature");
         Need(ordinaryStatic.Method.Value == PhysicalName("value", "get") && ordinaryStatic.PropertyName.Value == "value",
             "static calls incorrectly used instance/reference allocation");
         Need(referenced.Method.Value == "linked-get" && referenced.Virtual.Value

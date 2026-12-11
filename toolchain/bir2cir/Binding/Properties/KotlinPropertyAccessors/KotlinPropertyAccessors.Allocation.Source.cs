@@ -7,8 +7,7 @@ static partial class KotlinPropertyAccessors
     // The callback reports exact live Property rows before their owning edge is
     // removed. The pipeline, not this allocator, owns declaration retirement.
     internal static void AllocateAll(BirFileDeclaration file,
-        IReadOnlyDictionary<MemberCallSubstitution.LocalPropertyAccessorKey,
-            IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> localAccessors,
+        IReadOnlyDictionary<string, string> localAccessors,
         Action<BirGraphValue, IReadOnlyList<BirPropertyDeclaration>> retireProperties)
     {
         ArgumentNullException.ThrowIfNull(retireProperties);
@@ -30,9 +29,8 @@ static partial class KotlinPropertyAccessors
                 {
                     PreserveCallIdentity(call, call.Method.Value, call.Prop.Value);
                     call.Method = call.MemberRef.OrDefault()?.Name.OrDefault()
-                        ?? AllocateCallName(call.Method.Value, call.Prop.Value, call.OwnerType.OrDefault(),
-                        call.Args.OrEmpty().Length, call.Sig.OrDefault() ?? call.ArgTypes.OrDefault(),
-                        call.TypeArgs.OrEmpty().Length, localAccessors);
+                        ?? AllocateCallName(call.Method.Value, call.Prop.Value, call.DeclarationId.OrDefault(),
+                        call.Overrides.OrEmpty(), localAccessors);
                     call.Prop = default;
                     break;
                 }
@@ -41,9 +39,8 @@ static partial class KotlinPropertyAccessors
                     ValidateCallIdentity(call.Method.Value, call.Prop.Value);
                     call.PropertyName = call.Method.Value; call.PropertyAccessor = call.Prop.Value;
                     call.Method = call.MemberRef.OrDefault()?.Name.OrDefault()
-                        ?? AllocateCallName(call.Method.Value, call.Prop.Value, call.Iface.OrDefault(),
-                        call.Args.OrEmpty().Length, call.Sig.OrDefault() ?? call.ArgTypes.OrDefault(),
-                        call.TypeArgs.OrEmpty().Length, localAccessors);
+                        ?? AllocateCallName(call.Method.Value, call.Prop.Value, call.DeclarationId.OrDefault(),
+                        Array.Empty<BirOverride>(), localAccessors);
                     call.Prop = default;
                     break;
                 }
@@ -74,19 +71,14 @@ static partial class KotlinPropertyAccessors
         Walk(file);
     }
 
-    // Reference calls already carry a selected MethodDef. This allocator only
-    // changes the display spelling of local accessors and remaining uses.
-    static string AllocateCallName(string name, string kind, TypeNode ownerSlot,
-        int count, TypeNode[] signature, int arity,
-        IReadOnlyDictionary<MemberCallSubstitution.LocalPropertyAccessorKey,
-            IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> locals)
+    // Reference calls already carry a selected MethodDef. This allocator only changes the display spelling of a
+    // call selecting a local accessor (directly, or through the declarations a fake override reaches) and of
+    // remaining uses; the selected declaration, not its owner and source name, finds the local accessor.
+    static string AllocateCallName(string name, string kind, string selected, BirOverride[] overrides,
+        IReadOnlyDictionary<string, string> locals)
     {
-        var physical = PhysicalName(name, kind);
-        if (ownerSlot is not TypeNode.Fqn { DeclarationAssembly: null } ownerType || locals == null) return physical;
-        var owner = ReferenceMetadataIndex.BareOwnerFqn(ownerType.Name);
-        if (signature != null && (signature.Length != count || signature.Any(type => type == null))) signature = null;
-        var ownerArgs = ownerType.Args ?? Array.Empty<TypeNode>();
-        return MemberCallSubstitution.TryResolveLocalPropertyAccessor(locals,
-            owner, name, kind, arity, count, signature, ownerArgs, out var local) ? local : physical;
+        foreach (var id in ReferenceMetadataIndex.DeclaredPropertyChain(selected, overrides, kind == "set" ? "setter" : "getter"))
+            if (locals != null && locals.TryGetValue(id, out var local)) return local;
+        return PhysicalName(name, kind);
     }
 }

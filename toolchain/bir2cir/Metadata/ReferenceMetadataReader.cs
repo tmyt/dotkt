@@ -115,20 +115,6 @@ static class ReferenceMetadataReader
     static TypeNode.Fqn HierarchyView(Type type) =>
         DeclarationTypeNode(type, nominalDelegates: false, preserveNestedIdentity: true) as TypeNode.Fqn;
 
-    internal static string CompanionExtensionKey(string owner, string receiverJson, string kind, string sourceName)
-    {
-        if (owner == null || receiverJson == null || kind == null || sourceName == null) return "";
-        TypeNode receiverType = TypeJson.Read(JsonNode.Parse(receiverJson));
-        while (receiverType is TypeNode.Oblivious oblivious) receiverType = oblivious.Of;
-        while (receiverType is TypeNode.Nullable nullable) receiverType = nullable.Of;
-        var classifier = (receiverType is TypeNode.Fqn fqn ? fqn.Name : null)
-            ?? throw new InvalidDataException("companion-extension receiver payload is not a classifier");
-        // The source language association is the bare classifier. dll2klib can legitimately rehydrate a generic
-        // receiver as C<Any>; its arguments are not declaration identity and must not enter this trusted key.
-        var receiver = TypeJson.Fqn(BareOwnerFqn(DottedFqn(classifier))).ToJsonString();
-        return StripGenericArity(DottedFqn(owner)) + "\u001f" + receiver + "\u001f" + kind + "\u001f" + sourceName;
-    }
-
     static byte[] ReferenceParameterNullableFlags(ParameterInfo parameter, TypeNode physical)
     {
         if (physical is not (TypeNode.Fqn or TypeNode.Array or TypeNode.Fn))
@@ -507,8 +493,8 @@ static class ReferenceMetadataReader
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
                     if (dotKtAuthored)
-                        IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
-                    IndexCSharp14StaticExtensionMembers(type, ownerFqn, metadata, dotKtAuthored);
+                        ValidateCompanionExtensionMembers(type, isFileClass);
+                    ValidateCSharp14StaticExtensionMembers(type, dotKtAuthored);
 
                     // A source value class's single instance backing field is the erased value.
                     // Record that property's getter and the field's CLR conversion
@@ -1181,41 +1167,34 @@ static class ReferenceMetadataReader
         }
     }
 
-    static void IndexCompanionExtensionMembers(
-        Type type, string ownerFqn, bool isFileClass, ReferenceDotKtMetadata metadata)
+    // A trusted companion-extension payload is valid only on a static file-facade member. Uses select these members
+    // by declaration identity, so the payload's owner, receiver and source name are not indexed.
+    static void ValidateCompanionExtensionMembers(Type type, bool isFileClass)
     {
         foreach (var method in type.GetMethods(
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance |
             BindingFlags.DeclaredOnly))
         {
-            var payload = MemberFacts(method)?.CompanionExtension;
-            if (payload == null) continue;
+            if (MemberFacts(method)?.CompanionExtension == null) continue;
             if (!isFileClass || !method.IsStatic || method.IsSpecialName)
                 throw new InvalidDataException(
                     $"malformed trusted [KotlinMemberMetadata] companion extension on method '{type.FullName}.{method.Name}'");
-            AddCompanionExtensionMember(metadata, ownerFqn, TypeJson.Write(payload.Receiver).ToJsonString(),
-                payload.Kind, payload.Name, method.Name);
         }
 
         foreach (var field in type.GetFields(
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance |
             BindingFlags.DeclaredOnly))
         {
-            var payload = MemberFacts(field)?.CompanionExtension;
-            if (payload == null) continue;
+            if (MemberFacts(field)?.CompanionExtension == null) continue;
             if (!isFileClass || !field.IsStatic)
                 throw new InvalidDataException(
                     $"malformed trusted [KotlinMemberMetadata] companion extension on field '{type.FullName}.{field.Name}'");
-            AddCompanionExtensionMember(metadata, ownerFqn, TypeJson.Write(payload.Receiver).ToJsonString(),
-                payload.Kind, payload.Name, field.Name);
         }
     }
 
-    static void IndexCSharp14StaticExtensionMembers(
-        Type container,
-        string ownerFqn,
-        ReferenceDotKtMetadata metadata,
-        bool dotKtAuthored)
+    // A C# 14 static extension graph must be well formed. Uses select its members by the native method key or the
+    // declaration identity the frontend resolved, never by the receiver and source name this graph spells.
+    static void ValidateCSharp14StaticExtensionMembers(Type container, bool dotKtAuthored)
     {
         const string extensionAttribute = "System.Runtime.CompilerServices.ExtensionAttribute";
         const string markerAttribute = "System.Runtime.CompilerServices.ExtensionMarkerAttribute";
@@ -1275,8 +1254,8 @@ static class ReferenceMetadataReader
                 throw new InvalidDataException(
                     $"malformed C# 14 static extension graph at '{marker.FullName}': marker constraints differ");
 
-            var receiverName = CSharp14KotlinClassifier(receiverMarker.GetParameters()[0].ParameterType);
-            var receiverJson = TypeJson.Fqn(receiverName).ToJsonString();
+            // The receiver must project to a Kotlin classifier; uses select members by declaration identity.
+            CSharp14KotlinClassifier(receiverMarker.GetParameters()[0].ParameterType);
             var propertyAccessors = new HashSet<MethodInfo>();
             foreach (var property in group.GetProperties(
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
@@ -1300,16 +1279,10 @@ static class ReferenceMetadataReader
                     $"malformed C# 14 static extension graph at '{group.FullName}': property has no getter");
                 if (!getter.IsStatic) continue;
                 var getterImplementation = CSharp14Implementation(container, group, getter, blockParameters.Length);
-                getterImplementation = CSharp14KotlinImplementation(
-                    container, group, getter, getterImplementation, dotKtAuthored);
-                AddCompanionExtensionMember(metadata, ownerFqn, receiverJson, "get", property.Name, getterImplementation.Name);
+                CSharp14KotlinImplementation(container, group, getter, getterImplementation, dotKtAuthored);
                 if (property.SetMethod is { } setter)
-                {
-                    var setterImplementation = CSharp14Implementation(container, group, setter, blockParameters.Length);
-                    setterImplementation = CSharp14KotlinImplementation(
-                        container, group, setter, setterImplementation, dotKtAuthored);
-                    AddCompanionExtensionMember(metadata, ownerFqn, receiverJson, "set", property.Name, setterImplementation.Name);
-                }
+                    CSharp14KotlinImplementation(container, group, setter,
+                        CSharp14Implementation(container, group, setter, blockParameters.Length), dotKtAuthored);
             }
 
             foreach (var declaration in group.GetMethods(
@@ -1321,10 +1294,8 @@ static class ReferenceMetadataReader
                         $"malformed C# 14 static extension graph at '{group.FullName}': unmarked callable declaration");
                 if (propertyAccessors.Contains(declaration)) continue;
                 if (!declaration.IsStatic) continue;
-                var implementation = CSharp14Implementation(container, group, declaration, blockParameters.Length);
-                implementation = CSharp14KotlinImplementation(
-                    container, group, declaration, implementation, dotKtAuthored);
-                AddCompanionExtensionMember(metadata, ownerFqn, receiverJson, "function", declaration.Name, implementation.Name);
+                CSharp14KotlinImplementation(container, group, declaration,
+                    CSharp14Implementation(container, group, declaration, blockParameters.Length), dotKtAuthored);
             }
         }
     }
@@ -1564,23 +1535,6 @@ static class ReferenceMetadataReader
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
     }
 
-
-    static void AddCompanionExtensionMember(
-        ReferenceDotKtMetadata metadata,
-        string owner,
-        string receiverJson,
-        string kind,
-        string sourceName,
-        string physicalName)
-    {
-        var key = CompanionExtensionKey(owner, receiverJson, kind, sourceName);
-        if (!metadata.CompanionExtensionMembers.TryAdd(key, physicalName) &&
-            metadata.CompanionExtensionMembers[key] != physicalName)
-            // The source-name index is intentionally incomplete: Kotlin overloads may erase to distinct physical
-            // names under #395. Mark that structural key ambiguous; frontend-selected declaration identity remains
-            // the authoritative cross-module binding and name-only consumers fail closed.
-            metadata.CompanionExtensionMembers[key] = "";
-    }
 
     internal static string EnumConstantText(object value) => value switch
     {

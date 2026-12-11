@@ -78,7 +78,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
     readonly ScopedOwnerFacts<string> _companionCarrierByPhysicalOwner = new();
-    readonly Dictionary<string, string> _companionExtensionMembers = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _companionPhysicalOwnerBySemanticType = new();
     readonly ScopedOwnerFacts<string> _genericStaticCarrierBySemanticOwner = new();
     readonly ScopedOwnerFacts<string> _genericStaticCarriers = new();
@@ -1044,12 +1043,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
                 _companionCarrierByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
-            }
-            foreach (var kv in asm.DotKt.CompanionExtensionMembers)
-            {
-                if (!_companionExtensionMembers.TryAdd(kv.Key, kv.Value) &&
-                    _companionExtensionMembers[kv.Key] != kv.Value)
-                    _companionExtensionMembers[kv.Key] = "";
             }
             foreach (var kv in asm.DotKt.CompanionPhysicalOwnerBySemanticType)
             {
@@ -2994,17 +2987,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    public bool TryCompanionExtensionMember(
-        string owner, string receiverJson, string kind, string sourceName, out string physicalName)
-    {
-        if (_companionExtensionMembers.TryGetValue(
-                CompanionExtensionKey(owner, receiverJson, kind, sourceName), out physicalName) &&
-            !string.IsNullOrEmpty(physicalName))
-            return true;
-        physicalName = null;
-        return false;
-    }
-
     internal sealed record ReferencedFieldProjection(TypeNode.Fqn Owner, MemberBinding Slot, TypeNode DeclarationResult);
 
     FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected, string identity)
@@ -3403,25 +3385,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    public bool TryExternalPropertyAccessor(string sourceOwner, string sourcePropertyName, string accessorKind,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out string physicalOwner, out string physicalPropertyName, out string physicalMethodName)
-        => TryExternalPropertyAccessorCore(sourceOwner, sourcePropertyName, accessorKind,
-            paramCount, methodArity, accessorSignature, ownerTypeArguments,
-            out physicalOwner, out physicalPropertyName, out physicalMethodName);
-
-    bool TryExternalPropertyAccessorCore(string sourceOwner, string sourcePropertyName, string accessorKind,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out string physicalOwner, out string physicalPropertyName, out string physicalMethodName)
+    // The physical CLR owner a Kotlin property occurrence names: an aliased Kotlin owner's declared CLR provider in
+    // its physical application, or the exact reflected CLR type. Returns whether the owner was a Kotlin alias.
+    bool ResolvePropertyOwner(string sourceOwner, TypeNode[] ownerTypeArguments, out string physicalOwner, out Type ownerType)
     {
-        physicalOwner = null;
-        physicalPropertyName = null;
-        physicalMethodName = null;
-        if (sourceOwner == null || sourcePropertyName == null || accessorKind is not ("get" or "set")) return false;
         var bareOwner = BareOwnerFqn(sourceOwner);
         var ownerArity = ownerTypeArguments?.Length ?? 0;
         var aliased = TryResolveClrOwner(bareOwner, out var aliasOwner, out _);
-        Type ownerType;
         if (aliased)
         {
             var source = new TypeNode.Fqn(bareOwner, ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null);
@@ -3447,55 +3417,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             physicalOwner = ExactReflectedOwner(sourceOwner, ownerArity);
             ownerType = ResolveNetType(physicalOwner, ownerArity);
         }
-        if (paramCount < 0 || accessorSignature == null) return false;
-        // A CLR class inherits the properties of its base class, not the spelling of
-        // interface accessors its MethodImpls satisfy. Walk exact TypeDefs (not the
-        // arity-free Kotlin member index), keeping each association with its owner.
-        if (!IsAliasedOwner(bareOwner) && !HasDotKtOwner(bareOwner))
-        {
-            var arguments = ownerTypeArguments;
-            for (var owner = physicalOwner; owner != null && !HasDotKtOwner(owner);)
-            {
-                if (_membersByPhysicalOwner.TryGetValue(owner, out var members))
-                {
-                    var direct = MatchingPropertyAccessors(members, sourcePropertyName, accessorKind,
-                        paramCount, methodArity, accessorSignature, arguments);
-                    if (direct.Count > 1) return false;
-                    if (direct.Count == 1)
-                    {
-                        if (direct[0] is not { AssociatedPropertyName: { } property, Intrinsic: null, PropertyName: null } member)
-                            break; // Explicit source bindings use the semantic lookup below.
-                        (physicalOwner, physicalPropertyName, physicalMethodName) = (owner, property, member.Name);
-                        return true;
-                    }
-                }
-                if (!_referenceTypeShapesByPhysicalOwner.TryGetValue(owner, out var shape) || shape.Base == null) break;
-                arguments = ConstructedSupertypeArguments(shape.Base, arguments);
-                owner = ExactReflectedOwner(shape.Base.Name, shape.Base.Args?.Length ?? 0);
-            }
-        }
-        string exactMethod = null;
-        // A caller carrying the frontend-resolved property signature must never fall back to a name-only sibling.
-        // The reference index records the exact MethodSemantics association for ordinary CLR properties as well as
-        // compiler-authored carriers, so failure here means no physical binding was stated.
-        var indexedOwner = aliased ? bareOwner : sourceOwner;
-        if (!TryReferencedPropertyPhysicalBinding(indexedOwner, sourcePropertyName, accessorKind, paramCount,
-                methodArity, accessorSignature, ownerTypeArguments,
-                new HashSet<string>(StringComparer.Ordinal), out physicalPropertyName, out exactMethod))
-        {
-            return false;
-        }
-        // Metadata indexing may succeed even when reflection cannot load the referenced owner. The exact physical
-        // association is already complete in that case; downstream member resolution re-anchors inherited owners.
-        // An aliased owner is different: the semantic Property row belongs to
-        // the Kotlin TypeDef, not to its CLR storage representation.
-        if (ownerType == null)
-        {
-            if (aliased || exactMethod == null) return false;
-            physicalMethodName = exactMethod;
-            return true;
-        }
-        var propertyName = physicalPropertyName;
+        return aliased;
+    }
+
+    // The accessor MethodDef of a stated CLR Property row: the owner's own row, else the single row it inherits
+    // (base classes, then interfaces). MethodSemantics consumption, not an accessor-name convention.
+    bool TryStatedPropertyRowAccessor(Type ownerType, string propertyName, string accessorKind, string exactMethod,
+        ref string physicalOwner, out string physicalMethodName)
+    {
+        physicalMethodName = null;
         try
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic
@@ -5133,102 +5063,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && member.ParamCount == paramCount && member.MethodArity == methodArity
             && AccessorSignatureMatches(member, signature, ownerArgs)).ToList();
 
-    bool TryReferencedPropertyPhysicalBinding(string ownerFqn, string propertyName, string accessorKind,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        TypeNode[] ownerTypeArguments, HashSet<string> path,
-        out string physicalPropertyName, out string physicalMethodName)
-    {
-        physicalPropertyName = null;
-        physicalMethodName = null;
-        var lookupOwner = HasExactOwnerPunctuation(ownerFqn)
-            ? ownerFqn : DottedFqn(BareOwnerFqn(ownerFqn));
-        var pathKey = ReferenceWalkKey(lookupOwner, ownerTypeArguments);
-        if (!path.Add(pathKey)) return false;
-        try
-        {
-            (string Property, string Method)? associated = null;
-            if (TryMembersByBirOwner(lookupOwner, out var members))
-            {
-                var direct = MatchingPropertyAccessors(members, propertyName, accessorKind,
-                    paramCount, methodArity, accessorSignature, ownerTypeArguments);
-                if (direct.Count > 1) return false;
-                if (direct.Count == 1)
-                {
-                    var member = direct[0];
-                    if (member.Intrinsic != null)
-                    {
-                        physicalPropertyName = member.Intrinsic;
-                        // The annotation states the target CLR Property, not its MethodDef spelling. Leave the method
-                        // unresolved so TryExternalPropertyAccessorCore reads the exact MethodSemantics association.
-                        return true;
-                    }
-                    var requiredAccess = accessorKind == "set" ? 2 : 1;
-                    if (member.PropertyName != null && (member.PropertyAccess & requiredAccess) != 0)
-                    {
-                        physicalPropertyName = member.PropertyName;
-                        // @ClrProperty likewise names a Property row. Its accessor method is recovered from that row,
-                        // never projected through Kotlin's dedicated accessor naming policy.
-                        return true;
-                    }
-                    // For an ordinary CLR Property, or a compiler-authored property without a separate intrinsic,
-                    // MethodSemantics is the authoritative physical association. SourcePropertyName may come from a
-                    // Kotlin carrier and therefore need not equal the CLR Property row's metadata name.
-                    if (member.AssociatedPropertyName != null)
-                        associated = (member.AssociatedPropertyName, member.Name);
-                }
-            }
-
-            var inherited = new HashSet<(string Property, string Method)>();
-            if (TryReferenceTypeShapeValue(new TypeNode.Fqn(lookupOwner, ownerTypeArguments), out var shape))
-                foreach (var super in Supertypes(shape))
-                    if (TryReferencedPropertyPhysicalBinding(super.Name, propertyName, accessorKind, paramCount,
-                            methodArity, accessorSignature,
-                            ConstructedSupertypeArguments(super, ownerTypeArguments), path,
-                            out var candidateProperty, out var candidateMethod))
-                        inherited.Add((candidateProperty, candidateMethod));
-            if (inherited.Count == 1)
-            {
-                (physicalPropertyName, physicalMethodName) = inherited.Single();
-                return true;
-            }
-            if (inherited.Count > 1) return false;
-
-            // A source-facing reference Property row may coexist with an inherited CLR binding on an aliased type
-            // (`List.size` is represented as `size` in the reference surface but binds through `Collection` to
-            // `Count` at runtime). Only use the direct MethodSemantics association after the complete explicit CLR
-            // binding hierarchy has had first refusal.
-            if (associated is { } directAssociation)
-            {
-                (physicalPropertyName, physicalMethodName) = directAssociation;
-                return true;
-            }
-
-            // Kotlin permits a new `var` setter to override a getter-only `val`. No setter MethodSemantics row exists
-            // in that ancestor, but the getter still owns the physical CLR Property allocation. Resolve that exact
-            // getter identity (the setter signature without its final value parameter) and allocate the other role of
-            // the same property. The getter walk is one-way and cannot recurse back into this setter fallback.
-            if (accessorKind == "set" && paramCount > 0
-                && (accessorSignature == null || accessorSignature.Count > 0))
-            {
-                var getterSignature = accessorSignature?.Take(accessorSignature.Count - 1).ToArray();
-                if (TryReferencedPropertyPhysicalBinding(ownerFqn, propertyName, "get", paramCount - 1,
-                        methodArity, getterSignature, ownerTypeArguments,
-                        new HashSet<string>(StringComparer.Ordinal),
-                        out var getterProperty, out _))
-                {
-                    physicalPropertyName = getterProperty;
-                    // The getter proves the Property allocation; the setter's exact MethodDef is still read from that
-                    // external Property row by the caller.
-                    return true;
-                }
-            }
-            return false;
-        }
-        finally
-        {
-            path.Remove(pathKey);
-        }
-    }
 
     string ReferenceWalkKey(string owner, TypeNode[] arguments)
     {
@@ -6020,8 +5854,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
-    // owner + semantic receiver + member role + Kotlin source name -> exact MethodDef/FieldDef name.
-    public readonly Dictionary<string, string> CompanionExtensionMembers = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionPhysicalOwnerBySemanticType = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> GenericStaticCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionSemanticOwnerByCarrier = new(StringComparer.Ordinal);

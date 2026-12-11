@@ -10,7 +10,7 @@ static partial class MemberCallSubstitution
         var sourceArguments = new TypeNode[] { text };
         var parameterType = new TypeNode.Fqn("Container", sourceArguments);
         BirFunctionDeclaration Accessor(string name) => new() {
-            Name = name, PropertyName = "value", PropertyAccessor = "get",
+            Name = name, DeclarationId = name + "-id", PropertyName = "value", PropertyAccessor = "get",
             Params = new[] { new BirParameter { Name = "index", Type = parameterType } }, Ret = text,
         };
         var first = Accessor("first"); var second = Accessor("second");
@@ -38,20 +38,29 @@ static partial class MemberCallSubstitution
         var root = new BirFileDeclaration { FileClass = "Snapshots", Methods = new[] { arrayFactory, host, Accessor("top-level") },
             Types = new IBirTypeDeclaration[] { owner } };
         var properties = CollectLocalPropertyAccessors(new[] { root });
-        var expected = new[] {
-            (Key: new LocalPropertyAccessorKey("Owner", "value", "get", 0, 1), Names: new[] { "first", "second" }),
-            (Key: new LocalPropertyAccessorKey("Owner", "value", "get", 1, 1), Names: new[] { "generic" }),
-            (Key: new LocalPropertyAccessorKey("Nested", "value", "get", 0, 1), Names: new[] { "nested" }),
-        };
-        var expectedParameter = new TypeNode.Fqn("Container", new TypeNode[] { new TypeNode.Fqn("kotlin.String") });
-        if (properties.Count != expected.Length || expected.Any(row => !properties.TryGetValue(row.Key, out var actual)
-            || !actual.Select(item => item.PhysicalName).SequenceEqual(row.Names)
-            || actual.Any(item => item.Parameters.Length != 1 || !TypeNodeDataEquality.Equal(item.Parameters[0], expectedParameter))))
-            throw new InvalidOperationException("Property snapshots lost exact owners, generic arity, candidate order, or source signatures");
-        var key = new LocalPropertyAccessorKey("Owner", "value", "get", 0, 1);
-        if (!properties[key].Select(item => item.PhysicalName).SequenceEqual(new[] { "first", "second" })
-            || !properties.ContainsKey(new("Nested", "value", "get", 0, 1)))
-            throw new InvalidOperationException("Property snapshot lost candidate order, bridge exclusion, or nested executable owners");
+        // Each type member accessor declaration is found by its own id: namesakes on one owner stay distinct, a
+        // physical bridge is no declaration, and nested executable owners are collected.
+        var expected = new[] { "first", "second", "generic", "nested" };
+        if (properties.Count != expected.Length
+            || expected.Any(name => !properties.TryGetValue(name + "-id", out var actual) || actual != name)
+            || properties.ContainsKey("bridge-id"))
+            throw new InvalidOperationException("Property snapshots lost a declaration id, a namesake, or the bridge exclusion");
+        var aliased = new BirClassDefinition { Kind = "class", Name = "Aliased", Methods = new[] { Accessor("aliased") },
+            Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } } };
+        if (CollectLocalPropertyAccessors(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { aliased } } }).Count != 0)
+            throw new InvalidOperationException("A @ClrTypeAlias class's accessor binding was collected as a local accessor");
+        var anonymous = Accessor("anonymous"); anonymous.DeclarationId = default;
+        var conflicting = Accessor("conflict"); conflicting.DeclarationId = "first-id";
+        if (CollectLocalPropertyAccessors(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Kind = "class", Name = "Anonymous", Methods = new[] { anonymous } } } } }).Count != 0)
+            throw new InvalidOperationException("An accessor without a declaration id became selectable");
+        try
+        {
+            CollectLocalPropertyAccessors(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Kind = "class", Name = "Conflict", Methods = new[] { first, conflicting } } } } });
+            throw new InvalidOperationException("One declaration id with two physical names was accepted");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("two physical names")) { }
         var factories = CollectLocalFactories(new[] { root });
         if (factories.Count != 2 || factories.ContainsKey("nested-factory")
             || factories["array-factory"].ArrayKind != "array"
@@ -61,9 +70,7 @@ static partial class MemberCallSubstitution
             throw new InvalidOperationException("Factory snapshot lost exact declaration identity, frame, or declaration-only traversal");
         sourceArguments[0] = new TypeNode.Fqn("kotlin.Int");
         first.Name = "renamed"; arrayFactory.DeclarationId = "changed"; arrayFactory.Params.Value[1].Mods.Value.Vararg = false;
-        if (properties[key][0].PhysicalName != "first"
-            || properties[key][0].Parameters[0] is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] }
-            || !factories.ContainsKey("array-factory"))
+        if (properties["first-id"] != "first" || !factories.ContainsKey("array-factory"))
             throw new InvalidOperationException("Declaration snapshots retain mutable declaration/type storage");
     }
 }

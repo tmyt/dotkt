@@ -1758,8 +1758,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
-    IReadOnlyDictionary<MemberCallSubstitution.LocalPropertyAccessorKey,
-        IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> PropertyAccessors,
+    IReadOnlyDictionary<string, string> PropertyAccessors,
     SourceModuleIndex Declarations, ProjectedCallableEntries.Relay[] MaterialRelays);
 sealed record EnumPreparation(HashSet<string> Rich, HashSet<string> Basic, bool RuntimeLookup);
 sealed record CirFile(string OutputName, DotKt.Cir.CirFileDeclaration Model);

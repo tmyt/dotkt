@@ -69,10 +69,12 @@ static partial class CompanionExtensionBinding
         var encodedReceiver = TypeNode.ToJson(receiver.Value);
         var physicalRoot = PhysicalRoot(encodedReceiver, sourceName);
         var physicalName = memberKind is "get" or "set" ? KotlinPropertyAccessors.PhysicalName(physicalRoot, memberKind) : physicalRoot;
-        var key = Key(owner, encodedReceiver, memberKind, sourceName);
-        if (bindings.TryGetValue(key, out var prior) && prior.PhysicalName != physicalName)
-            throw new InvalidOperationException($"inconsistent companion-extension physical identity for '{owner}.{sourceName}'");
-        if (prior == null) bindings.Add(key, new Binding(physicalName, owner));
+        // Only a declaration with an identity can be selected by a use.
+        var key = declaration switch {
+            BirFunctionDeclaration value => DeclarationKeyOf(value.DeclarationId.OrDefault()),
+            _ => StorageKeyOf(((BirFieldDeclaration)declaration).SourceFieldId.OrDefault(), memberKind),
+        };
+        if (key != null) AddBinding(bindings, key, new Binding(physicalName, owner), owner, sourceName);
         if (declaration is BirFunctionDeclaration method) method.Name = physicalName;
         else ((BirFieldDeclaration)declaration).Name = physicalName;
     }
@@ -131,7 +133,8 @@ static partial class CompanionExtensionBinding
             var name = declaration.CompanionSourceName.OrDefault()
                 ?? throw new InvalidOperationException("companion extension declaration has no source name");
             var coreName = arity == 0 ? name : CoreName("function", name);
-            AddBinding(bindings, Key(semanticOwner, receiver, "function", name), new Binding(coreName, containerName), semanticOwner, name);
+            if (declaration.DeclarationId.OrDefault() is { } functionId)
+                AddBinding(bindings, DeclarationKey(functionId), new Binding(coreName, containerName), semanticOwner, name);
             var signature = Signature(refs, declaration, name, markerSimple, specialName: false);
             signatures.Add(signature);
             declaration.Name = coreName;
@@ -172,15 +175,15 @@ static partial class CompanionExtensionBinding
             var setterName = parts.Setter?.ExplicitClrName.OrDefault() ?? KotlinPropertyAccessors.PhysicalName(parts.SourceName, "set");
             var getCore = arity == 0 ? getterName : CoreName("get", parts.SourceName);
             var setCore = arity == 0 ? setterName : CoreName("set", parts.SourceName);
-            AddBinding(bindings, Key(semanticOwner, receiver, "get", parts.SourceName),
-                new Binding(getCore, containerName, valueType, parts.Getter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
+            BindAccessor(bindings, parts, parts.Getter, "get", new Binding(getCore, containerName, valueType,
+                parts.Getter.DeclarationId.OrDefault()), semanticOwner);
             PrepareImplementationAccessor(parts.Getter, getCore, implementations);
             if (arity != 0) implementations.Add(WrapperImplementation(parts.Getter, getterName, getCore, containerName, parameters, frame));
             BirFunctionDeclaration setterSignature = null;
             if (parts.Setter != null)
             {
-                AddBinding(bindings, Key(semanticOwner, receiver, "set", parts.SourceName),
-                    new Binding(setCore, containerName, valueType, parts.Setter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
+                BindAccessor(bindings, parts, parts.Setter, "set", new Binding(setCore, containerName, valueType,
+                    parts.Setter.DeclarationId.OrDefault()), semanticOwner);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
                 if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
                 setterSignature = Signature(refs, parts.Setter, setterName, markerSimple, specialName: true);
@@ -229,6 +232,16 @@ static partial class CompanionExtensionBinding
         Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(), Methods = Array.Empty<BirFunctionDeclaration>(),
         Properties = Array.Empty<BirPropertyDeclaration>(), Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(),
     };
+
+    // An accessor is selected by its own declaration; the storage of a field-backed property is selected by its
+    // source field in that accessor's role, and a storage use becomes a call of that accessor.
+    static void BindAccessor(Dictionary<string, Binding> bindings, PropertyParts parts, BirFunctionDeclaration accessor,
+        string role, Binding binding, string owner)
+    {
+        if (accessor.DeclarationId.OrDefault() is { } id) AddBinding(bindings, DeclarationKey(id), binding, owner, parts.SourceName);
+        if (parts.Field?.SourceFieldId.OrDefault() is { } field)
+            AddBinding(bindings, StorageKey(field, role), binding, owner, parts.SourceName);
+    }
 
     static void AddBinding(Dictionary<string, Binding> bindings, string key, Binding binding, string owner, string name)
     {

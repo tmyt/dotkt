@@ -59,7 +59,12 @@ static partial class CompanionExtensionBinding
             BirStaticFieldSet value => value.Name.OrDefault(), BirLateinitGet value => value.Name.OrDefault(), _ => null,
         };
         var id = node.DeclarationIdentityFact.OrDefault();
-        var plan = PlanUse(new(kind, id, TypeNode.ToJson(receiver), owner, name,
+        var sourceField = node switch {
+            BirStaticFieldGet value => value.SourceFieldId.OrDefault(),
+            BirStaticFieldSet value => value.SourceFieldId.OrDefault(),
+            BirLateinitGet value => value.SourceFieldId.OrDefault(), _ => null,
+        };
+        var plan = PlanUse(new(kind, id, sourceField, TypeNode.ToJson(receiver), owner, name,
             (node as BirCallStatic)?.Prop.OrDefault()), bindings, refs);
         var target = plan.Target;
         switch (node)

@@ -684,8 +684,8 @@ static partial class KotlinOverrideSlotBridge
                 }
                 else if (accessorKind != null && selectedSpec.Assembly == null && selectedAccessorId == null)
                 {
-                    if (refs.TryExternalPropertyAccessor(selectedSpec.Name, member, accessorKind,
-                            ps.Length, methodArity, implementationSignature, selectedArgs,
+                    if (refs.TryDeclaredPropertyAccessor(selectedSpec.Name, selectedArgs,
+                            ReferenceMetadataIndex.DeclaredPropertyChain(o.Row), accessorKind,
                             out var physicalOwner, out _, out var externalAccessor))
                     {
                         var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true

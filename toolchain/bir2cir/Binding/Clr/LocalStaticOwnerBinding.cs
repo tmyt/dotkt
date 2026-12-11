@@ -22,19 +22,24 @@ static partial class LocalStaticOwnerBinding
     {
         public string PhysicalOwner;
         public readonly HashSet<string> Methods = new(System.StringComparer.Ordinal);
+        // Accessor declaration id -> its physical static method.
         public readonly Dictionary<string, string> PropertyAccessors = new(System.StringComparer.Ordinal);
     }
 
 
     static void AddStatic(Dictionary<string, LocalStatics> index, string semanticOwner, string physicalOwner,
-        string method, string property, string accessor)
+        string method, string accessorDeclarationId)
     {
         if (!index.TryGetValue(semanticOwner, out var statics))
             index[semanticOwner] = statics = new LocalStatics { PhysicalOwner = physicalOwner };
         else if (statics.PhysicalOwner != physicalOwner)
             throw new System.InvalidOperationException($"multiple local static owners claim semantic type '{semanticOwner}'");
         statics.Methods.Add(method);
-        if (property != null) statics.PropertyAccessors[property + "\u001f" + accessor] = method;
+        if (accessorDeclarationId == null) return;
+        if (statics.PropertyAccessors.TryGetValue(accessorDeclarationId, out var prior) && prior != method)
+            throw new System.InvalidOperationException(
+                $"local static accessor declaration '{accessorDeclarationId}' has two physical names: {prior}, {method}");
+        statics.PropertyAccessors[accessorDeclarationId] = method;
     }
 
 }
