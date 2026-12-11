@@ -2733,6 +2733,7 @@ internal static class BirGraphDom
                 case "inheritedDefaultAccessors": break;
                 case "inheritedDefaultMethods": break;
                 case "inheritedClassMethods": break;
+                case "iteratorImplementation": break;
                 case "clrEvents": break;
                 case "clrEventForwarders": break;
                 case "enumRich": break;
@@ -2782,6 +2783,7 @@ internal static class BirGraphDom
             InheritedDefaultAccessors = Field<BirInheritedDefaultAccessor[]>(fields, "inheritedDefaultAccessors", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultAccessor(item0!)).ToArray()),
             InheritedDefaultMethods = Field<BirInheritedDefaultMethod[]>(fields, "inheritedDefaultMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultMethod(item0!)).ToArray()),
             InheritedClassMethods = Field<BirInheritedClassMethod[]>(fields, "inheritedClassMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedClassMethod(item0!)).ToArray()),
+            IteratorImplementation = Field<BirInheritedImplementation>(fields, "iteratorImplementation", value => ReadBirInheritedImplementation(value!)),
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             ClrEventForwarders = Field<BirClrEventForwarder[]>(fields, "clrEventForwarders", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventForwarder(item0!)).ToArray()),
             EnumRich = Field<bool>(fields, "enumRich", value => value!.GetValue<bool>()),

@@ -157,15 +157,22 @@ static partial class InheritedClassInterfaceBridge
     {
         if (slotIdentity == null
             || owner.Declaration is not BirClassDefinition { InheritedClassMethods.HasValue: true } declaration) return null;
+        // The inherited fact whose override edge names this slot is the one selection; two facts naming one slot, or a
+        // selected local implementation without its declaration identity, are malformed rather than "not inherited".
         var selected = declaration.InheritedClassMethods.Value.Where(fact =>
             fact.Overrides.OrEmpty().Any(edge => edge.Kind.OrDefault() == "method"
                 && SupertypeGraph.SelectsLocalMethodSlot(edge, slotIdentity, application, owner.SelectedInterfaceProjection))).Take(2).ToArray();
-        if (selected.Length != 1) return null;
+        if (selected.Length > 1)
+            throw new InvalidOperationException($"bir2cir: '{owner.Name}' has two inherited implementations of slot '{slotIdentity}'");
+        if (selected.Length == 0) return null;
         var fact = selected[0];
+        var target = fact.InheritedImplementation.OrDefault()
+            ?? throw new InvalidOperationException($"bir2cir: inherited class method fact on '{owner.Name}' has no selected implementation");
         if (!fact.Params.HasValue || fact.Params.Value.Length != parameters.Length || fact.Ret.OrDefault() != result
-            || fact.InheritedImplementation.OrDefault() is not { } target || target.TypeParams.OrEmpty().Length != arity
-            || target.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selectedOwner
-            || target.DeclarationId.OrDefault() is not string selectedId) return null;
+            || target.TypeParams.OrEmpty().Length != arity
+            || target.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } selectedOwner) return null;
+        var selectedId = target.DeclarationId.OrDefault()
+            ?? throw new InvalidOperationException($"bir2cir: inherited implementation '{selectedOwner.Name}.{target.Member.OrDefault()}' of '{owner.Name}' has no declaration identity");
         var current = owner.Base == null ? null : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(owner.Base, owner.OwnArguments);
         var seen = new HashSet<TypeNode.Fqn>();
         while (current is { DeclarationAssembly: null } && seen.Add(current) && definitions.TryGetValue(current.Name, out var definition))
@@ -174,8 +181,10 @@ static partial class InheritedClassInterfaceBridge
             if (arguments == null) return null;
             if (current.Name == selectedOwner.Name)
             {
-                var matches = definition.Methods.Where(method => method.DeclarationId.OrDefault() == selectedId
-                    && !method.Static.OrDefault() && !method.Abstract.OrDefault()
+                var declared = definition.Methods.Where(method => method.DeclarationId.OrDefault() == selectedId).ToArray();
+                if (declared.Length != 1)
+                    throw new InvalidOperationException($"bir2cir: '{current.Name}' declares {declared.Length} methods with selected identity '{selectedId}'");
+                var matches = declared.Where(method => !method.Static.OrDefault() && !method.Abstract.OrDefault()
                     && method.Vis.OrDefault() is null or "public").ToArray();
                 if (matches.Length != 1 || matches[0].Virtual.OrDefault() || matches[0].Override.OrDefault()) return null;
                 // Validate the selected body for this unadapted forwarder,
@@ -237,7 +246,8 @@ static partial class InheritedClassInterfaceBridge
     {
         bridge.Overrides = bridge.Overrides.OrEmpty().Append(new BirOverride {
             Owner = BirGraphValue.CopyType(application), Member = slot.Name, Kind = "method", Arity = parameterCount,
-            DeclarationId = slot.DeclarationId.HasValue ? slot.DeclarationId : OptionalField<string>.Null,
+            DeclarationId = slot.DeclarationId.OrDefault()
+                ?? throw new InvalidOperationException($"bir2cir: inherited source slot '{slot.Name.OrDefault()}' has no declaration identity"),
         }).ToArray();
         if (slot.Mods.OrDefault()?.Suspend.OrDefault() != true)
         {

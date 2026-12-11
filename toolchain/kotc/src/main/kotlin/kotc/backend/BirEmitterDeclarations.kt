@@ -362,6 +362,30 @@ private fun BirEmitter.inheritedImplementationSelection(
 	return selected.singleOrNull()
 }
 
+/** The frontend-selected implementation of [klass]'s nullary `iterator()` member: the Kotlin iteration convention's
+ *  member identity (name and signature), resolved through any fake override to the declaration it dispatches to and
+ *  named by that declaration's identity. An imported iteration view is not a Kotlin body and supplies no provider. */
+private fun BirEmitter.sourceIteratorImplementation(klass: IrClass): BirInheritedImplementation? {
+	val iterator = klass.declarations.filterIsInstance<IrSimpleFunction>().singleOrNull { fn ->
+		fn.name.asString() == "iterator" && fn.correspondingPropertySymbol == null && fn.typeParameters.isEmpty() &&
+			fn.parameters.all { it.kind == IrParameterKind.DispatchReceiver }
+	} ?: return null
+	// An abstract selection still provides the virtual slot a bridge dispatches through. When the inherited view has no
+	// single resolved declaration (an abstract member reached through the superclass and interfaces), the superclass
+	// member supplies the class's dispatch slot: a class has one superclass, so that chain is unique.
+	fun superclassDeclaration(fn: IrSimpleFunction): IrSimpleFunction? =
+		fn.overriddenSymbols.map { it.owner }.singleOrNull { (it.parent as? IrClass)?.let { owner -> owner.kind != ClassKind.INTERFACE } == true }
+			?.let { if (isInheritedSynthetic(it)) superclassDeclaration(it) else it }
+	// A class that allocates its own abstract slot for an inherited abstract iterator() selects that declaration.
+	val target = if (!isInheritedSynthetic(iterator) || ownsInheritedAbstractDeclaration(iterator)) iterator
+		else iterator.resolveFakeOverride(::isInheritedSynthetic) ?: superclassDeclaration(iterator) ?: return null
+	val owner = target.parent as? IrClass ?: return null
+	val selected = inheritedImplementationSelection(iterator, target, owner) ?: return null
+	if (selected.isIteratorProtocol || selected.declarationId == null && selected.nativeMethodKey == null) return null
+	return BirInheritedImplementation(selected.owner, "iterator", "method", 0, emptyList(),
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
+}
+
 /** Preserve the frontend-selected implementation identity instead of rediscovering it from ancestor bodies. */
 private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInheritedImplementation? {
 	val target = selectedOrdinaryPropertyImplementation(fn) ?: return null
@@ -1105,6 +1129,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
 		inheritedDefaultMethods = inheritedDefaultMethods.takeIf { it.isNotEmpty() },
 		inheritedClassMethods = sourceInheritedClassMethods(ec).takeIf { it.isNotEmpty() }, richEnum = richEnum,
+		iteratorImplementation = sourceIteratorImplementation(ec),
 		clrEvents = clrEventBackings.takeIf { it.isNotEmpty() }, clrEventForwarders = clrEventForwarders.takeIf { it.isNotEmpty() },
 		attrs = sourceAttributes(ec.annotations))
 	// Emit the base enum class first, then each per-entry subclass.
@@ -2337,6 +2362,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
 		inheritedDefaultMethods = inheritedDefaultMethods.takeIf { it.isNotEmpty() },
 		inheritedClassMethods = sourceInheritedClassMethods(klass).takeIf { it.isNotEmpty() },
+		iteratorImplementation = sourceIteratorImplementation(klass),
 		clrEvents = clrEventBackings.takeIf { it.isNotEmpty() }, clrEventForwarders = clrEventForwarders.takeIf { it.isNotEmpty() },
 		attrs = sourceAttributes(klass.annotations.filterNot { it.isClrClassAnnotation() }), pos = sourcePosition(klass),
 		clrClassAbi = true.takeIf { klass.declaresClrClassAbi() })

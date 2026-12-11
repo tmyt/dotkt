@@ -1703,22 +1703,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
     }
 
-    // An originating caller selects a source role on the exact TypeDef. Retain
-    // the row so rendering can link it without searching its physical spelling.
-    internal IEnumerable<MemberBinding>
-        AccessibleDeclaredKotlinInstanceMethods(TypeNode.Fqn ownerSpec, string sourceMethodName, int methodArity)
+    // The accessible instance method an upstream selection named by its Kotlin declaration identity on the exact
+    // TypeDef; no member name participates.
+    internal MemberBinding SelectedDeclaredKotlinInstanceMethod(TypeNode.Fqn ownerSpec, string declarationId)
     {
-        if (ownerSpec == null || string.IsNullOrEmpty(sourceMethodName)) yield break;
-        if (!TryMembersOnExactOwner(ownerSpec, out var members)) yield break;
-        foreach (var member in members)
-        {
-            if (member.IsStatic || !member.IsPublic
-                || (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) != sourceMethodName
-                || member.MethodArity != methodArity
-                || member.ParamTypeNodes == null || member.ReturnTypeNode == null)
-                continue;
-            yield return member;
-        }
+        if (ownerSpec == null || string.IsNullOrEmpty(declarationId) || !TryMembersOnExactOwner(ownerSpec, out var members))
+            return null;
+        var selected = members.Where(member => member.DeclarationId == declarationId && !member.IsStatic && member.IsPublic
+            && member.ParamTypeNodes != null && member.ReturnTypeNode != null).Distinct().ToArray();
+        return selected.Length switch {
+            0 => null,
+            1 => selected[0],
+            _ => throw new InvalidOperationException($"bir2cir: '{ownerSpec.Name}' has {selected.Length} methods with declaration identity '{declarationId}'"),
+        };
     }
 
     // Resolve a dll2klib-projected .NET owner FQN to its metadata-only reflection Type (A2 / #61), or null when the

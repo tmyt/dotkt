@@ -2803,6 +2803,7 @@ data class BirClassDefinition(
     val inheritedDefaultAccessors: List<BirInheritedDefaultAccessor>? = null,
     val inheritedDefaultMethods: List<BirInheritedDefaultMethod>? = null,
     val inheritedClassMethods: List<BirInheritedClassMethod>? = null,
+    val iteratorImplementation: BirInheritedImplementation? = null,
     val clrEvents: List<BirClrEventBacking>? = null,
     val clrEventForwarders: List<BirClrEventForwarder>? = null,
     val enumRich: Boolean? = null,
@@ -2950,6 +2951,10 @@ data class BirClassDefinition(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        iteratorImplementation?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorImplementation\":")
+            value.writeJson(output)
         }
         clrEvents?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"clrEvents\":")

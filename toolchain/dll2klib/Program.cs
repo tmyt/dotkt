@@ -2742,9 +2742,18 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
         foreach (var pair in accessorPairs)
         {
-            // This MethodDef only fills an inherited source property's CLR slot. Publishing it as a fresh
-            // declaration would hide the original native event owner from the downstream frontend.
-            if (!pair.Getter.IsNil && KotlinPropertyAccessorCarrier(pair.Getter)?.Inherited == true) continue;
+            // This MethodDef only fills an inherited event's ordinary CLR property slot. Publish the inherited event
+            // view, still selected at its native owner, and name the getter this class allocated for that slot, so a
+            // downstream implementation of the slot binds it by identity.
+            if (!pair.Getter.IsNil && KotlinPropertyAccessorCarrier(pair.Getter)?.Inherited == true)
+            {
+                if (!propertyNames.Contains(pair.Name))
+                {
+                    result.Property.Add(InheritedEventGetterView(def, pair.Name, pair.Getter, names, signatures, typeContext));
+                    propertyNames.Add(pair.Name);
+                }
+                continue;
+            }
             var representative = pair.Getter.IsNil ? pair.Setter : pair.Getter;
             result.Property.Add(KotlinAccessorProperty(handle, pair.Declaration, pair.Name,
                 pair.Getter, pair.Setter, names, signatures, typeParameterIds,
@@ -3271,7 +3280,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
-        KType? eventHandler = null)
+        KType? eventHandler = null,
+        bool sourceEvent = false)
     {
         var surfaceOwner = context.Type;
         var reader = _md;
@@ -3374,7 +3384,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 AttachFieldKey(projected, names, surfaceOwner, reader, fieldHandle);
                 return projected;
             }
-            if (eventHandler is null) continue;
+            // A Kotlin property is named by its source name alone (properties do not overload), so an inherited
+            // Kotlin event view selects the nearest same-named event without comparing handler spellings.
+            if (eventHandler is null && !sourceEvent) continue;
             foreach (var eventHandle in definition.GetEvents())
             {
                 var declaration = reader.GetEventDefinition(eventHandle);
@@ -3385,7 +3397,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var method = reader.GetMethodDefinition(accessor);
                 if (!IsPublicOrProtected(method.Attributes) || (method.Attributes & MethodAttributes.Static) != 0) continue;
                 var handler = decoder.DecodeEntity(declaration.Type, context, platform: false);
-                if (TypeKey(SubstituteTypeParameters(handler, arguments)) != TypeKey(eventHandler)) continue;
+                if (eventHandler is not null && TypeKey(SubstituteTypeParameters(handler, arguments)) != TypeKey(eventHandler)) continue;
                 if (decoder.Attributes.IsDotKtAssembly)
                     handler = ProjectInheritedType(reader, method.GetParameters().FirstOrDefault(handle =>
                         reader.GetParameter(handle).SequenceNumber == 1), handler, accessor, decoder);
@@ -3405,6 +3417,19 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
         }
         return null;
+    }
+
+    private Property InheritedEventGetterView(TypeDefinition definition, string name, MethodDefinitionHandle getter,
+        NameTable names, SignatureDecoder signatures, GenericContext context)
+    {
+        var identity = KlibCallableIdentity(getter)
+            ?? throw new InvalidDataException($"inherited event getter '{name}' has no declaration identity");
+        var view = InheritedVisibleClassMember(definition, name, names, signatures, context, sourceEvent: true);
+        if (view is null || !view.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrEventDeclaration")))
+            throw new InvalidDataException($"inherited event getter '{name}' reaches no inherited event");
+        view.Flags = Flags.AsOpen(view.Flags);
+        view.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, identity, ""));
+        return view;
     }
 
     private SignatureDecoder DecoderFor(

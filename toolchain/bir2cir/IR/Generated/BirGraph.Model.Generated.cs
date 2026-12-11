@@ -16758,6 +16758,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public OptionalField<BirInheritedDefaultAccessor[]> InheritedDefaultAccessors { get; set; }
     public OptionalField<BirInheritedDefaultMethod[]> InheritedDefaultMethods { get; set; }
     public OptionalField<BirInheritedClassMethod[]> InheritedClassMethods { get; set; }
+    public OptionalField<BirInheritedImplementation> IteratorImplementation { get; set; }
     public OptionalField<BirClrEventBacking[]> ClrEvents { get; set; }
     public OptionalField<BirClrEventForwarder[]> ClrEventForwarders { get; set; }
     public OptionalField<bool> EnumRich { get; set; }
@@ -16812,6 +16813,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { for (var index0 = 0; index0 < InheritedDefaultAccessors.Value.Length; index0++) { var at0 = index0; var child0 = InheritedDefaultAccessors.Value[at0]; visit("inheritedDefaultAccessors", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedDefaultAccessors.Value[at0]!, replacement => InheritedDefaultAccessors.Value[at0] = (BirInheritedDefaultAccessor)replacement)); } }
         if (InheritedDefaultMethods.HasValue) { for (var index0 = 0; index0 < InheritedDefaultMethods.Value.Length; index0++) { var at0 = index0; var child0 = InheritedDefaultMethods.Value[at0]; visit("inheritedDefaultMethods", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedDefaultMethods.Value[at0]!, replacement => InheritedDefaultMethods.Value[at0] = (BirInheritedDefaultMethod)replacement)); } }
         if (InheritedClassMethods.HasValue) { for (var index0 = 0; index0 < InheritedClassMethods.Value.Length; index0++) { var at0 = index0; var child0 = InheritedClassMethods.Value[at0]; visit("inheritedClassMethods", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedClassMethods.Value[at0]!, replacement => InheritedClassMethods.Value[at0] = (BirInheritedClassMethod)replacement)); } }
+        if (IteratorImplementation.HasValue) { visit("iteratorImplementation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)IteratorImplementation.Value!, replacement => IteratorImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (ClrEvents.HasValue) { for (var index0 = 0; index0 < ClrEvents.Value.Length; index0++) { var at0 = index0; var child0 = ClrEvents.Value[at0]; visit("clrEvents", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)ClrEvents.Value[at0]!, replacement => ClrEvents.Value[at0] = (BirClrEventBacking)replacement)); } }
         if (ClrEventForwarders.HasValue) { for (var index0 = 0; index0 < ClrEventForwarders.Value.Length; index0++) { var at0 = index0; var child0 = ClrEventForwarders.Value[at0]; visit("clrEventForwarders", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)ClrEventForwarders.Value[at0]!, replacement => ClrEventForwarders.Value[at0] = (BirClrEventForwarder)replacement)); } }
         if (RichEnum.HasValue) { visit("richEnum", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)RichEnum.Value!, replacement => RichEnum = OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)replacement))); }
@@ -16852,6 +16854,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         InheritedDefaultAccessors = default;
         InheritedDefaultMethods = default;
         InheritedClassMethods = default;
+        IteratorImplementation = default;
     }
     public override void VisitStringFields(Action<string> visit)
     {
@@ -16889,6 +16892,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { foreach (var item0 in InheritedDefaultAccessors.Value) { visit((BirGraphValue)item0); } }
         if (InheritedDefaultMethods.HasValue) { foreach (var item0 in InheritedDefaultMethods.Value) { visit((BirGraphValue)item0); } }
         if (InheritedClassMethods.HasValue) { foreach (var item0 in InheritedClassMethods.Value) { visit((BirGraphValue)item0); } }
+        if (IteratorImplementation.HasValue) { visit((BirGraphValue)IteratorImplementation.Value); }
         if (ClrEvents.HasValue) { foreach (var item0 in ClrEvents.Value) { visit((BirGraphValue)item0); } }
         if (ClrEventForwarders.HasValue) { foreach (var item0 in ClrEventForwarders.Value) { visit((BirGraphValue)item0); } }
         if (RichEnum.HasValue) { visit((BirGraphValue)RichEnum.Value); }
@@ -16911,6 +16915,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { for (var index0 = 0; index0 < InheritedDefaultAccessors.Value.Length; index0++) { var at0 = index0; var child0 = InheritedDefaultAccessors.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)InheritedDefaultAccessors.Value[at0]!, replacement => InheritedDefaultAccessors.Value[at0] = (BirInheritedDefaultAccessor)replacement)); } }
         if (InheritedDefaultMethods.HasValue) { for (var index0 = 0; index0 < InheritedDefaultMethods.Value.Length; index0++) { var at0 = index0; var child0 = InheritedDefaultMethods.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)InheritedDefaultMethods.Value[at0]!, replacement => InheritedDefaultMethods.Value[at0] = (BirInheritedDefaultMethod)replacement)); } }
         if (InheritedClassMethods.HasValue) { for (var index0 = 0; index0 < InheritedClassMethods.Value.Length; index0++) { var at0 = index0; var child0 = InheritedClassMethods.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)InheritedClassMethods.Value[at0]!, replacement => InheritedClassMethods.Value[at0] = (BirInheritedClassMethod)replacement)); } }
+        if (IteratorImplementation.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)IteratorImplementation.Value!, replacement => IteratorImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (ClrEvents.HasValue) { for (var index0 = 0; index0 < ClrEvents.Value.Length; index0++) { var at0 = index0; var child0 = ClrEvents.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)ClrEvents.Value[at0]!, replacement => ClrEvents.Value[at0] = (BirClrEventBacking)replacement)); } }
         if (ClrEventForwarders.HasValue) { for (var index0 = 0; index0 < ClrEventForwarders.Value.Length; index0++) { var at0 = index0; var child0 = ClrEventForwarders.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)ClrEventForwarders.Value[at0]!, replacement => ClrEventForwarders.Value[at0] = (BirClrEventForwarder)replacement)); } }
         if (RichEnum.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)RichEnum.Value!, replacement => RichEnum = OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)replacement))); }
@@ -16934,6 +16939,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { for (var index0 = 0; index0 < InheritedDefaultAccessors.Value.Length; index0++) { var at0 = index0; var child0 = InheritedDefaultAccessors.Value[at0]; visit("inheritedDefaultAccessors", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedDefaultAccessors.Value[at0]!, replacement => InheritedDefaultAccessors.Value[at0] = (BirInheritedDefaultAccessor)replacement)); } }
         if (InheritedDefaultMethods.HasValue) { for (var index0 = 0; index0 < InheritedDefaultMethods.Value.Length; index0++) { var at0 = index0; var child0 = InheritedDefaultMethods.Value[at0]; visit("inheritedDefaultMethods", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedDefaultMethods.Value[at0]!, replacement => InheritedDefaultMethods.Value[at0] = (BirInheritedDefaultMethod)replacement)); } }
         if (InheritedClassMethods.HasValue) { for (var index0 = 0; index0 < InheritedClassMethods.Value.Length; index0++) { var at0 = index0; var child0 = InheritedClassMethods.Value[at0]; visit("inheritedClassMethods", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedClassMethods.Value[at0]!, replacement => InheritedClassMethods.Value[at0] = (BirInheritedClassMethod)replacement)); } }
+        if (IteratorImplementation.HasValue) { visit("iteratorImplementation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)IteratorImplementation.Value!, replacement => IteratorImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (ClrEvents.HasValue) { for (var index0 = 0; index0 < ClrEvents.Value.Length; index0++) { var at0 = index0; var child0 = ClrEvents.Value[at0]; visit("clrEvents", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)ClrEvents.Value[at0]!, replacement => ClrEvents.Value[at0] = (BirClrEventBacking)replacement)); } }
         if (ClrEventForwarders.HasValue) { for (var index0 = 0; index0 < ClrEventForwarders.Value.Length; index0++) { var at0 = index0; var child0 = ClrEventForwarders.Value[at0]; visit("clrEventForwarders", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)ClrEventForwarders.Value[at0]!, replacement => ClrEventForwarders.Value[at0] = (BirClrEventForwarder)replacement)); } }
         if (RichEnum.HasValue) { visit("richEnum", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)RichEnum.Value!, replacement => RichEnum = OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)replacement))); }
@@ -16956,6 +16962,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         InheritedDefaultAccessors = InheritedDefaultAccessors.HasValue ? OptionalField<BirInheritedDefaultAccessor[]>.Of(InheritedDefaultAccessors.Value.Select(item0 => (BirInheritedDefaultAccessor)rewrite((BirGraphValue)item0)).ToArray()) : InheritedDefaultAccessors,
         InheritedDefaultMethods = InheritedDefaultMethods.HasValue ? OptionalField<BirInheritedDefaultMethod[]>.Of(InheritedDefaultMethods.Value.Select(item0 => (BirInheritedDefaultMethod)rewrite((BirGraphValue)item0)).ToArray()) : InheritedDefaultMethods,
         InheritedClassMethods = InheritedClassMethods.HasValue ? OptionalField<BirInheritedClassMethod[]>.Of(InheritedClassMethods.Value.Select(item0 => (BirInheritedClassMethod)rewrite((BirGraphValue)item0)).ToArray()) : InheritedClassMethods,
+        IteratorImplementation = IteratorImplementation.HasValue ? OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)rewrite((BirGraphValue)IteratorImplementation.Value)) : IteratorImplementation,
         ClrEvents = ClrEvents.HasValue ? OptionalField<BirClrEventBacking[]>.Of(ClrEvents.Value.Select(item0 => (BirClrEventBacking)rewrite((BirGraphValue)item0)).ToArray()) : ClrEvents,
         ClrEventForwarders = ClrEventForwarders.HasValue ? OptionalField<BirClrEventForwarder[]>.Of(ClrEventForwarders.Value.Select(item0 => (BirClrEventForwarder)rewrite((BirGraphValue)item0)).ToArray()) : ClrEventForwarders,
         RichEnum = RichEnum.HasValue ? OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)rewrite((BirGraphValue)RichEnum.Value)) : RichEnum,
@@ -16981,6 +16988,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         InheritedDefaultAccessors = InheritedDefaultAccessors.HasValue ? OptionalField<BirInheritedDefaultAccessor[]>.Of(InheritedDefaultAccessors.Value.Select(item0 => (BirInheritedDefaultAccessor)((BirGraphValue)item0).DeepClone()).ToArray()) : InheritedDefaultAccessors,
         InheritedDefaultMethods = InheritedDefaultMethods.HasValue ? OptionalField<BirInheritedDefaultMethod[]>.Of(InheritedDefaultMethods.Value.Select(item0 => (BirInheritedDefaultMethod)((BirGraphValue)item0).DeepClone()).ToArray()) : InheritedDefaultMethods,
         InheritedClassMethods = InheritedClassMethods.HasValue ? OptionalField<BirInheritedClassMethod[]>.Of(InheritedClassMethods.Value.Select(item0 => (BirInheritedClassMethod)((BirGraphValue)item0).DeepClone()).ToArray()) : InheritedClassMethods,
+        IteratorImplementation = IteratorImplementation.HasValue ? OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)((BirGraphValue)IteratorImplementation.Value).DeepClone()) : IteratorImplementation,
         ClrEvents = ClrEvents.HasValue ? OptionalField<BirClrEventBacking[]>.Of(ClrEvents.Value.Select(item0 => (BirClrEventBacking)((BirGraphValue)item0).DeepClone()).ToArray()) : ClrEvents,
         ClrEventForwarders = ClrEventForwarders.HasValue ? OptionalField<BirClrEventForwarder[]>.Of(ClrEventForwarders.Value.Select(item0 => (BirClrEventForwarder)((BirGraphValue)item0).DeepClone()).ToArray()) : ClrEventForwarders,
         RichEnum = RichEnum.HasValue ? OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)((BirGraphValue)RichEnum.Value).DeepClone()) : RichEnum,
@@ -17009,6 +17017,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
             InheritedDefaultAccessors = InheritedDefaultAccessors.HasValue ? OptionalField<BirInheritedDefaultAccessor[]>.Of(InheritedDefaultAccessors.Value.Select(item0 => (BirInheritedDefaultAccessor)((BirGraphValue)item0).DeepClone(born)).ToArray()) : InheritedDefaultAccessors,
             InheritedDefaultMethods = InheritedDefaultMethods.HasValue ? OptionalField<BirInheritedDefaultMethod[]>.Of(InheritedDefaultMethods.Value.Select(item0 => (BirInheritedDefaultMethod)((BirGraphValue)item0).DeepClone(born)).ToArray()) : InheritedDefaultMethods,
             InheritedClassMethods = InheritedClassMethods.HasValue ? OptionalField<BirInheritedClassMethod[]>.Of(InheritedClassMethods.Value.Select(item0 => (BirInheritedClassMethod)((BirGraphValue)item0).DeepClone(born)).ToArray()) : InheritedClassMethods,
+            IteratorImplementation = IteratorImplementation.HasValue ? OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)((BirGraphValue)IteratorImplementation.Value).DeepClone(born)) : IteratorImplementation,
             ClrEvents = ClrEvents.HasValue ? OptionalField<BirClrEventBacking[]>.Of(ClrEvents.Value.Select(item0 => (BirClrEventBacking)((BirGraphValue)item0).DeepClone(born)).ToArray()) : ClrEvents,
             ClrEventForwarders = ClrEventForwarders.HasValue ? OptionalField<BirClrEventForwarder[]>.Of(ClrEventForwarders.Value.Select(item0 => (BirClrEventForwarder)((BirGraphValue)item0).DeepClone(born)).ToArray()) : ClrEventForwarders,
             RichEnum = RichEnum.HasValue ? OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)((BirGraphValue)RichEnum.Value).DeepClone(born)) : RichEnum,
@@ -17047,6 +17056,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         InheritedDefaultAccessors = InheritedDefaultAccessors.HasValue ? OptionalField<BirInheritedDefaultAccessor[]>.Of(InheritedDefaultAccessors.Value.Select(item0 => (BirInheritedDefaultAccessor)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : InheritedDefaultAccessors,
         InheritedDefaultMethods = InheritedDefaultMethods.HasValue ? OptionalField<BirInheritedDefaultMethod[]>.Of(InheritedDefaultMethods.Value.Select(item0 => (BirInheritedDefaultMethod)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : InheritedDefaultMethods,
         InheritedClassMethods = InheritedClassMethods.HasValue ? OptionalField<BirInheritedClassMethod[]>.Of(InheritedClassMethods.Value.Select(item0 => (BirInheritedClassMethod)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : InheritedClassMethods,
+        IteratorImplementation = IteratorImplementation.HasValue ? OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)child(BirGenericFrameRole.Lexical, (BirGraphValue)IteratorImplementation.Value)) : IteratorImplementation,
         ClrEvents = ClrEvents.HasValue ? OptionalField<BirClrEventBacking[]>.Of(ClrEvents.Value.Select(item0 => (BirClrEventBacking)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : ClrEvents,
         ClrEventForwarders = ClrEventForwarders.HasValue ? OptionalField<BirClrEventForwarder[]>.Of(ClrEventForwarders.Value.Select(item0 => (BirClrEventForwarder)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : ClrEventForwarders,
         RichEnum = RichEnum.HasValue ? OptionalField<BirRichEnumDeclaration>.Of((BirRichEnumDeclaration)child(BirGenericFrameRole.Lexical, (BirGraphValue)RichEnum.Value)) : RichEnum,
@@ -17082,6 +17092,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { foreach (var item0 in InheritedDefaultAccessors.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedDefaultMethods.HasValue) { foreach (var item0 in InheritedDefaultMethods.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedClassMethods.HasValue) { foreach (var item0 in InheritedClassMethods.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (IteratorImplementation.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)IteratorImplementation.Value); }
         if (ClrEvents.HasValue) { foreach (var item0 in ClrEvents.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (ClrEventForwarders.HasValue) { foreach (var item0 in ClrEventForwarders.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (RichEnum.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)RichEnum.Value); }
@@ -17110,6 +17121,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { foreach (var item0 in InheritedDefaultAccessors.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedDefaultMethods.HasValue) { foreach (var item0 in InheritedDefaultMethods.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedClassMethods.HasValue) { foreach (var item0 in InheritedClassMethods.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (IteratorImplementation.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)IteratorImplementation.Value); }
         if (ClrEvents.HasValue) { foreach (var item0 in ClrEvents.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (ClrEventForwarders.HasValue) { foreach (var item0 in ClrEventForwarders.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (RichEnum.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)RichEnum.Value); }
@@ -17138,6 +17150,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { foreach (var item0 in InheritedDefaultAccessors.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedDefaultMethods.HasValue) { foreach (var item0 in InheritedDefaultMethods.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedClassMethods.HasValue) { foreach (var item0 in InheritedClassMethods.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
+        if (IteratorImplementation.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)IteratorImplementation.Value); }
         if (ClrEvents.HasValue) { foreach (var item0 in ClrEvents.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (ClrEventForwarders.HasValue) { foreach (var item0 in ClrEventForwarders.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (RichEnum.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)RichEnum.Value); }
@@ -17166,6 +17179,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.HasValue) { foreach (var item0 in InheritedDefaultAccessors.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedDefaultMethods.HasValue) { foreach (var item0 in InheritedDefaultMethods.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (InheritedClassMethods.HasValue) { foreach (var item0 in InheritedClassMethods.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
+        if (IteratorImplementation.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)IteratorImplementation.Value); }
         if (ClrEvents.HasValue) { foreach (var item0 in ClrEvents.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (ClrEventForwarders.HasValue) { foreach (var item0 in ClrEventForwarders.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (RichEnum.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RichEnum.Value); }
@@ -17202,6 +17216,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
             && EqualField(InheritedDefaultAccessors, value.InheritedDefaultAccessors, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(InheritedDefaultMethods, value.InheritedDefaultMethods, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(InheritedClassMethods, value.InheritedClassMethods, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(IteratorImplementation, value.IteratorImplementation, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(ClrEvents, value.ClrEvents, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(ClrEventForwarders, value.ClrEventForwarders, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(EnumRich, value.EnumRich, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -17250,6 +17265,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         WriteOptional(writer, "inheritedDefaultAccessors", InheritedDefaultAccessors, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "inheritedDefaultMethods", InheritedDefaultMethods, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "inheritedClassMethods", InheritedClassMethods, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
+        WriteOptional(writer, "iteratorImplementation", IteratorImplementation, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "clrEvents", ClrEvents, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "clrEventForwarders", ClrEventForwarders, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "enumRich", EnumRich, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -17300,6 +17316,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (InheritedDefaultAccessors.IsPresent) result["inheritedDefaultAccessors"] = InheritedDefaultAccessors.IsNull ? null : new JsonArray(InheritedDefaultAccessors.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (InheritedDefaultMethods.IsPresent) result["inheritedDefaultMethods"] = InheritedDefaultMethods.IsNull ? null : new JsonArray(InheritedDefaultMethods.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (InheritedClassMethods.IsPresent) result["inheritedClassMethods"] = InheritedClassMethods.IsNull ? null : new JsonArray(InheritedClassMethods.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
+        if (IteratorImplementation.IsPresent) result["iteratorImplementation"] = IteratorImplementation.IsNull ? null : ((BirGraphValue)IteratorImplementation.Value).ToDom(projected);
         if (ClrEvents.IsPresent) result["clrEvents"] = ClrEvents.IsNull ? null : new JsonArray(ClrEvents.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (ClrEventForwarders.IsPresent) result["clrEventForwarders"] = ClrEventForwarders.IsNull ? null : new JsonArray(ClrEventForwarders.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (EnumRich.IsPresent) result["enumRich"] = EnumRich.IsNull ? null : JsonValue.Create(EnumRich.Value);
