@@ -14,8 +14,8 @@ static partial class SuspendColdLowering
             var isUnit = view == null && IsUnitTn(_resultType) && !_resultNullable && !_m.DotktValueReturn.OrDefault();
             var result = view ?? (IsUnitTn(_resultType) ? UnitTn : _taskResultType);
             var resultSlot = BirTypeLowering.AsReadonlyResultSlot(result);
-            var taskType = new TypeNode.Fqn(_taskBcl, new[] { resultSlot });
-            var taskReturn = isUnit ? new TypeNode.Fqn(_taskBcl) : taskType;
+            var taskType = CoreTaskType(_refs, resultSlot);
+            var taskReturn = isUnit ? CoreTaskType(_refs) : taskType;
             var method = new BirFunctionDeclaration {
                 Name = _name, Static = _memberAbstract ? false : !_isMember,
                 Override = _memberOverride, Virtual = _memberAbstract || _memberVirtual,
@@ -27,7 +27,7 @@ static partial class SuspendColdLowering
             };
             if (!_memberAbstract || view != null)
             {
-                var tcs = new TypeNode.Fqn(_tcsBcl, new[] { resultSlot });
+                var tcs = CoreTaskCompletionSourceType(_refs, resultSlot);
                 bool text = StringCharSequenceBridge.CanRestoreMaterializedValue(view == null ? _resultType : AnyTn, result);
                 if (text) ProjectedRootResult = result is TypeNode.Nullable nullable ? nullable.Of : result;
                 else UsesGenericTaskRoot = true;
@@ -89,8 +89,7 @@ static partial class SuspendColdLowering
                     result = local.Method.SuspendTaskResult.OrDefault() ?? storage;
                 }
                 else if (_refs.TryDeclarationSignatureSlot(id, out var slot) && slot.IsInterface &&
-                    slot.Return is TypeNode.Fqn { Args: [var element] } task &&
-                    ReferenceMetadataReader.StripGenericArity(task.Name) == TaskBclFqn)
+                    slot.Return is TypeNode.Fqn { Args: [var element] } task && DenotesSuspendTask(_refs, task))
                 {
                     declaringOwner = slot.Owner; result = element;
                 }
@@ -209,11 +208,12 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration DrainMain(BirFunctionDeclaration cold)
         {
-            var tcs = new TypeNode.Fqn(_tcsBcl, new[] { UnitTn });
-            var task = new TypeNode.Fqn(_taskBcl, new[] { UnitTn });
+            var tcs = CoreTaskCompletionSourceType(_refs, UnitTn);
+            var task = CoreTaskType(_refs, UnitTn);
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
-            var plan = _refs.ResolveAwaitable(_taskBcl, 1) ?? throw new InvalidOperationException(
-                $"suspend main drain: '{_taskBcl}<Unit>' has no conforming GetAwaiter in referenced metadata");
+            // This drain is compiler-authored: it awaits the core assembly's Task<T>, never a same-named type.
+            var plan = _refs.ResolveCoreAwaitable(TaskBclFqn + "`1") ?? throw new InvalidOperationException(
+                $"suspend main drain: the core '{TaskBclFqn}`1' has no conforming GetAwaiter");
             var awaiter = CloseAwaitTemplate(plan.AwaiterTemplate, task, Array.Empty<TypeNode>());
             var body = BridgePrelude(tcs, root);
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });

@@ -71,13 +71,6 @@ partial class ReferenceMetadataIndex
     {
         var key = awaitableFqn + "`" + arity;
         if (_awaitPlanCache.TryGetValue(key, out var cached)) return cached;
-        var plan = ComputeAwaitable(awaitableFqn, arity);
-        _awaitPlanCache[key] = plan;
-        return plan;
-    }
-
-    AwaitPlan ComputeAwaitable(string awaitableFqn, int arity)
-    {
         // When arity > 0 the awaitable is a GENERIC type — resolve the arity-qualified name ONLY. A bare `fqn` would
         // match a NON-generic sibling that shares the name (Task/Task`1, ValueTask/ValueTask`1 both exist), yielding the
         // non-generic awaiter (`TaskAwaiter` instead of `TaskAwaiter`1<T>`) — an ilverify StackUnexpected at the field
@@ -88,7 +81,23 @@ partial class ReferenceMetadataIndex
             : arity > 0
                 ? ResolveNetType(awaitableFqn + "`" + arity, arity)
                 : ResolveNetType(awaitableFqn, arity);
-        if (awaitable == null) return null;
+        var plan = awaitable == null ? null : ComputeAwaitable(awaitable);
+        _awaitPlanCache[key] = plan;
+        return plan;
+    }
+
+    // The awaitable pattern of a compiler-authored await whose awaitable is the configured core assembly's own
+    // definition (the suspend-main drain of `Task<T>`). The core TypeDef is the initial selection, so a same-named
+    // type in another reference is never a candidate.
+    internal AwaitPlan ResolveCoreAwaitable(string coreMetadataName)
+    {
+        var awaitable = _universe.CoreType(coreMetadataName) ?? throw new InvalidOperationException(
+            $"bir2cir: the core assembly does not define the awaitable '{coreMetadataName}'");
+        return ComputeAwaitable(awaitable);
+    }
+
+    AwaitPlan ComputeAwaitable(Type awaitable)
+    {
 
         // The default-path GetAwaiter: member first, then a referenced [Extension] static.
         Type awaiterRet;

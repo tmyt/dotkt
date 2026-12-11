@@ -17,11 +17,11 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(ReferenceMetadataIndex refs, TypeNode projectedResult)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
-        var tcs = new TypeNode.Fqn(tcsBcl, new TypeNode[] { variable });
+        var tcs = CoreTaskCompletionSourceType(refs, variable);
         var result = new TypeNode.Fqn("kotlin.Result", new TypeNode[] { variable });
         var throwable = new TypeNode.Fqn("kotlin.Throwable");
         var nullableThrowable = new TypeNode.Nullable(throwable);
@@ -37,8 +37,8 @@ static partial class SuspendColdLowering
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         BirBranchIf Branch(IBirExpression condition, int label) => new() {
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };
-        var cancellation = new TypeNode.Fqn("System.OperationCanceledException");
-        var token = new TypeNode.Fqn("System.Threading.CancellationToken");
+        var cancellation = CoreRuntimeType(refs, "System.OperationCanceledException");
+        var token = CoreRuntimeType(refs, "System.Threading.CancellationToken");
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,
                 Init = new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),

@@ -89,6 +89,22 @@ for codec in json msgpack; do
             jq -e '.methods[] | select(.name == "listOfWitnessProjected")
                 | any(.typeParams[]; .name == "$native$0")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            # The suspend bridge's Task runtime (and the root continuation's
+            # cancellation types) is the core assembly's even though ScopeShadow
+            # defines namesakes: every use is scoped to System.Runtime, directly
+            # or through the MemberRef that declares it.
+            jq -e '
+                . as $cir
+                | [paths(objects | select(.t? == "fqn" and (.name? // "" | test(
+                    "^System\\.Threading\\.Tasks\\.(Task|Task`1|TaskCompletionSource`1)$|^System\\.OperationCanceledException$|^System\\.Threading\\.CancellationToken$"))))] as $uses
+                | ([$uses[] | . as $p | $cir | getpath($p) | .name] | unique) == [
+                    "System.OperationCanceledException", "System.Threading.CancellationToken",
+                    "System.Threading.Tasks.TaskCompletionSource`1", "System.Threading.Tasks.Task`1"]
+                    and all($uses[];
+                        . as $p
+                        | ($cir | getpath($p)).assembly == "System.Runtime"
+                            or ($p[-1] == "declaringType" and ($cir | getpath($p[0:-1])).assembly == "System.Runtime"))
+            ' "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.
             jq -e '

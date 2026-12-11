@@ -252,8 +252,7 @@ static partial class CovariantInterfaceReturnBridge
                     {
                         // The selected hot MethodDef owns its invariant completion ABI;
                         // The logical suspend result describes the source result, not its CLR slot.
-                        if (declaredReturn is not TypeNode.Fqn task ||
-                            ReferenceMetadataReader.StripGenericArity(task.Name) != "System.Threading.Tasks.Task")
+                        if (declaredReturn is not TypeNode.Fqn task || !SuspendColdLowering.ReturnsSuspendTask(refs, declaration))
                             throw new InvalidOperationException($"Selected suspend declaration '{semanticOwner.Name}.{sourceMember}' does not return Task");
                         returnsValue = task.Args is { Length: 1 };
                         declaredReturn = returnsValue ? task.Args[0] : new TypeNode.Fqn("kotlin.Unit");
