@@ -459,7 +459,10 @@ The reader's discipline, in order:
 - **the walk only locates the selected declaration and composes its frame.** From the queried owner it follows the
   Kotlin supertype edges (a referenced Kotlin owner's producer-authored source edges, not the CLR alias its physical
   interface list names) to the TypeDef declaring the selected member, substituting each hop's arguments, so the slot
-  is stated in the queried owner's own frame. Paths that reach the declaration must agree on its frame; an
+  is stated in the queried owner's own frame. A Kotlin TypeDef on the way that owns a physical MethodDef for the
+  selected declarations it only inherits (`KProperty1.invoke(Object)` for `Function1.invoke`) published it under
+  their inherited-projection identity on that owner, and the walk stops at it: that MethodDef is the slot the owner
+  supplies. Paths that reach the declaration must agree on its frame; an
   overridden declaration met on a transitive interface path yields to its override; unrelated selections are refused.
 - **a refusal is not a fallback.** Where the carrier is refused the slot yields nothing; the physical declaration is
   not substituted for it, because it is the same erasure spelled without the evidence that it was one.

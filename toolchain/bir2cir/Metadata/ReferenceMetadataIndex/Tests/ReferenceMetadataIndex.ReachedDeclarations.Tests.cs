@@ -68,6 +68,26 @@ sealed partial class ReferenceMetadataIndex
         if (Override("base-read") != "Read/base-read" || Override("base-read", "mid-read") != "Read/mid-read"
             || Override("mid-read", "other-read") != null)
             throw new InvalidOperationException("The override-slot reader did not select the reached declaration");
+        // A Kotlin TypeDef that owns a physical MethodDef for a declaration it only inherits publishes it under the
+        // projection identity of that selection on that owner. The walk reaches it before the source declaration.
+        const string viewName = "probe.View`1", viewLeafName = "probe.ViewLeaf";
+        Shape(viewName, 1, "interface", new TypeNode.Fqn(baseName, [Box(owner0)]));
+        Shape(viewLeafName, 0, "class", new TypeNode.Fqn(viewName, [text]), new TypeNode.Fqn(baseName, [Box(text)]));
+        var projectionId = DeclarationIdentityBinding.InheritedProjectionId(viewName, ["base-read"]);
+        var projection = new MemberBinding(viewName, "Read", 0, null, true, false,
+            ParamTypeNodes: [], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
+            DeclarationPhysicalOwner: viewName, IsVirtual: true)
+            { SignatureParameters = [], PublishedPhysicalId = projectionId };
+        index._publishedMethodById[projectionId] = new() { [new DeclaringReference("Probe", viewName, Guid.Empty)] = projection };
+        var viewLeaf = new TypeNode.Fqn(viewLeafName);
+        if (!TypeNodeDataEquality.Equal(Read(viewLeaf, null, "base-read"), new TypeNode.Nullable(text)))
+            throw new InvalidOperationException("A published inherited projection was passed over for its source declaration");
+        if (!index.TrySelectedNullableGenericSlotByShape(viewLeaf, false, 0, 0, [], null, out _, out _, out _,
+                out _, out _, out _, out _, out var projected, reachedDeclarations: ["base-read"])
+            || projected.PublishedPhysicalId != projectionId)
+            throw new InvalidOperationException("The override-slot reader did not select the published inherited projection");
+        if (!TypeNodeDataEquality.Equal(Read(viewLeaf, null, "base-read", "other-read"), new TypeNode.Nullable(Box(text))))
+            throw new InvalidOperationException("A projection published for one selection answered for another");
         try
         {
             Override();
@@ -80,6 +100,6 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("A lookup naming no selected declaration was answered");
         }
         catch (InvalidOperationException error) when (error.Message.Contains("names no selected declaration")) { }
-        Console.WriteLine("[reached declarations] self-test OK (frame composition, override dominance, conflicts, role, namesake, override slot, missing identity)");
+        Console.WriteLine("[reached declarations] self-test OK (frame composition, override dominance, conflicts, role, namesake, override slot, published projection, missing identity)");
     }
 }

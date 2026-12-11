@@ -32,21 +32,24 @@ sealed partial class ReferenceMetadataIndex
         if (owner == null) return SlotLookup.NotDeclared;
         var candidates = declarations.Select(id => _declarationById.GetValueOrDefault(id)).OfType<MemberBinding>()
             .ToArray();
-        return FindReachedDeclaration(owner, candidates, out reached);
+        return FindReachedDeclaration(owner, candidates, declarations, out reached);
     }
 
     internal SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, MemberBinding[] candidates,
-        out ReachedDeclaration reached)
+        out ReachedDeclaration reached) => FindReachedDeclaration(owner, candidates, null, out reached);
+
+    SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, MemberBinding[] candidates,
+        IReadOnlyList<string> declarations, out ReachedDeclaration reached)
     {
         reached = null;
-        if (candidates.Length == 0) return SlotLookup.NotDeclared;
+        if (candidates.Length == 0 && declarations == null) return SlotLookup.NotDeclared;
         var path = new HashSet<string>(StringComparer.Ordinal)
             { NullableSlotWalkKey(owner.Name, owner.Args, owner.DeclarationAssembly != null ? owner : null) };
-        return FindReachedDeclaration(owner, candidates, path, out reached);
+        return FindReachedDeclaration(owner, candidates, declarations, path, out reached);
     }
 
-    SlotLookup FindReachedDeclaration(TypeNode.Fqn current, MemberBinding[] candidates, HashSet<string> path,
-        out ReachedDeclaration reached)
+    SlotLookup FindReachedDeclaration(TypeNode.Fqn current, MemberBinding[] candidates,
+        IReadOnlyList<string> declarations, HashSet<string> path, out ReachedDeclaration reached)
     {
         reached = null;
         var here = candidates.Where(candidate => SuppliesDeclaringFrame(current, candidate)).ToArray();
@@ -56,6 +59,17 @@ sealed partial class ReferenceMetadataIndex
             reached = new ReachedDeclaration(here[0], null, current);
             return SlotLookup.Declared;
         }
+        // A Kotlin TypeDef may own a physical MethodDef for declarations it only inherits (`KProperty1.invoke(Object)`
+        // for `Function1.invoke`). Its producer published that MethodDef under the projection identity of exactly
+        // these selected declarations on exactly this owner, so it is the slot this owner supplies for them, nearer
+        // than the ancestor that declares them in source.
+        var projections = InheritedProjectionsOn(current, declarations);
+        if (projections.Length > 1) return SlotLookup.Refused;
+        if (projections.Length == 1)
+        {
+            reached = new ReachedDeclaration(projections[0], null, current);
+            return SlotLookup.Declared;
+        }
         if (!TryReachedSupertypes(current, out var supertypes)) return SlotLookup.NotDeclared;
         foreach (var super in supertypes)
         {
@@ -63,7 +77,7 @@ sealed partial class ReferenceMetadataIndex
             // cyclic metadata; repeated on sibling paths it is visited on each and the answers are compared.
             var key = NullableSlotWalkKey(super.Name, super.Args, super.DeclarationAssembly != null ? super : null);
             if (!path.Add(key)) continue;
-            var found = FindReachedDeclaration(super, candidates, path, out var above);
+            var found = FindReachedDeclaration(super, candidates, declarations, path, out var above);
             path.Remove(key);
             if (found == SlotLookup.Refused) return SlotLookup.Refused;
             if (found != SlotLookup.Declared) continue;
@@ -105,6 +119,18 @@ sealed partial class ReferenceMetadataIndex
         if (!TryReferenceTypeShapeValue(current, out var shape)) return false;
         supertypes = Supertypes(shape).ToArray();
         return true;
+    }
+
+    // The published projection MethodDefs of `declarations` that `current` itself declares. An aliased Kotlin owner
+    // has no TypeDef of its own, so no MethodDef of its private carrier is a slot of the owner.
+    MemberBinding[] InheritedProjectionsOn(TypeNode.Fqn current, IReadOnlyList<string> declarations)
+    {
+        if (declarations is not { Count: > 0 } || IsAliasedOwner(current)) return [];
+        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(current), declarations);
+        if (!_publishedMethodById.TryGetValue(id, out var definitions)) return [];
+        // The same declaring-frame test as for the selected declarations themselves, so a scoped owner names its
+        // exact TypeDef and an unscoped one its recorded metadata name.
+        return definitions.Values.Where(binding => SuppliesDeclaringFrame(current, binding)).ToArray();
     }
 
     bool Overrides(ReachedDeclaration derived, ReachedDeclaration overridden) =>
