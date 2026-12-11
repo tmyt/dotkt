@@ -129,7 +129,7 @@ static partial class ClrMemberResolution
         }
         var declared = ResolvedMethodTypeParameters(plan.Declaration, node.ApplicationTypeArguments.OrEmpty().Length);
         var parameters = declared == null ? default(OptionalField<BirTypeParameter[]>)
-            : OptionalField<BirTypeParameter[]>.Of(declared.Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray());
+            : OptionalField<BirTypeParameter[]>.Of(declared.Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, bindingReferences)).ToArray());
         switch (node)
         {
             case BirCallStatic call:

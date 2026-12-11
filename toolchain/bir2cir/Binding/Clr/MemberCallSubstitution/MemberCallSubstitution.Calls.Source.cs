@@ -304,7 +304,7 @@ static partial class MemberCallSubstitution
             && !refs.TryResolveClrOwner(owner, out _, out _))
         {
             var plan = SelectMissingCollectionIterator(node.Method.OrDefault(), companionArguments.Length,
-                ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Unscoped.Aliases, out var enumeratorOwner),
+                ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Vocabulary.Aliases, out var enumeratorOwner),
                 node.HasIdentity(out _, out _), node.TypeArgs.OrEmpty().Length, node.Sty.OrDefault() ?? node.Ret.OrDefault(), enumeratorOwner);
             if (plan != null) return CollectionHelperBinding.RenderCollectionOperation(plan, node.Instance, null, CollectionOperationPhase.Physical);
         }
@@ -313,7 +313,7 @@ static partial class MemberCallSubstitution
             if (AliasHelperHoist.UsesNativeArrayObjectSlot(owner.Name, node.Instance.AnySlot.OrDefault()))
                 return new BirObjectMethod { Method = node.Method, Recv = CopyCallExpression(node.Receiver.OrDefault()),
                     Arg = companionArguments.Length == 1 ? CopyCallExpression(companionArguments[0]) : default };
-            if (refs.IsRule3Member(owner.Name, node.Method.OrDefault()))
+            if (refs.IsRule3Member(owner, node.Method.OrDefault()))
                 return Rule3HelperCall(node, refs, owner, node.Method.OrDefault(), companionArguments, true);
         }
         if (!refs.TryResolveClrOwner(owner, out var bcl, out var ownerKind))
@@ -337,8 +337,8 @@ static partial class MemberCallSubstitution
         if (instance && arguments.Length == 0 && hasExact && bindingExact.Conv && bindingExact.ConvTo != null)
             return new BirConvert { To = CopyCallType(bindingExact.ConvTo), E = CopyCallExpression(node.Receiver.OrDefault()) };
         var inlineGetter = node.HasIdentity(out var inlineProperty, out var inlineKind)
-            ? refs.TryInlineFieldGetter(ownerName, inlineProperty, inlineKind, out var inlineConversion)
-            : refs.TryInlineFieldGetter(ownerName, name, out inlineConversion);
+            ? refs.TryInlineFieldGetter(memberOwner, inlineProperty, inlineKind, out var inlineConversion)
+            : refs.TryInlineFieldGetter(memberOwner, name, out inlineConversion);
         if (instance && inlineGetter)
             return new BirConvert { To = new TypeNode.Fqn(inlineConversion), E = CopyCallExpression(node.Receiver.OrDefault()) };
         if (instance && CollectionCall(node, owner, refs, context, CollectionCallKind.Static) is { } collection)
@@ -381,18 +381,18 @@ static partial class MemberCallSubstitution
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
         if (ownerKind != "interface" && node.HasIdentity(out var rule3Property, out var rule3Kind)
-            && refs.TryRule3PropertyAccessor(ownerName, rule3Property, rule3Kind, out var helperAccessor))
+            && refs.TryRule3PropertyAccessor(memberOwner, rule3Property, rule3Kind, out var helperAccessor))
             return Rule3HelperCall(node, refs, owner, helperAccessor, arguments, instance);
-        if (ownerKind != "interface" && refs.IsRule3Member(ownerName, name)) return Rule3HelperCall(node, refs, owner, name, arguments, instance);
+        if (ownerKind != "interface" && refs.IsRule3Member(memberOwner, name)) return Rule3HelperCall(node, refs, owner, name, arguments, instance);
         if (ownerKind != "interface" && instance)
             foreach (var candidate in node.Overrides)
                 if (candidate.Owner.OrDefault() is TypeNode.Fqn ancestor && candidate.Member.HasValue
                     && refs.TryResolveClrOwner(ancestor, out _, out var ancestorKind) && ancestorKind != "interface")
                 {
                     var accessorKind = candidate.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
-                    if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor.Name, candidate.Member.Value, accessorKind, out var inheritedAccessor))
+                    if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor, candidate.Member.Value, accessorKind, out var inheritedAccessor))
                         return Rule3HelperCall(node, refs, ancestor with { Args = null }, inheritedAccessor, arguments, true);
-                    if (accessorKind == null && refs.IsRule3Member(ancestor.Name, candidate.Member.Value))
+                    if (accessorKind == null && refs.IsRule3Member(ancestor, candidate.Member.Value))
                         return Rule3HelperCall(node, refs, ancestor with { Args = null }, candidate.Member.Value, arguments, true);
                 }
         if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
@@ -408,7 +408,7 @@ static partial class MemberCallSubstitution
             + "the frontend-resolved property has no exact CLR property, intrinsic, or helper binding");
         if (instance && ownerKind == "interface") AssertInterfaceMemberRouted(ownerName, owner, name, refs);
         if (instance && ownerKind != "interface" && !string.IsNullOrEmpty(name)
-            && refs.TryDeclaresAccessibleInstanceMethod(ownerName, owner.Args?.Length ?? 0, name, out var declared) && !declared)
+            && refs.TryDeclaresAccessibleInstanceMethod(owner, name, out var declared) && !declared)
             throw new InvalidOperationException($"bir2cir: unresolved CLR member '{ownerName}.{name}' — the CLR-bound "
                 + $"{ownerKind} owner '{ownerToken}' has no @ClrIntrinsic/@ClrProperty/rule-3 binding and is not a BCL member "
                 + "declared by that exact name. This is a routing MISS: fix the stdlib binding or the owner alias, "
@@ -461,8 +461,8 @@ static partial class MemberCallSubstitution
 
     static (TypeNode Owner, Type Type) ResolveInjectedPropertyOwnerValue(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
         refs.TryGenericStaticCarrier(owner, out var carrier)
-            ? (carrier, refs.ResolveRefType(carrier))
-            : (CopyCallType(owner), refs.ResolveRefType(owner));
+            ? (carrier, refs.DefinitionOf(carrier))
+            : (CopyCallType(owner), refs.DefinitionOf(owner));
 
     static BirGraphValue Constrainify(BirGraphValue built, SourceCall source, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
@@ -560,7 +560,7 @@ static partial class MemberCallSubstitution
             ClrMemberResolution.MarkFunctionParameters(call, plan.Signature);
             // Source argument adaptation still needs the selected Kotlin slots
             // (including nullability). MemberRef already owns the CLR signature.
-            call._resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(helper, call.TypeArgs.OrEmpty().Length);
+            call._resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(helper, call.TypeArgs.OrEmpty().Length, refs);
             ClrMemberResolution.StampNativeDelegateArgumentTargets(null, refs, operands, call.TypeArgs.OrEmpty(), helper, []);
             call.DotktDeclarationIdentityBound = true;
         }

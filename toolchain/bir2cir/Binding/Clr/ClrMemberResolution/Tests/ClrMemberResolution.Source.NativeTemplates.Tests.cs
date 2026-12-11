@@ -131,15 +131,16 @@ static partial class ClrMemberResolution
                 "constructor MethodBase did not supply the exact native delegate slot");
             var readMethod = ResolveOwnerType(Type("System.Runtime.InteropServices.MemoryMarshal"), refs: references).GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Single(method => method.Name == "Read" && method.IsGenericMethodDefinition && method.GetParameters().Length == 1);
-            var facts = NativeResolvedMethodTypeParameters(readMethod, 1);
+            var facts = NativeResolvedMethodTypeParameters(readMethod, 1, references);
             Need(facts.Value.Single().SpecialConstraints.Value.Contains("new")
                 && facts.Value[0].SpecialConstraints.Value.Contains("struct")
-                && facts.Value[0].Constraints.Value.Contains(Type("System.ValueType"))
-                && !NativeResolvedMethodTypeParameters(readMethod, 0).IsPresent,
+                // The constraint leaf carries the assembly of the TypeDef the signature names.
+                && facts.Value[0].Constraints.Value.Single() is TypeNode.Fqn { Name: "System.ValueType", Assembly: not null }
+                && !NativeResolvedMethodTypeParameters(readMethod, 0, references).IsPresent,
                 "selected native generic flags or absent type arguments changed");
-            Reject(() => NativeResolvedMethodTypeParameters(readMethod, 2));
+            Reject(() => NativeResolvedMethodTypeParameters(readMethod, 2, references));
             facts.Value[0].Name = "mutated";
-            Need(NativeResolvedMethodTypeParameters(readMethod, 1).Value[0].Name.Value != "mutated", "selected method facts were shared mutable output");
+            Need(NativeResolvedMethodTypeParameters(readMethod, 1, references).Value[0].Name.Value != "mutated", "selected method facts were shared mutable output");
         }
         Console.WriteLine("[typed native templates] self-test OK (roles, open frames, exact presence and operand identity)");
     }

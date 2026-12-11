@@ -378,10 +378,10 @@ static partial class TypedPhysicalValueCoercion
     static IBirExpression CheckedAddressView(IBirExpression value, TypeNode.ByRef from, TypeNode.ByRef to, Index index)
     {
         var refs = index.References;
-        var failure = refs.ResolveRefType("System.InvalidCastException");
+        var failure = refs.PlatformDefinition("System.InvalidCastException");
         var mismatch = new BirBinaryOperation { Op = "!=", Lhs = new BirClassReference { Type = from.Of },
             Rhs = new BirClassReference { Type = to.Of } };
-        var fail = new BirThrow { Value = new BirNewClr { Type = new TypeNode.Fqn(failure.FullName), Args = Array.Empty<IBirExpression>(),
+        var fail = new BirThrow { Value = new BirNewClr { Type = refs.ScopedTypeNode(failure), Args = Array.Empty<IBirExpression>(),
             MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs,
                 failure.GetConstructor(System.Type.EmptyTypes), "ctor", failure, null)) } };
         var statements = new List<IBirStatement>();
@@ -805,7 +805,7 @@ static partial class TypedPhysicalValueCoercion
         if (!index.ReferenceBuild && (allocated is TypeNode.Array or TypeNode.Fqn { Name: "System.Array" } ||
             ComponentLeaf(allocated) is TypeNode.Fqn { Args.Length: > 0 } component &&
             (index.LocalCarriers?.ContainsKey(component.Name) == true ||
-             index.References?.TryExistentialPhysicalOwner(component.Name, out _) == true)))
+             index.References?.TryReferenceExistentialCarrier(component, out _) == true)))
             return SelectNativeArray(node, new TypeNode.Array(allocated), scope, index);
         var array = node switch { BirArrayGet value => value.Array.OrDefault(), BirArraySet value => value.Array.OrDefault(),
             BirArrayLength value => value.Array.OrDefault(), BirForArray value => value.Array.OrDefault(), _ => null };
@@ -1777,7 +1777,7 @@ static partial class TypedPhysicalValueCoercion
         pointerMetadata.KotlinAbiTypeDefs.Add("kotlin.collections.Collection`1");
         pointerMetadata.AddTypeSpelling("kotlin.collections.Collection", "kotlin.collections.Collection`1", semantic: true);
         var pointerIndex = new Index(Array.Empty<BirFileDeclaration>(), () => null) {
-            References = ReferenceMetadataIndex.DefaultDemandTestIndex(pointerMetadata),
+            References = ReferenceMetadataIndex.DefaultDemandTestIndex(pointerMetadata).AsFixtureCompileStdlib("default-demand"),
         };
         var pointerScope = new Scope(locals: new Dictionary<string, TypeNode> {
             ["pointer"] = new TypeNode.FnPtr(0, 0, 0, new TypeNode.Fqn("System.Int32"), Array.Empty<TypeNode>()),

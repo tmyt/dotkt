@@ -50,8 +50,8 @@ static partial class ClrMemberResolution
 
             var comparer = new TypeNode.Fqn("System.Collections.Generic.Comparer", new TypeNode[] { integer });
             var compare = Slot(comparer, "Compare", integer, integer, integer);
-            var objectDefinition = refs.ResolveRefType("System.Object");
-            compare.SelectedReferenceMethod = refs.ResolveRefType("System.Collections.Generic.Comparer`1").GetMethod("Compare");
+            var objectDefinition = refs.PlatformDefinition("System.Object");
+            compare.SelectedReferenceMethod = refs.PlatformDefinition("System.Collections.Generic.Comparer`1").GetMethod("Compare");
             var inherited = Slot(comparer, "Equals", boolean, obj);
             inherited.SelectedReferenceMethod = objectDefinition.GetMethod("Equals", [objectDefinition]);
             var compareMethod = Method("Compare", integer, integer, integer);

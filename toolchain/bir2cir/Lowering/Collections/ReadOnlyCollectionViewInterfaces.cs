@@ -37,7 +37,7 @@ static partial class ReadOnlyCollectionViewInterfaces
             var open = ReferenceMetadataIndex.BareOwnerFqn(face.Name);
             var sibling = CollectionViewFaces.ReadOnlySibling(new TypeNode.Fqn(open, face.Args));
             if (sibling == null || references.CoreType(open + "`1") is not { } mutable
-                || references.CallerDefinition(face) != mutable) return null;
+                || references.DefinitionOf(face) != mutable) return null;
             var selected = references.CoreType(sibling.Name + "`1")
                 ?? throw new InvalidOperationException($"The selected CLR collection '{face.Name}' has no read-only counterpart in the reference set");
             return ReferenceMetadataIndex.ClrDefinitionType(selected) with {

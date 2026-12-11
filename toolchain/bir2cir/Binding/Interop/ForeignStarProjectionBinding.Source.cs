@@ -374,7 +374,7 @@ static partial class ForeignStarProjectionBinding
             Invoke(selected.ReturnsVoid ? "starProjectionInvokeUnit" : "starProjectionInvoke",
                 selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : AnyN, recv, SourceArray(AnyN, args));
         if (!applied && input.MethodArguments.Length == 0 && !adapt && selected.Method.DeclaringType?.IsClass == true
-            && GenericRepresentationPolicy.IsMutableListStorage(refs.Unscoped.Aliases.GetValueOrDefault(owner.Name))
+            && GenericRepresentationPolicy.IsMutableListStorage(refs.Vocabulary.Aliases.GetOwnerOrDefault(owner))
             && hint is BirClassReference { Type.Value: TypeNode.Fqn { Args.Length: > 0 } nativeClass }
             && !ContainsExistential(nativeClass))
             return ExactMutableViewDispatch.Wrap(refs, receiver, nativeClass, null,

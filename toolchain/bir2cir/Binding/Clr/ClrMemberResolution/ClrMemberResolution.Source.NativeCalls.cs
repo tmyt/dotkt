@@ -199,7 +199,7 @@ static partial class ClrMemberResolution
                 ?? throw new InvalidOperationException($"bir2cir: selected declaration {context} has no unique open signature")
             : ClrDeclarationMatching.PickUnique(bindingReferences, SignatureCandidates(), method => method.GetParameters(), signature, owner.Args, context);
         var plan = NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, instance ? Dispatch(selected, open, superCall) : null);
-        WriteNativeMethodSelection(node, plan);
+        WriteNativeMethodSelection(node, plan, bindingReferences);
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, node.ApplicationTypeArguments.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
         MarkFunctionParameters(node, selectedSignature);
         switch (node)
@@ -235,7 +235,7 @@ static partial class ClrMemberResolution
         var selected = ClrDeclarationMatching.SelectedGenericDeclaration(bindingReferences, bindingLocalTypes, open, name, arity, instance, signature.ToList(), nativeMethodKey: key)
             ?? throw new InvalidOperationException($"bir2cir: generic external call '{owner.Name}.{name}<{arity}>' has no unique declaration matching its frontend-resolved parameter vector in the reference set");
         var plan = NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, instance ? Dispatch(selected, open, superCall) : null);
-        WriteNativeMethodSelection(node, plan);
+        WriteNativeMethodSelection(node, plan, bindingReferences);
         if (node is BirGenericInstance call)
         {
             call.Dispatch = plan.Dispatch; call.ReceiverMode = open.IsValueType ? "address" : "value";
@@ -273,7 +273,7 @@ static partial class ClrMemberResolution
         var selected = ClrDeclarationMatching.PickUnique(bindingReferences, candidates, method => method.GetParameters(), signature, owner.Args,
             $"{kind} owner={TypeNode.ToJson(owner)} .{name}({DescArgs(signature)})");
         // ldftn names the selected declaration, not a constrained call target.
-        WriteNativeMethodSelection(node, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, null));
+        WriteNativeMethodSelection(node, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, null), bindingReferences);
         if (node is BirClrStaticDelegate stat) stat.ArgTypes = default;
     }
 
@@ -300,16 +300,16 @@ static partial class ClrMemberResolution
                 : ClrDeclarationMatching.TryPickUnique(bindingReferences, Candidates(), call.Sig.Value.ToList(), owner.Args ?? Array.Empty<TypeNode>());
         if (selected == null) throw new InvalidOperationException(
             $"bir2cir: constrained call '{owner.Name}.{name}' does not resolve to one declared signature");
-        WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null));
+        WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null), bindingReferences);
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, call.Args.Value, call.TypeArgs.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
         if (call.NativeMethodKey.HasValue) MarkFunctionParameters(call, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault());
         call.NativeMethodKey = default;
         call.ResolvedMemberParams = default;
     }
 
-    static void WriteNativeMethodSelection(BirGraphValue node, NativeCallSelection selected)
+    static void WriteNativeMethodSelection(BirGraphValue node, NativeCallSelection selected, ReferenceMetadataIndex refs)
     {
-        var parameters = NativeResolvedMethodTypeParameters(selected.Declaration, node.ApplicationTypeArguments.OrEmpty().Length);
+        var parameters = NativeResolvedMethodTypeParameters(selected.Declaration, node.ApplicationTypeArguments.OrEmpty().Length, refs);
         switch (node)
         {
             case BirNativeStatic call:

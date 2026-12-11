@@ -125,7 +125,7 @@ static partial class GenericArrayStorageLowering
                 "System.Boolean", new[] { "System.Type" }, declaration);
         }
         var invalid = Check(array, Read(typeName, typeType), new());
-        var exceptionOwner = refs.ResolveRefType("System.InvalidCastException");
+        var exceptionOwner = refs.PlatformDefinition("System.InvalidCastException");
         var exceptionConstructor = exceptionOwner.GetConstructor(System.Type.EmptyTypes);
         IBirStatement Failure() => safe
             ? new BirSetLocal { Name = arrayName, Value = E(NullArray()) }
@@ -157,11 +157,11 @@ static partial class GenericArrayStorageLowering
     {
         var plan = ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner, receiver == null);
         var reference = BirMemberReference.FromPhysical(plan.Reference);
-        if (receiver == null) return new BirNativeStatic { Type = new TypeNode.Fqn(owner), Method = method,
+        if (receiver == null) return new BirNativeStatic { Type = refs.PlatformTypeNode(owner), Method = method,
             Recv = OptionalField<IBirExpression>.Null, Args = arguments,
             ArgTypes = parameters.Select(name => (TypeNode)new TypeNode.Fqn(name)).ToArray(), Ret = new TypeNode.Fqn(result),
             Sty = new TypeNode.Fqn(result), Dispatch = plan.Dispatch, MemberRef = reference };
-        return new BirNativeInstance { Type = new TypeNode.Fqn(owner), Method = method,
+        return new BirNativeInstance { Type = refs.PlatformTypeNode(owner), Method = method,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
             ArgTypes = parameters.Select(name => (TypeNode)new TypeNode.Fqn(name)).ToArray(), Ret = new TypeNode.Fqn(result),
             Sty = new TypeNode.Fqn(result), Dispatch = plan.Dispatch, MemberRef = reference };

@@ -253,9 +253,7 @@ static partial class PInvokeLowering
                 !SupportedScalar(type, refs, localEnums))
             {
                 var label = $"'{name}' StringBuilder parameter '{parameter.Name.OrDefault() ?? "<unnamed>"}'";
-                var standard = refs.ResolveRefTypeIn("System.Text.StringBuilder", "System.Runtime")
-                    ?? refs.ResolveRefTypeIn("System.Text.StringBuilder", typeof(object).Assembly.GetName().Name);
-                if (standard == null || refs.ResolveRefType("System.Text.StringBuilder") != standard)
+                if (refs.DefinitionOf((TypeNode.Fqn)type) != refs.PlatformDefinition("System.Text.StringBuilder"))
                     throw Error(method, $"{label} requires the standard CLR System.Text.StringBuilder type");
                 if (!ValidateDirection(method, label, parameter.Attrs.OrEmpty(), refs))
                     throw Error(method, $"{label} requires OutAttribute for its writable buffer");

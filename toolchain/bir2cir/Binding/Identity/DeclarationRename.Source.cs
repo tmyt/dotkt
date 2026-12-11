@@ -92,11 +92,11 @@ static partial class DeclarationRename
     {
         // Match the existing rule-3 authority exactly. In particular an aliased
         // interface must not suppress the physical CLR slot rename.
-        var owner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
+        var owner = call.OwnerType.OrDefault() as TypeNode.Fqn;
         var member = call.Method.OrDefault();
         return owner != null && member != null
             && refs.TryResolveClrOwner(owner, out _, out var kind) && kind != "interface"
-            && refs.IsRule3Member(ReferenceMetadataIndex.BareOwnerFqn(owner), member);
+            && refs.IsRule3Member(owner, member);
     }
 
     // The nearest Kotlin accessor can have a different CLR name from the native

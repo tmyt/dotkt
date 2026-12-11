@@ -75,9 +75,8 @@ static partial class UnsafeAccessorLowering
                     {
                         // Unresolved/nonpublic external types do not grant a new direct-access proof. Keep the
                         // existing accessor path; exact referenced metadata, not a source name, establishes visibility.
-                        var name = _refs?.TryResolveClrOwner(owner.Name, out var alias, out _) == true ? alias : owner.Name;
-                        name = ((TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(name))).Name;
-                        return VisibleReferenced(caller, _refs?.ResolveRefType(name, owner.Args?.Length ?? 0));
+                        return VisibleReferenced(caller, _refs?.PhysicalOwnerDefinition(
+                            (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(owner)));
                     }
                     if (_nested(host) == null) return true; // Every local top-level type is assembly-accessible.
                     if (!Visible(caller, new TypeNode.Fqn(_nested(host)))) return false;

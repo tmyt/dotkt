@@ -89,12 +89,14 @@ static partial class BottomCollectionNativeViews
         foreach (var method in exports.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
             Require(method.Body.Value.Last() is CirReturn { Value.Value: CirIsInstanceReference },
                 "a safe canonical cast returned a Boolean test instead of its reference");
+        // The physical views name their framework faces with the platform assembly.
+        TypeNode.Fqn Platform(string name, TypeNode element) => refs.PlatformTypeNode(name, [element]);
         foreach (var name in new[] { CollectionStorage, ListStorage })
         {
             var view = definitions.Types.Single(type => type.Name == name);
             Require(view.TypeParams.Value.Single().SpecialConstraints.Value.Contains("struct")
-                && view.Interfaces.Value.Contains(Face(Enumerable, Obj))
-                && view.Interfaces.Value.Contains(Face(Enumerable, Face("System.Nullable`1", new TypeNode.Tv("type", 0))))
+                && view.Interfaces.Value.Contains(Platform(Enumerable, Obj))
+                && view.Interfaces.Value.Contains(Platform(Enumerable, Platform("System.Nullable`1", new TypeNode.Tv("type", 0))))
                 && view.Fields.Value.Length == 1, "the native view is not one constrained, dual-face, source-retaining object");
         }
         Console.WriteLine("[nullable collection native views] self-test OK (canonical storage, exact targets, generated clone/name traversal, readonly domain and dual CLR faces)");

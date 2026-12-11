@@ -136,8 +136,13 @@ static partial class InheritedMemberOwnerBinding
             };
             foreach (var sourceFrames in new[] { true, false })
             {
-                if (ProjectUseOwner(new TypeNode.Fqn(name), receiver, false, false, null, shapes, refs, sourceFrames) != null)
+                // An owner whose assembly scope was dropped names no TypeDef: it fails instead of choosing one.
+                try
+                {
+                    ProjectUseOwner(new TypeNode.Fqn(name), receiver, false, false, null, shapes, refs, sourceFrames);
                     throw new InvalidOperationException("Inherited owner projection merged two distinct scoped TypeDefs");
+                }
+                catch (InvalidOperationException error) when (error.Message.Contains("dropped its assembly scope", StringComparison.Ordinal)) { }
                 var projected = ProjectUseOwner(selected, receiver, false, false, null, shapes, refs, sourceFrames);
                 if (projected?.Assembly != right
                     || projected.Args?.Single() is not TypeNode.Array { Rank: 2, SzArray: false } applied
@@ -151,7 +156,7 @@ static partial class InheritedMemberOwnerBinding
                 {
                     var intermediate = new TypeNode.Fqn(name, [argument]) { Assembly = scope };
                     var parent = ProjectUseOwner(inherited, intermediate, false, false, null, shapes, refs, sourceFrames);
-                    if (parent?.Args?.Single() != expected || refs.CallerDefinition(parent) != refs.CallerDefinition(inherited))
+                    if (parent?.Args?.Single() != expected || refs.DefinitionOf(parent) != refs.DefinitionOf(inherited))
                         throw new InvalidOperationException($"Inherited owner projection borrowed a TypeSpec from a namesake instead of {scope}");
                 }
             }
@@ -186,16 +191,21 @@ static partial class InheritedMemberOwnerBinding
             if (!generic.Virtual.OrDefault()) failures.Add("constructed owner's virtual generic method");
             if (exact.Type.Value != exactOwner || exact.MemberRef.Value != selectedReference || exact.Ret.Value != objectType)
                 failures.Add("rebound an exact covariant native parent application");
-            if (refs.DeclaresVirtualInstanceMember(new TypeNode.Fqn(baseName), "ReadUnique", 0, [], 0, []))
-                failures.Add("ambiguous owner borrowed a namesake's unique method");
+            try
+            {
+                if (refs.DeclaresVirtualInstanceMember(new TypeNode.Fqn(baseName), "ReadUnique", 0, [], 0, []))
+                    failures.Add("ambiguous owner borrowed a namesake's unique method");
+                failures.Add("an owner without its assembly scope selected a TypeDef");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("dropped its assembly scope", StringComparison.Ordinal)) { }
             var local = new Dictionary<string, TypeShape>(StringComparer.Ordinal) {
                 [name] = new() { Name = name, Kind = "class", TypeParamCount = 1 },
             };
             if (IsInterface(new TypeNode.Fqn(name, [argument]), local, refs)) failures.Add("reference interface reclassified a local class");
             var forwarded = new TypeNode.Fqn(forwardedName, [argument]) { Assembly = facade };
             shapes[receiver.Name].Interfaces = [forwarded, forwarded with { Assembly = left, Classifier = new("Scoped", [], "Forwarded") }];
-            var byName = ProjectUseOwner(new TypeNode.Fqn(forwardedName), receiver, false, false, null, shapes, refs, sourceFrames: true);
-            if (byName?.Args?.Single() != argument || refs.CallerDefinition(byName) != refs.CallerDefinition(forwarded))
+            var byName = ProjectUseOwner(new TypeNode.Fqn(forwardedName) { Assembly = facade }, receiver, false, false, null, shapes, refs, sourceFrames: true);
+            if (byName?.Args?.Single() != argument || refs.DefinitionOf(byName) != refs.DefinitionOf(forwarded))
                 failures.Add("a facade and its defining TypeDef made one inherited application ambiguous");
             if (!refs.TryReferenceTypeShape(new TypeNode.Fqn("kotlin.String") { Assembly = right }, out _, out var kind,
                     out _, out _) || kind != "class") failures.Add("Kotlin alias blocked a scoped native CLR type");

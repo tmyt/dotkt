@@ -111,9 +111,14 @@ static partial class BottomCollectionNativeViews
         var nextMethodSlot = recoverySlot + 1;
         var links = new Dictionary<MemberRefNode, int>();
         var tv = new TypeNode.Tv("type", 0);
+        // These declarations are physical CIR: a framework face carries its platform assembly here, while the
+        // runtime declarations this file defines stay local.
+        TypeNode.Fqn Face(string name, TypeNode element = null) => name.StartsWith("System.", StringComparison.Ordinal)
+            ? refs.PlatformTypeNode(name, element == null ? null : [element])
+            : BottomCollectionNativeViews.Face(name, element);
         MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
         {
-            var definition = refs.ResolveRefType(owner.Name);
+            var definition = refs.DefinitionOf(owner);
             var selected = definition.GetMethods().Single(m => m.Name == method && m.GetParameters().Length == parameterCount);
             return ClrMemberResolution.MemberRefOf(null, refs, selected, "method", definition, owner.Args) with { DeclaringType = owner };
         }
