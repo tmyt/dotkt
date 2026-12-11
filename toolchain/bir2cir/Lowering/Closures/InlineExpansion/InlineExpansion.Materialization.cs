@@ -62,7 +62,7 @@ sealed partial class InlineExpansion
         invoke = (BirValueBlock)RewriteCapturesToFields(invoke, plain, outer, className);
         if (boxed.Count != 0)
         {
-            var storage = new Dictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, FieldDefinitionIdentity Value)>(StringComparer.Ordinal);
+            var storage = new Dictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, LocalFieldDefinitions.SharedCellStorage Value)>(StringComparer.Ordinal);
             foreach (var field in fields)
             {
                 var name = field.Name.Value;

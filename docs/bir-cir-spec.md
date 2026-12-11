@@ -1221,6 +1221,13 @@ generic frame. A local function's leading capture parameter carries the same fac
 kotc reuses a cell declaration for the same capture shape within one file. A module-wide ordinal distinguishes
 local allocations, while a fingerprint of the originating file's package, basename and capture shape
 keeps a published inline body's cells distinct from unrelated consumer cells. The facade is not a file identity.
+A body carried into another module (an inline payload or a default carrier) names the producer's cell and never
+carries a copy: the producer's object literals and closures that capture the same local already take that exact
+type. bir2cir therefore selects every cell construction by the cell's constructor identity
+`PhysicalOnlyId(<cell>, "cell-constructor")` from the moment kotc's `new` enters bir2cir, records the same selection
+on each inline capture that names the cell (`sharedCellConstructorId`), and publishes the cell's `v` field as
+`PhysicalOnlyId(<cell>, "cell-storage")`. A carried field operand or `sharedCellStorageId` names that published field,
+so a consumer that allocates the cell for a materialized capture selects both declarations without reading a name.
 An inline capture also carries `sharedCellTypeParams`, the cell's complete generic declarations in the cell's own
 frame. Those bounds are instantiated against `sharedCellType.args` when declaring a materialized carrier's frame;
 ordinary inline substitution must not reinterpret the independent cell-declaration frame.
@@ -1416,10 +1423,6 @@ local to the generated method frame and are consumed before CIR serialization in
 Metadata-only reference builds skip this physical value-flow pass; their retained initializer IR may still carry
 the inert annotation, which has no emitter semantics. These facts do not narrow user storage or
 public declaration signatures, which may legally carry other generic instantiations, including value-type elements.
-
-**`defaultCarrier.refTypes`** holds the recipes of the cells the default expression and its lifts allocate. bir2cir
-selects them when it freezes the default, wrapping a bare expression in a carrier when it has any; each consumer
-realizes them as cells of its own file before unwrapping the carrier, rebinding every carried storage operand.
 
 **`defaultCarrier.lifted` is unchanged.** A carrier's lifted method declarations remain a RAW TOKEN payload parsed out
 of the `KotlinDefaultAttribute(index, codec, byte[] content)` payload, not plan vocabulary: they are declarations re-hoisted into the

@@ -19,8 +19,8 @@ static partial class DefaultArgSplice
         };
         string SplicedSlot()
         {
-            var copy = (BirValueBlock)SpliceOne(payload, null, null, null, new[] { callerSlot }, new(),
-                new BirFileDeclaration { FileClass = "Caller" }, "Caller", null, null, "bump", 1);
+            var copy = (BirValueBlock)SpliceOne(payload, null, null, null, new[] { callerSlot }, new(), "Caller",
+                "Caller", null, null, "bump", 1);
             var local = (BirVariable)copy.Stmts.Value.Single();
             if (((BirLocal)local.Init.Value).Name.Value != slot || local.Name.Value == slot
                 || ((BirLocal)copy.Result.Value).Name.Value != local.Name.Value)
@@ -29,40 +29,6 @@ static partial class DefaultArgSplice
         }
         if (SplicedSlot() == SplicedSlot() || ((BirVariable)payload.Stmts.Value[0]).Name.Value != slot)
             throw new InvalidOperationException("Repeated default splices shared storage or mutated the producer");
-
-        // Each evaluation site realizes the cells its default carries: a fresh
-        // local cell type, selected by every carried operand, and nothing in the producer.
-        var producerCell = new TypeNode.Fqn("dotkt$Producer$Ref$0");
-        var cellCarrier = new BirDefaultCarrier {
-            Expr = new BirValueBlock {
-                Stmts = new IBirStatement[] { new BirVariable { Name = "count", Type = producerCell,
-                    Init = new BirNew { Type = producerCell, ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Int") },
-                        Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(40) } } } } },
-                Result = new BirFieldGet { OwnerType = producerCell, Recv = new BirLocal { Name = "count" }, Name = "v", SourceFieldId = "producer-0" },
-            },
-            Lifted = Array.Empty<BirFunctionDeclaration>(),
-            RefTypes = new[] { new BirRefTypeDeclaration { Name = producerCell.Name, Elem = new TypeNode.Fqn("kotlin.Int"),
-                TypeParams = Array.Empty<BirTypeParameter>(), SourceFieldId = "producer-0" } },
-        };
-        var consumer = new BirFileDeclaration { FileClass = "Consumer" };
-        (BirValueBlock Block, BirRefTypeDeclaration Cell) Realized()
-        {
-            var block = (BirValueBlock)MaterializeDefault(cellCarrier, new(), consumer);
-            return (block, consumer.RefTypes.Value[^1]);
-        }
-        var (first, firstCell) = Realized();
-        var (second, secondCell) = Realized();
-        static bool Bound(BirValueBlock block, BirRefTypeDeclaration cell) =>
-            block.Stmts.Value[0] is BirVariable { Type.Value: TypeNode.Fqn variableType, Init.Value: BirNew { Type.Value: TypeNode.Fqn allocated } }
-            && variableType.Name == cell.Name.Value && allocated.Name == cell.Name.Value
-            && block.Result.Value is BirFieldGet { OwnerType.Value: TypeNode.Fqn owner } read
-            && owner.Name == cell.Name.Value && ReferenceEquals(read.LocalFieldDefinition, cell.LocalFieldDefinition)
-            && read.SourceFieldId.Value == cell.SourceFieldId.Value;
-        if (consumer.RefTypes.Value.Length != 2 || firstCell.Name.Value == secondCell.Name.Value
-            || firstCell.Name.Value == producerCell.Name || firstCell.SourceFieldId.Value == secondCell.SourceFieldId.Value
-            || !Bound(first, firstCell) || !Bound(second, secondCell)
-            || cellCarrier.RefTypes.Value[0].Name.Value != producerCell.Name)
-            throw new InvalidOperationException("A default's carried cells were not realized once per evaluation site");
 
         var variable = new TypeNode.Tv("method", 0);
         var unit = new TypeNode.Fqn("kotlin.Unit");

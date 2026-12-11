@@ -149,7 +149,7 @@ sealed partial class InlineExpansion
             throw new InvalidOperationException("Synthetic clone did not freshen the owned definitions and only their local uses");
 
         var cell = new TypeNode.Fqn("Cell");
-        var request = new InlineBoxRequest("storage", cell.Name, cell, integer, new FieldDefinitionIdentity(),
+        var request = new InlineBoxRequest("storage", cell.Name, cell, integer, LocalFieldDefinitions.SharedCellStorage.Of(new FieldDefinitionIdentity(), SharedSyntheticSynthesis.CellConstructorId("Cell")),
             new(StringComparer.Ordinal) { "storage" });
         var suspendCapture = new BirNewSuspendLambda {
             Captures = new[] { new BirCaptureDescriptor { Name = "storage", Type = cell } },

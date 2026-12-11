@@ -1823,9 +1823,9 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   the dead method from the library dll). kotc states `defaultBir: {index, body}`; bir2cir selects the physical carrier
   and uses the shared BIR codec. Capturing closures, SAMs and suspend lambdas need no lifted-declaration
   envelope: their construction nodes carry their capture descriptors, construction values and synthesis facts.
-  A mutable local that the default captures lives in a generated cell. bir2cir carries that cell's recipe as the
-  envelope's `refTypes` (wrapping a bare expression when needed), and each consuming call site realizes a cell of its
-  own, as it does for an inline body's carried cells; a default never constructs the producer's cell type.
+  A mutable local that the default captures lives in the producer's generated cell. Each consuming call site allocates
+  a fresh instance of that cell, selected by its published constructor identity, so it agrees with any producer
+  object literal that captures the same local; an inline body's cells are linked the same way.
   For a CROSS-MODULE call kotc emits a POSITIONAL `{"k":"defaultArg"}` placeholder for each omitted arg of such a
   callee (so a later provided arg keeps its slot), and `bir2cir.DefaultArgSplice` — integrated into the recursive
   **PHASE 1** inline/default traversal (before owner attribution / the CharSequence bridge / type-lowering, so the spliced RAW

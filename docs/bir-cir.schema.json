@@ -671,7 +671,6 @@
         "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
-        "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" }, "description": "Selected storage recipes owned by the executable payload." },
         "declarationId": { "type": "string" }
       },
       "required": ["v", "fqn", "owner", "fileClass", "recv", "static", "typeParams", "params", "ret", "body", "lifted"],
@@ -716,8 +715,7 @@
     },
     "birDefaultCarrier": {
       "type": "object", "x-dotkt-model": { "name": "BirDefaultCarrier", "domain": "birCore", "role": "expression" },
-      "properties": { "k": { "const": "defaultCarrier" }, "expr": { "$ref": "#/$defs/birExpressionNode" }, "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
-        "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" }, "description": "Selected storage recipes owned by the default payload; each consumer realizes its own cells." } },
+      "properties": { "k": { "const": "defaultCarrier" }, "expr": { "$ref": "#/$defs/birExpressionNode" }, "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } } },
       "required": ["k", "expr", "lifted"], "additionalProperties": false
     },
     "birLocalFunction": {
@@ -1162,7 +1160,8 @@
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" },
         "value": { "$ref": "#/$defs/birExpressionNode" }, "sharedCellType": { "$ref": "#/$defs/type" },
         "sharedCellTypeParams": { "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "SharedCell", "x-dotkt-frame-role": "SharedCaptureDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
-        "sharedCellStorageId": { "type": "string" }
+        "sharedCellStorageId": { "type": "string" },
+        "sharedCellConstructorId": { "type": "string", "description": "The selected constructor of the shared cell, recorded by bir2cir with the cell's constructions so a consumer that allocates the producer's cell names it exactly." }
       },
       "required": ["name", "type"], "additionalProperties": false
     },
