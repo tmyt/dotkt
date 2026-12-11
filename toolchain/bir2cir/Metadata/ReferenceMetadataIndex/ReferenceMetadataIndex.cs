@@ -3480,43 +3480,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         catch { return false; }
     }
 
-    public bool TryNullableGenericPropertySlot(string ownerFqn, string propertyName, string accessorKind,
-        bool isStatic, int argCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        TypeNode[] ownerTypeArguments,
-        out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
-        bool includeUnchanged = false, TypeNode.Fqn selectedOwner = null) =>
-        TryNullableGenericPropertySlot(ownerFqn, propertyName, accessorKind, isStatic, argCount, methodArity,
-            accessorSignature, ownerTypeArguments, out declaredRet, out declaredParams, out paramsRefused,
-            out _, includeUnchanged, selectedOwner);
-
-    internal bool TryNullableGenericPropertySlot(string ownerFqn, string propertyName, string accessorKind,
-        bool isStatic, int argCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        TypeNode[] ownerTypeArguments,
-        out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
-        out MemberBinding selected, bool includeUnchanged = false, TypeNode.Fqn selectedOwner = null)
-    {
-        declaredRet = null;
-        declaredParams = null;
-        paramsRefused = null;
-        selected = null;
-        if (ownerFqn == null || propertyName == null || accessorKind is not ("get" or "set")) return false;
-        var path = new HashSet<string>(StringComparer.Ordinal)
-            { NullableSlotWalkKey(ownerFqn, ownerTypeArguments, selectedOwner) };
-        if (FindDeclaredSlot(ownerFqn, null, isStatic, argCount, methodArity, path,
-                out var ret, out var parameters, out var declaration, propertyName, accessorKind, accessorSignature,
-                ownerTypeArguments, includeClosedPropertyReturn: includeUnchanged, selectedOwner: selectedOwner) != SlotLookup.Declared)
-            return false;
-        selected = declaration?.Declaration;
-        declaredRet = ret.Node;
-        declaredParams = parameters.Select(parameter => parameter.Node).ToArray();
-        paramsRefused = parameters.Select(parameter => parameter.Refused).ToArray();
-        // The override binder also consumes the declaration's exact MethodSemantics name. A nullary getter whose
-        // nullable-generic reader has no type rewrite to report must still reach that binding path; ordinary erasure
-        // consumers retain the narrower historical contract and see only a slot carrying a type fact/refusal.
-        return includeUnchanged
-            || declaredRet != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
-    }
-
     // The @ClrConv numeric-conversion binding for owner.member: its conv TARGET (the callee's own return-type token, a
     // pre-lowering Kotlin FQN like `kotlin.Long`). Returns true when owner.member (arg count matched when possible) is a
     // @ClrConv-marked conversion — MemberCallSubstitution then emits
@@ -4316,6 +4279,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && (accessorKind == null || !selected.IsPropertyBridge && selected.AccessorKind == accessorKind);
     }
 
+    // #86 D1 — the PRE-erasure declaration of a selected referenced member's slots, as the consuming module needs them
+    // to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`. Two sources, in order, per slot:
+    //   * the erased role in `[KotlinSlotMetadata]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
+    //     on that slot, present iff this slot is one the erasure rewrote;
+    //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
+    //     construction, with generic parameters retained as `Tv`. Where the reader may only state open slots, a
+    //     Tv-FREE physical slot is refused: the one thing it could contribute is a bare `System.Object`, and an
+    //     `object` with no carrier beside it is indistinguishable from a declared `Any`.
+    // `paramsRefused[i]` marks a parameter whose carrier the reader deliberately would not state; unlike an absent
+    // fact, a consumer must not fall back to the call's own descriptor for it. Which declaration is read is never this
+    // reader's choice: the use selects it, and the reached-declaration readers map it into the use owner's frame.
     internal bool NullableSlotsOfSelectedDeclaration(MemberBinding selected, bool property, bool includeClosedPropertyReturn,
         out TypeNode declaredReturn, out TypeNode[] declaredParams, out bool[] paramsRefused)
     {
@@ -4328,75 +4302,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return declaredReturn != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
 
-    // #86 D1 — the PRE-erasure declaration of a referenced member's slots: its return and its parameter vector, as the
-    // consuming module needs them to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`.
-    //
-    // Two sources, in order, per slot:
-    //   * the erased role in `[KotlinSlotMetadata]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
-    //     on that slot, present iff this slot is one the erasure rewrote;
-    //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
-    //     construction — the producer emitted it through the same erasure — with generic parameters retained as `Tv`,
-    //     so substituting the call's owner/method arguments into it yields the same answer. This second source is
-    //     admitted ONLY where the physical node still carries a `Tv`, i.e. where the call site's type arguments are
-    //     what completes it (`Iterator<E>.next(): !0`, `List<E>.get(i): !0`, `Slot<T>.get_value(): !0`). A Tv-FREE
-    //     physical slot is refused, because the one thing it could contribute is a bare `System.Object` — and an
-    //     `object` with no carrier beside it is indistinguishable from a declared `Any`. Deriving a use as `object`
-    //     from every `Any`-returning referenced member is not the erasure family, it is all of it.
-    // Either way the caller applies `Erase` then `Subst`; `Erase` is the identity on an already-erased node.
-    //
-    // A call names the owner it is DISPATCHED on, which is not always the owner that DECLARES the member
-    // (`List<E>.iterator()` is declared on `Iterable<E>`), so the search walks the reference type's base and
-    // interfaces. Each hop rewrites the supertype's own type parameters into the derived type's space using the
-    // declared supertype arguments, so the result stays a declaration the CALLER substitutes with the call's owner
-    // arguments — the contract does not change with the distance travelled.
-    //
-    // REFUSAL DISCIPLINE, identical to TryUncheckedGenericCastReturn: name + static-ness + parameter count + method
-    // generic arity is all a call site gives us, so a same-shape overload SET is refused outright rather than resolved
-    // to whichever sibling was enumerated first — deriving the wrong member's slot types manufactures exactly the
-    // mismatch the consuming pass exists to remove.
-    // `paramsRefused[i]` marks a parameter whose carrier the reader DELIBERATELY would not state. It is not the same
-    // fact as `declaredParams[i] == null`, which also covers "the producer stated nothing here", and the consumer
-    // must treat them differently: an absent declaration falls back to the call's own descriptor, while a REFUSED one
-    // must not — the descriptor is that same erasure written in the call's substituted vocabulary, so falling back to
-    // it applies exactly the derivation the refusal exists to prevent.
-    //
-    // The RETURN needs no such flag: a return the reader will not state simply leaves the call site's stamped result
-    // standing, which is the pre-reader behaviour and has no fallback to bypass.
-    public bool TryNullableGenericSlot(string ownerFqn, string name, bool isStatic, int argCount, int methodArity,
-        out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
-        bool includeUnchanged = false, IReadOnlyList<TypeNode> resolvedSignature = null,
-        TypeNode resolvedReturn = null, TypeNode[] ownerTypeArguments = null,
-        BirTypeParameter[] selectedTypeParams = null, TypeNode[] selectedOwnerTypeArguments = null,
-        bool includeUnchangedReturn = true, TypeNode.Fqn selectedOwner = null)
-    {
-        declaredRet = null;
-        declaredParams = null;
-        paramsRefused = null;
-        if (ownerFqn == null || name == null) return false;
-        var path = new HashSet<string>(StringComparer.Ordinal)
-            { NullableSlotWalkKey(ownerFqn, ownerTypeArguments, selectedOwner) };
-        if (FindDeclaredSlot(ownerFqn, name, isStatic, argCount, methodArity, path, out var ret, out var ps,
-                out _,
-                methodSignature: resolvedSignature, methodReturn: resolvedReturn,
-                ownerTypeArguments: ownerTypeArguments, includeUnchangedMethod: includeUnchanged,
-                selectedTypeParams: selectedTypeParams,
-                selectedOwnerTypeArguments: selectedOwnerTypeArguments,
-                includeUnchangedMethodReturn: includeUnchangedReturn,
-                selectedOwner: selectedOwner)
-            != SlotLookup.Declared)
-            return false;
-        declaredRet = ret.Node;
-        declaredParams = ps.Select(p => p.Node).ToArray();
-        paramsRefused = ps.Select(p => p.Refused).ToArray();
-        // Declared, but with nothing this reader may state about it — the caller has no use for that. A REFUSAL is
-        // something to state, though: it is what stops the caller reaching for the descriptor instead.
-        return declaredRet != null || ps.Any(p => p.Node != null || p.Refused);
-    }
-
-    // Override-slot consumers need the same exact declaration selection as TryNullableGenericSlot, plus the selected
-    // MethodDef identity. This matters when the Kotlin source name and CLR slot name differ. The identity is produced
-    // by the same walk and therefore cannot drift from the slot facts; no caller re-resolves it from the physical
-    // signature.
     internal MethodInfo SelectProjectedNativeBase(Type open, string member, string key)
     {
         if (key == null) return null;
@@ -4475,14 +4380,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static BirTypeParameter[] CloneReferencedTypeParameters(IReadOnlyList<BirTypeParameter> parameters) =>
         parameters?.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
 
-    internal bool TrySelectedNullableGenericSlotByShape(TypeNode.Fqn owner, string name, bool isStatic, int argCount,
-        int methodArity, IReadOnlyList<TypeNode> resolvedSignature, TypeNode resolvedReturn,
-        TypeNode[] ownerTypeArguments, string selectedShape,
+    internal bool TrySelectedNullableGenericSlotByShape(TypeNode.Fqn owner, bool isStatic, int argCount,
+        int methodArity, TypeNode[] ownerTypeArguments, string selectedShape,
         out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
         out string physicalMember, out BirTypeParameter[] declarationTypeParams, out bool returnsValue,
         out TypeNode[] signatureParameters, out MemberBinding selectedMethod,
         bool semanticConstraints = false, string selectedPhysicalMember = null, string selectedDeclarationId = null,
-        MethodInfo selectedNativeSlot = null)
+        MethodInfo selectedNativeSlot = null, IReadOnlyList<string> reachedDeclarations = null)
     {
         declaredRet = null;
         declaredParams = null;
@@ -4521,21 +4425,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 declaration = declaration with { TypeParams = selectedNativeSlot.GetGenericArguments()
                     .Select(SelectedNativeTypeParameter).ToArray() };
         }
-        else
-        {
-            if (name == null) return false;
-            var scopedOwner = owner.DeclarationAssembly != null ? owner : null;
-            var path = new HashSet<string>(StringComparer.Ordinal) { NullableSlotWalkKey(owner.Name, ownerTypeArguments, scopedOwner) };
-            if (FindDeclaredSlot(owner.Name, name, isStatic, argCount, methodArity, path,
-                out ret, out parameters, out declaration,
-                ownerTypeArguments: ownerTypeArguments, includeUnchangedMethod: true,
-                methodSignature: resolvedSignature, methodReturn: resolvedReturn,
-                selectedShape: selectedShape,
-                semanticConstraints: semanticConstraints,
-                selectedPhysicalMember: selectedPhysicalMember,
-                physicalOverride: !semanticConstraints, selectedOwner: scopedOwner) != SlotLookup.Declared
-                || declaration == null) return false;
-        }
+        else if (!TryReachedOverrideSlot(owner, reachedDeclarations, isStatic, argCount, methodArity,
+                     ownerTypeArguments, selectedShape, semanticConstraints, selectedPhysicalMember,
+                     out ret, out parameters, out declaration))
+            return false;
         declaredRet = ret.Node;
         declaredParams = parameters.Select(parameter => parameter.Node).ToArray();
         paramsRefused = parameters.Select(parameter => parameter.Refused).ToArray();
@@ -4573,145 +4466,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && TryExactPhysicalTypeName(owner.Name, owner.Args?.Length ?? 0, out var exact) && exact != null
                 ? owner with { Name = exact } : owner;
 
-    SlotLookup FindDeclaredSlot(string ownerFqn, string name, bool isStatic, int argCount, int methodArity,
-        HashSet<string> path, out SlotFact declaredRet, out SlotFact[] declaredParams,
-        out MethodSlotIdentity declaredMethod,
-        string propertyName = null, string accessorKind = null, IReadOnlyList<TypeNode> accessorSignature = null,
-        TypeNode[] ownerTypeArguments = null, bool includeClosedPropertyReturn = false,
-        bool includeUnchangedMethod = false, IReadOnlyList<TypeNode> methodSignature = null,
-        TypeNode methodReturn = null, BirTypeParameter[] selectedTypeParams = null,
-        TypeNode[] selectedOwnerTypeArguments = null, bool semanticConstraints = false,
-        string selectedPhysicalMember = null,
-        bool includeUnchangedMethodReturn = true, string selectedShape = null, bool physicalOverride = false,
-        TypeNode.Fqn selectedOwner = null)
-    {
-        declaredRet = default;
-        declaredParams = null;
-        declaredMethod = null;
-        var lookupOwner = HasExactOwnerPunctuation(ownerFqn) ? ownerFqn : BareOwnerFqn(ownerFqn);
-        if (selectedOwner != null ? TryMembersByBirOwner(selectedOwner, out var list)
-            : TryMembersByBirOwner(lookupOwner, out list))
-        {
-            var declaredHere = list.Where(m =>
-                    (propertyName == null
-                        ? selectedPhysicalMember != null
-                            ? m.Name == selectedPhysicalMember
-                            : (m.SourceMethodName ?? m.Name) == name
-                        : !m.IsPropertyBridge && m.SourcePropertyName == propertyName
-                            && m.AccessorKind == accessorKind)
-                    && m.IsStatic == isStatic
-                    && m.ParamCount == argCount
-                    && m.MethodArity == methodArity
-                    && m.ParamTypeNodes != null
-                    && m.ParamTypeNodes.Length == argCount
-                    && (propertyName != null || selectedTypeParams == null && selectedShape == null
-                        || KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                            semanticConstraints ? m.SemanticMethodTypeParams ?? m.MethodTypeParams : m.MethodTypeParams,
-                            ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType)
-                            == (selectedShape ?? KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selectedTypeParams,
-                                selectedOwnerTypeArguments, semanticConstraints ? null : PhysicalConstraintType))))
-                .ToArray();
-            var shapeMatches = declaredHere.Where(m =>
-                    propertyName == null
-                        ? MethodSignatureMatches(m, methodSignature, methodReturn, ownerTypeArguments)
-                        : AccessorSignatureMatches(m, accessorSignature, ownerTypeArguments))
-                .ToArray();
-            // Some authoritative CLR aliases deliberately erase their Kotlin owner parameter from the physical
-            // declaration (`Comparable<T>` -> non-generic IComparable.CompareTo(object)). When owner/name/arity names
-            // exactly one declaration, that identity is already complete and the erased physical parameter is not a
-            // reason to discard it. A real overload set still requires the frontend-resolved signature to select one;
-            // if it selects none, refuse HERE rather than walking to an unrelated ancestor.
-            if (shapeMatches.Length == 0 && propertyName == null && declaredHere.Length == 1)
-                shapeMatches = declaredHere;
-            // Declared HERE, ambiguously: refuse outright rather than walking upward, where an unrelated base member
-            // of the same shape would look like an answer to a call this type's own overload set already owns.
-            if (shapeMatches.Length > 1 || shapeMatches.Length == 0 && declaredHere.Length != 0)
-                return SlotLookup.Refused;
-            if (shapeMatches.Length == 1)
-            {
-                var member = shapeMatches[0];
-                // The selected callable may be a nonvirtual facade over the
-                // physical slot. It can be called, but cannot own a MethodImpl.
-                if (physicalOverride && (!member.IsVirtual || member.IsFinal)) return SlotLookup.Refused;
-                (declaredRet, declaredParams) = ReadNullableSlots(member, propertyName != null,
-                    accessorSignature, includeClosedPropertyReturn, includeUnchangedMethod, includeUnchangedMethodReturn,
-                    selectedPhysicalMember != null, physicalOverride);
-                declaredMethod = NullableMethodSlot(member, semanticConstraints);
-                // DECLARED HERE TERMINATES THE SEARCH, facts or no facts. A concrete member that shadows or
-                // implements an inherited namesake IS the declaration the call binds to; continuing upward because
-                // this one happens to carry no erasure fact would hand the call the BASE's carrier and rewrite a
-                // descriptor the derived member never had.
-                return SlotLookup.Declared;
-            }
-        }
-        if (!TryReferenceTypeShapeValue(selectedOwner ?? new TypeNode.Fqn(lookupOwner, ownerTypeArguments), out var shape))
-            return SlotLookup.NotDeclared;
-        // Reflection reports the interface set TRANSITIVELY, so one hop reaches every interface declaration; the base
-        // chain is walked one link at a time. Every supertype that answers is collected and they must AGREE — an
-        // inherited member the call cannot distinguish is not a declaration this pass may act on.
-        SlotFact foundRet = default;
-        SlotFact[] foundParams = null;
-        MethodSlotIdentity foundMethod = null;
-        var answers = 0;
-        foreach (var super in Supertypes(shape))
-        {
-            // The guard is PATH-LOCAL and keyed on the TYPE DEFINITION. Repeating a definition on ONE path is cyclic
-            // metadata and the only thing worth stopping; repeating it on a SIBLING path is not, so the key is dropped
-            // on the way out and `I<int>` / `I<string>` are both visited and then compared rather than the answer
-            // being whichever the reflection interface order reached first. Because a definition can appear at most
-            // once per path, the walk terminates on its own — a base chain is as deep as the program declares it, and
-            // an arbitrary hop limit would silently drop a carrier declared past the limit AND let a shallower
-            // same-shape interface answer win instead of triggering the disagreement refusal.
-            var superTypeArguments = ConstructedSupertypeArguments(super, ownerTypeArguments);
-            var scopedSuper = super.DeclarationAssembly != null ? super : null;
-            var key = NullableSlotWalkKey(super.Name, superTypeArguments, scopedSuper);
-            if (!path.Add(key)) continue;
-            var found = FindDeclaredSlot(super.Name, name, isStatic, argCount, methodArity, path,
-                out var sret, out var sps, out var smethod, propertyName, accessorKind, accessorSignature,
-                superTypeArguments, includeClosedPropertyReturn, includeUnchangedMethod,
-                methodSignature, methodReturn, selectedTypeParams, selectedOwnerTypeArguments, semanticConstraints,
-                selectedPhysicalMember, includeUnchangedMethodReturn, selectedShape, physicalOverride,
-                scopedSuper);
-            path.Remove(key);
-            if (found == SlotLookup.Refused) return SlotLookup.Refused;
-            if (found != SlotLookup.Declared) continue;
-            var mret = MapThroughSupertype(sret, super.Args);
-            var mps = sps.Select(p => MapThroughSupertype(p, super.Args)).ToArray();
-            var mmethod = smethod == null ? null : smethod with {
-                TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(smethod.TypeParams, super.Args),
-                SignatureParameters = smethod.SignatureParameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, super.Args)).ToArray(),
-            };
-            if (answers++ == 0)
-            {
-                foundRet = mret;
-                foundParams = mps;
-                foundMethod = mmethod;
-                continue;
-            }
-            if (!SameSlots(foundRet, foundParams, mret, mps)
-                || propertyName == null && !SameMethodIdentity(foundMethod, mmethod)) return SlotLookup.Refused;
-            // Equal slot shapes can describe several distinct inherited rows.
-            // They agree on representation, not on the declaration to link.
-            if (foundMethod?.Declaration is { } first
-                && (mmethod?.Declaration is not { } other || !SameDeclarationBinding(first, other)))
-                foundMethod = foundMethod with { Declaration = null };
-        }
-        if (answers == 0) return SlotLookup.NotDeclared;
-        declaredRet = foundRet;
-        declaredParams = foundParams;
-        declaredMethod = foundMethod;
-        return SlotLookup.Declared;
-    }
-
-    static bool SameMethodIdentity(MethodSlotIdentity left, MethodSlotIdentity right)
-    {
-        if (left == null || right == null) return left == right;
-        return left.PhysicalMember == right.PhysicalMember && left.ReturnsValue == right.ReturnsValue
-            && left.SignatureParameters.SequenceEqual(right.SignatureParameters)
-            && KotlinOverrideSlotBridge.SameMethodTypeParameterShape(
-                left.TypeParams, right.TypeParams, Array.Empty<TypeNode>(), Array.Empty<TypeNode>());
-    }
-
     static MethodSlotIdentity NullableMethodSlot(MemberBinding member, bool semanticConstraints) =>
         new(member.Name, CloneReferencedTypeParameters(semanticConstraints
                 ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams),
@@ -4729,24 +4483,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // declarations, physical shapes, method frame, and refusal are unchanged.
     static SlotFact MapThroughSupertype(SlotFact f, TypeNode[] superArgs)
         => new(SupertypeGraph.SubstOwnerTvs(f.Node, superArgs ?? Array.Empty<TypeNode>()), f.Refused);
-
-    // Two supertypes agree only if they agree on the REFUSAL too: one that may be stated and one that may not are
-    // different answers, and taking either would be a guess.
-    static bool SameSlots(SlotFact aRet, SlotFact[] aps, SlotFact bRet, SlotFact[] bps)
-    {
-        if (!SameSlot(aRet, bRet)) return false;
-        if (aps.Length != bps.Length) return false;
-        for (var i = 0; i < aps.Length; i++)
-            if (!SameSlot(aps[i], bps[i])) return false;
-        return true;
-    }
-
-    static bool SameSlot(SlotFact a, SlotFact b)
-    {
-        if (a.Refused != b.Refused) return false;
-        if ((a.Node == null) != (b.Node == null)) return false;
-        return a.Node == null || a.Node.Equals(b.Node);
-    }
 
     // ONE slot's declaration. Still a SlotFact rather than a bare TypeNode, because a REFUSAL is a fact of its own and
     // has to travel as one: the physical declaration is not a substitute for a refused carrier — that is the same
@@ -4820,7 +4556,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => new(carrier ?? OpenPhysical(physical) ?? resolvedSignature, false);
 
     // The physical declaration of a slot, admitted only while it still says something the call site's type arguments
-    // complete — see the refusal reasoning on TryNullableGenericSlot.
+    // complete — see the slot sources on NullableSlotsOfSelectedDeclaration.
     static TypeNode OpenPhysical(TypeNode t) => t != null && ContainsTv(t) ? Canonical(t) : null;
 
     static bool ContainsTv(TypeNode t) => t switch
@@ -5078,16 +4814,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         selectedOwner?.DeclarationAssembly != null && CallerDefinition(selectedOwner) is { } definition
             ? definition.Assembly.FullName + "|" + ExactPhysicalMetadataName(definition)
             : ReferenceWalkKey(owner, arguments);
-
-    // `super.Args` is expressed in the current owner's declaration frame.  Carry the caller's constructed owner
-    // arguments through that edge before matching an accessor on the referenced supertype.  Without this, a type-scoped
-    // `T` remains a wildcard and can make `Base<T>.p` spuriously collide with a nominal same-name overload.
-    static TypeNode[] ConstructedSupertypeArguments(TypeNode.Fqn super, TypeNode[] ownerTypeArguments)
-    {
-        if (super.Args == null) return Array.Empty<TypeNode>();
-        if (ownerTypeArguments == null) return null;
-        return super.Args.Select(argument => SupertypeGraph.SubstOwnerTvs(argument, ownerTypeArguments)).ToArray();
-    }
 
     // Exact referenced declaration lookup for inherited-member owner binding.  The signature is
     // structural (including type-vs-method Tv scope/index), not a name/arity guess, so overloads
@@ -5475,6 +5201,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         finally { signatureFixture.Delete(recursive: true); }
         SelfTestSourceHierarchyFrames();
+        SelfTestReachedDeclarations();
         {
             var index = Build(Array.Empty<string>());
             var root = new TypeNode.Tv("type", 1);

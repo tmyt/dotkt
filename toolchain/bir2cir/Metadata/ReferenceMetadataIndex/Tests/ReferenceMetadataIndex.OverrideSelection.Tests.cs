@@ -166,18 +166,15 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("Typed override selection lost accessor, exact identity, or separate owner constraint frames");
 
         var selectedShape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selected, implementationArgs);
-        if (!index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
-                Array.Empty<TypeNode>(), result, declaringArgs, selectedShape,
+        if (!index.TrySelectedNullableGenericSlotByShape(selectedOwner, false, 0, 1, declaringArgs, selectedShape,
                 out var returned, out _, out _, out var physical, out var parameters, out _, out _, out _,
                 semanticConstraints: true, selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected")
             || physical != "get_physical" || returned != result || parameters.Length != 1
             || parameters[0].Constraints.Value[0] != ownerVariable
-            || !index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
-                Array.Empty<TypeNode>(), result, declaringArgs, null,
+            || !index.TrySelectedNullableGenericSlotByShape(selectedOwner, false, 0, 1, declaringArgs, null,
                 out _, out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected")
-            || index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
-                Array.Empty<TypeNode>(), result, declaringArgs, "0",
+            || index.TrySelectedNullableGenericSlotByShape(selectedOwner, false, 0, 1, declaringArgs, "0",
                 out _, out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed nullable slot selection bypassed selected constraints or changed the referenced declaration frame");
@@ -211,23 +208,6 @@ sealed partial class ReferenceMetadataIndex
                 out _, out var closedParameters, out _)
             || closedParameters.Single() != closedValue)
             throw new InvalidOperationException("Selected referenced setter borrowed a closed parameter from the use site");
-        // Simulate the semantic name index containing a namesake but the selected
-        // TypeDef having no such association. Selection by shape is permitted
-        // within that TypeDef, not in the unscoped name index.
-        const string property = "source_only_value";
-        var namesake = binding with { SourcePropertyName = property, NullableGenericRet = carrier, KotlinReturnType = carrier };
-        names.Add(namesake);
-        if (!index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
-                [], declaringArgs, out _, out _, out _))
-            throw new InvalidOperationException("Unscoped nullable property lookup control did not read the name index");
-        if (index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
-                [], declaringArgs, out _, out _, out _, selectedOwner: selectedOwner))
-            throw new InvalidOperationException("Initial nullable property lookup left the selected TypeDef's scope");
-        index._membersByPhysicalOwner[definition.FullName] = [namesake];
-        if (!index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
-                [], declaringArgs, out var scopedReturn, out _, out _, selectedOwner: selectedOwner)
-            || scopedReturn != carrier)
-            throw new InvalidOperationException("Initial nullable property lookup did not read the selected TypeDef");
         parameters[0].Constraints.Value[0] = result;
         if (declaration.TypeParams[0].Constraints.Value[0] != ownerVariable
             || metadataParameters[0].Constraints.Value[0] != ownerVariable)

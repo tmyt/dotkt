@@ -48,10 +48,9 @@ using DotKt.Cir;
 // REFERENCED declarations are read the same way (#86 D1): the producing assembly states each erased slot's pre-erasure
 // Kotlin type on its `[KotlinNullableGeneric]` carrier, and its physical signature — which IS `Erase(declared)`, with
 // generic parameters retained — states the rest. So a cross-module call's return, arguments and constructor slots are
-// DERIVED from the real declaration exactly as a local one's are, rather than guessed from the call site. The lookup
-// refuses a same-shape overload set outright (ReferenceMetadataIndex.TryNullableGenericSlot): name, static-ness, arity
-// and generic arity are all a call gives us, and picking one sibling of an overload set would manufacture the very
-// mismatch this pass removes.
+// DERIVED from the real declaration exactly as a local one's are, rather than guessed from the call site. The
+// declaration is the one the use selected (its id, its override edge, its native MethodDef key, or the shipped helper a
+// lowering named); it is never re-found by name, so an overload set has no sibling to pick.
 static partial class NullableTvErasureCallRealign
 {
     // The pre-erasure declaration of one member: its return AND its parameter vector. A use is typed
@@ -386,7 +385,7 @@ static partial class NullableTvErasureCallRealign
     {
         if (owner.DeclarationAssembly == null && idx.IsVisibleOwner(owner.Name) && idx.ByOwner.TryGetValue(owner.Name, out var sigs))
             return sigs.TryGetValue(method + "|" + argCount, out var local) ? local : null;
-        return LookupReferencedDecl(owner, method, argCount, methodArity, isStatic, selection);
+        return LookupReferencedDecl(selection, owner, isStatic, argCount, methodArity);
     }
 
     static DeclSig LookupReferencedDeclaration(UseSelection selection, TypeNode.Fqn owner,
@@ -400,20 +399,33 @@ static partial class NullableTvErasureCallRealign
         => selection.Signature is { } signature && signature.Length == argCount && signature.All(type => type != null)
             ? signature : null;
 
-    static DeclSig LookupReferencedDecl(TypeNode.Fqn owner, string method, int argCount, int methodArity,
-        bool isStatic, UseSelection selection)
+    // A referenced use without a direct identity still names its selection: an override edge (the declarations a fake
+    // override inherits), a native MethodDef key, or — for a runtime call a lowering synthesized — the shipped MethodDef
+    // the synthesizer named. Each is read in the use owner's frame; none is re-found by owner and member name, and a
+    // use that names none of them has no declaration to read.
+    //
+    // Exact closed parameter slots can consume an object-erased argument. This does not grant ownership of unchanged
+    // returns: runtime helpers may already carry another lowering's semantic result projection. Return facts stay
+    // limited to nullable-erasure carriers or open physical declarations.
+    static DeclSig LookupReferencedDecl(UseSelection selection, TypeNode.Fqn owner, bool isStatic, int argCount,
+        int methodArity)
     {
-        var signature = UseSignature(selection, argCount);
-        // Exact closed parameter slots can consume an object-erased argument. This does not grant ownership of
-        // unchanged returns: runtime helpers may already carry another lowering's semantic result projection.
-        // Keep return facts limited to nullable-erasure carriers or open physical declarations.
-        return _refs != null
-            && _refs.TryNullableGenericSlot(owner.Name, method, isStatic, argCount, methodArity,
-               out var ret, out var ps, out var refused, ownerTypeArguments: OwnerArguments(owner) ?? Array.Empty<TypeNode>(),
-               resolvedSignature: signature, includeUnchanged: signature != null, includeUnchangedReturn: false,
-               selectedOwner: owner.DeclarationAssembly != null ? owner : null)
-            ? new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused }
-            : null;
+        if (_refs == null || owner == null) return null;
+        TypeNode ret = null;
+        TypeNode[] ps = null;
+        bool[] refused = null;
+        var found = selection.NativeKey != null
+            ? _refs.TryNullableSlotsOfNativeDeclaration(owner, selection.NativeKey, selection.AccessorKind, isStatic,
+                argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
+                out ret, out ps, out refused, out _)
+            : selection.Reached is { Length: > 0 } reached
+                ? _refs.TryNullableSlotsOfReachedDeclaration(owner, reached, selection.AccessorKind, isStatic,
+                    argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
+                    out ret, out ps, out refused, out _)
+                : selection.RuntimeMethod is { } runtime && isStatic
+                    && _refs.TryNullableSlotsOfRuntimeMethod(runtime, selection.AccessorKind, argCount, methodArity,
+                        out ret, out ps, out refused);
+        return found ? new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused } : null;
     }
 
     // Property calls retain their frontend-resolved source property and get/set role until BirTypeLowering strips BIR
@@ -429,13 +441,7 @@ static partial class NullableTvErasureCallRealign
         var accessorKind = selection.AccessorKind;
         var local = LookupLocalPropertyDecl(selection, owner, argCount, methodArity, isStatic, idx);
         if (local != null) return local;
-        if (_refs == null || owner == null) return null;
-        var signature = UseSignature(selection, argCount);
-        return _refs.TryNullableGenericPropertySlot(owner.Name, propertyName, accessorKind, isStatic,
-            argCount, methodArity, signature, OwnerArguments(owner) ?? Array.Empty<TypeNode>(),
-            out var ret, out var parameters, out var refused, selectedOwner: owner.DeclarationAssembly != null ? owner : null)
-            ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused }
-            : null;
+        return LookupReferencedDecl(selection, owner, isStatic, argCount, methodArity);
     }
 
     static DeclSig LookupLocalPropertyDecl(UseSelection selection, TypeNode.Fqn owner, int argCount, int methodArity,

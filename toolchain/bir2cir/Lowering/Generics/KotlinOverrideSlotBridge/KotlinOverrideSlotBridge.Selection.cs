@@ -487,15 +487,12 @@ static partial class KotlinOverrideSlotBridge
                     projectedMethod = selectedProjection;
                     if (supIsInterface) nativeInterfaceSlot = projectedMethod;
                 }
-                var bindingReturn = impl.Return;
                 if (!suspendValues && physicalProjection == null)
                 {
                     var methodFrame = impl.Frame;
                     implementationSignature = implementationSignature.Select((type, index) =>
                         NullableRepresentationTypes.BindingScalarFromSource(type, ps[index].NullableSource,
                             sourceMapping.OwnerFrame, methodFrame)).ToArray();
-                    bindingReturn = NullableRepresentationTypes.BindingScalarFromSource(bindingReturn,
-                        impl.NullableReturn, sourceMapping.OwnerFrame, methodFrame);
                 }
                 // Reachable enumerates the declaration's ancestors independently. A
                 // class can expose an abstract interface member without declaring a
@@ -608,11 +605,15 @@ static partial class KotlinOverrideSlotBridge
                         ? selectedAccessor != null
                             ? refs.NullableSlotsOfSelectedDeclaration(selectedAccessor, property: true,
                                 includeClosedPropertyReturn: true, out slotRet0, out slotParams0, out refused)
-                            : refs.TryNullableGenericPropertySlot(selectedSpec.Name, member, accessorKind, isStatic: false,
-                            ps.Length, methodArity, implementationSignature, selectedArgs,
-                            out slotRet0, out slotParams0, out refused, out discovered, includeUnchanged: true)
-                        : refs.TrySelectedNullableGenericSlotByShape(sourceSlotOwner, member, isStatic: false, ps.Length, methodArity,
-                            implementationSignature, bindingReturn,
+                            : o.Row.NativeMethodKey.OrDefault() is { } accessorKey
+                                ? refs.TryNullableSlotsOfNativeDeclaration(selectedSpec, accessorKey, accessorKind,
+                                    isStatic: false, ps.Length, methodArity, includeClosedPropertyReturn: true,
+                                    includeUnchanged: true, out slotRet0, out slotParams0, out refused, out discovered)
+                                : refs.TryNullableSlotsOfReachedDeclaration(selectedSpec,
+                                    ReferenceMetadataIndex.DeclaredPropertyChain(o.Row), accessorKind, isStatic: false,
+                                    ps.Length, methodArity, includeClosedPropertyReturn: true, includeUnchanged: true,
+                                    out slotRet0, out slotParams0, out refused, out discovered)
+                        : refs.TrySelectedNullableGenericSlotByShape(sourceSlotOwner, isStatic: false, ps.Length, methodArity,
                             inheritedAliasTarget == null ? lookupArgs : sourceSlotArgs,
                             nativeKeySlot != null ? null : MethodTypeParameterShapeKey(
                                 phase == Phase.DeclarationMoves ? AuthoredParameters(impl) : impl.TypeParameters, ownArgs,
@@ -624,7 +625,8 @@ static partial class KotlinOverrideSlotBridge
                             // Suspend lowering supplied the physical MethodDef and preserved the unchanged source
                             // override marker. Match its cold/Task projection exactly, as the local-slot arm does;
                             // a cold entry is not another Kotlin method with the marker's source name.
-                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot);
+                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot,
+                            reachedDeclarations: ReferenceMetadataIndex.DeclaredPropertyChain(o.Row));
                     if (!foundSlot) continue;
                     hasSelectedBody = (discovered ?? selectedAccessor) is { IsPublic: true, IsAbstract: false, IsStatic: false };
                     if (phase == Phase.PhysicalBridges && discovered != null)

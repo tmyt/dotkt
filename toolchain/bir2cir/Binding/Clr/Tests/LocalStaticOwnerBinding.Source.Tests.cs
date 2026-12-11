@@ -7,7 +7,7 @@ static partial class LocalStaticOwnerBinding
     internal static void SelfTestSource()
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
-        var method = new BirFunctionDeclaration { Name = "invoke", Static = true };
+        var method = new BirFunctionDeclaration { Name = "invoke", Static = true, DeclarationId = "invoke-function" };
         var getter = new BirFunctionDeclaration { Name = "readValue", Static = true, PropertyName = "value", PropertyAccessor = "get",
             DeclarationId = "value-getter" };
         var generated = new BirFunctionDeclaration { Name = "helper", Static = true, Generated = true };
@@ -16,18 +16,25 @@ static partial class LocalStaticOwnerBinding
         var producer = new BirFileDeclaration { FileClass = "Producer", Types = new IBirTypeDeclaration[] { type } };
         var index = Collect(new[] { producer });
         Require(index.Count == 1 && index["SourceOwner"].PhysicalOwner == "PhysicalCarrier"
-            && index["SourceOwner"].Methods.SetEquals(new[] { "invoke", "readValue" }), "exact source/carrier declaration index");
+            && index["SourceOwner"].Declarations.Count == 2
+            && index["SourceOwner"].Declarations["invoke-function"] == ("invoke", false)
+            && index["SourceOwner"].Declarations["value-getter"] == ("readValue", true), "exact source/carrier declaration index");
         BirCallStatic Call(string member) => new() { OwnerType = new TypeNode.Fqn("SourceOwner"), Method = member,
             ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "arg", Sty = integer } } };
-        var call = Call("invoke"); call.Sig = OptionalField<TypeNode[]>.Null;
+        var call = Call("invoke"); call.Sig = OptionalField<TypeNode[]>.Null; call.DeclarationId = "invoke-function";
+        // A function call is the declaration its id selects: a same-name call without that id is not a selection,
+        // and a function's id never stands in for a property marker.
+        var unselectedFunction = Call("invoke");
+        var functionAsProperty = Call("invoke"); functionAsProperty.Prop = "get"; functionAsProperty.DeclarationId = "invoke-function";
         var property = Call("value"); property.Prop = "get"; property.DeclarationId = "value-getter";
         var unresolvedProperty = Call("missing"); unresolvedProperty.Prop = "set";
         // Same source name and role without the selected declaration is not a selection.
         var namesake = Call("value"); namesake.Prop = "get";
         var helper = Call("helper");
         var explicitNull = Call("invoke"); explicitNull.Owner = OptionalField<TypeNode>.Null;
-        var explicitEmpty = Call("invoke"); explicitEmpty.Sig = Array.Empty<TypeNode>();
-        var operations = new[] { call, property, unresolvedProperty, namesake, helper, explicitNull, explicitEmpty };
+        var explicitEmpty = Call("invoke"); explicitEmpty.Sig = Array.Empty<TypeNode>(); explicitEmpty.DeclarationId = "invoke-function";
+        var operations = new[] { call, property, unresolvedProperty, namesake, helper, explicitNull, explicitEmpty,
+            unselectedFunction, functionAsProperty };
         var body = operations.Select(x => (IBirStatement)new BirExpressionStatement { Expr = x }).ToArray();
         var consumerMethod = new BirFunctionDeclaration { Name = "consumer", Body = body };
         var consumer = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { consumerMethod } };
@@ -38,6 +45,9 @@ static partial class LocalStaticOwnerBinding
             && property.PropertyName.OrDefault() == "value" && property.PropertyAccessor.OrDefault() == "get", "source property identity survives accessor allocation");
         Require(namesake.Method.OrDefault() == "value" && namesake.Prop.OrDefault() == "get" && namesake.OwnerType.HasValue,
             "a property call without its selected declaration was bound by source name and role");
+        Require(unselectedFunction.OwnerType.HasValue && !unselectedFunction.Owner.IsPresent
+            && functionAsProperty.OwnerType.HasValue && functionAsProperty.Prop.OrDefault() == "get",
+            "a static function call without its selected declaration was bound by name");
         Require(unresolvedProperty.OwnerType.HasValue && helper.OwnerType.HasValue && explicitNull.Owner.IsNull
             && explicitNull.OwnerType.HasValue && explicitEmpty.Sig.Value.Length == 0, "unselected, generated, explicit-null owner and empty signature are not reinterpreted");
         var conflict = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { new BirClassDefinition {
@@ -45,7 +55,13 @@ static partial class LocalStaticOwnerBinding
         } } };
         try { Collect(new[] { producer, conflict }); throw new Exception("missing conflicting owner refusal"); }
         catch (InvalidOperationException error) when (error.Message.Contains("multiple local static owners")) { }
-        Console.WriteLine("[typed local static owners] self-test OK (module snapshot, explicit carrier, accessor identity, presence and exclusions)");
+        var twin = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+            Name = "PhysicalCarrier", StaticCarrier = new BirStaticCarrier { Owner = "SourceOwner" },
+            Methods = new[] { new BirFunctionDeclaration { Name = "invokeTwin", Static = true, DeclarationId = "invoke-function" } },
+        } } };
+        try { Collect(new[] { producer, twin }); throw new Exception("missing duplicate declaration refusal"); }
+        catch (InvalidOperationException error) when (error.Message.Contains("has two physical methods")) { }
+        Console.WriteLine("[typed local static owners] self-test OK (module snapshot, explicit carrier, declaration identity, presence and exclusions)");
 
         static void Require(bool condition, string site)
         {

@@ -10,7 +10,7 @@
         "value": {
           "k": "callStatic",
           "ownerType": { "t": "fqn", "name": "LocalGenericStaticIntrinsicProbe" },
-          "method": "sqrt",
+          "method": "sqrt", "declarationId": "fixture:local-generic-static-intrinsic-collision:sqrt",
           "sig": [{ "t": "fqn", "name": "kotlin.Double" }],
           "args": [{ "k": "const", "type": { "t": "fqn", "name": "kotlin.Double" }, "value": 4.0 }]
         }
@@ -21,7 +21,7 @@
     "name": "LocalGenericStaticIntrinsicProbe", "kind": "class", "typeParams": [{"name":"T"}],
     "base": null, "interfaces": [], "fields": [], "ctors": [],
     "methods": [{
-      "name": "sqrt", "static": true, "kotlinStatic": true, "override": false, "virtual": false,
+      "name": "sqrt", "declarationId": "fixture:local-generic-static-intrinsic-collision:sqrt", "static": true, "kotlinStatic": true, "override": false, "virtual": false,
       "vis": "public",
       "params": [{ "name": "x", "type": { "t": "fqn", "name": "kotlin.Double" } }],
       "ret": { "t": "fqn", "name": "kotlin.Double" },

@@ -144,8 +144,7 @@ sealed partial class ReferenceMetadataIndex
                 var constraintMethod = index.CallerDefinition(constraintOwner).GetMethod("Describe");
                 var disposable = ClrDefinitionType(typeof(IDisposable));
                 var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
-                if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, "Describe", false, 0, 1, [], result,
-                        [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
+                if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, false, 0, 1, [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
                         out _, out _, out _, out _, out var selectedBounds, out _, out _, out _,
                         semanticConstraints: true, selectedNativeSlot: constraintMethod)
                     || selectedBounds is not [var selectedParameter]
