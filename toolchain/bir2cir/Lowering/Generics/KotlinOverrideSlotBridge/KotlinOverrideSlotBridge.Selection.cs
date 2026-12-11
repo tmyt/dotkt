@@ -11,7 +11,25 @@ static partial class KotlinOverrideSlotBridge
         TypeNode SemanticReturn = null, OverrideMethod SelectedLocal = null, string SelectedReferencedDeclarationId = null,
         System.Reflection.MethodInfo NativeInterfaceMethod = null, TypeNode[] NativeBaseParameterViews = null,
         System.Reflection.MethodInfo NativeBaseMethod = null, OverrideEdge SelectedReferenceOverride = null,
-        System.Reflection.MethodInfo ReferencedMethod = null);
+        System.Reflection.MethodInfo ReferencedMethod = null,
+        TypeNode[] DeclaredParameters = null, TypeNode DeclaredReturn = null);
+
+    // The selected Kotlin declaration's own types, read from its identity before its owner's arguments close them:
+    // they say which slot positions the declaration states as a literal Any and which hold one of its type
+    // variables. The hot MethodDef of a suspend declaration completes its Kotlin result through the slot's
+    // single-argument carrier, so that result is stated inside the carrier. A slot with no Kotlin declaration
+    // (a native CLR MethodDef) has no such reading.
+    static (TypeNode[] Parameters, TypeNode Return) SelectedDeclaredSignature(ReferenceMetadataIndex refs, string declarationId,
+        TypeNode slotReturn)
+    {
+        if (declarationId == null || refs.DeclarationSourceReturn(declarationId) is not { } semanticReturn) return (null, null);
+        var parameters = refs.DeclarationSourceParameters(declarationId);
+        if (refs.DeclarationIsSuspend(declarationId) && slotReturn is TypeNode.Fqn { Args: [_] } carrier
+            && !(semanticReturn is TypeNode.Fqn semantic && SupertypeGraph.TypeKey(semantic with { Args = null })
+                == SupertypeGraph.TypeKey(carrier with { Args = null })))
+            semanticReturn = carrier with { Args = [semanticReturn] };
+        return (parameters, semanticReturn);
+    }
 
     static string SelectedSlotKey(SelectedSlot slot, ReferenceMetadataIndex refs = null, Func<TypeNode,TypeNode> lower = null)
     {
@@ -775,13 +793,16 @@ static partial class KotlinOverrideSlotBridge
                     descriptorOwner = refs.PhysicalInterfaceSlotOwner(descriptorOwner);
                 if ((inheritedAliasTarget != null || appliedAliasSlots != null) && selectedInterfaceMethod is { } aliasSlot
                     && !(appliedAliasSlots ??= new()).Add((aliasSlot.Module, aliasSlot.MetadataToken, ApplicationKey(descriptorOwner)))) continue;
+                var selectedDeclarationId = selectedClassDeclaration?.DeclarationId ?? inheritedProjectionId
+                    ?? inheritedAliasTarget?.DeclarationId.OrDefault() ?? o.DeclarationId;
+                var (declaredParameters, declaredReturn) = SelectedDeclaredSignature(refs, selectedDeclarationId, slotRet);
                 fill(new SelectedSlot(selectedSpec, descriptorOwner, descriptorIsInterface, true, slotHasDefault,
                     accessorKind != null ? member : sourceIdentity, descriptorMember, accessorKind, slotParams, slotRet,
                     impl, selectedSlotTypeParams, slotReturnsValue && IsUnitValueSlot(slotRet), slotSignature,
                     nativeOwner != null && !descriptorIsInterface && slotRet0 != null
                         ? SupertypeGraph.SubstOwnerTvs(slotRet0, selectedArgs) : null,
-                    SelectedReferencedDeclarationId: selectedClassDeclaration?.DeclarationId ?? inheritedProjectionId
-                        ?? inheritedAliasTarget?.DeclarationId.OrDefault() ?? o.DeclarationId,
+                    SelectedReferencedDeclarationId: selectedDeclarationId,
+                    DeclaredParameters: declaredParameters, DeclaredReturn: declaredReturn,
                     NativeInterfaceMethod: selectedInterfaceMethod,
                     NativeBaseMethod: nativeBaseMethod,
                     SelectedReferenceOverride: o,

@@ -312,7 +312,8 @@ static partial class CovariantInterfaceReturnBridge
                         returnPosition: true,
                         leftReturnsValue: returnsValue,
                         compareSlotOwners: true)
-                        || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
+                        || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn,
+                            suspend ? declaration.Return : refs.DeclarationSourceReturn(frameId) ?? declaration.Return)) continue;
                     TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false);
                     if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
                         && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,

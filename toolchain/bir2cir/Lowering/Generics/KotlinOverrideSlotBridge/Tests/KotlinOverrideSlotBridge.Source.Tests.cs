@@ -71,6 +71,18 @@ static partial class KotlinOverrideSlotBridge
         if (Classify(queryCarrier,new TypeNode.Fqn("kotlin.String"),null,_=>false,false) != Fit.Bridge
             || !ErasureAligned(queryCarrier,new TypeNode.Fqn("kotlin.String")))
             throw new InvalidOperationException("Nullable object query slots lost their concrete implementation bridge");
+        // The selected declaration decides whether a slot's object is an erased argument or a stated Any.
+        var hotObject = new TypeNode.Fqn("System.Threading.Tasks.Task`1", new TypeNode[] { new TypeNode.Fqn("System.Object") }) { Assembly = "System.Runtime" };
+        var hotString = new TypeNode.Fqn("System.Threading.Tasks.Task`1", new TypeNode[] { new TypeNode.Fqn("System.String") }) { Assembly = "System.Runtime" };
+        var namesake = hotString with { Assembly = "Namesake" };
+        if (!ErasureAligned(hotObject, hotString)
+            || !ErasureAligned(hotObject, hotString, hotObject with { Args = new TypeNode[] { new TypeNode.Tv("type", 0) } })
+            || ErasureAligned(hotObject, hotString, hotObject with { Args = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") } })
+            || ErasureAligned(hotObject, hotString, hotObject with { Args = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } })
+            || ErasureAligned(hotObject, namesake)
+            || IsErasureDivergence(new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("kotlin.String"), new TypeNode.Fqn("kotlin.Any"))
+            || !IsErasureDivergence(new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("kotlin.String"), new TypeNode.Tv("type", 0)))
+            throw new InvalidOperationException("Erasure alignment ignored the selected slot declaration");
         var local = new BirInterfaceDefinition { Name="LocalSlot",Kind="interface",Methods=Array.Empty<BirFunctionDeclaration>() };
         var inventory = SupertypeGraph.CollectSource(new[] { new BirFileDeclaration { Types=new IBirTypeDeclaration[] { local } } });
         if (IsNativeSlotOwner("LocalSlot",inventory,_=>false)

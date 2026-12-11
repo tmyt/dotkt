@@ -174,6 +174,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
 
+    internal bool DeclarationIsSuspend(string id) =>
+        id != null && _declarationById.TryGetValue(id, out var binding) && binding.Suspend;
+
     internal TypeNode DeclarationSourceReturn(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference != null
             ? binding.DeclarationSemanticReturn ?? binding.KotlinReturnType : null;
