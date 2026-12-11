@@ -144,7 +144,7 @@ static partial class RoundtripMetadata
                 CarrierArgument.String => Param("System.String"),
                 CarrierArgument.Bytes => Param(ByteArrayType()),
                 CarrierArgument.Int32 => Param("System.Int32"),
-                CarrierArgument.Type => Param("System.Type"),
+                CarrierArgument.Type => Param(refs.PlatformTypeNode("System.Type")),
                 CarrierArgument.Boolean => Param("System.Boolean"),
                 _ => throw new InvalidOperationException("Unknown compiler carrier parameter"),
             }).ToArray();
@@ -153,7 +153,7 @@ static partial class RoundtripMetadata
             var constructor = Ctor(parameters);
             return definition.Sites == CarrierSite.Assembly
                 ? SourceAttributeDefinition(definition, refs, constructor)
-                : AttrClass(definition.Name, constructor);
+                : AttrClass(definition.Name, refs, constructor);
         }).ToArray();
         return new CirFileDeclaration
         {
@@ -169,14 +169,14 @@ static partial class RoundtripMetadata
                 new NamedAttributeArgument("property", "AllowMultiple", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(definition.Repeated)),
                 new NamedAttributeArgument("property", "Inherited", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(false)),
             ]);
-        return AttrClass(definition.Name, constructor) with {
+        return AttrClass(definition.Name, refs, constructor) with {
             Attrs = new[] { ClrMemberResolution.BindFrameworkAttribute(usage, refs) },
         };
     }
 
-    static CirTypeDeclaration AttrClass(string fqn, params CirConstructor[] ctors) => new() {
+    static CirTypeDeclaration AttrClass(string fqn, ReferenceMetadataIndex refs, params CirConstructor[] ctors) => new() {
         Name = fqn, Kind = CirTypeKind.Class, Vis = "internal", Final = true, Generated = true,
-        Base = new TypeNode.Fqn("System.Attribute"), Interfaces = Array.Empty<TypeNode>(),
+        Base = refs.PlatformTypeNode("System.Attribute"), Interfaces = Array.Empty<TypeNode>(),
         Fields = Array.Empty<CirField>(), Methods = Array.Empty<CirMethod>(), Ctors = ctors,
     };
 

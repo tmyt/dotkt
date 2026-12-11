@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
-// A normalized Kotlin or CLR spelling is a lookup key, not an owner identity.
-// Preserve the assembly that supplied each metadata fact. Compiler vocabulary
-// without a scope can use a unique fact, but may not choose one of two owners.
+// A normalized Kotlin or CLR spelling is a lookup key, not an owner identity. Each fact keeps the assembly that
+// supplied it. A scoped read takes that assembly's fact. An unscoped read is compiler vocabulary: it may read only
+// the assemblies `vocabulary` admits for the spelling (VocabularyNames.Candidates), and it fails instead of
+// choosing when two of them disagree or when only another reference has the fact (the producer dropped the scope).
+// A null `vocabulary` is a spelling this module declares itself, which no reference fact describes.
 sealed class ScopedOwnerFacts<T>
 {
     readonly Dictionary<string, Dictionary<string, T>> facts = new(StringComparer.Ordinal);
@@ -16,20 +19,25 @@ sealed class ScopedOwnerFacts<T>
             throw new InvalidOperationException($"Conflicting owner facts for '{key}' in '{assembly}'");
     }
 
-    internal bool TryGetValue(string key, string assembly, out string owner, out T value)
+    internal bool TryGetValue(string key, string assembly, Func<string, bool> vocabulary, out string owner, out T value)
     {
         owner = assembly;
         value = default;
         if (key == null || !facts.TryGetValue(key, out var owners)) return false;
         if (assembly != null) return owners.TryGetValue(assembly, out value);
-        if (owners.Count != 1) return false;
-        foreach (var entry in owners)
+        if (vocabulary == null) return false;
+        var admitted = owners.Where(entry => vocabulary(entry.Key)).ToArray();
+        if (admitted.Length == 0)
         {
-            (owner, value) = entry;
-            return true;
+            if (owners.Count == 0) return false;
+            throw new InvalidOperationException($"bir2cir: unscoped owner spelling '{key}' has facts only in another reference "
+                + $"({string.Join(", ", owners.Keys.OrderBy(name => name, StringComparer.Ordinal))}); the producer dropped its assembly scope");
         }
-        return false;
+        if (admitted.Length > 1 && admitted.Skip(1).Any(entry => !EqualityComparer<T>.Default.Equals(entry.Value, admitted[0].Value)))
+            throw new InvalidOperationException($"bir2cir: unscoped owner spelling '{key}' has different facts in "
+                + $"{string.Join(", ", admitted.Select(entry => entry.Key).OrderBy(name => name, StringComparer.Ordinal))}; "
+                + "the consumer must carry the declaration's assembly");
+        (owner, value) = admitted[0];
+        return true;
     }
-
-    internal bool TryGetValue(string key, out T value) => TryGetValue(key, null, out _, out value);
 }

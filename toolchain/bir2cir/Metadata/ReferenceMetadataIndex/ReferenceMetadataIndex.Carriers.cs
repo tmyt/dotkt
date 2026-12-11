@@ -73,11 +73,12 @@ sealed partial class ReferenceMetadataIndex
             return descriptor;
         }
 
-        internal (TypeNode[] Parameters, TypeNode Return) Signature(IEnumerable<BirFunctionDeclaration> localMethods)
+        internal (TypeNode[] Parameters, TypeNode Return) Signature(IEnumerable<BirFunctionDeclaration> localMethods,
+            ReferenceMetadataIndex references)
         {
             if (Reference != null)
-                return (Reference.GetParameters().Select(parameter => DeclarationTypeNode(parameter.ParameterType)).ToArray(),
-                    DeclarationTypeNode(Reference.ReturnType));
+                return (Reference.GetParameters().Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, references)).ToArray(),
+                    SelectedDeclarationTypeNode(Reference.ReturnType, references));
             var declaration = localMethods.Single(method => method.DeclarationId.OrDefault() == Identity);
             return (declaration.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                 declaration.Ret.OrDefault());
@@ -213,10 +214,25 @@ sealed partial class ReferenceMetadataIndex
                 && definition == ResolveRefTypeIn(right.Name, rightScope));
     }
 
+    // The assemblies whose owner facts an unscoped spelling may read, as in VocabularyNames.Candidates: the compile
+    // stdlib and the platform for compiler vocabulary, the stdlib's reference twin for a declaration of the stdlib
+    // being compiled, and none (null) for any other local declaration.
+    internal Func<string, bool> UnscopedFactAssemblies(string spelling)
+    {
+        var stdlib = ScopedReference(CompileStdlibName)?.Name;
+        bool Stdlib(string assembly) => stdlib != null && string.Equals(assembly, stdlib, StringComparison.OrdinalIgnoreCase);
+        if (IsLocalEmittedType(spelling)) return CompilesStdlib ? Stdlib : null;
+        return assembly => Stdlib(assembly) || IsPlatformAssembly(assembly);
+    }
+
+    bool TryOwnerFact<T>(ScopedOwnerFacts<T> index, string key, TypeNode.Fqn owner, out string producer, out T value) =>
+        index.TryGetValue(key, CarrierFactScope(owner), owner.DeclarationAssembly == null ? UnscopedFactAssemblies(owner.Name) : null,
+            out producer, out value);
+
     bool TryCarrier(ScopedOwnerFacts<string> index, TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;
-        if (!index.TryGetValue(CarrierKey(owner.Name), CarrierFactScope(owner), out var producer, out var name))
+        if (!TryOwnerFact(index, CarrierKey(owner.Name), owner, out var producer, out var name))
             return false;
         carrier = CarrierAt(producer, name);
         return true;
@@ -247,8 +263,7 @@ sealed partial class ReferenceMetadataIndex
         TryCarrier(_semanticOwnerByCompanionCarrier, carrier, out owner);
 
     internal bool TryCompanionIsStatic(TypeNode.Fqn owner, out bool isStatic) =>
-        _companionStaticByPhysicalOwner.TryGetValue(
-            CarrierKey(owner.Name), CarrierFactScope(owner), out _, out isStatic);
+        TryOwnerFact(_companionStaticByPhysicalOwner, CarrierKey(owner.Name), owner, out _, out isStatic);
 
     internal bool TryCompanionMetadataCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {

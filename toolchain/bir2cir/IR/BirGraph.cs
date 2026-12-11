@@ -15,15 +15,19 @@ internal enum ExistentialCallableRole { None, Slot, Forwarder }
 // while passes establish/remove facts; no missing declaration fact is inferred.
 internal abstract record BirGraphValue
 {
-    protected static TypeNode RewriteSelectedMemberOwner(TypeNode type, string? assembly,
-        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
+    // A memberRef's declaring type is an open TypeDef named in the memberRef's own assembly: the wire descriptor
+    // keeps that assembly beside the type rather than on it. Every traversal presents the scoped application, so
+    // no consumer reads the selected owner as an unscoped spelling, and owns only its arguments: the TypeDef
+    // itself was selected and stays.
+    protected static TypeNode SelectedMemberOwnerView(TypeNode type, string? assembly) =>
+        type is TypeNode.Fqn declaring ? declaring with { Assembly = assembly, KotlinAssembly = null } : type;
+
+    protected static TypeNode RewriteSelectedMemberOwner(TypeNode type, string? assembly, Func<TypeNode, TypeNode> rewrite)
     {
         if (type is not TypeNode.Fqn { Args.Length: > 0 } declaring)
             return type;
-        // The wire descriptor keeps the assembly beside the open TypeDef.
-        // Source rewrites see the scoped application but own only its arguments.
-        var scoped = declaring with { Assembly = assembly, KotlinAssembly = null };
-        var projected = (TypeNode.Fqn)rewrite("declaringType", BirGenericFrameRole.Lexical, scoped);
+        var projected = rewrite(SelectedMemberOwnerView(declaring, assembly)) as TypeNode.Fqn
+            ?? throw new InvalidOperationException($"A rewrite replaced the selected memberRef owner '{declaring.Name}' with a non-nominal type");
         return declaring with { Args = projected.Args };
     }
 

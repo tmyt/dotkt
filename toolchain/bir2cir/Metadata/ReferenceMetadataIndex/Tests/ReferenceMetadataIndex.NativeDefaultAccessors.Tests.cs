@@ -110,7 +110,7 @@ sealed partial class ReferenceMetadataIndex
                 var contractOwner = new TypeNode.Fqn(root) { Assembly = rootScope };
                 BirOverride Edge(TypeNode.Fqn declaring, int token, string property = "Item", string role = "getter")
                 {
-                    var method = index.CallerDefinition(declaring).GetMethods(DeclaredInstanceSlots).Single(m => m.MetadataToken == token);
+                    var method = index.DefinitionOf(declaring).GetMethods(DeclaredInstanceSlots).Single(m => m.MetadataToken == token);
                     return new() { Owner = declaring, Member = property, Kind = role, NativeMethodKey = index.NativeMethodKeyOf(method) };
                 }
                 (MetadataMethodSlot Contract, MetadataMethodSlot Body)? Select(TypeNode.Fqn selectedProvider, BirOverride edge) =>
@@ -141,7 +141,7 @@ sealed partial class ReferenceMetadataIndex
                     || dimBody.Method.MetadataToken != selectedHiddenBody.MetadataToken || dimBody.Owner.Owner.Name != hiddenDefault)
                     throw new InvalidOperationException("A public inherited default lost its most specific implementation");
                 var constraintOwner = new TypeNode.Fqn(constrainedFace, [rightArgument]) { Assembly = providerScope };
-                var constraintMethod = index.CallerDefinition(constraintOwner).GetMethod("Describe");
+                var constraintMethod = index.DefinitionOf(constraintOwner).GetMethod("Describe");
                 var disposable = ClrDefinitionType(typeof(IDisposable));
                 var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
                 if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, "Describe", false, 0, 1, [], result,
@@ -153,7 +153,7 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("The selected native MethodDef lost its scoped or owner-dependent constraint");
                 var write = new TypeNode.Fqn(setterProvider) { Assembly = providerScope };
                 var writeEdge = Edge(new TypeNode.Fqn(setterRoot) { Assembly = providerScope }, setter.MetadataToken, "Stored", "setter");
-                if (!index.DeclaredMethodImpls(index.CallerDefinition(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
+                if (!index.DeclaredMethodImpls(index.DefinitionOf(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
                     || Select(write, writeEdge) is not { Contract: var writeSlot }
                     || writeSlot.Owner.Owner.Name != setterRoot || writeSlot.Owner.Owner.Assembly != providerScope
                     || index.DescribeSelectedNativeAccessor(writeSlot).ReturnsValue || writeSlot.Method.MetadataToken != setter.MetadataToken)
@@ -198,7 +198,7 @@ sealed partial class ReferenceMetadataIndex
                 void VerifyClassMaps()
                 {
                     TypeNode.Fqn Scoped(string name, string scope) => new(name) { Assembly = scope };
-                    MethodInfo Declaration(string scope, int token) => index.CallerDefinition(Scoped(root, scope))
+                    MethodInfo Declaration(string scope, int token) => index.DefinitionOf(Scoped(root, scope))
                         .GetMethods().Single(method => method.MetadataToken == token);
                     var leftSlot = Declaration(rootScope, contract.Getters[0].Method.MetadataToken);
                     var rightSlot = Declaration(rootScope, contract.Getters[1].Method.MetadataToken);
@@ -209,9 +209,9 @@ sealed partial class ReferenceMetadataIndex
                     var genericOwner = Scoped(genericMap, providerScope) with { Args = [rightArgument, leftArgument] };
                     var redeclaredOwner = Scoped(reintroducedMap, providerScope);
                     var shadowOwner = Scoped(defaultNamesake, providerScope);
-                    var defaultSlot = index.CallerDefinition(Scoped(defaultRead, providerScope)).GetMethods()
+                    var defaultSlot = index.DefinitionOf(Scoped(defaultRead, providerScope)).GetMethods()
                         .Single(method => method.MetadataToken == dimSlot.MetadataToken);
-                    var closedSlot = index.CallerDefinition(Scoped(frameRoot, rootScope))
+                    var closedSlot = index.DefinitionOf(Scoped(frameRoot, rootScope))
                         .GetMethods().Single(method => method.MetadataToken == contract.FrameGetter.MetadataToken);
                     MetadataMethodSlot Target(MethodInfo slot, params TypeNode[] args) =>
                         new(index.MetadataInterfaceRoot(slot.DeclaringType, args), slot);
@@ -219,7 +219,7 @@ sealed partial class ReferenceMetadataIndex
                     var right = Target(rightSlot);
                     var closed = Target(closedSlot, leftArgument);
                     var defaultTarget = Target(defaultSlot);
-                    var classMethod = index.CallerDefinition(baseOwner).GetMethods(DeclaredInstanceSlots)
+                    var classMethod = index.DefinitionOf(baseOwner).GetMethods(DeclaredInstanceSlots)
                         .Single(method => method.MetadataToken == implicitBody.MetadataToken);
                     var classRow = index.SelectedInheritedNativeClassAccessor(derived, "projectedItem", "get",
                         index.NativeMethodKeyOf(classMethod), []);

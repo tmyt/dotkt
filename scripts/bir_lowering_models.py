@@ -335,6 +335,11 @@ def outputs(root, definitions):
         if field.get("type") == "array": return is_string_slot(field["items"])
         return cs(field) == "string"
 
+    # A memberRef names its declaring TypeDef in the memberRef's own assembly. Traversals see that owner scoped
+    # and rewrite only its arguments (BirGraphValue.RewriteSelectedMemberOwner).
+    def selected_member_owner(value):
+        return key == "memberRef" and value == "DeclaringType.Value"
+
     def rewrite_type(field, value, depth=0, callback="rewrite", prefix=""):
         field = base(field)
         if field.get("type") == "array":
@@ -342,6 +347,8 @@ def outputs(root, definitions):
             expr = rewrite_type(field["items"], item, depth + 1, callback, prefix)
             if is_nullable(field["items"]): expr = f"{item} is null ? null : {expr}"
             return f"{value}.Select({item} => {expr}).ToArray()"
+        if selected_member_owner(value):
+            return f"RewriteSelectedMemberOwner({value}, Assembly.OrDefault(), selected => {callback}({prefix}selected))"
         return f"{callback}({prefix}{value})"
 
     def visit(field, value, depth=0, callback="visit", prefix="", cast="BirGraphValue", suffix=""):
@@ -351,6 +358,9 @@ def outputs(root, definitions):
             body = visit(field["items"], item, depth + 1, callback, prefix, cast, suffix)
             if is_nullable(field["items"]): body = f"if ({item} is not null) {{ {body} }}"
             return f"foreach (var {item} in {value}) {{ {body} }}"
+        # Name-table visitors read the descriptor's strings as written, not its meaning.
+        if selected_member_owner(value) and not callback.startswith("BirGraphNameFields."):
+            return f"{callback}({prefix}({cast})SelectedMemberOwnerView({value}, Assembly.OrDefault()){suffix});"
         return f"{callback}({prefix}({cast}){value}{suffix});"
 
     def equal(field, left, right, depth=0):
@@ -553,8 +563,6 @@ def outputs(root, definitions):
         def source_type_slot(field, value):
             return is_type_slot(value) and (key != "memberRef" or field == "declaringType")
         def rewrite_source_type(field, value, prop, prefix):
-            if key == "memberRef" and field == "declaringType":
-                return "RewriteSelectedMemberOwner(DeclaringType.Value, Assembly.OrDefault(), rewrite)"
             return rewrite_type(value, prop + ".Value", prefix=prefix)
         model += ["    public override void RewriteOwnTypeFieldsInPlace(",
                   "        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)", "    {"]
@@ -616,7 +624,9 @@ def outputs(root, definitions):
             prefix = f"{json.dumps(field)}, {role}, "
             if is_type_slot(value):
                 callback = "vector" if cs(value) == "TypeNode[]" else "type"
-                model += [f"        if ({prop}.HasValue) {prop} = OptionalField<{cs(value)}>.Of({callback}({prefix}{prop}.Value));"]
+                expression = (f"{callback}({prefix}{prop}.Value)" if callback == "vector"
+                              else rewrite_type(value, prop + ".Value", callback=callback, prefix=prefix))
+                model += [f"        if ({prop}.HasValue) {prop} = OptionalField<{cs(value)}>.Of({expression});"]
             else:
                 body = slots(value, prop + ".Value", target=prop, optional=True, visitor="child", prefix=prefix)
                 model += [f"        if ({prop}.HasValue) {{ {body} }}"]

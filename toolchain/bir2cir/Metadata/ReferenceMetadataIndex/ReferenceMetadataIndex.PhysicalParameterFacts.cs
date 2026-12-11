@@ -51,7 +51,7 @@ sealed partial class ReferenceMetadataIndex
     // A reflected GenericParamConstraint already refers to a selected type.
     // Preserve its metadata scope (including nested arguments) on every physical read.
     internal BirTypeParameter SelectedNativeTypeParameter(System.Type parameter) =>
-        GenericParamDeclaration(parameter, native: true,
+        GenericParamDeclaration(parameter,
             projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true));
     internal ProjectedConstructorFactory SelectProjectedConstructor(TypeNode.Fqn owner, string id)
     {
@@ -78,7 +78,7 @@ sealed partial class ReferenceMetadataIndex
 
     internal ProjectedConstructorPlan OwnerConstructorPlan(TypeNode.Fqn owner)
     {
-        if (!TryReferenceExistentialCarrier(owner, out var carrier) || ResolveRefType(carrier) is not { } definition)
+        if (!TryReferenceExistentialCarrier(owner, out var carrier) || DefinitionOf(carrier) is not { } definition)
             return null;
         if (ownerConstructorPlans.TryGetValue(definition, out var plan)) return plan;
 
@@ -112,7 +112,7 @@ sealed partial class ReferenceMetadataIndex
     // metadata cannot supply a physical proof absent from that declaration.
     // Return independent records rather than exposing cached mutable facts.
     internal BirTypeParameter[] PhysicalOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner) =>
-        owner == null ? null : SelectedPhysicalOwnerTypeParameters(PhysicalOwnerForParameterFacts(owner.Name, StatedArity(owner)));
+        owner == null ? null : SelectedOwnerTypeParametersInPhysicalFrame(owner);
 
     internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner) =>
         SelectedPhysicalOwnerTypeParameters(owner.DeclarationAssembly != null

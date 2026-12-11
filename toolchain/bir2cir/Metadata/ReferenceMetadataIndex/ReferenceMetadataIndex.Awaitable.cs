@@ -62,33 +62,25 @@ sealed class AwaitPlan
 partial class ReferenceMetadataIndex
 {
     const string ExtensionAttrFqn = "System.Runtime.CompilerServices.ExtensionAttribute";
-    readonly Dictionary<string, AwaitPlan> _awaitPlanCache = new(StringComparer.Ordinal);
+    readonly Dictionary<Type, AwaitPlan> _awaitPlanCache = new();
 
-    // Resolve the awaitable PATTERN for the type constructor `awaitableFqn`<..> (arity = its generic arg count, from the
-    // await marker's receiver-param type). Returns null when the type is unresolvable or not awaitable (no conforming
-    // GetAwaiter) — the caller then makes it loud (an un-awaitable `.await()` should never have type-checked in kotc).
-    public AwaitPlan ResolveAwaitable(string awaitableFqn, int arity)
+    // Resolve the awaitable PATTERN for the type constructor the await marker's receiver type names. Returns null when
+    // the type is not a referenced CLR type or not awaitable (no conforming GetAwaiter) — the caller then makes it loud
+    // (an un-awaitable `.await()` should never have type-checked in kotc). The receiver's head is its exact selected
+    // TypeDef, so a non-generic sibling of a generic awaitable (Task/Task`1) is never confused with it.
+    public AwaitPlan ResolveAwaitable(TypeNode.Fqn awaitableType)
     {
-        var key = awaitableFqn + "`" + arity;
-        if (_awaitPlanCache.TryGetValue(key, out var cached)) return cached;
-        var plan = ComputeAwaitable(awaitableFqn, arity);
-        _awaitPlanCache[key] = plan;
+        var awaitable = PhysicalOwnerDefinition(awaitableType);
+        if (awaitable == null) return null;
+        if (awaitable.IsGenericType && !awaitable.IsGenericTypeDefinition) awaitable = awaitable.GetGenericTypeDefinition();
+        if (_awaitPlanCache.TryGetValue(awaitable, out var cached)) return cached;
+        var plan = ComputeAwaitable(awaitable);
+        _awaitPlanCache[awaitable] = plan;
         return plan;
     }
 
-    AwaitPlan ComputeAwaitable(string awaitableFqn, int arity)
+    AwaitPlan ComputeAwaitable(Type awaitable)
     {
-        // When arity > 0 the awaitable is a GENERIC type — resolve the arity-qualified name ONLY. A bare `fqn` would
-        // match a NON-generic sibling that shares the name (Task/Task`1, ValueTask/ValueTask`1 both exist), yielding the
-        // non-generic awaiter (`TaskAwaiter` instead of `TaskAwaiter`1<T>`) — an ilverify StackUnexpected at the field
-        // store. No non-generic fallback for arity>0: it would re-open exactly that sibling hazard.
-        var physicalSpelling = awaitableFqn.Contains('`') || awaitableFqn.Contains('+');
-        var awaitable = physicalSpelling
-            ? ResolveNetType(awaitableFqn, arity)
-            : arity > 0
-                ? ResolveNetType(awaitableFqn + "`" + arity, arity)
-                : ResolveNetType(awaitableFqn, arity);
-        if (awaitable == null) return null;
 
         // The default-path GetAwaiter: member first, then a referenced [Extension] static.
         Type awaiterRet;

@@ -82,7 +82,7 @@ static class ReferenceMetadataReader
 
     internal static TypeNode.Fqn ExactDeclaringView(Type type, ReferenceMetadataIndex references)
     {
-        var projected = DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
+        var projected = DeclarationTypeNode(type, nominalDelegates: true, references: references);
         if (projected is not TypeNode.Fqn view) return null;
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
         return view with { Name = ExactPhysicalMetadataName(definition) };
@@ -90,9 +90,27 @@ static class ReferenceMetadataReader
 
     // The reflection walk has already resolved every edge and nested argument. Record those TypeDefs,
     // including for an entry whose starting type was written as an ECMA primitive token.
-    static TypeNode.Fqn SelectedHierarchyView(Type type, Assembly coreAssembly, bool nominalDelegates) =>
-        DeclarationTypeNode(type, nominalDelegates, preserveNestedIdentity: true,
-            hierarchyCoreAssembly: coreAssembly) as TypeNode.Fqn;
+    static TypeNode.Fqn SelectedHierarchyView(Type type, ScanScope scope, bool nominalDelegates) =>
+        DeclarationTypeNode(type, nominalDelegates, scan: scope) as TypeNode.Fqn;
+
+    // How a scanned row names a TypeDef it references: by exact metadata name, scoped to the assembly a consumer
+    // reaches it through. A core signature primitive keeps no scope; the selected core image is its identity. A row
+    // never records a bare spelling, so no consumer can re-resolve one in a different reference.
+    internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null)
+    {
+        // Hierarchy edges record the image that defines the TypeDef.
+        internal static ScanScope Defining(Assembly core) => new(core, name => name);
+
+        // A Kotlin function carrier is a delegate family only in the image that owns it: System's in the core
+        // image, the compiler runtime's in the compile stdlib. A scope without a compile stdlib projects every family.
+        internal bool OwnsFunctionCarrier(Type definition) => CompileStdlib == null
+            || (definition.Namespace == "System" ? definition.Assembly == CoreAssembly
+                : string.Equals(LinkName(definition.Assembly.GetName().Name), LinkName(CompileStdlib), StringComparison.OrdinalIgnoreCase));
+    }
+
+    // A scanned row's type, scoped by its reference set.
+    internal static TypeNode ScanTypeNode(Type type, ScanScope scan) =>
+        DeclarationTypeNode(type, nominalDelegates: false, scan: scan ?? throw new ArgumentNullException(nameof(scan)));
 
     internal static string CompanionExtensionKey(string owner, string receiverJson, string kind, string sourceName)
     {
@@ -208,15 +226,16 @@ static class ReferenceMetadataReader
     // MetadataLoadContext so the metadata-only assembly reads cleanly. Per-type try/catch: one malformed type is
     // skipped, never aborting the whole scan (the failure mode that left Assembly.LoadFrom's index empty).
     internal static ReferenceDotKtMetadata Read(string reference, MetadataLoadContext mlc,
-        NativeSignatureReader signatures, bool metadataBuild, Func<ParameterInfo, TypeNode> signatureSlot)
+        NativeSignatureReader signatures, bool metadataBuild, ScanScope scan, Func<ParameterInfo, TypeNode> signatureSlot)
     {
+        TypeNode Declare(Type type) => ScanTypeNode(type, scan);
         var metadata = new ReferenceDotKtMetadata();
         try
         {
             var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
-            var hierarchyCore = mlc.CoreAssembly;
+            var hierarchyScope = ScanScope.Defining(mlc.CoreAssembly);
             // A load context can return an existing assembly. Never seed
             // that assembly's handles with rows from a different image.
             if (moduleVersion != Guid.Empty && asm.ManifestModule.ModuleVersionId == moduleVersion)
@@ -410,8 +429,8 @@ static class ReferenceMetadataReader
                     var semanticTypeShape = new ReferenceTypeShape(
                         type.IsGenericType ? type.GetGenericArguments().Length : 0,
                         TypeKind(type),
-                        SelectedHierarchyView(type.BaseType, hierarchyCore, nominalDelegates: false),
-                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, nominalDelegates: false))
+                        SelectedHierarchyView(type.BaseType, hierarchyScope, nominalDelegates: false),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyScope, nominalDelegates: false))
                             .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
                     metadata.TypeShapes.Add(exactPhysicalOwner, semanticTypeShape);
@@ -422,8 +441,8 @@ static class ReferenceMetadataReader
                     metadata.PhysicalTypeShapes[exactPhysicalOwner] = new ReferenceTypeShape(
                         semanticTypeShape.TypeParamCount,
                         semanticTypeShape.Kind,
-                        SelectedHierarchyView(type.BaseType, hierarchyCore, nominalDelegates: true),
-                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, nominalDelegates: true))
+                        SelectedHierarchyView(type.BaseType, hierarchyScope, nominalDelegates: true),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyScope, nominalDelegates: true))
                             .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: semanticTypeShape.NativeDeclaration);
                     if (type.IsGenericType)
@@ -431,7 +450,7 @@ static class ReferenceMetadataReader
                         var gargs = type.GetGenericArguments();
                         if (sourceFacts?.NullableFrame is { } frame)
                             metadata.NullableFrames.Add(exactPhysicalOwner, frame);
-                        var declarations = gargs.Select(GenericParamSourceDeclaration).ToArray();
+                        var declarations = gargs.Select(gp => GenericParamSourceDeclaration(gp, scan)).ToArray();
                         RestoreKotlinTypeParameterVariances(sourceFacts, declarations);
                         metadata.TypeParamDeclarationsByTypeDef.Add(exactPhysicalOwner, declarations);
                         metadata.TypeParamConstraintsByTypeDef.Add(exactPhysicalOwner,
@@ -534,13 +553,13 @@ static class ReferenceMetadataReader
                         // MemberCallSubstitution can emit `{k:conv, to:<convTo>, e:<recv>}` — the target BirTypeLowering
                         // then lowers to System.Int64/etc. and ilemit picks the conv opcode.
                         var isConv = HasAttribute(method.GetCustomAttributesData(), "kotlin.clr.ClrConv");
-                        var convTo = isConv ? DeclarationTypeNode(method.ReturnType) : null;
+                        var convTo = isConv ? Declare(method.ReturnType) : null;
                         // Default argument VALUES remain authoritative in the selected reference DLL. KotlinDefault
                         // contributes its raw Kotlin-expression BIR; an ordinary ECMA-335 constant contributes a plain
                         // const expression. The reference KLIB carries only DECLARES_DEFAULT_VALUE for frontend
                         // resolution, never either payload.
                         if (declarationIdentity?.Id is { } defaultOwner
-                            && CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is { } defaults)
+                            && CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false), Declare) is { } defaults)
                             AddKotlinDefaults(metadata, defaultOwner, defaults);
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
                         var suspendReturn = suspend
@@ -563,9 +582,9 @@ static class ReferenceMetadataReader
                             suspend,
                             isConv,
                             convTo,
-                            nativeSignature?.Return ?? TypeNodeOf(method.ReturnType),
+                            nativeSignature?.Return ?? TypeNodeOf(method.ReturnType, Declare),
                             method.GetGenericArguments().Length,
-                            method.GetParameters().Select((p, i) => nativeSignature?.Parameters[i] ?? DeclarationTypeNode(p.ParameterType)).ToArray(),
+                            method.GetParameters().Select((p, i) => nativeSignature?.Parameters[i] ?? Declare(p.ParameterType)).ToArray(),
                             method.IsVirtual,
                             dotKtAuthored ? SlotFacts(method.ReturnParameter)?.Exact : null,
                             suspendReturn,
@@ -576,7 +595,7 @@ static class ReferenceMetadataReader
                             dotKtAuthored
                                 ? method.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
                                 : null,
-                            nativeSignature?.Return ?? DeclarationTypeNode(method.ReturnType),
+                            nativeSignature?.Return ?? Declare(method.ReturnType),
                             method.MetadataToken,
                             carriedProperty?.Name ?? owningProperty?.Name,
                             carriedProperty?.Kind ?? owningProperty?.Kind,
@@ -586,7 +605,7 @@ static class ReferenceMetadataReader
                             carriedProperty?.Association,
                             carriedProperty?.SourceAssociation,
                             sourceMethodName,
-                            method.GetGenericArguments().Select(gp => GenericParamDeclaration(gp, native: !dotKtAuthored)).ToArray(),
+                            method.GetGenericArguments().Select(gp => GenericParamDeclaration(gp, native: !dotKtAuthored, scan)).ToArray(),
                             declarationIdentity?.Id,
                             declarationIdentity?.Name,
                             exactPhysicalOwner,
@@ -601,13 +620,13 @@ static class ReferenceMetadataReader
                             dotKtAuthored
                                 ? method.GetParameters().Select(p => {
                                     var slot = SlotFacts(p);
-                                    return slot?.SuspendFunction ?? slot?.Exact ?? DeclarationTypeNode(p.ParameterType);
+                                    return slot?.SuspendFunction ?? slot?.Exact ?? Declare(p.ParameterType);
                                 }).ToArray()
                                 : null,
                             innerConstructorFactory?.Inner,
                             innerConstructorFactory?.Declaration,
                             innerConstructorFactory?.TypeArguments,
-                            SemanticMethodTypeParameters(method, dotKtAuthored, declarationIdentity?.NullableFrame), declarationIdentity?.NullableFrame)
+                            SemanticMethodTypeParameters(method, dotKtAuthored, declarationIdentity?.NullableFrame, scan), declarationIdentity?.NullableFrame)
                         {
                             PublishedPhysicalId = dotKtAuthored && DeclarationIdentityRecord(method) is { PhysicalOnly: true } published
                                 ? published.Id : null,
@@ -628,7 +647,7 @@ static class ReferenceMetadataReader
                                 : method.IsAssembly ? "internal" : "private",
                             ParameterNullableFlags = dotKtAuthored
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
-                                    nativeSignature?.Parameters[i] ?? DeclarationTypeNode(parameter.ParameterType))).ToArray() : null,
+                                    nativeSignature?.Parameters[i] ?? Declare(parameter.ParameterType))).ToArray() : null,
                         });
                         // Index the imported inline body by the declaration that owns it.
                         if (ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
@@ -1074,8 +1093,7 @@ static class ReferenceMetadataReader
         if (!factory.IsStatic || primary + payload.Facets.Length != formals.Length)
             throw new InvalidDataException($"Invalid constructor frame on {factory}");
         TypeNode SelectedConstraint(Type constraint, bool native) =>
-            DeclarationTypeNode(constraint, nominalDelegates: native, preserveNestedIdentity: true,
-                nativeNames: native, references: references);
+            DeclarationTypeNode(constraint, nominalDelegates: native, references: references);
         // Unqualified names in the producer's proof denote its own types, not a
         // lookup in the consumer's reference set. Signature primitives need no TypeDef.
         var producer = declaration.DeclaringType.Assembly.GetName().Name;
@@ -1088,21 +1106,21 @@ static class ReferenceMetadataReader
                 formals[primary + i].GetGenericParameterConstraints().Select(c =>
                     (SelectedConstraint(c, true), SelectedConstraint(c, nativeNames))), references.WitnessConstraintKey)).ToArray();
         BirTypeParameter[] Frame(bool native) => formals.Take(primary).Select(p => CapturedGenericInvocation.CloneParameter(
-            GenericParamDeclaration(p, native, c => SelectedConstraint(c, native)), t => CapturedGenericInvocation.Map(t,
+            GenericParamDeclaration(p, c => SelectedConstraint(c, native)), t => CapturedGenericInvocation.Map(t,
                 tv => tv.Scope == "method" ? new TypeNode.Tv("type", tv.I) : tv))).ToArray();
         var plan = ProjectedConstructorPlan.Bind(Frame(nativeNames), payload.Captured, facets);
         return nativeNames ? plan : plan with { PrimaryParameters = Frame(true) };
     }
 
     static BirTypeParameter[] SemanticMethodTypeParameters(MethodInfo method, bool dotKtAuthored,
-        NullableRepresentationFrame frame)
+        NullableRepresentationFrame frame, ScanScope scan)
     {
         var physicalParameters = method.GetGenericArguments();
         var parameters = (frame == null
             ? physicalParameters
             : Enumerable.Range(0, frame.SourceArity)
                 .Select(source => physicalParameters[frame.SourcePosition(source)]))
-            .Select(GenericParamSourceDeclaration).ToArray();
+            .Select(parameter => GenericParamSourceDeclaration(parameter, scan)).ToArray();
         if (!dotKtAuthored || MemberFacts(method)?.Bounds is not { } bounds) return parameters;
         foreach (var (index, constraints) in bounds)
             parameters[index].Constraints = constraints.Select(BirGraphValue.CopyType).ToArray();
@@ -1569,8 +1587,9 @@ static class ReferenceMetadataReader
             if (retType != null && retType.IsArray)
             {
                 var el = retType.GetElementType();
-                if (el != null && !el.IsGenericParameter && TypeNodeOf(el) is TypeNode.Fqn { Args: null } f)
-                    return f.Name;
+                if (el != null && !el.IsGenericParameter && !el.HasElementType && !IsDelegate(el)
+                    && !(el.IsConstructedGenericType && IsNullableDefinition(el.GetGenericTypeDefinition())))
+                    return PrimitiveBirName(el) ?? StripGenericArity((el.IsConstructedGenericType ? el.GetGenericTypeDefinition() : el).FullName ?? el.Name);
             }
         }
         catch { }
@@ -1657,19 +1676,20 @@ static class ReferenceMetadataReader
     // The complete default-value map for an already selected declaration. KotlinDefault wins because it carries the
     // Kotlin expression (including reads of earlier parameters/receivers); otherwise use the ECMA-335 constant directly.
     // This is deliberately a reference-DLL scan. Neither dll2klib nor kotc materializes a default value.
-    internal static Dictionary<int, IBirExpression> CallableDefaultsOf(MethodBase method, Func<string, Type> coreType)
+    internal static Dictionary<int, IBirExpression> CallableDefaultsOf(MethodBase method, Func<string, Type> coreType,
+        Func<Type, TypeNode> declare)
     {
         var map = KotlinDefaultsOf(method);
         foreach (var p in method.GetParameters())
         {
             if (map?.ContainsKey(p.Position) == true || !p.HasDefaultValue) continue;
-            if (ConstantDefaultBir(p, coreType) is not { } bir) continue;
+            if (ConstantDefaultBir(p, coreType, declare) is not { } bir) continue;
             (map ??= new Dictionary<int, IBirExpression>())[p.Position] = bir;
         }
         return map;
     }
 
-    static IBirExpression ConstantDefaultBir(ParameterInfo parameter, Func<string, Type> coreType)
+    static IBirExpression ConstantDefaultBir(ParameterInfo parameter, Func<string, Type> coreType, Func<Type, TypeNode> declare)
     {
         object value;
         try { value = parameter.RawDefaultValue; }
@@ -1677,7 +1697,7 @@ static class ReferenceMetadataReader
         if (ReferenceEquals(value, DBNull.Value) || ReferenceEquals(value, Missing.Value)) return null;
 
         var type = parameter.ParameterType;
-        var declaredType = DeclarationTypeNode(type);
+        var declaredType = declare(type);
         if (declaredType is null) return null;
 
         // A Constant row may carry CLASS(null) for a value-type parameter. Reflection consequently reports null for
@@ -1714,8 +1734,8 @@ static class ReferenceMetadataReader
         catch { return null; }
         if (nullableElement != null)
         {
-            var elementType = DeclarationTypeNode(nullableElement);
-            var elementValue = MetadataConstantNode(nullableElement, elementType, value, coreType);
+            var elementType = declare(nullableElement);
+            var elementValue = MetadataConstantNode(nullableElement, elementType, value, coreType, declare);
             if (elementType == null || elementValue == null) return null;
             return new BirNullableWrap
             {
@@ -1724,10 +1744,11 @@ static class ReferenceMetadataReader
             };
         }
 
-        return MetadataConstantNode(type, declaredType, value, coreType);
+        return MetadataConstantNode(type, declaredType, value, coreType, declare);
     }
 
-    static IBirExpression MetadataConstantNode(Type type, TypeNode declaredType, object value, Func<string, Type> coreType)
+    static IBirExpression MetadataConstantNode(Type type, TypeNode declaredType, object value, Func<string, Type> coreType,
+        Func<Type, TypeNode> declare)
     {
         if (type == null || declaredType == null) return null;
         // Null reaches this helper only for a reference-typed slot: value-type null/defaults are handled above.
@@ -1826,8 +1847,8 @@ static class ReferenceMetadataReader
             catch { return null; }
             if (!acceptsCarrier) return null;
 
-            var carrierDeclaredType = DeclarationTypeNode(carrierType);
-            var carrierValue = MetadataConstantNode(carrierType, carrierDeclaredType, value, coreType);
+            var carrierDeclaredType = declare(carrierType);
+            var carrierValue = MetadataConstantNode(carrierType, carrierDeclaredType, value, coreType, declare);
             if (carrierDeclaredType == null || carrierValue == null) return null;
             return new BirCast
             {
@@ -1957,13 +1978,15 @@ static class ReferenceMetadataReader
     // top-level fn / member RETURN type so bir2cir StaticType (#59) can recover a `callStatic`/`callInstance` whose
     // node lacks a `ret` (a non-generic call — kotc emits `ret` only for a generic call). Covers the shapes StaticType
     // needs (Fqn+args for collection detect, nullable, array, primitive, tv); a delegate/func return is left null.
-    internal static TypeNode TypeNodeOf(Type type)
+    // `declare` names each nominal TypeDef (and maps a core primitive) with the assembly that scopes it.
+    internal static TypeNode TypeNodeOf(Type type, Func<Type, TypeNode> declare)
     {
-        if (type.IsByRef) return TypeNodeOf(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
-        if (type.IsPointer) return TypeNodeOf(type.GetElementType()!) is TypeNode ep ? new TypeNode.Ptr(ep) : null;
+        TypeNode Project(Type t) => TypeNodeOf(t, declare);
+        if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
+        if (type.IsPointer) return Project(type.GetElementType()!) is TypeNode ep ? new TypeNode.Ptr(ep) : null;
         if (type.IsArray)
         {
-            if (TypeNodeOf(type.GetElementType()!) is not TypeNode e1) return null;
+            if (Project(type.GetElementType()!) is not TypeNode e1) return null;
             return type.IsSZArray ? new TypeNode.Array(e1) : TypeNode.Array.General(e1, type.GetArrayRank());
         }
         if (type.IsGenericParameter) return null;   // an unresolved fn type-param: no useful static identity
@@ -1971,20 +1994,14 @@ static class ReferenceMetadataReader
         if (type.IsConstructedGenericType)
         {
             var def = type.GetGenericTypeDefinition();
-            var args = type.GetGenericArguments().Select(TypeNodeOf).ToArray();
+            var args = type.GetGenericArguments().Select(Project).ToArray();
             if (IsNullableDefinition(def)) return args[0] is TypeNode nv ? new TypeNode.Nullable(nv) : null;
             if (IsFunc(def) || IsAction(def)) return null;
-            if (args.Any(a => a == null)) return new TypeNode.Fqn(StripGenericArity(def.FullName ?? def.Name));
-            return new TypeNode.Fqn(StripGenericArity(def.FullName ?? def.Name), args);
+            if (declare(def) is not TypeNode.Fqn head) return null;
+            return args.Any(a => a == null) ? head : head with { Args = args };
         }
-        var prim = PrimitiveBirName(type);
-        return new TypeNode.Fqn(prim ?? StripGenericArity(type.FullName ?? type.Name));
+        return declare(type);
     }
-
-    // Declaration-signature projection used only by bir2cir's reference hierarchy/member index.
-    // Unlike TypeNodeOf (a best-effort static-result helper), generic parameters are meaningful
-    // here and must retain their CLR owner space and position.
-    internal static TypeNode DeclarationTypeNode(Type type) => DeclarationTypeNode(type, nominalDelegates: false);
 
     internal static IEnumerable<(string Scope, string Name, TypeNode.Fqn Edge)> DeclaredMetadataInterfaces(
         MetadataReader reader, Type definition)
@@ -2018,37 +2035,31 @@ static class ReferenceMetadataReader
         return DotKt.Toolchain.RawSignatureTypeProvider<object>.NominalLeaf(reader, head);
     }
 
-    internal static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates) =>
-        DeclarationTypeNode(type, nominalDelegates, preserveNestedIdentity: false);
-
-    internal static TypeNode NativeDeclarationType(Type type) =>
-        DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, nativeNames: true);
-
     internal static TypeNode SelectedDeclarationTypeNode(Type type, ReferenceMetadataIndex references,
-        bool linkScopes = true) =>
-        DeclarationTypeNode(type, nominalDelegates: false, preserveNestedIdentity: true,
-            references: references, linkScopes: linkScopes);
+        bool linkScopes = true, bool nominalDelegates = false) =>
+        DeclarationTypeNode(type, nominalDelegates, references: references, linkScopes: linkScopes);
 
-    static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates, bool preserveNestedIdentity, bool nativeNames = false,
-        ReferenceMetadataIndex references = null, bool linkScopes = true, Assembly hierarchyCoreAssembly = null)
+    // Declaration-signature projection for bir2cir's reference hierarchy/member index. Generic parameters keep their
+    // CLR owner space and position; every other nominal leaf names its exact TypeDef with the assembly that scopes it,
+    // read either through the reference index or, while the index is being scanned, through the scan's scope.
+    static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates,
+        ReferenceMetadataIndex references = null, bool linkScopes = true, ScanScope scan = null)
     {
-        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames,
-            references, linkScopes, hierarchyCoreAssembly);
-        string Name(Type def) => nativeNames || preserveNestedIdentity && def.IsNested ? ExactPhysicalMetadataName(def)
-            : DottedFqn(StripGenericArity(def.FullName ?? def.Name));
+        if (references == null && scan == null)
+            throw new InvalidOperationException($"bir2cir: reference type '{type}' was decoded without an assembly scope");
+        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, references, linkScopes, scan);
         bool IsCorePrimitive(Type definition) => references != null ? references.IsCoreSignaturePrimitive(definition)
-            : hierarchyCoreAssembly == null || definition.Assembly == hierarchyCoreAssembly
-                && ExactReferenceTypeName.IsPrimitiveName(definition.FullName);
+            : definition.Assembly == scan.CoreAssembly && ExactReferenceTypeName.IsPrimitiveName(definition.FullName);
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
-            references == null && hierarchyCoreAssembly == null ? new TypeNode.Fqn(Name(definition), arguments)
-            : new TypeNode.Fqn(ExactPhysicalMetadataName(definition), arguments) {
+            new(ExactPhysicalMetadataName(definition), arguments) {
                 Assembly = IsCorePrimitive(definition) ? null
-                    : linkScopes && references != null ? references.LinkAssemblyName(definition.Assembly.GetName().Name)
+                    : references == null ? scan.LinkName(definition.Assembly.GetName().Name)
+                    : linkScopes ? references.LinkAssemblyName(definition.Assembly.GetName().Name)
                     : definition.Assembly.GetName().Name,
             };
         bool IsCore(Type definition) => references != null ? references.ResolvesToCoreType(
             definition.FullName, definition.Assembly.GetName().Name)
-            : hierarchyCoreAssembly == null || definition.Assembly == hierarchyCoreAssembly;
+            : definition.Assembly == scan.CoreAssembly;
         if (type == null) return null;
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer)
@@ -2064,8 +2075,8 @@ static class ReferenceMetadataReader
         // Unknown/custom CLR delegates stay nominal FQNs below; shape-projecting them would lose their identity.
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
         var delegateFamily = DelegateFamily(definition);
-        if (delegateFamily != null && !nominalDelegates && (references == null
-            || (definition.Namespace == "System" ? IsCore(definition)
+        if (delegateFamily != null && !nominalDelegates && (references == null ? scan.OwnsFunctionCarrier(definition)
+            : (definition.Namespace == "System" ? IsCore(definition)
                 : definition == references.ResolveRefTypeIn(definition.FullName, references.CompileStdlibName))))
         {
             var invoke = type.GetMethod("Invoke");
@@ -2226,20 +2237,28 @@ static class ReferenceMetadataReader
     // bound-index lookup keyed by kotc's `kotlin.coroutines.CoroutineContext.Key` matches.
     internal static string DottedFqn(string value) => value.Replace('+', '.');
 
-    internal static BirTypeParameter GenericParamSourceDeclaration(Type gp) => GenericParamDeclaration(gp, native: false);
+    // A generic parameter as a bound BIR fact: every constraint leaf carries the assembly of the TypeDef the
+    // signature names, so no later pass reinterprets its spelling. A scanned catalog row reads that assembly through
+    // the scan's scope; a selected MethodDef or TypeDef reads it through the reference index.
+    internal static BirTypeParameter GenericParamSourceDeclaration(Type gp, ScanScope scan) =>
+        GenericParamDeclaration(gp, constraint => ScanTypeNode(constraint, scan));
 
-    static TypeNode GenericConstraintType(Type constraint, bool native)
-    {
-        var node = DeclarationTypeNode(constraint, nominalDelegates: native, preserveNestedIdentity: native, nativeNames: native);
-        return native || node == null ? node : NormalizeNestedNames(node);
-    }
+    internal static BirTypeParameter GenericParamSourceDeclaration(Type gp, ReferenceMetadataIndex references) =>
+        GenericParamDeclaration(gp, constraint => SelectedDeclarationTypeNode(constraint, references));
 
-    internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native, Func<Type, TypeNode> projectConstraint = null)
+    // A native row's constraints keep their delegate TypeDefs nominal: a native signature names the delegate itself.
+    internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native, ScanScope scan) =>
+        GenericParamDeclaration(gp, constraint => DeclarationTypeNode(constraint, nominalDelegates: native, scan: scan));
+
+    internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native, ReferenceMetadataIndex references) =>
+        GenericParamDeclaration(gp, constraint => DeclarationTypeNode(constraint, nominalDelegates: native, references: references));
+
+    internal static BirTypeParameter GenericParamDeclaration(Type gp, Func<Type, TypeNode> projectConstraint)
     {
         var declaration = new BirTypeParameter { Name = gp.Name };
         var constraints = new List<TypeNode>();
         foreach (var constraint in gp.GetGenericParameterConstraints())
-            if ((projectConstraint == null ? GenericConstraintType(constraint, native) : projectConstraint(constraint)) is { } node)
+            if (projectConstraint(constraint) is { } node)
                 constraints.Add(node);
         if (constraints.Count != 0) declaration.Constraints = constraints.ToArray();
 
@@ -2259,14 +2278,4 @@ static class ReferenceMetadataReader
         if (special.Count != 0) declaration.SpecialConstraints = special.ToArray();
         return declaration;
     }
-
-    // Recursively converge every Fqn name in a TypeNode onto dotted form (a nested-type bound like Element carries a `+`).
-    static TypeNode NormalizeNestedNames(TypeNode t) => t switch
-    {
-        TypeNode.Fqn f => new TypeNode.Fqn(DottedFqn(f.Name), f.Args?.Select(NormalizeNestedNames).ToArray()),
-        TypeNode.Nullable n => new TypeNode.Nullable(NormalizeNestedNames(n.Of)),
-        TypeNode.Array a => new TypeNode.Array(NormalizeNestedNames(a.Elem)),
-        TypeNode.ByRef b => new TypeNode.ByRef(NormalizeNestedNames(b.Of)),
-        _ => t,
-    };
 }

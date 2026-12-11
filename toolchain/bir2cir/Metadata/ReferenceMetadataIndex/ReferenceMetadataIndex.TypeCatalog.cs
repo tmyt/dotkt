@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 using DotKt.Bir;
+using DotKt.Toolchain;
 using DotKt.Bir.Lowering;
 using static ReferenceMetadataReader;
 
@@ -82,7 +83,16 @@ sealed partial class ReferenceMetadataIndex
 
     // A scoped owner decodes exactly; an unscoped one goes through the single unscoped entry point.
     internal ReferenceTypeKey? ReferenceTypeOf(TypeNode.Fqn owner, int? unscopedArity) =>
-        owner == null ? null : owner.DeclarationAssembly != null ? SelectedTypeKey(owner) : Unscoped.Type(owner.Name, unscopedArity);
+        owner == null ? null : owner.DeclarationAssembly != null ? SelectedTypeKey(owner) : Vocabulary.Type(owner.Name, unscopedArity);
+
+    // A fact about the TypeDef an owner node names. A scoped owner decodes exactly in its scope; an unscoped owner is
+    // read by the vocabulary rule (VocabularyNames.Fact), which rejects a spelling whose reference scope was dropped.
+    internal T TypeFact<T>(TypeNode.Fqn owner, int? unscopedArity, Func<ReferenceTypeKey, T> fact, T absent = default)
+    {
+        if (owner == null) return absent;
+        if (owner.DeclarationAssembly != null) return SelectedTypeKey(owner) is { } key ? fact(key) : absent;
+        return Vocabulary.Fact(owner.Name, unscopedArity, fact, absent);
+    }
 
     // The TypeDef an owner names plus, when it declares a @ClrTypeAlias, the exact CLR TypeDef that alias binds.
     internal IEnumerable<ReferenceTypeKey> DeclaredAndAliasedTypes(TypeNode.Fqn owner)
@@ -160,45 +170,55 @@ sealed partial class ReferenceMetadataIndex
 
     internal List<MemberBinding> DeclaredMembersOf(ReferenceTypeKey key) => _membersByTypeDef.GetValueOrDefault(key);
 
-    UnscopedReferenceNames _unscoped;
+    VocabularyNames _vocabulary;
 
-    // The ONLY way to ask the reference catalog about a type by spelling alone. See UnscopedReferenceNames.
-    internal UnscopedReferenceNames Unscoped => _unscoped ??= new(this);
+    // The ONLY way to ask the reference catalog about a type by spelling alone. See VocabularyNames.
+    internal VocabularyNames Vocabulary => _vocabulary ??= new(this);
 
-    // The single unscoped entry point into the reference type catalog. Every caller arrives with a spelling whose
-    // defining assembly it dropped (or never carried); owner-scope propagation is what retires each call site, and
-    // with the last one this class. Two rules, and no others:
-    //   - Type: a spelling resolves to the one exact TypeDef it names across every reference. Null means no reference
-    //     declares it; two candidates are an error. It never picks a row.
-    //   - Fact: a question about whatever the spelling names is answered only when every TypeDef it can name gives
-    //     the same answer (so the answer cannot depend on which one was meant); otherwise it is an error. "Absent" is
-    //     an answer like any other and is never returned for a spelling whose candidates disagree.
-    internal sealed class UnscopedReferenceNames
+    // How bir2cir reads a type spelling that carries no assembly. It never searches the compile references for one:
+    //   - an ECMA primitive token names the core assembly's TypeDef;
+    //   - a spelling this module declares names its own declaration, so reference namesakes are neither consulted
+    //     nor ambiguous with it (CS0436). The only reference that describes a local declaration is the stdlib's own
+    //     reference twin while the stdlib compiles;
+    //   - any other unscoped spelling is compiler vocabulary, which belongs to the compile stdlib or the target
+    //     platform: kotc leaves the scalar vocabulary (`kotlin.Int`, `kotlin.String`, arrays, the `kotlin.clr`
+    //     intrinsics) unscoped by design, and bir2cir authors stdlib, `DotKt.Runtime.CompilerServices` and framework
+    //     spellings for its own operations. Both are configured assemblies, so reading their TypeDef is an initial
+    //     selection, and no other compile reference can capture the spelling.
+    // Every declaration of another reference arrives scoped (fqn.assembly / fqn.kotlinAssembly). A spelling that
+    // only another reference declares therefore lost its scope on the way here, and reading it fails.
+    //   - Type: the one exact TypeDef the spelling names under these rules. Null means it names no reference TypeDef.
+    //   - Fact: a question about whatever the spelling names, answered only when every TypeDef it can name gives the
+    //     same answer; otherwise it is an error. "Absent" is an answer like any other.
+    internal sealed class VocabularyNames
     {
         readonly ReferenceMetadataIndex index;
-        UnscopedSpellingView<string> aliases, semanticTypeDefs;
-        UnscopedSpellingView<NullableRepresentationFrame> nullableFrames, constructorFrames;
+        VocabularySpellingView<string> aliases, semanticTypeDefs;
+        VocabularySpellingView<NullableRepresentationFrame> nullableFrames, constructorFrames;
 
-        internal UnscopedReferenceNames(ReferenceMetadataIndex index) => this.index = index;
+        internal VocabularyNames(ReferenceMetadataIndex index) => this.index = index;
 
         internal static bool IsCompilerRuntimeSpelling(string spelling) =>
             spelling.StartsWith(CompilerRuntimeNamespace, StringComparison.Ordinal);
 
-        IEnumerable<ReferenceTypeKey> Candidates(string spelling, int? arity)
+        string Stdlib => index.ScopedReference(index.CompileStdlibName)?.Name;
+
+        internal IEnumerable<ReferenceTypeKey> Candidates(string spelling, int? arity)
         {
-            if (spelling == null || !index._typeKeysBySpelling.TryGetValue(
-                    ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))
+            if (spelling == null) return Array.Empty<ReferenceTypeKey>();
+            if (arity is null or 0 && ExactReferenceTypeName.IsPrimitiveName(spelling))
+                return index.TypeKeyOf(index._universe.CoreType(spelling)) is { } core ? [core] : Array.Empty<ReferenceTypeKey>();
+            if (!index._typeKeysBySpelling.TryGetValue(ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))
                 return Array.Empty<ReferenceTypeKey>();
-            IEnumerable<ReferenceTypeKey> rows = keys;
-            var stdlib = index.ScopedReference(index.CompileStdlibName)?.Name;
-            // Source wins: a spelling this module emits names its local declaration. Only the module's own
-            // reference twin (the compile stdlib, while compiling the stdlib) describes that same declaration.
+            var stdlib = Stdlib;
+            IEnumerable<ReferenceTypeKey> rows;
             if (index.IsLocalEmittedType(spelling))
-                rows = rows.Where(key => index.CompilesStdlib && key.Assembly == stdlib);
-            // The compiler runtime namespace is the compile stdlib's: the compiler authors these spellings for its
-            // own runtime, so another reference's namesake there is never what they name.
-            else if (IsCompilerRuntimeSpelling(spelling))
-                rows = rows.Where(key => key.Assembly == stdlib);
+                rows = index.CompilesStdlib ? keys.Where(key => key.Assembly == stdlib) : Array.Empty<ReferenceTypeKey>();
+            else
+            {
+                rows = keys.Where(key => key.Assembly == stdlib || index.IsPlatformAssembly(key.Assembly)).ToArray();
+                if (!rows.Any()) throw Dropped(spelling, arity, keys);
+            }
             if (ReferenceDotKtMetadata.HasMetadataPunctuation(spelling))
             {
                 var exact = rows.Where(key => key.MetadataName == spelling).ToArray();
@@ -221,6 +241,11 @@ sealed partial class ReferenceMetadataIndex
             }
             return rows.Distinct();
         }
+
+        static InvalidOperationException Dropped(string spelling, int? arity, IEnumerable<ReferenceTypeKey> rows) =>
+            new($"bir2cir: unscoped type spelling '{spelling}'{(arity is { } n ? "/" + n : "")} names a declaration of "
+                + $"another reference ({string.Join(", ", rows.Select(row => row.ToString()).Distinct().OrderBy(row => row, StringComparer.Ordinal))}) "
+                + "and no local or compiler-vocabulary type; the producer dropped its assembly scope");
 
         // `arity` is the CLR or Kotlin source arity the spelling states, when it states one.
         internal ReferenceTypeKey? Type(string spelling, int? arity = null)
@@ -246,25 +271,28 @@ sealed partial class ReferenceMetadataIndex
         }
 
         static InvalidOperationException Ambiguous(string spelling, int? arity, IEnumerable<ReferenceTypeKey> rows) =>
-            new($"bir2cir: unscoped type spelling '{spelling}'{(arity is { } n ? "/" + n : "")} names several referenced "
+            new($"bir2cir: unscoped type spelling '{spelling}'{(arity is { } n ? "/" + n : "")} names several compiler-vocabulary "
                 + $"TypeDefs that differ ({string.Join(", ", rows.Select(row => row.ToString()).OrderBy(row => row, StringComparer.Ordinal))}); "
                 + "the consumer must carry the declaration's assembly");
 
         // Name-keyed views of one exact fact, for consumers that still speak spellings. A spelling of a TypeDef that
         // has the fact is a key when every TypeDef it can name agrees on the fact; otherwise reading that key, or
         // enumerating the view, throws.
-        UnscopedSpellingView<T> View<T>(Func<ReferenceDotKtMetadata, IEnumerable<string>> definitions,
+        VocabularySpellingView<T> View<T>(Func<ReferenceDotKtMetadata, IEnumerable<string>> definitions,
             Func<ReferenceDotKtMetadata, string, (bool Has, T Value)> factOf,
             Func<ReferenceDotKtMetadata, string, string, bool> spells = null)
             => View(definitions, factOf, value => value, spells);
 
-        UnscopedSpellingView<TResult> View<T, TResult>(Func<ReferenceDotKtMetadata, IEnumerable<string>> definitions,
+        VocabularySpellingView<TResult> View<T, TResult>(Func<ReferenceDotKtMetadata, IEnumerable<string>> definitions,
             Func<ReferenceDotKtMetadata, string, (bool Has, T Value)> factOf, Func<T, TResult> project,
             Func<ReferenceDotKtMetadata, string, string, bool> spells = null, bool requireUnique = false)
         {
             var unique = new Dictionary<string, TResult>(StringComparer.Ordinal);
             var ambiguous = new Dictionary<string, ReferenceTypeKey[]>(StringComparer.Ordinal);
-            foreach (var reference in index._assemblies)
+            // The views read the same references Candidates admits for an unscoped spelling: stdlib and platform.
+            var stdlib = Stdlib;
+            foreach (var reference in index._assemblies.Where(reference =>
+                         reference.Name == stdlib || index.IsPlatformAssembly(reference.Name)))
                 foreach (var exact in definitions(reference.DotKt))
                     foreach (var spelling in reference.DotKt.SpellingsOf(exact))
                     {
@@ -282,7 +310,9 @@ sealed partial class ReferenceMetadataIndex
                             unique.Add(spelling, project(answers[0].Value));
                         else ambiguous.Add(spelling, rows);
                     }
-            return new UnscopedSpellingView<TResult>(unique, ambiguous);
+            return new VocabularySpellingView<TResult>(unique, ambiguous, spelling => Candidates(spelling, null).Any(),
+                owner => index.SelectedTypeKey(owner) is { } key && factOf(index.Catalog(key), key.MetadataName) is (true, var value)
+                    ? (true, project(value)) : (false, default));
         }
 
         static (bool, T) Row<T>(Dictionary<string, T> facts, string exact) =>
@@ -303,7 +333,7 @@ sealed partial class ReferenceMetadataIndex
             (metadata, exact) => Row(metadata.KotlinConstructorOwnerFrames, exact));
 
         // Trusted Kotlin source spelling -> the exact metadata name of the DotKt TypeDef it names.
-        internal UnscopedSpellingView<string> SemanticTypeDefs => semanticTypeDefs ??= View(
+        internal VocabularySpellingView<string> SemanticTypeDefs => semanticTypeDefs ??= View(
             metadata => metadata.TypeSpellings.Values.SelectMany(row => row).Where(row => row.Value)
                 .Select(row => row.Key).Distinct(StringComparer.Ordinal),
             (metadata, exact) => (true, exact), exact => exact,
@@ -318,16 +348,61 @@ sealed partial class ReferenceMetadataIndex
     }
 }
 
-// A read-only spelling view whose ambiguous spellings fail loudly instead of reading as absent.
-sealed class UnscopedSpellingView<T> : IReadOnlyDictionary<string, T>
+// A spelling-keyed fact view that also answers for a type node. A scoped node reads the fact of the TypeDef its
+// assembly selects; only an unscoped node (a local declaration or compiler vocabulary) is read by its spelling.
+interface IOwnerFactView<T>
+{
+    bool TryGetOwner(TypeNode.Fqn owner, out T value);
+}
+
+// Reading a spelling-keyed view for a type node. A node's name is never a key on its own: a scoped node is read
+// through its selected TypeDef, so two references' namesakes never meet in one spelling.
+static class OwnerFactViews
+{
+    internal static bool TryGetOwner<T>(this IReadOnlyDictionary<string, T> view, TypeNode.Fqn owner, out T value)
+    {
+        if (view is IOwnerFactView<T> facts) return facts.TryGetOwner(owner, out value);
+        if (owner?.DeclarationAssembly == null && owner != null) return view.TryGetValue(owner.Name, out value);
+        value = default;
+        return false;
+    }
+
+    internal static bool ContainsOwner<T>(this IReadOnlyDictionary<string, T> view, TypeNode.Fqn owner) =>
+        view.TryGetOwner(owner, out _);
+
+    internal static T GetOwnerOrDefault<T>(this IReadOnlyDictionary<string, T> view, TypeNode.Fqn owner) =>
+        view.TryGetOwner(owner, out var value) ? value : default;
+
+    // An unscoped node is read by its arity-free spelling; a scoped one by its selected TypeDef.
+    internal static TypeNode.Fqn BareSpelling(TypeNode.Fqn owner) => owner?.DeclarationAssembly != null ? owner
+        : owner with { Name = ReferenceMetadataIndex.BareOwnerFqn(owner.Name) };
+}
+
+// A read-only view of one compiler-vocabulary fact by spelling. Its ambiguous spellings fail loudly instead of
+// reading as absent, and reading a spelling that lost its reference scope fails (`validate` asks the vocabulary).
+// A scoped type node reads the same fact on its selected TypeDef (`scoped`).
+sealed class VocabularySpellingView<T> : IReadOnlyDictionary<string, T>, IOwnerFactView<T>
 {
     readonly Dictionary<string, T> unique;
     readonly Dictionary<string, ReferenceTypeKey[]> ambiguous;
+    readonly Func<string, bool> validate;
+    readonly Func<TypeNode.Fqn, (bool Has, T Value)> scoped;
 
-    internal UnscopedSpellingView(Dictionary<string, T> unique, Dictionary<string, ReferenceTypeKey[]> ambiguous)
+    internal VocabularySpellingView(Dictionary<string, T> unique, Dictionary<string, ReferenceTypeKey[]> ambiguous,
+        Func<string, bool> validate, Func<TypeNode.Fqn, (bool Has, T Value)> scoped)
     {
         this.unique = unique;
         this.ambiguous = ambiguous;
+        this.validate = validate;
+        this.scoped = scoped;
+    }
+
+    public bool TryGetOwner(TypeNode.Fqn owner, out T value)
+    {
+        if (owner == null) { value = default; return false; }
+        if (owner.DeclarationAssembly == null) return TryGetValue(owner.Name, out value);
+        (var has, value) = scoped(owner);
+        return has;
     }
 
     void RequireUnambiguous(string key)
@@ -337,7 +412,7 @@ sealed class UnscopedSpellingView<T> : IReadOnlyDictionary<string, T>
 
     // A view of the same spellings without the keys `drop` names and with `replace` in place of their facts. A
     // dropped spelling is no longer a key (ambiguous or not); a replaced one becomes unambiguous.
-    internal UnscopedSpellingView<T> Derive(Func<string, bool> drop, IEnumerable<KeyValuePair<string, T>> replace)
+    internal VocabularySpellingView<T> Derive(Func<string, bool> drop, IEnumerable<KeyValuePair<string, T>> replace)
     {
         var derivedUnique = unique.Where(row => !drop(row.Key)).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
         var derivedAmbiguous = ambiguous.Where(row => !drop(row.Key)).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
@@ -346,7 +421,7 @@ sealed class UnscopedSpellingView<T> : IReadOnlyDictionary<string, T>
             derivedAmbiguous.Remove(key);
             derivedUnique[key] = value;
         }
-        return new UnscopedSpellingView<T>(derivedUnique, derivedAmbiguous);
+        return new VocabularySpellingView<T>(derivedUnique, derivedAmbiguous, validate, scoped);
     }
 
     void RequireNoAmbiguity()
@@ -362,7 +437,9 @@ sealed class UnscopedSpellingView<T> : IReadOnlyDictionary<string, T>
     public bool TryGetValue(string key, out T value)
     {
         RequireUnambiguous(key);
-        return unique.TryGetValue(key, out value);
+        if (unique.TryGetValue(key, out value)) return true;
+        if (key != null) validate(key);
+        return false;
     }
 
     public bool ContainsKey(string key) => TryGetValue(key, out _);
@@ -386,8 +463,15 @@ sealed class UnscopedSpellingView<T> : IReadOnlyDictionary<string, T>
 
 // A module's own spelling facts layered over a reference spelling view. A local key answers locally; any other key
 // is read from the reference view, so an ambiguous reference spelling still fails instead of reading as absent.
-sealed class SpellingOverlay<T> : IReadOnlyDictionary<string, T>
+// The module's own facts are unscoped; a scoped node reads the reference view's fact of its selected TypeDef.
+sealed class SpellingOverlay<T> : IReadOnlyDictionary<string, T>, IOwnerFactView<T>
 {
+    public bool TryGetOwner(TypeNode.Fqn owner, out T value)
+    {
+        if (owner?.DeclarationAssembly == null && owner != null) return TryGetValue(owner.Name, out value);
+        return references.TryGetOwner(owner, out value);
+    }
+
     readonly IReadOnlyDictionary<string, T> references;
     readonly Dictionary<string, T> local = new(StringComparer.Ordinal);
     readonly HashSet<string> removed = new(StringComparer.Ordinal);

@@ -352,7 +352,7 @@ sealed partial class ReferenceMetadataIndex
                 || boundRows[2].Constraints.Value.Single() != nominalBound)
                 throw new InvalidOperationException("Alias constraint erasure did not follow the selected TypeDef");
             var applicationType = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
-            var expectedList = aliasIndex.ResolveRefType(target, 1).MakeGenericType(aliasIndex.ResolveRefType("System.String"));
+            var expectedList = aliasIndex.ResolveDeclaredAliasTarget(target, 1).MakeGenericType(aliasIndex.PlatformDefinition("System.String"));
             foreach (var localTypes in new[] { new HashSet<string>(), new HashSet<string> { target, owner } })
             {
                 aliasIndex.SetLocalEmittedTypes(localTypes);
@@ -364,8 +364,8 @@ sealed partial class ReferenceMetadataIndex
                     || !aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single().StorageOnly)
                     throw new InvalidOperationException("Selected opaque alias consulted the local spelling of its CLR target");
             }
-            // Without a scope the spelling names three referenced TypeDefs that disagree on the alias. Neither the
-            // aliased row nor "no alias" may be chosen for it: the lookup fails until the consumer carries a scope.
+            // Without a scope the spelling names only declarations of other references, none of them compiler
+            // vocabulary. Neither the aliased row nor "no alias" may be chosen for it: the producer dropped the scope.
             // (A local declaration of the spelling would name itself instead, so none is emitted here.)
             aliasIndex.SetLocalEmittedTypes(new HashSet<string>());
             var unscopedApplication = applicationType with { KotlinAssembly = null };
@@ -374,7 +374,7 @@ sealed partial class ReferenceMetadataIndex
                 aliasIndex.ResolveForeignProjectionType(unscopedApplication);
                 throw new Exception("An unscoped namesake spelling selected one referenced alias row");
             }
-            catch (InvalidOperationException error) when (error.Message.Contains("the consumer must carry the declaration's assembly")) { }
+            catch (InvalidOperationException error) when (error.Message.Contains("the producer dropped its assembly scope")) { }
             aliasIndex.SetLocalEmittedTypes(new HashSet<string> { target, owner });
             if (AliasVarianceRepresentation.RequiresErasureFromSource(unscopedApplication, aliasIndex, ["out"], target))
                 throw new InvalidOperationException("A caller-supplied source binding consulted a namesake reference frame");
@@ -419,7 +419,8 @@ sealed partial class ReferenceMetadataIndex
                         (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
                     var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
                     if (!index.TrySelectedInheritedNativeDeclaration(scope, member, key, out var selected)
-                        || selected.MetadataToken != method.MetadataToken
+                        || selected.MethodDefinition is not { } definition || definition.Token != method.MetadataToken
+                        || definition.ModuleVersionId != method.Module.ModuleVersionId
                         || selected.PhysicalReturn is not TypeNode.Fqn result || result.Name != method.ReturnType.FullName
                         || selected.PhysicalParameters is not [TypeNode.Fqn parameter]
                         || parameter.Name != method.GetParameters()[0].ParameterType.FullName)
@@ -436,8 +437,29 @@ sealed partial class ReferenceMetadataIndex
         const string semantic = "CarrierProbe.Widget.<companion:Companion>";
         index._companionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
         index._companionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
+        static bool Fails(Func<bool> read, string reason)
+        {
+            try { read(); return false; }
+            catch (InvalidOperationException error) when (error.Message.Contains(reason)) { return true; }
+        }
+        const string dropped = "the producer dropped its assembly scope";
+        const string conflicting = "the consumer must carry the declaration's assembly";
+
+        // Unscoped reads are compiler vocabulary only: an admitted assembly answers, two disagreeing ones fail,
+        // a fact held only by another reference is a dropped scope, and a local declaration has no reference fact.
+        var facts = new ScopedOwnerFacts<string>();
+        facts.Add("Stdlib", "k", "stdlib");
+        facts.Add("Platform", "k", "platform");
+        if (!facts.TryGetValue("k", null, assembly => assembly == "Stdlib", out var producer, out var fact)
+                || producer != "Stdlib" || fact != "stdlib"
+            || !Fails(() => facts.TryGetValue("k", null, _ => true, out _, out _), conflicting)
+            || !Fails(() => facts.TryGetValue("k", null, assembly => assembly == "Other", out _, out _), dropped)
+            || facts.TryGetValue("k", null, null, out _, out _)
+            || !facts.TryGetValue("k", "Platform", null, out _, out fact) || fact != "platform")
+            throw new InvalidOperationException("An unscoped owner fact chose a reference instead of failing");
+
         var source = new TypeNode.Fqn(semantic);
-        if (index.TryCompanionPhysicalOwner(source, out _)
+        if (!Fails(() => index.TryCompanionPhysicalOwner(source, out _), dropped)
             || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
             || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Second" }, out var second)
             || first != new TypeNode.Fqn("CarrierProbe.Widget+$Companion") { KotlinAssembly = "First" }
@@ -450,15 +472,24 @@ sealed partial class ReferenceMetadataIndex
         const string physical = unique + "+$Named";
         const string staticCarrier = unique + "$dotkt_statics";
         var selected = new TypeNode.Fqn(physical) { KotlinAssembly = "First" };
+        TypeNode.Fqn InFirst(string name) => new(name) { KotlinAssembly = "First" };
         index._companionPhysicalOwnerBySemanticType.Add("First", uniqueSemantic, physical);
         index._companionSemanticTypeByPhysicalOwner.Add("First", unique + ".$Named", uniqueSemantic);
         index._companionCarrierByPhysicalOwner.Add("First", unique, physical);
         index._genericStaticCarrierBySemanticOwner.Add("First", unique, staticCarrier);
-        if (!index.TryCompanionPhysicalOwner(new TypeNode.Fqn(uniqueSemantic), out var direct) || direct != selected
-            || !index.TryCompanionMetadataCarrier(new TypeNode.Fqn(physical), out var projected) || projected != selected
-            || !index.TryGenericStaticCarrier(new TypeNode.Fqn(unique), out var statics)
+        if (!index.TryCompanionPhysicalOwner(InFirst(uniqueSemantic), out var direct) || direct != selected
+            || !index.TryCompanionMetadataCarrier(InFirst(physical), out var projected) || projected != selected
+            || !index.TryGenericStaticCarrier(InFirst(unique), out var statics)
             || statics != new TypeNode.Fqn(staticCarrier) { KotlinAssembly = "First" })
             throw new InvalidOperationException("A representation lookup discarded the selected metadata producer");
+        // Even a unique row is not a vocabulary answer for an unscoped spelling of another reference's declaration,
+        // until that reference is the compile stdlib.
+        if (!Fails(() => index.TryCompanionPhysicalOwner(new TypeNode.Fqn(uniqueSemantic), out _), dropped)
+            || !index.WithFixtureReference("First", new ReferenceDotKtMetadata()).AsFixtureCompileStdlib("First")
+                .TryCompanionPhysicalOwner(new TypeNode.Fqn(uniqueSemantic), out var vocabulary)
+            || vocabulary != selected)
+            throw new InvalidOperationException("An unscoped companion spelling did not follow the vocabulary rule");
+        index.AsFixtureCompileStdlib(null);
 
         index.SetLocalEmittedTypes(new HashSet<string> { unique, physical });
         if (index.TryCompanionMetadataCarrier(new TypeNode.Fqn(physical), out _)
@@ -599,7 +630,7 @@ sealed partial class ReferenceMetadataIndex
                 declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
                 var captures = ValueRepresentationLowering.CreateSource([], refs, false,
                     new([], refs, false), ValueRepresentationLowering.CaptureSource([]),
-                    new(refs.Unscoped.Aliases, refs));
+                    new(refs.Vocabulary.Aliases, refs));
                 var expected = left with { KotlinAssembly = null, Assembly = "CarrierLeft" };
                 refs.SetLocalEmittedTypes(new HashSet<string> { marker, name });
                 if (captures.CaptureConstruction(left) != expected || captures.CaptureConstruction(right) != null
@@ -738,10 +769,10 @@ sealed partial class ReferenceMetadataIndex
                 typeMetadata: new(), subjectNamespace: "kotlin", subjectName: "Boolean"));
             using var index = Build([typeof(object).Assembly.Location, native, authored, referenceTwin]);
             const string peer = "CarrierScanSubject`1";
-            var stringType = index.ResolveRefType("System.String");
+            var stringType = index.PlatformDefinition("System.String");
             var markedNative = index.ResolveRefTypeIn(peer, "MarkedNative").MakeGenericType(stringType);
             var kotlinPeer = index.ResolveRefTypeIn(peer, "SelectedKotlin").MakeGenericType(stringType);
-            var nativeList = index.ResolveRefType("System.Collections.Generic.List`1").MakeGenericType(kotlinPeer);
+            var nativeList = index.PlatformDefinition("System.Collections.Generic.List`1").MakeGenericType(kotlinPeer);
             var lowerNative = ClrDeclarationMatching.RefTypeOf(index, null, markedNative, scoped: true);
             var lowerList = ClrDeclarationMatching.RefTypeOf(index, null, nativeList, scoped: true);
             if (lowerNative is not TypeNode.Fqn { Name: peer, Assembly: "MarkedNative" }
@@ -756,11 +787,11 @@ sealed partial class ReferenceMetadataIndex
             // separately so this check isolates where that existing alias is applied.
             index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = new("System.Boolean");
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
-            var referenceDelegate = index.ResolveRefType("System.Func`1").MakeGenericType(semanticBoolean);
+            var referenceDelegate = index.PlatformDefinition("System.Func`1").MakeGenericType(semanticBoolean);
             var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);
             var direct = ClrDeclarationMatching.RefTypeOf(index, null, semanticBoolean, scoped: true);
             if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }]
-                || ClrDeclarationMatching.AliasResolve(index, semanticBoolean) != index.ResolveRefType("System.Boolean"))
+                || ClrDeclarationMatching.AliasResolve(index, semanticBoolean) != index.PlatformDefinition("System.Boolean"))
                 throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
 
             var genericTwin = Path.Combine(fixture.CreateSubdirectory("generic").FullName, "DotKt.Private.Stdlib.dll");
@@ -773,7 +804,7 @@ sealed partial class ReferenceMetadataIndex
                 metadata.AliasesByTypeDef[peer] = new("CarrierScanSubject", "SelectedKotlin");
                 var source = generic.ResolveRefTypeIn(peer, "DotKt.Private.Stdlib");
                 var target = generic.ResolveRefTypeIn(peer, "SelectedKotlin");
-                var argument = generic.ResolveRefType("System.String");
+                var argument = generic.CoreType("System.String");
                 if (ClrDeclarationMatching.RefTypeOf(generic, null, source, scoped: true)
                         is not TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin", Args: null }
                     || ClrDeclarationMatching.AliasResolve(generic, source) != target
@@ -781,8 +812,8 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("Open and closed alias types must keep the selected provider in both matchers");
 
                 metadata.AliasesByTypeDef[peer] = new("System.IComparable");
-                var closed = source.MakeGenericType(generic.ResolveRefType("System.Object"));
-                if (ClrDeclarationMatching.AliasResolve(generic, closed) != generic.ResolveRefType("System.IComparable")
+                var closed = source.MakeGenericType(generic.CoreType("System.Object"));
+                if (ClrDeclarationMatching.AliasResolve(generic, closed) != generic.CoreType("System.IComparable")
                     || ClrDeclarationMatching.RefTypeOf(generic, null, closed) is not TypeNode.Fqn { Name: "System.IComparable", Args: null })
                     throw new InvalidOperationException("Both alias matchers must select the closed non-generic signature");
 

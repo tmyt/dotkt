@@ -37,7 +37,7 @@ sealed partial class ReferenceMetadataIndex
         // Project this selected reference declaration before comparing it to
         // a physical MethodImpl signature. Native TypeDefs stay unchanged.
         var physical = (TypeNode.Fqn)ClrDeclarationMatching.PhysicalTypeOf(this, null, definition, null, scoped: true);
-        return physical.DeclarationAssembly is { } linked ? ResolvePhysicalMemberOwner(physical, linked) : CallerDefinition(physical);
+        return physical.DeclarationAssembly is { } linked ? ResolvePhysicalMemberOwner(physical, linked) : DefinitionOf(physical);
     }
 
     static bool SameMetadataSlotSignature(MethodSignature<NativeSignatureReader.ScopedType> left,
@@ -327,7 +327,7 @@ sealed partial class ReferenceMetadataIndex
     internal MetadataMethodSlot? BindNativeInterfaceSlot(TypeNode.Fqn face, MethodInfo slot)
     {
         if (slot == null || !slot.DeclaringType.IsInterface
-            || CallerDefinition(face) is not { IsInterface: true } definition) return null;
+            || DefinitionOf(face) is not { IsInterface: true } definition) return null;
         var owner = MetadataInterfaceRoot(definition, face.Args ?? []);
         if (definition == slot.DeclaringType) return new(owner, slot);
         return MetadataInterfaceAncestors([owner]).Where(edge => edge.Definition == slot.DeclaringType)

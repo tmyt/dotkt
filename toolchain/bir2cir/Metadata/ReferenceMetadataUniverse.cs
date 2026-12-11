@@ -10,7 +10,9 @@ using DotKt.Toolchain;
 sealed partial class ReferenceMetadataUniverse : IDisposable
 {
     readonly ManagedReferenceCatalog catalog;
-    readonly Dictionary<(string Name, int Arity, bool Exact), Type> types = new();
+    readonly Dictionary<string, Type> aliasTargets = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Type> platformTypes = new(StringComparer.Ordinal);
+    HashSet<string> platformAssemblies;
     readonly Dictionary<(string Name, string Assembly), Type> scopedTypes = new();
     readonly Dictionary<Module, (PEReader Image, MetadataReader Reader)> metadataImages = new();
     MetadataLoadContext referencesContext;
@@ -44,57 +46,34 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         get { EnsureReferences(); return references; }
     }
 
-    internal Type ResolveType(string name, int arity, bool throwOnAmbiguity = true)
-        => ResolveType(name, arity, out _, throwOnAmbiguity);
-
-    internal Type ResolveExactType(string metadataName) => ResolveType(metadataName, 0, out _, true, exact: true);
-
-    internal Type ResolveType(string name, int arity, out bool ambiguous, bool throwOnAmbiguity, bool exact = false)
+    // The CLR TypeDef a @ClrTypeAlias declaration names by its exact metadata name. This is the one remaining
+    // initial selection that reads a spelling across the compile set: a published alias target carries no
+    // assembly yet (system 14 of #2390 gives it one). Distinct definers are an error, never a first-reference
+    // winner; forwarders collapse to their one defining assembly.
+    internal Type ResolveAliasTarget(string metadataName)
     {
         RequireActive();
-        ambiguous = false;
-        var key = (name, arity, exact);
-        if (types.TryGetValue(key, out var cached)) return cached;
-        if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(name))
-            return types[key] = CoreType(name);
+        if (aliasTargets.TryGetValue(metadataName, out var cached)) return cached;
+        if (ExactReferenceTypeName.IsPrimitiveName(metadataName)) return aliasTargets[metadataName] = CoreType(metadataName);
         EnsureReferences();
-        Type found = null;
-        foreach (var candidate in exact ? [name] : TypeCandidates(name, arity))
-        {
-            var matches = new Dictionary<string, Type>(StringComparer.Ordinal);
-            foreach (var assembly in references)
-            {
-                var match = TryType(assembly, candidate);
-                if (match != null)
-                    // Forwarders collapse to one defining assembly; distinct
-                    // definitions never become a first-reference winner.
-                    matches.TryAdd(match.Assembly.GetName().FullName ?? match.Assembly.GetName().Name!, match);
-            }
-            if (matches.Count > 1)
-            {
-                ambiguous = true;
-                if (!throwOnAmbiguity) return null; // Optional proofs must not poison the exact lookup's cache.
-                throw new InvalidOperationException(
-                    $"bir2cir: type '{candidate}' is defined by multiple compile references: " +
-                    string.Join(", ", matches.Keys.OrderBy(value => value, StringComparer.Ordinal)));
-            }
-            found = matches.Values.SingleOrDefault();
-            if (found != null) break;
-        }
-        types[key] = found;
-        return found;
+        var matches = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (var assembly in references)
+            if (TryType(assembly, metadataName) is { } match)
+                matches.TryAdd(match.Assembly.GetName().FullName ?? match.Assembly.GetName().Name!, match);
+        if (matches.Count > 1)
+            throw new InvalidOperationException(
+                $"bir2cir: CLR alias target '{metadataName}' is defined by multiple compile references: " +
+                string.Join(", ", matches.Keys.OrderBy(value => value, StringComparer.Ordinal)));
+        return aliasTargets[metadataName] = matches.Values.SingleOrDefault();
     }
 
-    // Existing best-effort hierarchy readers ask for the first declaration,
-    // unlike exact binding's ambiguity-checked query above. Keep that policy
-    // explicit rather than making it an incidental cache result.
-    internal Type FirstType(string name, int arity)
+    // Whether any compile reference defines `name` (or its `arity spelling). A name-space question for compiler-
+    // synthesized names; it selects nothing.
+    internal bool AnyReferenceDefines(string name, int arity)
     {
         EnsureReferences();
-        foreach (var candidate in TypeCandidates(name, arity))
-        foreach (var assembly in references)
-            if (TryType(assembly, candidate) is { } found) return found;
-        return null;
+        return references.Any(assembly => TryType(assembly, name) != null
+            || arity > 0 && !name.Contains('`') && TryType(assembly, name + "`" + arity) != null);
     }
 
     internal Type ResolveTypeIn(string name, string assemblySimpleName)
@@ -119,6 +98,45 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
     {
         EnsureReferences();
         return referencesContext?.CoreAssembly is { } core ? TryType(core, name) : null;
+    }
+
+    // The target platform's reference assemblies: the files of the reference set that sit beside the core
+    // assembly (the targeting pack). Framework types the compiler itself names (System.Collections.Generic.List`1
+    // for a collection literal, System.Linq.Expressions for an expression tree) are selected here for the first time;
+    // no other compile reference can supply or shadow one.
+    internal bool IsPlatformAssembly(string assemblySimpleName)
+    {
+        EnsureReferences();
+        if (platformAssemblies == null)
+        {
+            platformAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var coreDirectory = referencesContext?.CoreAssembly is { Location: { Length: > 0 } location }
+                ? Path.GetDirectoryName(Path.GetFullPath(location)) : null;
+            if (coreDirectory != null)
+                foreach (var entry in catalog.Entries)
+                    if (string.Equals(Path.GetDirectoryName(Path.GetFullPath(entry.Path)), coreDirectory, StringComparison.Ordinal))
+                        platformAssemblies.Add(entry.Identity.Name!);
+            if (referencesContext?.CoreAssembly is { } core) platformAssemblies.Add(core.GetName().Name!);
+        }
+        return assemblySimpleName != null && platformAssemblies.Contains(assemblySimpleName);
+    }
+
+    // The one platform TypeDef a compiler-authored framework spelling names. Several platform definers are an
+    // error; a forwarder resolves to its one defining assembly.
+    internal Type PlatformType(string metadataName)
+    {
+        EnsureReferences();
+        if (platformTypes.TryGetValue(metadataName, out var cached)) return cached;
+        if (CoreType(metadataName) is { } core) return platformTypes[metadataName] = core;
+        var matches = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (var assembly in references)
+            if (IsPlatformAssembly(assembly.GetName().Name) && TryType(assembly, metadataName) is { } match)
+                matches.TryAdd(match.Assembly.GetName().FullName ?? match.Assembly.GetName().Name!, match);
+        if (matches.Count > 1)
+            throw new InvalidOperationException(
+                $"bir2cir: platform type '{metadataName}' is defined by several platform references: " +
+                string.Join(", ", matches.Keys.OrderBy(value => value, StringComparer.Ordinal)));
+        return platformTypes[metadataName] = matches.Values.SingleOrDefault();
     }
 
     internal bool SameDefinition(string name, string left, string right)
@@ -188,16 +206,6 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         }
     }
 
-    static IEnumerable<string> TypeCandidates(string name, int arity)
-    {
-        // Preserve the current query policy: supplied arity first, plain name,
-        // then the existing bounded generic-declaration probe range.
-        if (arity > 0) yield return name + "`" + arity;
-        yield return name;
-        for (var candidate = 1; candidate <= 8; candidate++)
-            if (candidate != arity) yield return name + "`" + candidate;
-    }
-
     static Type TryType(Assembly assembly, string name)
     {
         try { return ExactReferenceTypeName.Find(assembly, name); }
@@ -218,7 +226,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         disposed = true;
         foreach (var cached in metadataImages.Values) cached.Image.Dispose();
         metadataImages.Clear();
-        types.Clear(); scopedTypes.Clear(); references = Array.Empty<Assembly>(); physicalStdlib = null;
+        aliasTargets.Clear(); platformTypes.Clear(); platformAssemblies = null; scopedTypes.Clear(); references = Array.Empty<Assembly>(); physicalStdlib = null;
         Release(physicalContext); physicalContext = null;
         Release(referencesContext); referencesContext = null;
     }
