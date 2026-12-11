@@ -696,7 +696,11 @@ data object BirDefaultArgument : BirExpression() {
 
 data class BirInheritedOverrideTarget(
     val owner: TypeNode,
-    val declarationId: String,
+    val declarationId: String? = null,
+    val nativeMethodKey: String? = null,
+    val iteratorProtocol: String? = null,
+    val awaitBridge: Boolean? = null,
+    val nativeEvent: BirNativeEventBinding? = null,
     val indirect: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -704,8 +708,26 @@ data class BirInheritedOverrideTarget(
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
         owner.writeJson(output)
-        if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
-        TypeNodeJson.writeString(declarationId, output)
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeMethodKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        iteratorProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorProtocol\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        awaitBridge?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitBridge\":")
+            output.append(value)
+        }
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
+        }
         indirect?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"indirect\":")
             output.append(value)
@@ -725,7 +747,11 @@ data class BirOverride(
     val projectedDeclaringOwner: String? = null,
     val selectedPublicDeclaration: Boolean? = null,
     val nativeClassEventOverride: Boolean? = null,
-    val nativeEvent: BirNativeEventBinding? = null
+    val nativeEvent: BirNativeEventBinding? = null,
+    val eventDeclarationId: String? = null,
+    val nativeFieldKey: String? = null,
+    val awaitBridge: Boolean? = null,
+    val iteratorProtocol: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -770,6 +796,22 @@ data class BirOverride(
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
             value.writeJson(output)
+        }
+        eventDeclarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeFieldKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeFieldKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        awaitBridge?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitBridge\":")
+            output.append(value)
+        }
+        iteratorProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorProtocol\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }
@@ -1896,7 +1938,8 @@ data class BirInheritedImplementation(
     val typeParams: List<TypeParameterDeclaration>,
     val sig: List<TypeNode>? = null,
     val declarationId: String? = null,
-    val nativeMethodKey: String? = null
+    val nativeMethodKey: String? = null,
+    val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -1932,6 +1975,10 @@ data class BirInheritedImplementation(
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        nativeEvent?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
+            value.writeJson(output)
         }
         output.append('}')
     }
@@ -2756,6 +2803,7 @@ data class BirClassDefinition(
     val inheritedDefaultAccessors: List<BirInheritedDefaultAccessor>? = null,
     val inheritedDefaultMethods: List<BirInheritedDefaultMethod>? = null,
     val inheritedClassMethods: List<BirInheritedClassMethod>? = null,
+    val iteratorImplementation: BirInheritedImplementation? = null,
     val clrEvents: List<BirClrEventBacking>? = null,
     val clrEventForwarders: List<BirClrEventForwarder>? = null,
     val enumRich: Boolean? = null,
@@ -2903,6 +2951,10 @@ data class BirClassDefinition(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        iteratorImplementation?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorImplementation\":")
+            value.writeJson(output)
         }
         clrEvents?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"clrEvents\":")

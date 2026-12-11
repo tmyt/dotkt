@@ -32,17 +32,29 @@ static partial class ClrMemberResolution
                 Owner = owner, Member = member, Arity = 0, Params = parameters, Ret = result,
             };
 
+            // The base MethodImpl names the selected CLR virtual; the slot is reused only when that very MethodDef
+            // has this declaration's name and parameter structure. Nothing is searched for on the base type.
+            var stream = new TypeNode.Fqn("System.IO.MemoryStream");
+            var selectedRead = refs.ResolveRefType("System.IO.MemoryStream").GetMethod("Read",
+                [refs.ResolveRefType("System.Byte").MakeArrayType(), refs.ResolveRefType("System.Int32"), refs.ResolveRefType("System.Int32")]);
+            BirMethodImpl ReadSlot()
+            {
+                var slot = Slot(stream, "Read", integer, bytes, integer, integer);
+                slot.SelectedReferenceMethod = selectedRead;
+                return slot;
+            }
             var read = Method("Read", integer, bytes, integer, integer);
             read.Mods = new BirModifiers { Override = true };
             read.DeclarationId = "external-read";
+            read.ClrBaseImpls = new[] { ReadSlot() };
             var wrongRead = Method("Read", integer, new TypeNode.Fqn("System.Byte"), integer, integer);
             wrongRead.Mods = new BirModifiers { Override = true };
             wrongRead.Override = OptionalField<bool>.Null;
+            wrongRead.ClrBaseImpls = new[] { ReadSlot() };
             var staticRead = Method("Read", integer, bytes, integer, integer);
             staticRead.Static = true; staticRead.Virtual = false;
             var retainedRead = Method("Read", integer, bytes, integer, integer);
             retainedRead.Override = true;
-            var stream = new TypeNode.Fqn("System.IO.MemoryStream");
             var external = Owner("Fixture.External", stream, read);
             var mismatch = Owner("Fixture.Mismatch", stream, wrongRead);
             var statik = Owner("Fixture.Static", stream, staticRead);
@@ -115,6 +127,14 @@ static partial class ClrMemberResolution
             ApplyDeclarationBindings(file, refs, localTypes);
             if (!file.StructurallyEquals(stable) || !ReferenceEquals(compare.MemberRef.Value, reference))
                 throw new InvalidOperationException("Typed declaration binding reselected a completed MethodImpl");
+            // A same-named, same-shaped base virtual is not a selection: without a base MethodImpl naming it, the
+            // declaration stays unbound rather than being re-selected from the base type by name.
+            var unselected = Method("Read", integer, bytes, integer, integer);
+            unselected.Mods = new BirModifiers { Override = true };
+            var unselectedFile = new BirFileDeclaration { FileClass = "UnselectedOverride", Types = new IBirTypeDeclaration[] { Owner("Fixture.Unselected", stream, unselected) } };
+            ApplyDeclarationBindings(unselectedFile, refs, new HashSet<string>(StringComparer.Ordinal) { "Fixture.Unselected" });
+            if (unselected.Override.OrDefault())
+                throw new InvalidOperationException("Typed declaration binding re-selected a CLR base slot by member name");
             Console.WriteLine("[typed declaration binding] self-test OK (exact override structure, generic/inherited slots, owning signatures, presence and local exclusions)");
         }
     }

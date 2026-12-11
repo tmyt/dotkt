@@ -404,7 +404,8 @@ sealed partial class ReferenceMetadataIndex
                         (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
                     var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
                     if (!index.TrySelectedInheritedNativeDeclaration(scope, member, key, out var selected)
-                        || selected.MetadataToken != method.MetadataToken
+                        || selected.MethodDefinition?.MetadataToken != method.MetadataToken
+                        || selected.MethodDefinition.Module != method.Module
                         || selected.PhysicalReturn is not TypeNode.Fqn result || result.Name != method.ReturnType.FullName
                         || selected.PhysicalParameters is not [TypeNode.Fqn parameter]
                         || parameter.Name != method.GetParameters()[0].ParameterType.FullName)

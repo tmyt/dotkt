@@ -257,7 +257,7 @@ static partial class KotlinOverrideSlotBridge
                         defs, refs, isValue, context.LocalNames));
             var inheritedDefault = slot.IsInterface && definition.Kind == "class" && !reimplements
                 && slot.HasDefault && (selectedBody?.IsDefault != false || slot.Referenced
-                    && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MetadataToken, slot.DescriptorSpec));
+                    && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MethodDefinition, slot.DescriptorSpec));
             if (inheritedDefault && slot.Referenced && HasNativeBaseMapping(definition, defs, refs,
                     context.Physical, slot.DescriptorSpec, SelectedPhysicalInterfaceSlot()))
                 inheritedDefault = false;
@@ -270,7 +270,7 @@ static partial class KotlinOverrideSlotBridge
             }
             if (slot.IsInterface && reimplements && slot.Referenced && !BaseHas(slot.DescriptorSpec)
                 && slot.NativeInterfaceMethod is { } declaredSlot
-                && selectedBody is { IsDefault: false, MetadataToken: not 0 } && definition.Base is { } firstBase
+                && selectedBody is { IsDefault: false, MethodDefinition: not null } && definition.Base is { } firstBase
                 && context.Physical(selectedBody.Owner) is TypeNode.Fqn selectedDeclaring
                 && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn application)
             {
@@ -298,7 +298,7 @@ static partial class KotlinOverrideSlotBridge
                     // An exact inherited native body needs no forwarding call
                     // and no conversion through Kotlin's representation.
                     if (context.Physical(baseSpec) is TypeNode.Fqn native
-                        && refs.UsesInheritedNativeBodyForNewInterface(native, selectedDeclaring, selectedBody.MetadataToken,
+                        && refs.UsesInheritedNativeBodyForNewInterface(native, selectedDeclaring, selectedBody.MethodDefinition,
                             application, declaredSlot)) return;
                     break;
                 }
@@ -318,12 +318,13 @@ static partial class KotlinOverrideSlotBridge
                 () => implementation.Source != null && context.Covariant?.Contains(new(
                     implementation.Source, CovariantInterfaceReturnBridge.DescriptorKey(slot.DescriptorSpec,
                         slot.DescriptorMember, implementation.Arity, slot.Parameters, slot.Return, refs, isValue))) == true,
-                context.HasClassifier, nativeMetadata, slot.NativeBaseParameterViews);
+                context.HasClassifier, nativeMetadata, slot.NativeBaseParameterViews,
+                slot.DeclaredParameters, slot.DeclaredReturn);
             if (fit == null) return;
             ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
-                Phase.PhysicalBridges, isValue, context.Annotation);
+                Phase.PhysicalBridges, isValue, context.Annotation, slot.DeclaredReturn);
             var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
-            if (!needsSignature && selectedBody is { IsDefault: false, MetadataToken: not 0 } && reimplements
+            if (!needsSignature && selectedBody is { IsDefault: false, MethodDefinition: not null } && reimplements
                 && slot.Referenced && definition.Base is {} parent
                 && (parent.DeclarationAssembly != null || !defs.ContainsKey(parent.Name))
                 && !owner.Methods.Any(method => !method.Static && method.Arity == implementation.Arity
@@ -331,7 +332,7 @@ static partial class KotlinOverrideSlotBridge
                 && context.Physical(parent) is TypeNode.Fqn nativeBase && context.Physical(selectedBody.Owner) is TypeNode.Fqn bodyOwner
                 && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn face
                 && refs.BindNativeInterfaceSlot(face, SelectedPhysicalInterfaceSlot()) is { } selectedSlot
-                && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MetadataToken, selectedSlot)) return;
+                && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MethodDefinition, selectedSlot)) return;
             var needsProperty = slot.IsInterface && slot.PropertyAccessor != null && slot.DescriptorMember != implementation.Name
                 && (definition.Kind != "class" || reimplements || inheritedDefault);
             var needsInterface = slot.IsInterface && (selectedBody != null

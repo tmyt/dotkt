@@ -197,77 +197,65 @@ static partial class ReverseEnumeratorBridgeSynthesis
         return selected.Bottom ? current with { SemanticReturn = new TypeNode.Fqn("kotlin.Nothing") } : current;
     }
 
-    // Resolve the declaration that supplies `iterator()` in the receiver's own type-parameter frame. Class members
-    // win before interface defaults, exactly as CLR dispatch does. For interfaces, retain only the most-specific
-    // declarations; a most-specific abstract redeclaration suppresses an ancestor default, while multiple unrelated
-    // defaults are rejected rather than selected by traversal order.
+    // The frontend selected this class's `iterator()` implementation: kotc's `iteratorImplementation` fact names the
+    // declaration (declared here, inherited from a class, or an interface default) by its identity. Bind that declaration
+    // at its construction in the receiver's own type-parameter frame; no member is searched for by name. A construction
+    // at which the selected declaration does not return an iterator (or an abstract interface member) supplies no
+    // provider; two constructions that both do are ambiguous.
     static IteratorProvider FindIteratorProvider(SupertypeGraph.Def cls,
         IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, IBirTypeDeclaration> declarations)
     {
-        var self = SelfOwner(cls.Name, cls.Arity) as TypeNode.Fqn;
-        if (DeclaredIterator(self, cls, defs, refs, declarations) is { } own) return own;
-
-        var current = cls.Base;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (current != null && seen.Add(SupertypeGraph.TypeKey(current)))
+        if (declarations.GetValueOrDefault(cls.Name) is not BirClassDefinition { IteratorImplementation.HasValue: true } declaration)
+            return null;
+        var selected = declaration.IteratorImplementation.Value;
+        var selectedOwner = selected.Owner.OrDefault() as TypeNode.Fqn
+            ?? throw new InvalidOperationException($"bir2cir: iterator implementation of '{cls.Name}' has no owner");
+        var identity = selected.DeclarationId.OrDefault();
+        var local = selectedOwner.DeclarationAssembly == null && defs.TryGetValue(selectedOwner.Name, out var localOwner)
+            && declarations.ContainsKey(selectedOwner.Name) ? localOwner : null;
+        if (local == null && (refs == null || identity == null)) return null; // an imported MethodDef is not a Kotlin body
+        var id = identity ?? throw new InvalidOperationException(
+            $"bir2cir: iterator implementation of '{cls.Name}' on '{selectedOwner.Name}' has no declaration identity");
+        BirFunctionDeclaration method = null;
+        if (local != null)
         {
-            if (current.DeclarationAssembly == null && defs.TryGetValue(current.Name, out var localBase))
-            {
-                if (DeclaredIterator(current, localBase, defs, refs, declarations) is { } inherited) return inherited;
-                var args = SupertypeGraph.EffectiveArgs(current, localBase.Arity);
-                if (args == null) return null;
-                current = localBase.Base == null
-                    ? null
-                    : SupertypeGraph.SubstOwnerTvs(localBase.Base, args) as TypeNode.Fqn;
-                continue;
-            }
-            if (ReferencedIterator(current, refs) is { } referenced) return referenced;
-            var currentArgs = current.Args ?? Array.Empty<TypeNode>();
-            current = refs?.ReferencedSupertypes(current)
-                .Where(parent => !parent.isInterface)
-                .Select(parent => SupertypeGraph.SubstOwnerTvs(parent.spec, currentArgs) as TypeNode.Fqn)
-                .FirstOrDefault(parent => parent != null);
+            var methods = declarations[selectedOwner.Name].Methods.OrEmpty().Where(candidate => !candidate.Static.OrDefault()
+                && (candidate.DeclarationId.OrDefault() ?? candidate.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()) == id).ToArray();
+            if (methods.Length != 1)
+                throw new InvalidOperationException($"bir2cir: '{selectedOwner.Name}' declares {methods.Length} methods with iterator identity '{id}'");
+            method = methods[0];
+            if (!method.Params.HasValue || method.Params.Value.Length != 0 || !method.Ret.HasValue) return null;
         }
-
-        var interfaceDeclarations = SupertypeGraph.Reachable(cls, defs, refs)
-            .Where(reachable => reachable.isInterface)
-            .Select(reachable =>
+        var applications = local != null && selectedOwner.Name == cls.Name
+            ? new[] { (TypeNode.Fqn)SelfOwner(cls.Name, cls.Arity) }
+            : SupertypeGraph.Reachable(cls, defs, refs).Select(edge => edge.spec)
+                .Where(KotlinOverrideSlotBridge.InheritedOwnerMatcher(selectedOwner, refs))
+                .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()).ToArray();
+        var providers = new List<IteratorProvider>();
+        foreach (var application in applications)
+        {
+            IteratorProvider provider;
+            bool interfaceOwned;
+            if (local != null)
             {
-                if (reachable.spec.DeclarationAssembly == null && defs.TryGetValue(reachable.spec.Name, out var local))
-                    return DeclaredIterator(reachable.spec, local, defs, refs, declarations);
-                return ReferencedIterator(reachable.spec, refs);
-            })
-            .Where(candidate => candidate != null)
-            .ToList();
-        var mostSpecific = interfaceDeclarations.Where(candidate => !interfaceDeclarations.Any(other =>
-                !ReferenceEquals(candidate, other)
-                && SupertypeGraph.ReachesDeclaration(other.Owner, candidate.Owner, defs, refs)))
-            .ToList();
-        return mostSpecific.Count == 1 && !mostSpecific[0].Abstract ? mostSpecific[0] : null;
-    }
-
-    // This class's own `Iterable.iterator()` implementation: an instance, nullary, non-generic declaration under the
-    // Kotlin member name whose result is an iterator subtype, or the non-returning bottom type.
-    // `Iterable<T>.iterator(): Iterator<T>` — and the return is checked through the supertype graph rather than
-    // against a list of names, because an override may narrow it to any subtype (`MutableIterator<T>`,
-    // `ListIterator<T>`, the primitive `IntIterator`/`CharIterator`/`LongIterator`, or a user iterator class).
-    // DeclarationIdentityBinding may already have allocated a collision-free CLR MethodDef name. Its retained
-    // source identity is authoritative for the Kotlin protocol; the physical name is only the call operand.
-    static IteratorProvider DeclaredIterator(TypeNode.Fqn owner, SupertypeGraph.Def def,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, IBirTypeDeclaration> declarations)
-    {
-        if (SupertypeGraph.EffectiveArgs(owner, def.Arity) == null) return null;
-        var candidates = declarations[def.Name].Methods.OrEmpty()
-            .Where(method => method.Vis.OrDefault() != "private"
-                && (method.DeclarationSourceName.OrDefault() ?? method.KotlinSourceMember.OrDefault() ?? method.Name.OrDefault()) == IteratorMember
-                && !method.Static.OrDefault() && method.Params.HasValue && method.Params.Value.Length == 0
-                && method.TypeParams.OrEmpty().Length == 0 && method.Ret.HasValue)
-            .Select(method => LocalProvider(owner, def, method, refs))
-            .Where(provider => provider.RawOverride || NodeType.IsNothing(provider.SemanticReturn) || IteratorElement(provider.SemanticReturn, defs, refs) != null)
-            .ToList();
-        return candidates.Count == 1 ? candidates[0] : null;
+                if (SupertypeGraph.EffectiveArgs(application, local.Arity) == null) continue;
+                provider = LocalProvider(application, local, method, refs);
+                interfaceOwned = local.Kind == "interface";
+            }
+            else
+            {
+                if (refs.SelectedDeclaredKotlinInstanceMethod(application, id) is not { ParamCount: 0 } binding) continue;
+                provider = ReferencedProvider(application, binding);
+                interfaceOwned = refs.IsInterfaceType(application);
+            }
+            if (provider.Abstract && interfaceOwned) continue;
+            if (provider.RawOverride || NodeType.IsNothing(provider.SemanticReturn)
+                || IteratorElement(provider.SemanticReturn, defs, refs) != null) providers.Add(provider);
+        }
+        if (providers.Count > 1)
+            throw new InvalidOperationException($"bir2cir: '{cls.Name}' reaches its iterator owner '{selectedOwner.Name}' at {providers.Count} constructions");
+        return providers.SingleOrDefault();
     }
 
     static IteratorProvider LocalProvider(TypeNode.Fqn owner, SupertypeGraph.Def definition,
@@ -277,17 +265,6 @@ static partial class ReverseEnumeratorBridgeSynthesis
         return new(owner, method.Name.Value, SupertypeGraph.SubstOwnerTvs(method.Ret.Value, args),
             SupertypeGraph.SubstOwnerTvs(method.RetKotlinType.OrDefault() ?? method.Ret.Value, args), method.Abstract.OrDefault(),
             OverridesRawMember(method, IteratorMember, refs), Local: method);
-    }
-
-    static IteratorProvider ReferencedIterator(TypeNode.Fqn owner, ReferenceMetadataIndex refs)
-    {
-        if (refs == null) return null;
-        var candidates = refs.AccessibleDeclaredKotlinInstanceMethods(owner, IteratorMember, 0)
-            .Where(method => method.ParamCount == 0).Select(method => ReferencedProvider(owner, method))
-            .Where(provider => provider.SemanticReturn is TypeNode.Fqn ret
-                && (NodeType.IsNothing(ret) || IteratorElement(ret, new Dictionary<string, SupertypeGraph.Def>(), refs) != null))
-            .ToList();
-        return candidates.Count == 1 ? candidates[0] : null;
     }
 
     static IteratorProvider ReferencedProvider(TypeNode.Fqn owner, MemberBinding method) =>

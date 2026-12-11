@@ -186,7 +186,7 @@
         "$comment": "The existing physical type owner's exact field domain. Unlisted structured TypeNode fields retain structural traversal, not blanket type lowering. Encoded codecs/facts remain opaque. params is a value vector only when the maintained field is TypeNode[]; declaration parameter records remain children. memberSignature is the exact constructor declaration vector, not a source-name inference.",
         "valueFields": ["type", "ownerType", "calleeOwner", "ret", "suspendRet", "base", "interfaces", "argTypes", "delegationSig", "memberSignature", "calleeParams", "functionSignatureType", "dynRet", "funcType", "typeArgs", "constraints", "recvType", "iface", "excType", "_capturedGenericResult", "iterType", "accessOwner", "accessorOwner", "elem", "samType", "closureType", "resolvedMemberParams", "elemType", "accType", "clrType", "tupleType", "parameterTypes", "delegateType", "params"],
         "returnFields": ["ret", "dynRet", "suspendRet"],
-        "consumedFields": ["kotlinSourceMember", "dotktValueReturn", "functionValueRestoration", "overrides", "fakeOverride", "inheritedImplementation", "inheritedDefaultAccessors", "inheritedDefaultMethods", "inheritedClassMethods", "suspendSourceParams", "suspendSourceRet", "suspendTaskResult", "existentialSourceMember", "sty", "suspendFnTypePre", "retSuspendFnTypePre"]
+        "consumedFields": ["kotlinSourceMember", "dotktValueReturn", "functionValueRestoration", "overrides", "fakeOverride", "inheritedImplementation", "inheritedDefaultAccessors", "inheritedDefaultMethods", "inheritedClassMethods", "iteratorImplementation", "suspendSourceParams", "suspendSourceRet", "suspendTaskResult", "existentialSourceMember", "sty", "suspendFnTypePre", "retSuspendFnTypePre"]
       }, "loweringProperties": {
         "roundtripMetadataPending": { "type": "boolean" },
         "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
@@ -459,10 +459,14 @@
       "type": "object", "x-dotkt-model": { "name": "BirInheritedOverrideTarget", "domain": "birCoreValues" },
       "properties": {
         "owner": { "$ref": "#/$defs/type" },
-        "declarationId": { "type": "string" },
+        "declarationId": { "type": "string", "description": "The reached Kotlin declaration." },
+        "nativeMethodKey": { "type": "string", "description": "The reached imported CLR MethodDef, which has no Kotlin declaration ID." },
+        "iteratorProtocol": { "type": "string", "description": "The reached imported iteration view: its selected factory and cursor declarations (as on birOverride)." },
+        "awaitBridge": { "type": "boolean", "description": "The reached imported await view of the owner, which has no MethodDef of its own." },
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration", "description": "The reached accessor of an imported event's Kotlin view; the event's accessors name it." },
         "indirect": { "type": "boolean", "description": "The lineage reaches this declaration through a closer declared override." }
       },
-      "required": ["owner", "declarationId"], "additionalProperties": false
+      "required": ["owner"], "oneOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["iteratorProtocol"]},{"required":["awaitBridge"]},{"required":["nativeEvent"]}], "additionalProperties": false
     },
     "birOverride": {
       "type": "object", "x-dotkt-model": { "name": "BirOverride", "domain": "birCoreValues", "loweringProperties": { "physicalDeclarationId": { "type": "string" } } },
@@ -477,9 +481,16 @@
         "projectedDeclaringOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType", "x-dotkt-json-content": "#/$defs/type", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "$comment": "The selected CLR MethodDef's declaring application in the projected owner's open frame. bir2cir closes it using owner before representation changes its arguments." },
         "selectedPublicDeclaration": { "type": "boolean", "description": "For an inherited abstract interface method, this edge identifies its uniquely selected, publicly accessible Kotlin redeclaration and constructed owner." },
         "nativeClassEventOverride": { "type": "boolean", "description": "This selected projected event edge is the class override, not an interface obligation." },
-        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" }
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
+        "eventDeclarationId": { "type": "string", "description": "The selected base is a Kotlin clrEvent declaration (event-add/event-remove edges)." },
+        "nativeFieldKey": { "type": "string", "description": "The selected base is an imported CLR field projected as a Kotlin property; it owns no accessor MethodDef." },
+        "awaitBridge": { "type": "boolean", "description": "The selected base is the owner's imported await view; it owns no MethodDef." },
+        "iteratorProtocol": { "type": "string", "description": "The selected base is an imported iteration-protocol view; the encoded protocol names its native factory and cursor declarations." }
       },
-      "required": ["owner", "member", "kind", "arity"], "additionalProperties": false
+      "required": ["owner", "member", "kind", "arity"],
+      "$comment": "Every edge names the base it selects: a Kotlin declaration or event, an imported MethodDef, field or event, an imported iteration protocol or await view, or (for an inherited view) the declarations its lineage reaches.",
+      "anyOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["nativeEvent"]},{"required":["eventDeclarationId"]},{"required":["nativeFieldKey"]},{"required":["iteratorProtocol"]},{"required":["awaitBridge"]},{"required":["inheritedTargets"]}],
+      "additionalProperties": false
     },
     "birCallStatic": {
       "type": "object", "x-dotkt-model": { "name": "BirCallStatic", "domain": "birCore", "role": "expression", "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } }, "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -729,7 +740,8 @@
       "properties": {
         "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "kind": { "type": "string" }, "arity": { "type": "integer" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" }
+        "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" },
+        "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration", "description": "The selected implementation is an accessor of an imported event's Kotlin view; the event's accessors name it." }
       },
       "required": ["owner", "member", "kind", "arity", "typeParams"], "additionalProperties": false
     },
@@ -941,6 +953,7 @@
         "inheritedDefaultAccessors": { "type": "array", "items": { "$ref": "#/$defs/birInheritedDefaultAccessor" } },
         "inheritedDefaultMethods": { "type": "array", "items": { "$ref": "#/$defs/birInheritedDefaultMethod" } },
         "inheritedClassMethods": { "type": "array", "items": { "$ref": "#/$defs/birInheritedClassMethod" } },
+        "iteratorImplementation": { "$ref": "#/$defs/birInheritedImplementation", "description": "The frontend-selected implementation of this class's nullary iterator() member (declared here or inherited), named by its declaration identity. Reverse enumeration bridges bind their provider from it." },
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/birClrEventBacking" } },
         "clrEventForwarders": { "type": "array", "items": { "$ref": "#/$defs/birClrEventForwarder" } },
         "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" },

@@ -112,7 +112,8 @@ static partial class KotlinOverrideSlotBridge
     //   Foreign — a difference this erasure did not create (a covariantly narrowed return, a `@ClrTypeAlias` reshape).
     //             Not this pass's to reconcile, and moving it would state a type the author never wrote.
     static Fit Classify(TypeNode slot, TypeNode declared, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
-        bool returnPosition, bool referencedSlot = false, Func<TypeNode, bool> hasClassifier = null)
+        bool returnPosition, bool referencedSlot = false, Func<TypeNode, bool> hasClassifier = null,
+        TypeNode slotDeclared = null)
     {
         if (declared.Equals(slot)
             || BirTypeLowering.SamePhysicalSlotType(slot,
@@ -147,7 +148,7 @@ static partial class KotlinOverrideSlotBridge
         // overriding body's scalar T? is object-erased. The selected override relation licenses an outer
         // box/unbox bridge; it does not license rewriting invariant constructions containing either type.
         if (IsCompanionScalarSeam(slot, declared)) return Fit.Bridge;
-        return ErasureAligned(slot, declared) ? Fit.Rewrite : Fit.Foreign;
+        return ErasureAligned(slot, declared, slotDeclared) ? Fit.Rewrite : Fit.Foreign;
     }
 
     static bool IsCompanionScalarSeam(TypeNode slot, TypeNode declared) =>
@@ -229,33 +230,52 @@ static partial class KotlinOverrideSlotBridge
     // match, silently picks between them. The boundary is the divergence itself: a difference this erasure created
     // belongs to this pass, whose bridge forwards VIRTUALLY (so a further-derived override is what runs) where the
     // covariant one deliberately does not.
-    public static bool IsErasureDivergence(TypeNode slot, TypeNode declared) =>
+    public static bool IsErasureDivergence(TypeNode slot, TypeNode declared, TypeNode slotDeclared = null) =>
         slot != null && declared != null && !slot.Equals(declared)
-        && (ErasureAligned(slot, declared) || IsCompanionScalarSeam(slot, declared));
+        && (ErasureAligned(slot, declared, slotDeclared) || IsCompanionScalarSeam(slot, declared));
 
     // True iff `slot` is `declared` with a bare `object` at some positions and nothing else changed — i.e. the two
     // differ ONLY where the base declaration was object-erased. Every other divergence, at any depth, says the slot
     // and the declaration part company for a reason that is not this erasure.
-    static bool ErasureAligned(TypeNode slot, TypeNode declared)
+    //
+    // `slotDeclared` is the selected slot's own declaration, before its owner's arguments close it. Where it states a
+    // literal Any/Object, the slot's `object` is that declared type, not an erasure: `suspend fun read(): Any`
+    // completes Task<object>, and a narrowed `Task<String>` override is a covariant return, not this rewrite. Where
+    // it holds a type variable, or no declaration was selected, the object is the erased argument. Constructions
+    // align only when they name the same declaration (same head and, when both are scoped, the same assembly).
+    static bool ErasureAligned(TypeNode slot, TypeNode declared, TypeNode slotDeclared = null)
     {
-        if (IsBareObject(slot) || slot.Equals(declared)) return true;
+        if (IsBareObject(slot)) return slotDeclared == null || !StatesObject(slotDeclared);
+        if (slot.Equals(declared)) return true;
         switch (slot, declared)
         {
             case (TypeNode.Fqn { Args: { } sa } sf, TypeNode.Fqn { Args: { } da } df)
-                when sf.Name == df.Name && sa.Length == da.Length:
-                return !sa.Where((s, i) => !ErasureAligned(s, da[i])).Any();
-            case (TypeNode.Array s, TypeNode.Array d): return ErasureAligned(s.Elem, d.Elem);
-            case (TypeNode.Nullable s, TypeNode.Nullable d): return ErasureAligned(s.Of, d.Of);
-            case (TypeNode.Oblivious s, TypeNode.Oblivious d): return ErasureAligned(s.Of, d.Of);
-            case (TypeNode.ByRef s, TypeNode.ByRef d): return ErasureAligned(s.Of, d.Of);
+                when sf.Name == df.Name && sa.Length == da.Length
+                    && (sf.DeclarationAssembly == null || df.DeclarationAssembly == null || sf.DeclarationAssembly == df.DeclarationAssembly):
+                var declaredArgs = slotDeclared is TypeNode.Fqn { Args: { } ga } && ga.Length == sa.Length ? ga : null;
+                return !sa.Where((s, i) => !ErasureAligned(s, da[i], declaredArgs?[i])).Any();
+            case (TypeNode.Array s, TypeNode.Array d): return ErasureAligned(s.Elem, d.Elem, (slotDeclared as TypeNode.Array)?.Elem);
+            case (TypeNode.Nullable s, TypeNode.Nullable d): return ErasureAligned(s.Of, d.Of, (slotDeclared as TypeNode.Nullable)?.Of);
+            case (TypeNode.Oblivious s, TypeNode.Oblivious d): return ErasureAligned(s.Of, d.Of, (slotDeclared as TypeNode.Oblivious)?.Of);
+            case (TypeNode.ByRef s, TypeNode.ByRef d): return ErasureAligned(s.Of, d.Of, (slotDeclared as TypeNode.ByRef)?.Of);
             case (TypeNode.Fn s, TypeNode.Fn d)
                 when s.Suspend == d.Suspend && s.Params.Length == d.Params.Length && (s.Recv == null) == (d.Recv == null):
-                return ErasureAligned(s.Ret, d.Ret)
-                       && !s.Params.Where((p, i) => !ErasureAligned(p, d.Params[i])).Any()
-                       && (s.Recv == null || ErasureAligned(s.Recv, d.Recv));
+                var fn = slotDeclared is TypeNode.Fn g && g.Params.Length == s.Params.Length && (g.Recv == null) == (s.Recv == null) ? g : null;
+                return ErasureAligned(s.Ret, d.Ret, fn?.Ret)
+                       && !s.Params.Where((p, i) => !ErasureAligned(p, d.Params[i], fn?.Params[i])).Any()
+                       && (s.Recv == null || ErasureAligned(s.Recv, d.Recv, fn?.Recv));
             default: return false;
         }
     }
+
+    // A declared type the slot's `object` reproduces as written: Any/Object, with or without nullability.
+    static bool StatesObject(TypeNode declared) => declared switch
+    {
+        TypeNode.Nullable nullable => StatesObject(nullable.Of),
+        TypeNode.Oblivious oblivious => StatesObject(oblivious.Of),
+        TypeNode.Fqn { Args: null } fqn => fqn.Name is "kotlin.Any" or "object" or "System.Object",
+        _ => false,
+    };
 
     static bool IsBareObject(TypeNode t) => t is TypeNode.Fqn { Name: "object" or "System.Object", Args: null }
         || t is TypeNode.Nullable { Of: TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any", Args: null } };

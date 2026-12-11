@@ -116,6 +116,8 @@ sealed partial class ReferenceMetadataIndex
                 ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: result,
                 KotlinReturnType: new TypeNode.Tv("method", 0),
                 SourcePropertyName: "value", AccessorKind: "get", DeclarationId: "shape-selected",
+                // A selected declaration always names a MethodDef of its declaring type.
+                MetadataToken: definition.GetProperty("Current")!.GetGetMethod()!.MetadataToken,
                 MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters) {
                 DeclaringReference = DeclaringReference.Of(definition),
             },
@@ -132,36 +134,36 @@ sealed partial class ReferenceMetadataIndex
         var implementationArgs = new TypeNode[] { new TypeNode.Fqn("Other"), bound };
         var selectedOwner = new TypeNode.Fqn(definition.FullName) { Assembly = definition.Assembly.GetName().Name };
         if (!index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
-                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out var declaration, accessorKind: "get", selectedDeclarationId: "shape-selected")
+                declaringArgs, selected, implementationArgs, false, "shape-selected",
+                out var declaration, accessorKind: "get")
             || declaration.PhysicalMember != "get_physical"
             || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
-                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out _, accessorKind: "set", selectedDeclarationId: "shape-selected")
+                declaringArgs, selected, implementationArgs, false, "shape-selected",
+                out _, accessorKind: "set")
             || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
-                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out _, accessorKind: "get", selectedDeclarationId: "not-selected")
+                declaringArgs, selected, implementationArgs, false, "not-selected",
+                out _, accessorKind: "get")
             || !index.TrySelectedSourceOverrideDeclaration(new TypeNode.Fqn(ReferenceMetadataReader.DottedFqn(BareOwnerFqn(selectedOwner.Name))), "value", 1,
-                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out _, accessorKind: "get", selectedDeclarationId: "shape-selected")
+                declaringArgs, selected, implementationArgs, false, "shape-selected",
+                out _, accessorKind: "get")
             || index.TrySelectedSourceOverrideDeclaration(new TypeNode.Fqn("Intermediate"), "value", 1,
-                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out _, accessorKind: "get", selectedDeclarationId: "shape-selected"))
+                declaringArgs, selected, implementationArgs, false, "shape-selected",
+                out _, accessorKind: "get"))
             throw new InvalidOperationException("Typed override selection lost accessor, exact identity, or separate owner constraint frames");
 
         var selectedShape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selected, implementationArgs);
-        if (!index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
-                Array.Empty<TypeNode>(), result, declaringArgs, selectedShape,
+        if (!index.TrySelectedNullableGenericSlot(selectedOwner, false, 0, 1,
+                declaringArgs, selectedShape,
                 out var returned, out _, out _, out var physical, out var parameters, out _, out _, out _,
                 semanticConstraints: true, selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected")
             || physical != "get_physical" || returned != result || parameters.Length != 1
             || parameters[0].Constraints.Value[0] != ownerVariable
-            || !index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
-                Array.Empty<TypeNode>(), result, declaringArgs, null,
+            || !index.TrySelectedNullableGenericSlot(selectedOwner, false, 0, 1,
+                declaringArgs, null,
                 out _, out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected")
-            || index.TrySelectedNullableGenericSlotByShape(selectedOwner, "get_physical", false, 0, 1,
-                Array.Empty<TypeNode>(), result, declaringArgs, "0",
+            || index.TrySelectedNullableGenericSlot(selectedOwner, false, 0, 1,
+                declaringArgs, "0",
                 out _, out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed nullable slot selection bypassed selected constraints or changed the referenced declaration frame");

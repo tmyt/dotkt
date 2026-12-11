@@ -102,8 +102,10 @@ static partial class KotlinOverrideSlotBridge
                         "early binding of a selected CLR MethodDef depended on its spelling or accepted a sibling application");
                 }
                 implementation.Overrides.Value[0].NativeMethodKey = default;
-                Require(Select(selected).Count == 0,
-                    "a CLR interface edge without a declaration must not authorize a slot by shape");
+                var rejected = false;
+                try { Select(selected); }
+                catch (InvalidOperationException error) when (error.Message.Contains("carries no declaration identity")) { rejected = true; }
+                Require(rejected, "a CLR interface edge without a declaration must fail loudly, never authorize a slot by shape");
             }
         }
 
@@ -366,7 +368,9 @@ static partial class KotlinOverrideSlotBridge
         var iterator=Method("iterator","bag-iterator",new TypeNode.Fqn("kotlin.collections.Iterator",new TypeNode[] { text }));
         iterator.RetKotlinType=iterator.Ret;
         var bag=new BirClassDefinition { Kind="class",Name="Bag",Methods=new[] { iterator },
-            Interfaces=new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",new TypeNode[] { text }),new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) } };
+            Interfaces=new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",new TypeNode[] { text }),new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) },
+            IteratorImplementation=new BirInheritedImplementation { Owner=new TypeNode.Fqn("Bag"),Member="iterator",Kind="method",Arity=0,
+                TypeParams=Array.Empty<BirTypeParameter>(),DeclarationId="bag-iterator" } };
         var bagFile=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { bag } };
         var inventory=CreateSourceSelection(new[] { bagFile });
         var reservation=ReverseEnumeratorBridgeSynthesis.ReserveSlots(inventory.Definitions["Bag"],inventory.Definitions,references,inventory.Declarations);

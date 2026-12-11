@@ -14,7 +14,8 @@ static partial class KotlinOverrideSlotBridge
         Func<TypeNode,TypeNode,bool> CarrierParameterSeam, Func<TypeNode,TypeNode,bool> CanForwardPhysicalValue,
         Func<TypeNode,bool> canPassAsObject, Func<TypeNode,TypeNode,bool> canForwardClassReturn,
         Func<bool> existingAlreadyOwns, Func<bool> covariantAlreadyOwns, Func<TypeNode,bool> hasClassifier = null,
-        BirTypeLowering.PhysicalTypeContext nativeMetadata = null, TypeNode[] nativeBaseParameterViews = null)
+        BirTypeLowering.PhysicalTypeContext nativeMetadata = null, TypeNode[] nativeBaseParameterViews = null,
+        TypeNode[] slotDeclaredParameters = null, TypeNode slotDeclaredReturn = null)
     {
         var declParams = impl.Parameters;
         var declRet = impl.Return;
@@ -30,10 +31,10 @@ static partial class KotlinOverrideSlotBridge
                     && !impl.ReturnsValue)) return null;
         if (phase == Phase.PhysicalBridges && existingAlreadyOwns?.Invoke() == true) return null;
 
-        Fit Compare(TypeNode target, TypeNode source, bool result)
+        Fit Compare(TypeNode target, TypeNode source, bool result, TypeNode targetDeclared)
         {
             if (nativeMetadata == null)
-                return Classify(target, source, refs, isValue, result, referencedSlot, hasClassifier);
+                return Classify(target, source, refs, isValue, result, referencedSlot, hasClassifier, targetDeclared);
             // A metadata MethodDef needs no runtime conversion. Match its emitted signature to
             // the already selected native declaration, retaining the authored row when they differ.
             var role = result && !impl.ReturnsValue ? BirTypeLowering.PhysicalSlotRole.Return : BirTypeLowering.PhysicalSlotRole.Value;
@@ -46,12 +47,13 @@ static partial class KotlinOverrideSlotBridge
         {
             var declT = declParams[i].Type;
             if (declT == null) { fit = null; break; }
-            fit[i] = Compare(slotParams[i], SupertypeGraph.SubstOwnerTvs(declT, ownArgs), false);
+            var slotDeclared = slotDeclaredParameters?.Length == slotParams.Length ? slotDeclaredParameters[i] : null;
+            fit[i] = Compare(slotParams[i], SupertypeGraph.SubstOwnerTvs(declT, ownArgs), false, slotDeclared);
             // The selected native MethodDef declares this exact bare owner variable.
             // Its CLR base instantiation supplies the incoming type; the bridge
             // checks that value against the actual Kotlin override parameter.
             if (fit[i] == Fit.Foreign && nativeBaseParameterViews?[i] is { } view
-                && Compare(view, SupertypeGraph.SubstOwnerTvs(declT, ownArgs), false) == Fit.Same
+                && Compare(view, SupertypeGraph.SubstOwnerTvs(declT, ownArgs), false, slotDeclared) == Fit.Same
                 && canPassAsObject(declT) && canPassAsObject(slotParams[i])) fit[i] = Fit.Bridge;
             if (fit[i] == Fit.Foreign && SameSourceRepresentationVariables(slotParams[i],
                     SupertypeGraph.SubstOwnerTvs(declT, ownArgs), sourceMapping.OwnerFrame))
@@ -106,7 +108,7 @@ static partial class KotlinOverrideSlotBridge
             // Both MethodDefs already return the Unit reference. A bridge over the
             // same virtual slot would dispatch back into itself.
             ? Fit.Same
-            : Compare(slotRet, SupertypeGraph.SubstOwnerTvs(declRet, ownArgs), true);
+            : Compare(slotRet, SupertypeGraph.SubstOwnerTvs(declRet, ownArgs), true, slotDeclaredReturn);
         if (retFit == Fit.Foreign && SameSourceRepresentationVariables(slotRet,
                 SupertypeGraph.SubstOwnerTvs(declRet, ownArgs), sourceMapping.OwnerFrame))
             retFit = Fit.Bridge;
@@ -153,10 +155,10 @@ static partial class KotlinOverrideSlotBridge
 
     static void ApplyDeclarationEdits(OverrideMethod implementation, TypeNode[] ownArgs, TypeNode[] slotParameters,
         TypeNode slotReturn, SlotFit fit, Phase phase, ValueTypeOracle isValue,
-        Func<TypeNode.Fqn,TypeNode[]> annotationArguments)
+        Func<TypeNode.Fqn,TypeNode[]> annotationArguments, TypeNode slotDeclaredReturn = null)
     {
         if (phase == Phase.DeclarationMoves && implementation.Suspend && fit.Return == Fit.Bridge
-            && ErasureAligned(slotReturn, SupertypeGraph.SubstOwnerTvs(implementation.Return, ownArgs)))
+            && ErasureAligned(slotReturn, SupertypeGraph.SubstOwnerTvs(implementation.Return, ownArgs), slotDeclaredReturn))
             implementation.Source.SuspendTaskResult = slotReturn;
         var parameters = implementation.Parameters;
         for (var index = 0; index < slotParameters.Length; index++)
@@ -205,9 +207,10 @@ static partial class KotlinOverrideSlotBridge
                     var fit = AssessFit(slot.Implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn, slot.Signature,
                         slot.IsInterface, slot.Referenced, slot.DescriptorSpec, slot.PropertyAccessor, Phase.DeclarationMoves, false,
                         isValue, references, null, mapping, Physical, (_, _) => false, (_, _) => false, _ => false, (_, _) => false,
-                        null, null, hasClassifier);
+                        null, null, hasClassifier, slotDeclaredParameters: slot.DeclaredParameters, slotDeclaredReturn: slot.DeclaredReturn);
                     if (fit == null) return;
-                    ApplyDeclarationEdits(slot.Implementation, ownArguments, slot.Parameters, slot.Return, fit, Phase.DeclarationMoves, isValue, AnnotationArguments);
+                    ApplyDeclarationEdits(slot.Implementation, ownArguments, slot.Parameters, slot.Return, fit, Phase.DeclarationMoves, isValue,
+                        AnnotationArguments, slot.DeclaredReturn);
                     var needsSignatureBridge = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
                     var needsPropertySlot = slot.IsInterface && slot.PropertyAccessor != null
                         && slot.DescriptorMember != slot.Implementation.Name

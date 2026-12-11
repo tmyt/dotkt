@@ -273,6 +273,7 @@ private data class InheritedImplementationSelection(
 	val declarationId: String?,
 	val nativeMethodKey: String?,
 	val isIteratorProtocol: Boolean,
+	val nativeEvent: kotc.bir.BirNativeEventBinding? = null,
 )
 
 /** The resolved fake-override target may be a substituted IR copy whose callable and parent no longer carry imported
@@ -318,7 +319,8 @@ private fun BirEmitter.inheritedImplementationSelection(
 	fun record(candidate: IrSimpleFunction, owner: IrClass) {
 		head(candidate, owner)?.let {
 			selections.add(InheritedImplementationSelection(it, declarationIdForPhysicalAllocation(candidate),
-				nativeDeclarationKey(candidate, "methodKey"), clrExternalMember(candidate)?.iteratorProtocol != null))
+				nativeDeclarationKey(candidate, "methodKey"), clrExternalMember(candidate)?.iteratorProtocol != null,
+				importedEventView(candidate)))
 		}
 	}
 	val visitedFunctions = hashSetOf<IrSimpleFunction>()
@@ -351,10 +353,37 @@ private fun BirEmitter.inheritedImplementationSelection(
 	}
 	record(target, targetOwner)
 	val scoped = selections.filter { it.owner.assembly != null || it.owner.kotlinAssembly != null }.ifEmpty { selections.toList() }
-	val selected = scoped.filter { it.declarationId != null || it.nativeMethodKey != null || it.isIteratorProtocol }.ifEmpty { scoped }
+	// The fact carries the selected implementation's identity; an owner/member spelling alone selects nothing.
+	val selected = scoped.filter { it.declarationId != null || it.nativeMethodKey != null || it.isIteratorProtocol || it.nativeEvent != null }
 	if (scoped.map { it.owner }.distinct().size > 1 || selected.size > 1)
 		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has conflicting declarations: ${scoped.joinToString()}")
+	if (selected.isEmpty() && scoped.isNotEmpty())
+		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has no declaration identity")
 	return selected.singleOrNull()
+}
+
+/** The frontend-selected implementation of [klass]'s nullary `iterator()` member: the Kotlin iteration convention's
+ *  member identity (name and signature), resolved through any fake override to the declaration it dispatches to and
+ *  named by that declaration's identity. An imported iteration view is not a Kotlin body and supplies no provider. */
+private fun BirEmitter.sourceIteratorImplementation(klass: IrClass): BirInheritedImplementation? {
+	val iterator = klass.declarations.filterIsInstance<IrSimpleFunction>().singleOrNull { fn ->
+		fn.name.asString() == "iterator" && fn.correspondingPropertySymbol == null && fn.typeParameters.isEmpty() &&
+			fn.parameters.all { it.kind == IrParameterKind.DispatchReceiver }
+	} ?: return null
+	// An abstract selection still provides the virtual slot a bridge dispatches through. When the inherited view has no
+	// single resolved declaration (an abstract member reached through the superclass and interfaces), the superclass
+	// member supplies the class's dispatch slot: a class has one superclass, so that chain is unique.
+	fun superclassDeclaration(fn: IrSimpleFunction): IrSimpleFunction? =
+		fn.overriddenSymbols.map { it.owner }.singleOrNull { (it.parent as? IrClass)?.let { owner -> owner.kind != ClassKind.INTERFACE } == true }
+			?.let { if (isInheritedSynthetic(it)) superclassDeclaration(it) else it }
+	// A class that allocates its own abstract slot for an inherited abstract iterator() selects that declaration.
+	val target = if (!isInheritedSynthetic(iterator) || ownsInheritedAbstractDeclaration(iterator)) iterator
+		else iterator.resolveFakeOverride(::isInheritedSynthetic) ?: superclassDeclaration(iterator) ?: return null
+	val owner = target.parent as? IrClass ?: return null
+	val selected = inheritedImplementationSelection(iterator, target, owner) ?: return null
+	if (selected.isIteratorProtocol || selected.declarationId == null && selected.nativeMethodKey == null) return null
+	return BirInheritedImplementation(selected.owner, "iterator", "method", 0, emptyList(),
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
 }
 
 /** Preserve the frontend-selected implementation identity instead of rediscovering it from ancestor bodies. */
@@ -373,7 +402,7 @@ private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInherit
 	}
 	return BirInheritedImplementation(selected.owner, member, kind, target.typeParameters.size,
 		typeParams = typeParameterDeclarations(target.typeParameters), sig = overloadSignature(target),
-		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey, nativeEvent = selected.nativeEvent)
 }
 
 /** A native field or event-only view is a Kotlin property, not an ordinary getter or setter declaration. */
@@ -401,7 +430,7 @@ private fun BirEmitter.sourceInheritedDefaultAccessor(property: IrProperty, acce
 	val ret = if (kind == "get") birType(accessor.returnType) else TypeNode.Fqn("kotlin.Unit")
 	val implementation = BirInheritedImplementation(selected.owner, targetProperty.name.asString(), targetKind,
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey, nativeEvent = selected.nativeEvent)
 	return BirInheritedDefaultAccessor(property.name.asString(), kind, parameterTypes, ret, implementation,
 		overrides = overrideDeclarations(accessor))
 }
@@ -419,7 +448,7 @@ private fun BirEmitter.sourceInheritedDefaultMethod(fn: IrSimpleFunction): BirIn
 		.map { birValueParameterType(it) }
 	val implementation = BirInheritedImplementation(selected.owner, target.name.asString(), "method",
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey)
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey, nativeEvent = selected.nativeEvent)
 	return BirInheritedDefaultMethod(fn.name.asString(), parameterTypes, birType(fn.returnType), implementation,
 		overrides = overrideDeclarations(fn))
 }
@@ -1100,6 +1129,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
 		inheritedDefaultMethods = inheritedDefaultMethods.takeIf { it.isNotEmpty() },
 		inheritedClassMethods = sourceInheritedClassMethods(ec).takeIf { it.isNotEmpty() }, richEnum = richEnum,
+		iteratorImplementation = sourceIteratorImplementation(ec),
 		clrEvents = clrEventBackings.takeIf { it.isNotEmpty() }, clrEventForwarders = clrEventForwarders.takeIf { it.isNotEmpty() },
 		attrs = sourceAttributes(ec.annotations))
 	// Emit the base enum class first, then each per-entry subclass.
@@ -1512,7 +1542,7 @@ private fun BirEmitter.clrEventOverride(property: IrProperty, target: IrProperty
 	val owner = declaration.parent as IrClass
 	return BirOverride(overrideOwnerType(property.getter!!, owner), declaration.name.asString(), kind, 1,
 		nativeClassEventOverride = true.takeIf { classOverride && selected != null },
-		nativeEvent = selected?.second)
+		nativeEvent = selected?.second, eventDeclarationId = if (selected == null) eventDeclarationId(declaration) else null)
 }
 
 internal fun BirEmitter.selectedLocalEvent(property: IrProperty): IrProperty? {
@@ -1662,12 +1692,24 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 		if (!seen.add(Triple(fn, application, indirect))) return
 		val declared = !isInheritedSynthetic(fn)
 		if (fn !== declaration && (declared || ownsInheritedAbstractDeclaration(fn))) {
-			declarationIdForPhysicalAllocation(fn)?.let { id ->
+			// A declared ancestor is either a Kotlin declaration or an imported CLR MethodDef. Both are the lineage's
+			// identity; a native one is named by its MethodDef key because it has no Kotlin declaration ID.
+			val id = declarationIdForPhysicalAllocation(fn)
+			val nativeKey = if (id == null && declared) nativeDeclarationKey(fn, "methodKey") else null
+			// An imported iteration or await view has no MethodDef; its projection identity names it.
+			val iteratorProtocol = if (id == null && nativeKey == null && declared) clrExternalMember(fn)?.iteratorProtocol else null
+			val awaitBridge = id == null && nativeKey == null && iteratorProtocol == null && declared && isClrAwaitBridge(fn)
+			val nativeEvent = if (id == null && nativeKey == null && iteratorProtocol == null && !awaitBridge && declared)
+				importedEventView(fn) else null
+			if (id != null || nativeKey != null || iteratorProtocol != null || awaitBridge || nativeEvent != null) {
 				val target = birType(application)
-				val key = target to id
+				val key = target to (id ?: nativeKey?.let { "native:$it" } ?: iteratorProtocol?.let { "iterator:$it" }
+					?: nativeEvent?.let { "event:${it.addKey}" } ?: "await:${fn.name}")
 				val throughDeclaration = indirect || !declared
 				if (!throughDeclaration || key !in selected)
-					selected[key] = BirInheritedOverrideTarget(target, id, indirect = true.takeIf { throughDeclaration })
+					selected[key] = BirInheritedOverrideTarget(target, declarationId = id, nativeMethodKey = nativeKey,
+						iteratorProtocol = iteratorProtocol, awaitBridge = true.takeIf { awaitBridge }, nativeEvent = nativeEvent,
+						indirect = true.takeIf { throughDeclaration })
 			}
 		}
 		for (edge in fn.overriddenSymbols) {
@@ -1682,17 +1724,41 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 	return selected.values.toList().takeIf { it.isNotEmpty() }
 }
 
-private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction?, owner: TypeNode, member: String, kind: String, arity: Int,
+/** Every override fact names the base declaration it selects. A declared base is named by its Kotlin declaration ID,
+ *  its imported MethodDef key, its imported field key (a CLR field projected as a Kotlin property), its imported
+ *  event (an accessor of the event's Kotlin view), or its imported iteration or await view; an inherited view (fake override) is named by the declarations its lineage reaches. A fact
+ *  without one of those is a producer defect: no consumer may recover it from the member's name or shape. */
+private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction, owner: TypeNode, member: String, kind: String, arity: Int,
 	ownerApplication: IrType? = null): BirOverride {
-	val selected = declaration?.takeUnless(::isInheritedSynthetic)
+	val selected = declaration.takeUnless(::isInheritedSynthetic)
 	val key = selected?.let { nativeDeclarationKey(it, "methodKey") }
-	val owned = selected ?: declaration?.takeIf(::ownsInheritedAbstractDeclaration)
+	val owned = selected ?: declaration.takeIf(::ownsInheritedAbstractDeclaration)
+	val declarationId = owned?.let(::declarationIdForPhysicalAllocation)
+	val anonymous = selected?.takeIf { key == null && declarationId == null }
+	val fieldKey = anonymous?.let { nativeDeclarationKey(it.correspondingPropertySymbol?.owner ?: it, "fieldKey") }
+	val iteratorProtocol = anonymous?.takeIf { fieldKey == null }?.let(::clrExternalMember)?.iteratorProtocol
+	val awaitBridge = anonymous?.takeIf { fieldKey == null && iteratorProtocol == null }?.let(::isClrAwaitBridge) == true
+	// An accessor of an imported CLR event's Kotlin view owns no MethodDef; the event's own add/remove keys name it.
+	val nativeEvent = anonymous?.takeIf { fieldKey == null && iteratorProtocol == null && !awaitBridge }?.let(::importedEventView)
+	val inheritedTargets = if (selected == null) inheritedOverrideTargets(declaration, ownerApplication
+		?: error("inherited override view '${declaration.name}' has no constructed owner application")) else null
+	if (declarationId == null && key == null && fieldKey == null && iteratorProtocol == null && !awaitBridge && nativeEvent == null
+		&& inheritedTargets.isNullOrEmpty())
+		error("override of '${(owner as? TypeNode.Fqn)?.name}.$member' ($kind) selects no declaration identity")
 	return BirOverride(owner, member, kind, arity,
-		declarationId = owned?.let(::declarationIdForPhysicalAllocation), nativeMethodKey = key,
-		inheritedTargets = if (selected == null && declaration != null && ownerApplication != null)
-			inheritedOverrideTargets(declaration, ownerApplication) else null,
-		projectedDeclaringOwner = selected?.takeIf { key != null }?.let(::clrExternalMember)?.owner)
+		declarationId = declarationId, nativeMethodKey = key,
+		inheritedTargets = inheritedTargets,
+		projectedDeclaringOwner = selected?.takeIf { key != null }?.let(::clrExternalMember)?.owner,
+		nativeFieldKey = fieldKey, iteratorProtocol = iteratorProtocol, awaitBridge = true.takeIf { awaitBridge },
+		nativeEvent = nativeEvent)
 }
+
+/** The imported event an accessor of its Kotlin view stands for: the view owns no MethodDef of its own. */
+private fun BirEmitter.importedEventView(fn: IrSimpleFunction): kotc.bir.BirNativeEventBinding? =
+	fn.correspondingPropertySymbol?.owner?.takeIf(::isClrEventProperty)?.let(::selectedClrEvent)?.second
+
+private fun isClrAwaitBridge(fn: IrSimpleFunction): Boolean =
+	fn.annotations.any { it.type.classFqName?.asString() == "kotlin.clr.ClrAwaitBridge" }
 
 internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode, ownerApplication: IrType?): BirOverride =
 	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration), ownerApplication)
@@ -1734,7 +1800,8 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 			!(isClrEventProperty(target) && (target.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 				target.getter?.let(::isInheritedSynthetic) == true)
 		}.mapNotNull { p -> (p.parent as? IrClass)?.let { owner ->
-			val targetAccessor = if (kind == "getter") p.getter else p.setter
+			// A `var` overriding a `val` has a setter that overrides nothing: the base property declares no setter.
+			val targetAccessor = (if (kind == "getter") p.getter else p.setter) ?: return@let null
 			val application = overrideOwnerInstantiation(fn, owner)
 			overrideEdge(targetAccessor, application?.let(::birType) ?: classifierHead(owner), p.name.asString(), kind, accArity, application) } }
 	} else {
@@ -2295,6 +2362,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
 		inheritedDefaultMethods = inheritedDefaultMethods.takeIf { it.isNotEmpty() },
 		inheritedClassMethods = sourceInheritedClassMethods(klass).takeIf { it.isNotEmpty() },
+		iteratorImplementation = sourceIteratorImplementation(klass),
 		clrEvents = clrEventBackings.takeIf { it.isNotEmpty() }, clrEventForwarders = clrEventForwarders.takeIf { it.isNotEmpty() },
 		attrs = sourceAttributes(klass.annotations.filterNot { it.isClrClassAnnotation() }), pos = sourcePosition(klass),
 		clrClassAbi = true.takeIf { klass.declaresClrClassAbi() })
