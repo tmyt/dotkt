@@ -281,7 +281,7 @@ static partial class KotlinOverrideSlotBridge
                                 declarationParams, args, semanticParameters, selectedArgs, false, out source, accessor, fact.DeclarationId)
                             : nativeMethodKey is string key
                             ? refs.TrySelectedInheritedNativeDeclaration(spec, member, key, out source)
-                            : refs.TrySelectedSourceMethodDeclaration(spec.Name, member, selectedArity,
+                            : refs.TrySelectedSourceMethodDeclaration(spec, member, selectedArity,
                                 declarationParams, factReturn, args, semanticParameters, selectedArgs, out source,
                                 selectedDeclarationId: fact.DeclarationId);
                         if (!found) continue;
