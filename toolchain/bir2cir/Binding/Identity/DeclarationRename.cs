@@ -80,15 +80,16 @@ static partial class DeclarationRename
         // view, not a declaration. The closure also carries the real accessor;
         // do not build a CLR descriptor from this edge's projected signature.
         if (owner.KotlinAssembly != null) return false;
-        if (!refs.TryExternalPropertyAccessor(owner.Name, member,
+        if (!refs.TryExternalPropertyAccessor(owner, member,
             overrideKind == "setter" ? "set" : "get", signature.Length, methodArity, signature,
-            owner.Args ?? Array.Empty<TypeNode>(), out physicalOwner, out physicalProperty, out physicalMethod)
+            owner.Args ?? Array.Empty<TypeNode>(), out var accessorOwner, out physicalProperty, out physicalMethod)
             || !refs.TryNullableGenericPropertySlot(owner.Name, member,
                 overrideKind == "setter" ? "set" : "get", isStatic: false, signature.Length, methodArity,
                 signature, owner.Args ?? Array.Empty<TypeNode>(), out var declaredReturn, out _, out var refused,
-                includeUnchanged: true)
+                includeUnchanged: true, selectedOwner: owner)
             || declaredReturn == null || refused?.Any(value => value) == true)
             return false;
+        physicalOwner = accessorOwner.Name;
         slotReturn = SupertypeGraph.SubstOwnerTvs(declaredReturn, owner.Args ?? Array.Empty<TypeNode>());
         return true;
     }

@@ -20,11 +20,17 @@ static partial class ReadOnlyCollectionStorageSynthesis
         IReadOnlyDictionary<string, SupertypeGraph.Def> definitions, ReferenceMetadataIndex refs)
     {
         var mapStorage = refs.KotlinMapStorageDefinitions();
+        // The reached hierarchy is the linked graph. Its physical edges may
+        // refer to TypeDefs present only in the runtime image; only semantic
+        // edges still need their Kotlin-to-CLR representation selected.
+        var native = reached.Distinct().ToDictionary(type => type,
+            type => type.Assembly != null ? refs.LinkedSlotDefinition(type) : refs.ResolveForeignProjectionType(type));
+        bool IsFace(TypeNode.Fqn type, string name, int arity = 1) =>
+            type.Args?.Length == arity && native[type] is { } definition && definition == refs.CoreType($"{name}`{arity}");
         var storageRoots = reached.Where(type =>
-            ReferenceMetadataIndex.BareOwnerFqn(type.Name) is "System.Collections.Generic.IDictionary"
-                or "System.Collections.Generic.IReadOnlyDictionary"
-            || mapStorage.Any(name => type.Name == name
-                || type.Name + "`" + (type.Args?.Length ?? 0) == name)).ToArray();
+            IsFace(type, "System.Collections.Generic.IDictionary", 2)
+            || IsFace(type, "System.Collections.Generic.IReadOnlyDictionary", 2)
+            || (native[type] is { } definition && mapStorage.Contains(ReferenceMetadataIndex.ClrDefinitionType(definition)))).ToArray();
         bool StorageOwns(TypeNode.Fqn face) => storageRoots.Any(root =>
             SupertypeGraph.Reaches(root, face, definitions, refs, linkedDefinitions: true));
         var independentRoots = reached.Where(type =>
@@ -50,9 +56,6 @@ static partial class ReadOnlyCollectionStorageSynthesis
             yield return Face(CarrierName, element);
         }
     }
-
-    static bool IsFace(TypeNode.Fqn type, string name) => type.Args is { Length: 1 }
-        && (type.Name == name || type.Name == name + "`1");
 
     sealed record HelperPlan(string DeclarationId, TypeNode[] TypeArguments, TypeNode[] Signature);
 

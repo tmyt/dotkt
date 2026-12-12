@@ -63,7 +63,7 @@ static partial class MemberCallSubstitution
             SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner) != null };
         // An alias constructor binds the CLR constructor with its own declared
         // parameter vector. Select that target here, where the alias is replaced.
-        if (viaAlias) ClrMemberResolution.AliasConstruction(refs, lowered, refs.IsKotlinHashStorageOwner(owner.Name)
+        if (viaAlias) ClrMemberResolution.AliasConstruction(refs, lowered, refs.IsKotlinHashStorageOwner(owner)
             ? [KotlinHashStorageLowering.RequestComparer(lowered)] : []);
         else if (!node.ConstructorNativeKey.HasValue) throw new InvalidOperationException(
             $"bir2cir: CLR construction of '{owner.Name}' carries no selected native constructor");
@@ -253,6 +253,6 @@ static partial class MemberCallSubstitution
             _ => null,
         };
         return definitions == null ? null : new BirNewArray { Elem = new TypeNode.Fqn("System.Type"),
-            Elems = definitions.Select(name => (IBirExpression)new BirClassReference { Type = new TypeNode.Fqn(name) }).ToArray() };
+            Elems = definitions.Select(type => (IBirExpression)new BirClassReference { Type = type }).ToArray() };
     }
 }

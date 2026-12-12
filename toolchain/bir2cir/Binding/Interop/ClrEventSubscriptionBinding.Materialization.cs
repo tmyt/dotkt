@@ -100,7 +100,7 @@ static partial class ClrEventSubscriptionBinding
             if ((read.Sty.OrDefault() ?? read.Ret.OrDefault()) is not TypeNode.Fqn eventType
                 || eventType.Name != "kotlin.clr.ClrEvent" || eventType.Args == null)
                 throw new InvalidOperationException("bir2cir: an event read is missing its complete handler type");
-            var arguments = refs.NullableTypeFrames.TryGetValue(eventType.Name, out var physical)
+            var arguments = refs.Unscoped.NullableFrames.TryGetValue(eventType.Name, out var physical)
                 ? physical.OrdinaryArguments(eventType.Args) : eventType.Args;
             if (arguments.Length != 1) throw new InvalidOperationException("bir2cir: an event read has no unique handler argument");
             var handler = arguments[0];

@@ -27,15 +27,15 @@ sealed partial class ReferenceMetadataIndex
     // operands name Kotlin primitives and select on their CLR types.
     internal static void AddPrimitiveTestAliases(ReferenceMetadataIndex index)
     {
+        var metadata = new ReferenceDotKtMetadata();
         foreach (var (kotlin, clr) in new[] {
             ("kotlin.Boolean", "System.Boolean"), ("kotlin.Int", "System.Int32"), ("kotlin.Long", "System.Int64"),
             ("kotlin.Double", "System.Double"), ("kotlin.Float", "System.Single"), ("kotlin.Char", "System.Char"),
         })
         {
-            index._ownerAlias[kotlin] = clr;
-            index._ownerAliasKind[kotlin] = "struct";
+            metadata.Declare(kotlin, kind: "struct", kotlin: true, alias: clr);
         }
-        index._ownerAlias["kotlin.String"] = "System.String";
-        index._ownerAliasKind["kotlin.String"] = "class";
+        metadata.Declare("kotlin.String", kotlin: true, alias: "System.String");
+        index.WithFixtureReference("test-primitive-aliases", metadata);
     }
 }

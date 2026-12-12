@@ -40,9 +40,9 @@ static partial class MemberStrip
         var metadata = new ReferenceDotKtMetadata();
         foreach (var (declaringOwner, stub) in new[] { ("Owner", prefix), ("Owner", captured), ("SiblingOwner", retiredSibling),
                 ("Owner", getter), ("Owner", obligation), ("Interface", ifaceMethod) })
-            metadata.MemberBindings.Add(new MemberBinding(declaringOwner, stub.Name.Value, 0, "bound", false, true,
+            metadata.Member(declaringOwner, new MemberBinding(declaringOwner, stub.Name.Value, 0, "bound", false, true,
                 ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: stub.DeclarationId.Value));
-        metadata.MemberBindings.Add(new MemberBinding("Owner", "keepCaptured", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
+        metadata.Member("Owner", new MemberBinding("Owner", "keepCaptured", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var roots = new[] { source };
         var values = ValueRepresentationLowering.CreateSource(roots, refs, false,

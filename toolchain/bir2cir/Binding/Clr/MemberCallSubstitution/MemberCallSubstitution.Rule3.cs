@@ -26,11 +26,11 @@ static partial class MemberCallSubstitution
         var opaqueReceiver = false;
         if (hasInstance)
         {
-            var frame = refs.NullableTypeFrames.TryGetValue(ownerName, out var recorded)
+            var frame = refs.Unscoped.NullableFrames.TryGetValue(ownerName, out var recorded)
                 ? recorded : new NullableRepresentationFrame(arity, Array.Empty<int>());
             var receiver = AliasHelperHoist.ReceiverType(ownerName, frame, representations);
             signature.Add(AliasHelperHoist.RebindRule3Type(receiver, arity));
-            var binding = representations.BindingAlias(ownerName);
+            var binding = representations.BindingAlias(owner);
             opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)
                 && receiver is TypeNode.Fqn named
                 && AliasVarianceRepresentation.RequiresErasure(named, refs, binding: binding, sourceFrame: frame);

@@ -196,7 +196,7 @@ static partial class CovariantInterfaceReturnBridge
                 if (semanticOwner.Assembly != null && edge.NativeMethodKey.HasValue) continue;
                 // Native metadata MethodImpls have no forwarding body; the final slot pass binds
                 // them in the emitted owner's frame, including a covariant return.
-                if (metadataBuild && !refs.HasDotKtOwner(semanticOwner.Name)) continue;
+                if (metadataBuild && !refs.HasDotKtOwner(semanticOwner)) continue;
                 var sourceMember = edge.Member.Value;
                 var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
                 var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Value.Slot(semanticOwner),
@@ -270,7 +270,7 @@ static partial class CovariantInterfaceReturnBridge
                     {
                         if (accessor != null)
                         {
-                            if (!refs.TryExternalPropertyAccessor(semanticOwner.Name, sourceMember, accessor, parameters.Length, arity,
+                            if (!refs.TryExternalPropertyAccessor(semanticOwner, sourceMember, accessor, parameters.Length, arity,
                                     parameters, ownerArguments, out _, out _, out descriptorMember)) continue;
                         }
                         else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
@@ -337,7 +337,7 @@ static partial class CovariantInterfaceReturnBridge
         IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs,
         ValueTypeOracle isValue, GenericRepresentationPolicy representations)
     {
-        var frames = refs.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
         foreach (var declaration in definitions.Values)
             if (NullableRepresentationViews.TypeFacts((BirGraphValue)declaration.Declaration)?.NullableFrame is { } frame)
                 frames[declaration.Name] = frame;

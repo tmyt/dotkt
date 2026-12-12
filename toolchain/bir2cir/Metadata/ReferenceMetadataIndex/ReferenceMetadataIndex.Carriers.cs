@@ -18,9 +18,10 @@ sealed partial class ReferenceMetadataIndex
     TypeNode.Fqn FindSelectedStdlibKotlinType(TypeNode.Fqn type)
     {
         var scope = CompileStdlibName;
+        var arity = type.Args?.Length ?? 0;
         if (scope == null || !_assembliesByName.TryGetValue(scope, out var reference)
-            || !reference.DotKt.ExactPhysicalTypeByDottedName.TryGetValue(
-                OwnerIdentity(type.Name, type.Args?.Length ?? 0), out var definition) || definition == null)
+            || reference.DotKt.ResolveTypeDef(type.Name, arity) is not { } definition
+            || !reference.DotKt.ArityMatches(definition, arity))
             return null;
         return type with { Name = definition, KotlinAssembly = reference.Name };
     }

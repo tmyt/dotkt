@@ -9,6 +9,8 @@ static partial class StringCharSequenceBridge
 {
     const string CharSeq = "dotkt$CharSequence";
     const string Adapter = "dotkt$StringCharSequence";
+    // Each non-reference module emits its own adapter; its spelling never names another assembly's copy.
+    internal static IEnumerable<string> ModulePrivateTypes => [Adapter];
     static readonly HashSet<string> StringTokens = new(StringComparer.Ordinal)
         { "kotlin.String", "System.String", "string" };
     // A StringBuilder is a non-String CharSequence that does NOT implement the synthetic `dotkt$CharSequence`; flowing

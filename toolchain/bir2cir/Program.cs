@@ -415,6 +415,8 @@ sealed class Pipeline
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
         }
+        if (!referenceBuild)
+            refs.SetModulePrivateTypes(StringCharSequenceBridge.ModulePrivateTypes.Concat(SuspendColdLowering.ModulePrivateTypes));
         refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
             .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal));
         // Alias edges are source declarations. Once nullable representation has expanded
@@ -441,7 +443,7 @@ sealed class Pipeline
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
-        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarations: !appBuild);
+        var sourceIndex = new SourceModuleIndex(captured, refs.Unscoped.Aliases, captureDeclarations: !appBuild);
         // The selected ID establishes where to read the declaration. Runtime
         // metadata emission also works on modules referencing the stdlib.
         SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
@@ -1064,7 +1066,7 @@ sealed class Pipeline
             externalCanonicalTypes,
             ExternalGenericConstraintValidation.Prepare(captured, refs, isValueFqn, enums.Basic),
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
-            new SourceModuleIndex(captured, refs.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
+            new SourceModuleIndex(captured, refs.Unscoped.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy);
         if (!referenceBuild) CollectionBclSlotSynthesis.RecordContracts(captured, refs);
@@ -1115,7 +1117,7 @@ sealed class Pipeline
         // any declaration: the shared selectors retain module-wide records.
         // An alias's nullable companions belong to its logical declaration,
         // including after hoisting has replaced it with a companion host.
-        var physicalTypeFrames = new Dictionary<string, NullableRepresentationFrame>(refs.NullableTypeFrames, StringComparer.Ordinal);
+        var physicalTypeFrames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
         var logicalHeaders = captured.SelectMany(source => source.Types.OrEmpty()).Select(aliasTransitions.ReadSelectedLogicalHeader)
             .Concat(aliasTransitions.RetiredLogicalHeaders);
         foreach (var owner in logicalHeaders)

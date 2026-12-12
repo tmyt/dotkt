@@ -150,15 +150,15 @@ sealed partial class ReferenceMetadataIndex
         var any = new TypeNode.Fqn("kotlin.Any");
         var preference = new TypeNode.Nullable(new TypeNode.Fqn("object"));
         var integer = new TypeNode.Fqn("kotlin.Int");
-        index._membersByOwner["DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"] = new List<MemberBinding> {
+        index.SetFixtureMembers(compiler.AssemblyName, "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", new List<MemberBinding> {
             new("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", "projectedViewCountErased", 3, null, false, true,
                 ParamTypeNodes: new TypeNode[] { any, preference, integer }, DeclarationId: "selected-count")
                 { DeclaringReference = compiler with { MetadataName = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" } },
-        };
+        });
         var plan = MemberCallSubstitution.SelectStaticCollectionOperation("contains", null, 1, true,
             new TypeNode.Fqn("kotlin.collections.Collection"), new TypeNode.Fqn("object"), null);
         var signature = MemberCallSubstitution.CollectionOperationTypes(plan);
-        index._membersByOwner["kotlin.collections.ClrCollectionDefaultsKt"] = new List<MemberBinding> {
+        index.SetFixtureMembers(compiler.AssemblyName, "kotlin.collections.ClrCollectionDefaultsKt", new List<MemberBinding> {
             new("kotlin.collections.ClrCollectionDefaultsKt", "clrProjectedViewContains", signature.Length, null, false, true,
                 ParamTypeNodes: signature, DeclarationId: "selected-contains", MethodArity: 2,
                 NullableFrame: new NullableRepresentationFrame(1, new[] { 0 }))
@@ -166,10 +166,12 @@ sealed partial class ReferenceMetadataIndex
             new("kotlin.collections.ClrCollectionDefaultsKt", "clrMutableIteratorErased", 1, null, false, true,
                 ParamTypeNodes: new[] { any }, DeclarationId: "selected-mutable-iterator")
                 { DeclaringReference = compiler with { MetadataName = "kotlin.collections.ClrCollectionDefaultsKt" } },
-            new("kotlin.collections.ClrCollectionDefaultsKt", "clrMutableIteratorErased", 1, null, false, true,
-                ParamTypeNodes: new[] { any }, DeclarationId: "namesake-mutable-iterator")
-                { DeclaringReference = new("Application", "kotlin.collections.ClrCollectionDefaultsKt", Guid.Empty) },
-        };
-        return index;
+        });
+        // A namesake facade in another reference is a different TypeDef; it must not compete with the stdlib helper.
+        return index.WithFixtureReference("Application", new ReferenceDotKtMetadata()
+            .Member("kotlin.collections.ClrCollectionDefaultsKt", new("kotlin.collections.ClrCollectionDefaultsKt",
+                "clrMutableIteratorErased", 1, null, false, true, ParamTypeNodes: new[] { any },
+                DeclarationId: "namesake-mutable-iterator")
+                { DeclaringReference = new("Application", "kotlin.collections.ClrCollectionDefaultsKt", Guid.Empty) }));
     }
 }

@@ -290,9 +290,9 @@ static partial class ClrMemberResolution
     static void AliasFactoryUsesCurrentArgumentFrame()
     {
         const string alias = "probe.AliasList";
-        var metadata = new ReferenceDotKtMetadata();
-        metadata.Aliases[alias] = "System.Collections.Generic.List";
-        var frame = metadata.NullableFrames[alias] = new NullableRepresentationFrame(1, [0], [1, 0]);
+        var frame = new NullableRepresentationFrame(1, [0], [1, 0]);
+        var metadata = new ReferenceDotKtMetadata().Declare(alias, arity: 2, kotlin: true,
+            alias: "System.Collections.Generic.List", frame: frame);
         var probe = typeof(AliasConstructorProbe);
         var core = typeof(object).Assembly.Location;
         var framework = Path.GetDirectoryName(core)!;

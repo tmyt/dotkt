@@ -72,7 +72,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 var refs = context.References;
                 var selectedArguments = spec.Args ?? [];
-                var semanticArguments = refs.NullableTypeFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
+                var semanticArguments = refs.Unscoped.NullableFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
                 ReferencedMethodDeclaration selected;
                 var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
                 if (implementationOwner.Assembly != null && selectedId == null && nativeMethodKey == null)
@@ -81,11 +81,11 @@ static partial class KotlinOverrideSlotBridge
                     ? refs.TrySelectedInheritedNativeDeclaration(spec,implementation.Member.Value,key,out selected)
                     : selectedId != null && spec.DeclarationAssembly != null
                     ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
-                    : selectedId != null && refs.HasDotKtOwner(spec.Name)
+                    : selectedId != null && refs.HasDotKtOwner(spec)
                     ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,out selected,
                         selectedDeclarationId:selectedId)
-                    : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
+                    : refs.TrySelectedSourceMethodDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var owner = spec.DeclarationAssembly != null ? spec

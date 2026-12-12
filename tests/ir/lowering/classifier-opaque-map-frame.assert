@@ -2,6 +2,6 @@
 # A closed invariant dictionary preference would reject valid Kotlin covariance and authored map implementations.
 +"method":"kotlinCollectionCastCandidate"
 ?any(.[] | .. | objects; ir_matches({"k":"const","type":{"t":"fqn","name":"System.Int32"},"value":{"a":"i32","value":18}}))
-+"k":"classRef","type":{"t":"fqn","name":"System.Collections.Generic.IDictionary\u00602"}
+?any(.[] | .. | objects; ir_matches({"k":"classRef","type":{"t":"fqn","name":"System.Collections.Generic.IDictionary\u00602","assembly":"System.Runtime"}}) and (.type | has("args") | not))
 -"method":"starProjectionCast"
 -"name":"System.Collections.Generic.IDictionary\u00602","args":

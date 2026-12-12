@@ -329,8 +329,9 @@ sealed partial class ReferenceMetadataIndex
                     kotlin with { KotlinAssembly = "DotKt.Stdlib" }, kotlin);
             using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile, objectPath]);
             const string target = "System.Collections.Generic.List";
-            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = new(target);
-            aliasIndex._ownerAlias[BareOwnerFqn(owner)] = target;
+            var aliasProducer = aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile);
+            aliasProducer.DotKt.AliasesByTypeDef[owner] = new(target);
+            aliasIndex.ReindexFixtureReference(aliasProducer.Name);
             var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
             var capturedAlias = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
             aliasIndex._declarationById.Add("opaque-alias", new MemberBinding("CapturedAlias", "apply", 1, null, false, true,
@@ -363,10 +364,20 @@ sealed partial class ReferenceMetadataIndex
                     || !aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single().StorageOnly)
                     throw new InvalidOperationException("Selected opaque alias consulted the local spelling of its CLR target");
             }
-            var localApplication = applicationType with { KotlinAssembly = null };
-            if (aliasIndex.ResolveForeignProjectionType(localApplication) != null
-                || AliasVarianceRepresentation.RequiresErasureFromSource(localApplication, aliasIndex, ["out"], target))
-                throw new InvalidOperationException("A namesake alias replaced an already selected local generic declaration");
+            // Without a scope the spelling names three referenced TypeDefs that disagree on the alias. Neither the
+            // aliased row nor "no alias" may be chosen for it: the lookup fails until the consumer carries a scope.
+            // (A local declaration of the spelling would name itself instead, so none is emitted here.)
+            aliasIndex.SetLocalEmittedTypes(new HashSet<string>());
+            var unscopedApplication = applicationType with { KotlinAssembly = null };
+            try
+            {
+                aliasIndex.ResolveForeignProjectionType(unscopedApplication);
+                throw new Exception("An unscoped namesake spelling selected one referenced alias row");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("the consumer must carry the declaration's assembly")) { }
+            aliasIndex.SetLocalEmittedTypes(new HashSet<string> { target, owner });
+            if (AliasVarianceRepresentation.RequiresErasureFromSource(unscopedApplication, aliasIndex, ["out"], target))
+                throw new InvalidOperationException("A caller-supplied source binding consulted a namesake reference frame");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -588,7 +599,7 @@ sealed partial class ReferenceMetadataIndex
                 declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
                 var captures = ValueRepresentationLowering.CreateSource([], refs, false,
                     new([], refs, false), ValueRepresentationLowering.CaptureSource([]),
-                    new(refs.Aliases, refs));
+                    new(refs.Unscoped.Aliases, refs));
                 var expected = left with { KotlinAssembly = null, Assembly = "CarrierLeft" };
                 refs.SetLocalEmittedTypes(new HashSet<string> { marker, name });
                 if (captures.CaptureConstruction(left) != expected || captures.CaptureConstruction(right) != null
@@ -644,7 +655,7 @@ sealed partial class ReferenceMetadataIndex
             using (var index = Build([typeof(object).Assembly.Location, file]))
             {
                 var metadata = index.Assemblies.Single(assembly => assembly.Path == file).DotKt;
-                if (!metadata.DotKtOwners.Contains("CarrierScanSubject") ||
+                if (!metadata.KotlinAbiTypeDefs.Contains("CarrierScanSubject") ||
                     metadata.InnerCapturedCount.ContainsKey("CarrierScanSubject"))
                     throw new InvalidOperationException("Trusted TypeDef role did not preserve the standalone authored type");
             }
@@ -736,7 +747,8 @@ sealed partial class ReferenceMetadataIndex
             if (lowerNative is not TypeNode.Fqn { Name: peer, Assembly: "MarkedNative" }
                 || lowerList is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin" }] })
                 throw new InvalidOperationException("Reflection reinterpreted a selected TypeDef using another assembly's Kotlin declaration");
-            index._ownerAlias["CarrierScanSubject"] = "System.Collections.Generic.List";
+            index.WithFixtureReference("unscoped-alias", new ReferenceDotKtMetadata()
+                .Declare("CarrierScanSubject", alias: "System.Collections.Generic.List"));
             if (ClrDeclarationMatching.AliasResolve(index, markedNative) != markedNative
                 || ClrDeclarationMatching.AliasResolve(index, nativeList) != nativeList)
                 throw new InvalidOperationException("Reflected signature matching consulted the unscoped alias map");
@@ -765,8 +777,9 @@ sealed partial class ReferenceMetadataIndex
                 if (ClrDeclarationMatching.RefTypeOf(generic, null, source, scoped: true)
                         is not TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin", Args: null }
                     || ClrDeclarationMatching.AliasResolve(generic, source) != target
-                    || ClrDeclarationMatching.AliasResolve(generic, source.MakeGenericType(argument)) != target.MakeGenericType(argument))
-                    throw new InvalidOperationException("Open and closed alias types must keep the selected provider in both matchers");
+                    || ClrDeclarationMatching.AliasResolve(generic, source.MakeGenericType(argument)) != target.MakeGenericType(argument)
+                    || generic.AliasTypeKey(generic.TypeKeyOf(source).Value) != generic.TypeKeyOf(target))
+                    throw new InvalidOperationException("Open and closed alias types must keep the selected provider in matchers and metadata lookups");
 
                 metadata.AliasesByTypeDef[peer] = new("System.IComparable");
                 var closed = source.MakeGenericType(generic.ResolveRefType("System.Object"));
@@ -1087,7 +1100,7 @@ sealed partial class ReferenceMetadataIndex
             using (var index = Build([typeof(object).Assembly.Location, foreign, mixed]))
             {
                 var facts = index.Assemblies.Single(assembly => assembly.Path == mixed).DotKt;
-                if (!facts.DotKtOwners.Contains("CarrierScanSubject"))
+                if (!facts.KotlinAbiTypeDefs.Contains("CarrierScanSubject"))
                     failures.Add("foreign TypeDef constructor overrode local Kotlin ownership");
             }
             if (failures.Count != 0)

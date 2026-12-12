@@ -120,6 +120,19 @@ static partial class KotlinOverrideSlotBridge
             implementation.Overrides = new[] { inherited };
             Require(index.TryResolveClrOwner(alias, out var target, out _) && target == typeof(IList<>).FullName,
                 "test alias lacks its scoped representation: " + target);
+            var extensionReceiver = MemberCallSubstitution.ProjectAliasApplication(index, alias, target);
+            Require(extensionReceiver.Assembly == typeof(IList<>).Assembly.GetName().Name
+                && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(index, extensionReceiver, "RemoveAt",
+                    [integer], out var extensionMethod)
+                && extensionMethod.DeclaringType.FullName == typeof(IList<>).FullName,
+                "intrinsic extension matching must use the selected alias TypeDef, not its source namesake");
+            var collectionFace = ReferenceMetadataIndex.ClrDefinitionType(typeof(ICollection<>)) with { Args = [integer] };
+            var faces = new SupertypeGraph.Def { Interfaces = [alias] };
+            var definitions = new Dictionary<string, SupertypeGraph.Def>();
+            Require(ReachesFromDeclaredPhysicalInterface(faces, collectionFace, definitions, index, _ => false, null)
+                && !ReachesFromDeclaredPhysicalInterface(faces, collectionFace with { Args = [text] },
+                    definitions, index, _ => false, null),
+                "transitive reachability must preserve the selected CLR alias and its constructed arguments");
             List<SelectedSlot> Select(TypeNode.Fqn spec)
             {
                 var slots = new List<SelectedSlot>();
@@ -317,8 +330,8 @@ static partial class KotlinOverrideSlotBridge
                 Interfaces=new TypeNode[] { new TypeNode.Fqn("LocalSurface") } };
             var file=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { contract,owner } };
             var metadata=new ReferenceDotKtMetadata();
-            metadata.DotKtOwners.Add("LocalSurface");
-            metadata.MemberBindings.Add(new("LocalSurface","ReadForeign",0,null,true,false,ParamTypeNodes:[],
+            metadata.Declare("LocalSurface",kind:"interface",kotlin:true);
+            metadata.Member("LocalSurface",new("LocalSurface","ReadForeign",0,null,true,false,ParamTypeNodes:[],
                 ReturnTypeNode:obj,SourcePropertyName:"value",AccessorKind:"get",AssociatedPropertyName:"value"));
             using var namesakes=ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
             ApplyAll([file],_=>false,namesakes,new HashSet<string> { "LocalSurface","LocalConsumer" },

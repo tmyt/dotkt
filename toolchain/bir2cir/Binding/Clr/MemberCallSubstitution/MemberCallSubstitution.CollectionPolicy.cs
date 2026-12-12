@@ -143,7 +143,7 @@ static partial class MemberCallSubstitution
     internal static TypeNode CollectionPreferenceType(TypeNode.Fqn owner, ReferenceMetadataIndex refs, string nativeOwner,
         CollectionOperationPhase phase)
     {
-        var arguments = CollectionPreferenceArguments(owner.Args, refs?.NullableTypeFrames.GetValueOrDefault(owner.Name), phase);
+        var arguments = CollectionPreferenceArguments(owner.Args, refs?.Unscoped.NullableFrames.GetValueOrDefault(owner.Name), phase);
         return arguments is not { Length: 1 } || HasProjection(arguments[0]) ? null
             : new TypeNode.Fqn(nativeOwner, arguments.Select(argument => phase == CollectionOperationPhase.Source ? argument
                 : NullableGenericErasure.EraseArgument(argument, refs == null ? _isValue : refs.IsValueType)).ToArray());

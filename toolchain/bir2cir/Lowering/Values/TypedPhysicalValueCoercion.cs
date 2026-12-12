@@ -1773,7 +1773,8 @@ static partial class TypedPhysicalValueCoercion
     {
         SelfTestCollectionCopy();
         var pointerMetadata = new ReferenceDotKtMetadata();
-        pointerMetadata.DotKtOwners.Add("kotlin.collections.Collection");
+        pointerMetadata.KotlinAbiTypeDefs.Add("kotlin.collections.Collection`1");
+        pointerMetadata.AddTypeSpelling("kotlin.collections.Collection", "kotlin.collections.Collection`1", semantic: true);
         var pointerIndex = new Index(Array.Empty<BirFileDeclaration>(), () => null) {
             References = ReferenceMetadataIndex.DefaultDemandTestIndex(pointerMetadata),
         };

@@ -7,27 +7,31 @@ sealed partial class ReferenceMetadataIndex
     internal static ReferenceMetadataIndex SourceCaptureTestIndex()
     {
         var metadata = new ReferenceDotKtMetadata();
-        metadata.TypeParamDeclarations["external.Frame"] = new[] {
-            new BirTypeParameter { Name = "O", Variance = "out" },
-            new BirTypeParameter { Name = "NO", Variance = "out" },
-            new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Tv("type", 0) },
-                SpecialConstraints = new[] { "class" } },
-        };
-        metadata.NullableFrames["external.Frame"] = new NullableRepresentationFrame(2, new[] { 0 }, new[] { 0, 2, 1 });
-        metadata.TypeParamDeclarations["external.Invariant"] = new[] { new BirTypeParameter { Name = "T" } };
+        metadata.Declare("external.Frame`3", arity: 3, kotlin: true, sourceName: "external.Frame",
+            frame: new NullableRepresentationFrame(2, new[] { 0 }, new[] { 0, 2, 1 }),
+            typeParameters: new[] {
+                new BirTypeParameter { Name = "O", Variance = "out" },
+                new BirTypeParameter { Name = "NO", Variance = "out" },
+                new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Tv("type", 0) },
+                    SpecialConstraints = new[] { "class" } },
+            });
+        metadata.Declare("external.Invariant`1", arity: 1, kotlin: true, sourceName: "external.Invariant",
+            typeParameters: new[] { new BirTypeParameter { Name = "T" } });
         ReferenceMetadataIndex Create() => new(new List<ReferenceAssembly> {
             new("source-parameters.dll", "source-parameters", "1", metadata),
         }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir"));
         var index = Create();
-        var first = index.OwnerTypeParametersInPhysicalFrame("external.Frame");
+        // external.Frame is a two-parameter Kotlin source spelling of the three-slot TypeDef external.Frame`3.
+        var frameOwner = new TypeNode.Fqn("external.Frame", [new TypeNode.Star(), new TypeNode.Star()]);
+        var first = index.OwnerTypeParametersInPhysicalFrame(frameOwner);
         if (first.Count != 3 || first[0].Variance.Value != "out"
             || first[2].Constraints.Value.Single() != new TypeNode.Tv("type", 0)
             || first[2].SpecialConstraints.Value.Single() != "class"
-            || !ReferenceEquals(first, index.OwnerTypeParametersInPhysicalFrame("external.Frame"))
-            || ReferenceEquals(first, Create().OwnerTypeParametersInPhysicalFrame("external.Frame"))
-            || index.OwnerTypeParametersInPhysicalFrame("external.Missing") != null)
+            || !ReferenceEquals(first, index.OwnerTypeParametersInPhysicalFrame(frameOwner))
+            || ReferenceEquals(first, Create().OwnerTypeParametersInPhysicalFrame(frameOwner))
+            || index.OwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("external.Missing")) != null)
             throw new InvalidOperationException("Typed reference parameters lost facts or index-local cache ownership");
-        if (index.SourceOwnerParameters(new TypeNode.Fqn("external.Invariant")).Rows[0].Constraints.IsPresent)
+        if (index.SourceOwnerParameters(new TypeNode.Fqn("external.Invariant", [new TypeNode.Star()])).Rows[0].Constraints.IsPresent)
             throw new InvalidOperationException("Reference parameter facts invented absent bounds");
         return index;
     }
