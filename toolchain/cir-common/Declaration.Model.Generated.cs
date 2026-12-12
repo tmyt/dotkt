@@ -242,8 +242,6 @@ public sealed partial record CirMethod : ICirCallable
     public OptionalField<CirSourcePosition> Pos { get; init; }
     [JsonPropertyName("generated"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> Generated { get; init; }
-    [JsonPropertyName("objectOverride"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<bool> ObjectOverride { get; init; }
     [JsonPropertyName("clrFinal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> ClrFinal { get; init; }
     [JsonPropertyName("specialName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -449,7 +447,7 @@ internal static class DeclarationWireContract
         ("CirTypeDeclaration", ["name", "kind", "vis", "generated", "abstract", "final", "specialName", "beforeFieldInit", "nestedIn", "base", "interfaces", "typeParams", "capturedTypeParams", "fields", "ctors", "methods", "properties", "attrs", "mods", "pos", "clrEvents", "underlying", "entries", "implementationOnly"]),
         ("CirTypeParameter", ["name", "variance", "constraints", "specialConstraints", "attrs"]),
         ("CirParameter", ["name", "type", "mods", "default", "attrs", "nullableFlags", "suspendFnType", "ctxFnType"]),
-        ("CirMethod", ["name", "static", "override", "virtual", "abstract", "vis", "params", "ret", "body", "typeParams", "attrs", "retAttrs", "mods", "pos", "generated", "objectOverride", "clrFinal", "specialName", "suspendBridge", "clrInterfaceSlotBridge", "requiresClrOverride", "clrOverrideRef", "clrInterfaceImpls", "clrBaseImpls", "extern", "pinvoke", "bodyTerminates", "independentAliasSlot", "physicalSlotBridge", "inlineBir", "retNothing", "retNullableFlags", "retSuspendFnType", "suspendRet", "retCtxFnType", "entryPoint", "entryPointAttrs", "localMethodDefinitionSlot"]),
+        ("CirMethod", ["name", "static", "override", "virtual", "abstract", "vis", "params", "ret", "body", "typeParams", "attrs", "retAttrs", "mods", "pos", "generated", "clrFinal", "specialName", "suspendBridge", "clrInterfaceSlotBridge", "requiresClrOverride", "clrOverrideRef", "clrInterfaceImpls", "clrBaseImpls", "extern", "pinvoke", "bodyTerminates", "independentAliasSlot", "physicalSlotBridge", "inlineBir", "retNothing", "retNullableFlags", "retSuspendFnType", "suspendRet", "retCtxFnType", "entryPoint", "entryPointAttrs", "localMethodDefinitionSlot"]),
         ("CirConstructor", ["vis", "params", "baseArgs", "thisArgs", "delegationSig", "body", "baseCtorRef", "localCtorIndex", "attrs", "preStmts", "pos"]),
         ("CirField", ["name", "type", "static", "localFieldDefinitionSlot", "readOnly", "initOnly", "vis", "init", "constant", "volatile", "const", "lateinit", "attrs", "nullableFlags", "suspendFnType", "pos"]),
         ("CirProperty", ["name", "type", "getSlot", "setSlot", "attrs", "nullableFlags", "suspendFnType", "mods", "vis", "recv", "pos"]),

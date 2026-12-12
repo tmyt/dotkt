@@ -56,7 +56,7 @@ static partial class CovariantInterfaceReturnBridge
             "narrow source declaration, frame or owning type inventory changed");
         Require(generated.Name.Value == "dotkt$covar$map$0" && generated.Vis.Value == "private" && generated.Virtual.Value
             && generated.Generated.Value && !generated.Static.Value && !generated.Override.Value && !generated.Abstract.Value
-            && !generated.ObjectOverride.Value && generated.PhysicalSlotBridge.Value && !generated.ClrInterfaceSlotBridge.IsPresent
+            && generated.PhysicalSlotBridge.Value && !generated.ClrInterfaceSlotBridge.IsPresent
             && generated.Params.Value.Single().Type.Value == methodVariable && generated.Ret.Value == Box(broad)
             && !ReferenceEquals(generated.TypeParams.Value, originalFrame) && !ReferenceEquals(generated.TypeParams.Value[0], originalFrame[0]),
             "exact private bridge shape or independent generic declaration frame changed");

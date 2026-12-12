@@ -43,7 +43,7 @@ static partial class UnsafeAccessorLowering
                 Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(target) }),
         } };
         return new() { Name = name, Generated = true, Static = true, Extern = true,
-            Override = false, Virtual = false, Abstract = false, ObjectOverride = false, Vis = "private",
+            Override = false, Virtual = false, Abstract = false, Vis = "private",
             Params = parameters, Ret = CopySourceType(result) ?? new TypeNode.Fqn("kotlin.Unit"), Attrs = new[] { attribute } };
     }
     static void StampSourceNullableOwnership(BirFunctionDeclaration method, TypeNode nullableReturn, bool known)
@@ -107,7 +107,7 @@ static partial class UnsafeAccessorLowering
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             var wrapper = new BirFunctionDeclaration {
                 Name = entryName, Generated = true, Static = true, Override = false, Virtual = false,
-                Abstract = false, ObjectOverride = false, Vis = "internal", DeclarationId = wrapperIdentity,
+                Abstract = false, Vis = "internal", DeclarationId = wrapperIdentity,
                 Params = parameters.Select(p => (BirParameter)p.DeepClone()).ToArray(), Ret = CopySourceType(result),
                 Body = SourceReturningBody(call, result), Attrs = Array.Empty<BirAttribute>(),
             };

@@ -168,7 +168,7 @@ static partial class SuspendColdLowering
                     new TypeNode[] { new TypeNode.Tv("method", 0) }, new IBirExpression[] { NullConst(AnyTn) },
                     ResumeResult()));
             return new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = false, Abstract = false,
-                ObjectOverride = false, Vis = "public", Params = Array.Empty<BirParameter>(), Ret = VoidTn,
+                Vis = "public", Params = Array.Empty<BirParameter>(), Ret = VoidTn,
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = resume } }, Attrs = Array.Empty<BirAttribute>() };
         }
     }

@@ -233,7 +233,7 @@ static partial class UnsafeAccessorLowering
             if (localEntry != null) ((BirGraphValue)targetCall).MethodWitnessFacts = default;
             var forwarder = new BirFunctionDeclaration {
                 Name = name, Generated = true, Static = false, Override = false, Virtual = false,
-                Abstract = false, ObjectOverride = false, Vis = "private", Params = parameters,
+                Abstract = false, Vis = "private", Params = parameters,
                 Ret = CopySourceType(result), Body = SourceReturningBody(targetCall, result), Attrs = Array.Empty<BirAttribute>(),
             };
             if (frame != null) forwarder.TypeParams = frame;

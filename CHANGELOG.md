@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind Kotlin `toString`/`equals`/`hashCode` overrides to their exact `System.Object` slot, selected by the overridden `kotlin.Any` member rather than the method's emitted name, and reject emitter input whose type-argument counts disagree with the selected declaration (#2390).
 - Name `IntPtr`/`UIntPtr`/`TypedReference` signature types, projected `DllImportAttribute` metadata and Kotlin source-interface views by their declaring assembly, and recognize `DllImportAttribute` by its platform identity rather than its spelling. Publish companion-extension receivers with their producer scope (#2390).
 - Keep the selected declaration on CLR slot views and generated forwarders of Kotlin classes in referenced assemblies, including explicitly implemented collection slots, so `CopyTo`, `Count` and `IndexOf` calls no longer abort or bind by name (#2390).
 - Keep the selected declaration on star-projected member references, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).

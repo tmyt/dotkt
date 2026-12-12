@@ -41,7 +41,7 @@ static partial class SuspendColdLowering
             parameters.Add(new BirParameter { Name = CompletionParameter, Type = ContAny() });
             var invoke = new BirFunctionDeclaration {
                 Name = "invokeSuspend", Static = false, Override = _baseIsLocal, Virtual = false, Abstract = false,
-                ObjectOverride = false, Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn } },
+                Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn } },
                 Ret = AnyTn, Body = invokeBody, Attrs = Array.Empty<BirAttribute>(),
             };
             if (!_baseIsLocal)
@@ -132,7 +132,7 @@ static partial class SuspendColdLowering
         BirFunctionDeclaration CreateMethod(BirParameter[] parameters, IBirStatement[] body)
         {
             var method = new BirFunctionDeclaration { Name = "create", Static = false, Override = _baseIsLocal,
-                Virtual = false, Abstract = false, ObjectOverride = false, Vis = "public", Params = parameters,
+                Virtual = false, Abstract = false, Vis = "public", Params = parameters,
                 Ret = ContUnit(), Body = body, Attrs = Array.Empty<BirAttribute>() };
             if (!_baseIsLocal)
             {
