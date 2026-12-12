@@ -1387,16 +1387,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 *  `System.*` CLR exception type. It selects the stdlib constructor exactly as a source `throw` of the same
 	 *  exception would: the source declaration in the stdlib build, the frontend-KLIB declaration otherwise.
 	 *  A null [message] selects the no-arg constructor, not a null string argument. */
-	internal fun newExc(type: String, message: String?): BirNew {
-		val stringType = TypeNode.Fqn("kotlin.String")
-		val parameterTypes = if (message == null) emptyList() else listOf(TypeNode.Nullable(stringType))
-		return BirNew(
-			type = compilerStdlibType(type),
-			argTypes = parameterTypes,
-			args = if (message == null) emptyList() else listOf(BirConstant(stringType, BirLiteral.TextLiteral(message))),
-			constructorDeclarationId = stdlibConstructorId(type, parameterTypes),
-		)
-	}
+	internal fun newExc(type: String, message: String?): BirNew =
+		exceptionConstruction(compilerStdlibType(type), message) { parameters -> stdlibConstructorId(type, parameters) }
 
 	internal fun throwExpr(exc: kotc.bir.BirExpression): kotc.bir.BirExpression = kotc.bir.BirThrowExpression(value = exc)
 

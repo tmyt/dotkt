@@ -5,6 +5,7 @@ import kotc.bir.BirStatement
 import kotc.bir.BirConstant
 import kotc.bir.BirConditionalBranch
 import kotc.bir.BirIf
+import kotc.bir.BirNew
 import kotc.bir.BirLiteral
 import kotc.bir.BirLocal
 import kotc.bir.BirObjectEquals
@@ -104,9 +105,24 @@ internal fun nonNullResult(value: BirLocal, failure: BirExpression, nullableElem
 		BirNullableHasValue(nullableElement, value), BirNullableValue(nullableElement, value), failure,
 	) else BirConditional(BirUnaryOperation("!", BirObjectEquals(value, nullConstant())), value, failure)
 
+/** `new <type>(msg?)` on the constructor [select] picks for its parameter vector: `(String?)` with a message, `()`
+ *  without one. A null message selects the no-arg constructor, not a null string argument. */
+internal fun exceptionConstruction(type: TypeNode.Fqn, message: String?, select: (List<TypeNode>) -> String): BirNew {
+	val stringType = TypeNode.Fqn("kotlin.String")
+	val parameterTypes = if (message == null) emptyList() else listOf(TypeNode.Nullable(stringType))
+	return BirNew(
+		type = type,
+		argTypes = parameterTypes,
+		args = if (message == null) emptyList() else listOf(BirConstant(stringType, BirLiteral.TextLiteral(message))),
+		constructorDeclarationId = select(parameterTypes),
+	)
+}
+
 /** `if (<ref> == null) throw NullPointerException(<msg>)` as a single `if`-branch BIR statement (no stack merge). */
-internal fun BirEmitter.parameterNullCheck(parameterName: String, message: String): BirIf {
-	val exception = newExc("kotlin.NullPointerException", message)
+internal fun BirEmitter.parameterNullCheck(parameterName: String, message: String): BirIf =
+	parameterNullGuard(parameterName, newExc("kotlin.NullPointerException", message))
+
+internal fun parameterNullGuard(parameterName: String, exception: BirNew): BirIf {
 	return BirIf(listOf(BirConditionalBranch(
 		cond = BirObjectEquals(BirLocal(parameterName),
 			BirConstant(TypeNode.Nullable(TypeNode.Fqn("kotlin.Nothing")), BirLiteral.NullLiteral)),
