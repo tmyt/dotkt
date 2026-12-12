@@ -1046,7 +1046,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var (id, declaration) in asm.DotKt.ConstructorOwners)
                 if (!_constructorOwnerById.TryAdd(id, declaration) && _constructorOwnerById[id] != declaration)
                     _conflictingConstructorOwners.Add(id);
-            foreach (var kv in asm.DotKt.PhysicalTypeShapes)
+            // A Kotlin-scoped owner walks the semantic graph, not the CLR
+            // edges of the reference facade. The facade may declare source
+            // aliases which do not exist as TypeDefs in the linked image.
+            foreach (var kv in asm.DotKt.TypeShapes)
                 if (kv.Value.NativeDeclaration == null)
                     _scopedKotlinTypeShapes.Add((asm.Name, kv.Key), kv.Value);
             // A relocated declaration may already be named by its exact CLR identity when a containing collection
