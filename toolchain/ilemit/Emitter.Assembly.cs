@@ -287,6 +287,8 @@ sealed partial class Emitter
                 _curMethodParams = _methodTypeParams.TryGetValue(bridge, out var bridgeTps) ? bridgeTps : null;
                 foreach (var impl in m.ClrBaseImpls.Value)
                 {
+                    if (DeclaredMethodArity(m) != impl.Arity)
+                        throw new InvalidOperationException($"ilemit: base MethodImpl descriptor arity does not match its body '{bridge.Name}'");
                     var ownerFqn = impl.Owner as DotKt.Bir.TypeNode.Fqn
                         ?? throw new InvalidOperationException("Base MethodImpl owner must be an FQN");
                     if (impl.MemberRef.HasValue)
@@ -643,6 +645,8 @@ sealed partial class Emitter
         // already-selected operand. Keeping the trigger separate from the operand makes either missing half a
         // malformed document instead of silently changing virtual dispatch.
         var hasClrOverride = m.RequiresClrOverride.OrDefault();
+        if (m.ClrOverrideRef.HasValue && !hasClrOverride)
+            throw new InvalidOperationException($"ilemit: override '{m.Name}' has a selected reference without requiresClrOverride");
         // The frontend-stated abstract modality decides whether an interface member is a CLR abstract slot. A concrete
         // Kotlin DIM may have an empty Unit body, so body length is not a declaration-semantics oracle.
         // A compiler-authored static interface helper takes no slot, so it must NOT be marked Virtual/NewSlot/Abstract
@@ -825,19 +829,29 @@ sealed partial class Emitter
         }
     }
 
+    static void RequireLocalTypeArity(DotKt.Bir.TypeNode.Fqn owner, TypeInfo definition, string operation)
+    {
+        var arity = definition.TypeParams.Count;
+        var supplied = owner.Args?.Length ?? 0;
+        if (supplied != arity)
+            throw new InvalidOperationException(
+                $"ilemit: {operation} carries {supplied} type argument(s), but its emitted TypeDef declares {arity}");
+    }
+
     // A structured owner Fqn -> (open name, constructed .NET type or null for a non-generic). An emitted open type
     // (`_types`) is MakeGenericType'd; a referenced generic is arity-suffixed by reflection.
     (string open, Type constructed) ParseOwnerT(DotKt.Bir.TypeNode.Fqn f)
     {
         if (f.Assembly != null && SelfScopedDefinition(f) is { } self)
+        {
+            RequireLocalTypeArity(f, self, $"owner '{f.Name}'");
             return (self.TypeDeclaration?.Name ?? self.TB.FullName, f.Args is { Length: > 0 } ? MapType(f) : null);
+        }
         if (f.DeclarationAssembly != null) return (f.Name, MapType(f));
         // Every caller links a member through its selected local definition slot, so an unscoped owner here is that
         // local declaration's application and must state exactly its arity.
         var local = _types.GetValueOrDefault(f.Name);
-        if (local != null && (f.Args?.Length ?? 0) != local.TypeParams.Count)
-            throw new InvalidOperationException(
-                $"ilemit: owner '{f.Name}' carries {f.Args?.Length ?? 0} type argument(s), but its emitted TypeDef declares {local.TypeParams.Count}");
+        if (local != null) RequireLocalTypeArity(f, local, $"owner '{f.Name}'");
         if (f.Args == null) return (f.Name, null);
         var args = f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray();
         if (local != null) return (f.Name, ConstructedType(local.TB, args));

@@ -136,10 +136,6 @@ sealed partial class Emitter
                 if (e.Type is not TypeNode.Fqn { Assembly: null, KotlinAssembly: null } local
                     || !_types.TryGetValue(local.Name, out var ti))
                     throw new InvalidOperationException("External construction has no selected constructor reference");
-                if ((local.Args?.Length ?? 0) != ti.TypeParams.Count)
-                    throw new InvalidOperationException(
-                        $"ilemit: construction of '{local.Name}' carries {local.Args?.Length ?? 0} type argument(s), "
-                        + $"but its emitted TypeDef declares {ti.TypeParams.Count}");
                 var (_, constructed) = ParseOwnerT(local);
                 var ctor = LinkLocalCtor(ti, e.LocalCtorIndex);
                 EmitNewArgs(e.ArgTypes, nargs);

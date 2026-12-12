@@ -102,6 +102,14 @@ static class PerCallLinkProbe
         });
         localRead["static"] = false;
         localRead["localMethodDefinitionSlot"] = 1;
+        var objectBody = Method("PlacedToString", new JsonObject {
+            ["k"] = "const", ["type"] = stringType.DeepClone(),
+            ["value"] = new JsonObject { ["a"] = "text", ["value"] = "selected slot" },
+        });
+        objectBody["ret"] = stringType.DeepClone();
+        objectBody["static"] = false;
+        objectBody["requiresClrOverride"] = true;
+        objectBody["clrOverrideRef"] = known["Object.ToString"]!.DeepClone();
         var root = new JsonObject {
             ["fileClass"] = "PerCallLink", ["fields"] = new JsonArray(),
             ["types"] = new JsonArray(new JsonObject {
@@ -116,7 +124,7 @@ static class PerCallLinkProbe
                     ["vis"] = "public", ["params"] = new JsonArray(), ["body"] = new JsonArray(),
                     ["baseCtorRef"] = known["Object.ctor"]!.DeepClone(),
                 }),
-                ["methods"] = new JsonArray(localRead),
+                ["methods"] = new JsonArray(localRead, objectBody),
             }),
             ["methods"] = new JsonArray(Method("SelectedGeneric", generic), Method("SelectedString", text), Method("SelectedLocal", local),
                 Method("SelectedEcho", echo), delegateFactory),
@@ -131,9 +139,46 @@ static class PerCallLinkProbe
             || !Equals(linked.GetMethod("SelectedString")!.Invoke(null, null), 22)
             || !Equals(linked.GetMethod("SelectedLocal")!.Invoke(null, null), 33)
             || !Equals(linked.GetMethod("SelectedEcho")!.Invoke(null, null), 55)
-            || ((Func<int>)linked.GetMethod("BindLocal")!.Invoke(null, null)!)() != 34)
+            || ((Func<int>)linked.GetMethod("BindLocal")!.Invoke(null, null)!)() != 34
+            || Activator.CreateInstance(linked.Assembly.GetType(nameof(PerCallProbeOwner))!)!.ToString() != "selected slot")
             throw new Exception("The external overloads and local namesakes did not keep their selected definitions");
 
+        objectBody["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
+        RequireRejection("GenericOverrideBody", null, "MethodImpl body PerCallProbeOwner.PlacedToString declares generic arity 1");
+        objectBody.Remove("typeParams");
+        objectBody.Remove("requiresClrOverride");
+        RequireRejection("UnwiredOverride", null, "has a selected reference without requiresClrOverride");
+        var objectSlot = objectBody["clrOverrideRef"]!.DeepClone();
+        objectBody.Remove("clrOverrideRef");
+        objectBody["clrBaseImpls"] = new JsonArray(new JsonObject {
+            ["owner"] = Fqn("System.Object"), ["member"] = "ToString", ["arity"] = 1,
+            ["params"] = new JsonArray(), ["ret"] = stringType.DeepClone(), ["memberRef"] = objectSlot.DeepClone(),
+        });
+        RequireRejection("WrongBaseImplArity", null, "base MethodImpl descriptor arity does not match its body");
+        objectBody.Remove("clrBaseImpls");
+        objectBody["requiresClrOverride"] = true;
+        objectBody["clrOverrideRef"] = objectSlot;
+
+        var localDelegate = Fqn("SelectedDelegate");
+        localDelegate["args"] = new JsonArray(intType.DeepClone());
+        root["types"]!.AsArray().Add(new JsonObject {
+            ["name"] = "SelectedDelegate", ["kind"] = "delegate", ["vis"] = "public",
+            ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }),
+            ["base"] = Fqn("System.MulticastDelegate"), ["fields"] = new JsonArray(), ["interfaces"] = new JsonArray(),
+            ["ctors"] = new JsonArray(new JsonObject {
+                ["vis"] = "public", ["body"] = new JsonArray(),
+                ["params"] = new JsonArray(new JsonObject { ["name"] = "target", ["type"] = Fqn("System.Object") },
+                    new JsonObject { ["name"] = "method", ["type"] = Fqn("System.IntPtr") }),
+            }),
+            ["methods"] = new JsonArray(new JsonObject {
+                ["name"] = "Invoke", ["vis"] = "public", ["static"] = false, ["override"] = false, ["virtual"] = true,
+                ["params"] = new JsonArray(), ["ret"] = intType.DeepClone(), ["body"] = new JsonArray(),
+            }),
+        });
+        delegateFactory["ret"] = localDelegate;
+        bound["funcType"] = localDelegate.DeepClone();
+        bound.Remove("delegateCtorRef");
+        bound["localDelegateCtorIndex"] = 0;
         // Type-argument counts equal the selected definition's generic arity, for the method and its declarer alike.
         echo.Remove("typeArgs");
         RequireRejection("GenericWithoutArguments", "SelectedEcho", "carries 0 method type argument(s)");
@@ -154,6 +199,11 @@ static class PerCallLinkProbe
         RequireRejection("AppliedNonGenericDeclarer", "SelectedEcho", "instantiates its declarer with 1 argument(s)");
         nonGenericDeclarer.Remove("args");
 
+        bound["funcType"]!["assembly"] = "UnclosedLocalDelegate";
+        bound["funcType"]!.AsObject().Remove("args");
+        RequireRejection("UnclosedLocalDelegate", "BindLocal", "local delegate 'SelectedDelegate' carries 0 type argument(s)");
+        bound["funcType"] = localDelegate.DeepClone();
+
         bound["calleeOwner"]!["assembly"] = assembly.GetName().Name;
         RequireRejection("ConflictingDelegate", "BindLocal", "mismatches required calleeOwner");
         bound["calleeOwner"] = instanceOwner.DeepClone();
@@ -165,10 +215,10 @@ static class PerCallLinkProbe
         RequireRejection("Unbound", "SelectedString", "the selected callStatic method has no resolved member reference");
         Console.WriteLine("PASS  explicit per-call link authority for closed generic overloads");
 
-        void RequireRejection(string name, string site, string reason)
+        void RequireRejection(string name, string? site, string reason)
         {
             var (reject, error) = Emit(name, root);
-            if (reject == 0 || !error.Contains("PerCallLink." + site, StringComparison.Ordinal)
+            if (reject == 0 || (site != null && !error.Contains("PerCallLink." + site, StringComparison.Ordinal))
                 || !error.Contains(reason, StringComparison.Ordinal))
                 throw new Exception($"{name}: the emitter did not reject the inconsistent operand: {error}");
         }

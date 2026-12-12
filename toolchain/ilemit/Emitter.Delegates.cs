@@ -98,6 +98,7 @@ sealed partial class Emitter
             if (reference.IsPresent || application is not TypeNode.Fqn owner ||
                 EmittedMemberOwner(owner) is not { TypeDeclaration.Kind: CirTypeKind.Delegate } definition)
                 throw new InvalidOperationException("ilemit: invalid selected local delegate constructor");
+            RequireLocalTypeArity(owner, definition, $"local delegate '{owner.Name}'");
             var declared = LinkLocalCtor(definition, localIndex);
             ctor = delegateType == definition.AsType ? declared : AnchorConstructor(delegateType, declared);
         }

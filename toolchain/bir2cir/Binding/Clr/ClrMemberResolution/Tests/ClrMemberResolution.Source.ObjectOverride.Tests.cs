@@ -22,7 +22,7 @@ static partial class ClrMemberResolution
         static BirFunctionDeclaration Captured(BirFunctionDeclaration declaration)
         {
             CaptureObjectSlotRole(declaration, id => id switch {
-                "toString" or "ToString" => new("kotlin.Any", "toString", 0, false),
+                "toString" => new("kotlin.Any", "ToString", 0, false),
                 "hashCode" => new("kotlin.Any", "hashCode", 0, false),
                 "equals" => new("kotlin.Any", "equals", 1, false),
                 _ => null,
@@ -55,7 +55,7 @@ static partial class ClrMemberResolution
             && misleading.ClrOverrideRef.Value.ReturnType.Value == new TypeNode.Fqn("System.Boolean"),
             "an equals override named like another slot bound by its spelling");
 
-        var canonical = Declaration("fun<ToString>toString", 0, Edge(any, "ToString", 0));
+        var canonical = Declaration("fun<ToString>toString", 0, Edge(any, "toString", 0));
         Apply(canonical, references, localTypes);
         Need(canonical.ClrOverrideRef.Value.Name.Value == "ToString", "an already canonical kotlin.Any role did not decode");
 
@@ -67,8 +67,11 @@ static partial class ClrMemberResolution
             "a declaration without the Object-override fact acquired a System.Object slot");
 
         // kotlin.Any's own members override nothing in Kotlin: each declaration is its own role.
-        var anyToString = new BirFunctionDeclaration { Name = "ToString", Params = Parameters(0), ObjectOverride = true };
-        var anyEquals = new BirFunctionDeclaration { Name = "equals", Params = Parameters(1), ObjectOverride = true };
+        static BirFunctionDeclaration Own(string name, string id, int count) => Captured(new() {
+            Name = name, DeclarationId = id, Params = Parameters(count), ObjectOverride = true,
+        });
+        var anyToString = Own("ToString", "toString", 0);
+        var anyEquals = Own("equals", "equals", 1);
         Apply(new BirClassDefinition { Name = "kotlin.Any", Kind = "class", Methods = new[] { anyToString, anyEquals } },
             references, localTypes);
         Need(anyToString.ClrOverrideRef.Value.Name.Value == "ToString" && anyEquals.ClrOverrideRef.Value.Name.Value == "Equals",
@@ -91,6 +94,8 @@ static partial class ClrMemberResolution
             "carries 2 override edge(s) to kotlin.Any");
         Reject("non-member role", Declaration("toString", 0, Edge(any, "finalize", 0)),
             "kotlin.Any does not declare");
+        Reject("CLR spelling on a Kotlin edge", Declaration("toString", 0, Edge(any, "ToString", 0)
+            with { DeclarationId = "toString" }), "kotlin.Any does not declare");
         Reject("missing role", Declaration("toString", 0, new BirOverride { Owner = any, Kind = "method", Arity = 0 }),
             "member '<missing>'");
         Reject("wrong arity", Declaration("equals", 0, Edge(any, "equals", 0)),
@@ -102,8 +107,12 @@ static partial class ClrMemberResolution
         Reject("edgeless member outside kotlin.Any", Declaration("toString", 0), "carries 0 override edge(s) to kotlin.Any");
         void RejectInAny(string label, BirFunctionDeclaration declaration, string message) => Reject(label,
             declaration, message, new BirClassDefinition { Name = "kotlin.Any", Kind = "class", Methods = new[] { declaration } });
-        RejectInAny("kotlin.Any member that is no slot", Declaration("finalize", 0), "kotlin.Any does not declare");
-        RejectInAny("kotlin.Any member with the wrong arity", Declaration("hashCode", 1), "that member is a method of arity 0");
+        RejectInAny("edgeless namesake declaration", Own("ToString", "namesake", 0), "carries 0 override edge(s) to kotlin.Any");
+        RejectInAny("rejected edge cannot become an edgeless self-selection", Captured(new() {
+            Name = "ToString", DeclarationId = "toString", Params = Parameters(0), ObjectOverride = true,
+            Overrides = new[] { Edge(any with { Assembly = "Namesake" }, "toString", 0) },
+        }), "carries 0 override edge(s) to kotlin.Any");
+        RejectInAny("kotlin.Any member with the wrong arity", Own("hashCode", "hashCode", 1), "that member is a method of arity 0");
         Reject("static", Captured(new BirFunctionDeclaration { Name = "toString", Params = Parameters(0), ObjectOverride = true,
             Static = true, Overrides = new[] { Edge(any, "toString", 0) } }), "cannot override a System.Object slot");
         Reject("second external base", Captured(new BirFunctionDeclaration { Name = "toString", Params = Parameters(0),
