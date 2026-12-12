@@ -1788,12 +1788,9 @@ internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: 
 	val extRecv = extensionReceiverParam(acc)
 	val extRecvName = extRecv?.let { extensionReceiverSlotName(acc) }
 	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
-	val savedDelegateType = activeDelegateType
-	activeDelegateType = acc.correspondingPropertySymbol?.owner?.takeIf { it.isDelegated }?.backingField?.type
 	// #6 non-null parameter PRECONDITIONS + getter return POSTCONDITION, gated on the accessor's real IR visibility.
 	val bodyStmts = accessorBodyStmts(acc)
 	val body = preconditionChecks(acc) + bodyStmts
-	activeDelegateType = savedDelegateType
 	if (extRecv != null) selfSubst.remove(extRecv)
 	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
@@ -1830,8 +1827,6 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
 	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
-	val savedDelegateType = activeDelegateType
-	activeDelegateType = acc.correspondingPropertySymbol?.owner?.takeIf { it.isDelegated }?.backingField?.type
 	// [isValueParameter], not `Regular`: `context(c: Ctx) val C.p get() = c.n` carries its context parameter as an
 	// ordinary slot here exactly as the top-level accessor path does, so the accessor's arity matches its call sites'.
 	// The `mods.context` marker rides with it for the cross-module restore ([KotlinContextParameter]).
@@ -1850,7 +1845,6 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	// which a precondition can run, and its BIR body must remain empty all the way to ilemit.
 	val bodyStmts = if (isAbstract) emptyList() else accessorBodyStmts(acc)
 	val body = if (isAbstract) emptyList() else preconditionChecks(acc) + bodyStmts
-	activeDelegateType = savedDelegateType
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
 	if (extRecv != null) selfSubst.remove(extRecv)

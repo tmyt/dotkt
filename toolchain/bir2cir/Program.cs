@@ -435,7 +435,7 @@ sealed class Pipeline
         var valuePolicy = new ValueRepresentationSourcePolicy(captured, refs, referenceBuild);
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
-        FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs.IsByRefLikeFqn);
+        FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
         captured = FunctionValueRepresentation.PreserveSourceFacts(captured);
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
@@ -872,7 +872,7 @@ sealed class Pipeline
 
         if (!referenceBuild)
             foreach (var source in captured)
-                MemberCallSubstitution.BindSpreadOperands(source, new CollectionHelperBinding.CollectionSourceContext(), isValueFqn);
+                MemberCallSubstitution.BindSpreadOperands(source, new CollectionHelperBinding.CollectionSourceContext(), isValueFqn, refs);
         var localExistentialOwners = carrierRealization.Owners.Values.Where(owner => owner.Needed)
             .ToDictionary(owner => owner.Name, owner => owner.ErasedName, StringComparer.Ordinal);
         refs.SetLocalCarrierBindings(localExistentialOwners);
@@ -1090,7 +1090,7 @@ sealed class Pipeline
             DeclarationIdentityBinding.BindReferenced(source, refs,
                 physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
-                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
                 OutputNameFor(inputsWithSources[sourcePosition].Path));
 
@@ -1110,6 +1110,19 @@ sealed class Pipeline
 
         // Finish every file's semantic signatures before physically rewriting
         // any declaration: the shared selectors retain module-wide records.
+        // An alias's nullable companions belong to its logical declaration,
+        // including after hoisting has replaced it with a companion host.
+        var physicalTypeFrames = new Dictionary<string, NullableRepresentationFrame>(refs.NullableTypeFrames, StringComparer.Ordinal);
+        var logicalHeaders = captured.SelectMany(source => source.Types.OrEmpty()).Select(aliasTransitions.ReadSelectedLogicalHeader)
+            .Concat(aliasTransitions.RetiredLogicalHeaders);
+        foreach (var owner in logicalHeaders)
+        {
+            if (owner.Name.OrDefault() is not { } name) continue;
+            if (owner.KotlinSupertypesPre.OrDefault()?.NullableFrame is { } frame)
+                physicalTypeFrames[name] = frame;
+            else
+                physicalTypeFrames.Remove(name);
+        }
         for (var sourcePosition = 0; sourcePosition < captured.Length; sourcePosition++)
         {
             var source = captured[sourcePosition];
@@ -1118,7 +1131,7 @@ sealed class Pipeline
             catch (IrSanityException ex)
             { throw new InvalidOperationException($"{outputName}: {ex.Decl}: sanity: {ex.Message}"); }
             KotlinHashStorageLowering.Complete(source);
-            KotlinPropertyAccessors.AllocateAll(source, refs, physicalPreparation.PropertyAccessors,
+            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors,
                 (owner, removed) => {
                     currentDeclarations.RetireSourceProperties(owner, removed);
                     foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
@@ -1132,6 +1145,7 @@ sealed class Pipeline
                 aliases: physicalPreparation.Declarations.CollisionAliases,
                 isValue: isValueFqn,
                 localTypes: physicalPreparation.EmittedLocalTypes,
+                nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
                 file: outputName));
             FunctionSignatureIdentity.Complete(collisionSource);
@@ -1140,6 +1154,7 @@ sealed class Pipeline
                 refBuild: referenceBuild,
                 isValue: isValueFqn,
                 localTypes: physicalPreparation.EmittedLocalTypes,
+                nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
                 file: outputName));
         }
@@ -1172,7 +1187,7 @@ sealed class Pipeline
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
-                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
                 OutputNameFor(inputsWithSources[index].Path));
 
@@ -1221,7 +1236,7 @@ sealed class Pipeline
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
-                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
                 OutputNameFor(inputsWithSources[index].Path));
         if (!referenceBuild)

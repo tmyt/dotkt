@@ -6,6 +6,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Bind Kotlin `toString`/`equals`/`hashCode` overrides to their exact `System.Object` slot, selected by the overridden `kotlin.Any` member rather than the method's emitted name, and reject emitter input whose type-argument counts disagree with the selected declaration (#2390).
+- Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
+- Preserve the declared CLR provider and generic application of Kotlin stdlib aliases when other references define same-named types (#2390).
+- Fold a referenced constant only from the field the frontend selected, never from a same-named field found on the owner or its base types; a read that reaches constant folding without its selected field now fails (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).
@@ -18,6 +21,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the defining assembly of generic constraints read from selected CLR declarations, including inherited Kotlin methods (#2390).
 - Preserve both selected CLR comparison operators when Kotlin projects a `compareTo` view (#2390).
 - Keep generated closures, coroutines, and rich enums bound to their standard-library declarations even when an application defines a namesake (#2390).
+- Preserve the selected stdlib completion type in coroutine signatures, construction, and generated Task bridges (#2390).
 - Preserve the exact CLR signature of a selected field, including modifier order and array shape (#2390).
 - Preserve ordered CLR custom modifiers in emitted method signatures and references, including generic calls and override slots (#2352).
 - Preserve the CLR generic constraints and interface dispatch of star-projected Kotlin implementations when native type arguments must share a representation (#2340).

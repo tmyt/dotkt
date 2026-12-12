@@ -210,19 +210,17 @@ static partial class CapturedGenericInvocation
                 Body = Array.Empty<IBirStatement>() }}, Methods = new[]{Method(implSignature, implResult, false, body)},
         });
         const string helperName = "starProjectionIntersectionAdapter";
-        var type = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-        var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
-        TypeNode[] lookup = [type, type, new TypeNode.Nullable(RuntimeMethodAlias),
+        var type = RuntimeTypeAlias(refs);
+        var any = RuntimeNullableAny(refs);
+        TypeNode[] lookup = [type, type, new TypeNode.Nullable(RuntimeMethodAlias(refs)),
             new TypeNode.Array(type), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(type), new TypeNode.Array(any), new TypeNode.Array(new TypeNode.Nullable(type)),
             new TypeNode.Nullable(new TypeNode.Array(type)), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray"))];
-        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), helperName, 0, true, lookup, out var helper, out var declaring))
-            throw new InvalidOperationException($"Projected address call has no runtime binding for '{helperName}'");
-        var member = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, helper, "method", declaring, null));
+        var member = BindRuntimeHelper(refs, helperName, lookup);
         IBirExpression definition = facets.Length == 0 && scalarNulls == null ? Null()
             : lexical == null ? selected.Definition() : RuntimeMethodDefinitions.SelectLocal(lexical.Method, refs);
-        var create = new BirNativeStatic { Type = new TypeNode.Fqn(RuntimeOwner), Method = helperName, MemberRef = member,
+        var create = new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(member), Method = member.Name, MemberRef = member,
             Ret = member.ReturnType, ResolvedMemberReturn = member.ReturnType,
             Args = new IBirExpression[] { ClassRef(new TypeNode.Fqn(adapterName)), ClassRef(owner), definition,
                 NewArray(Type, closureArguments.Select(t => (IBirExpression)ClassRef(t))), NewArray(Int, facets.Select(f => (IBirExpression)Number(f.Slot))),

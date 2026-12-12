@@ -107,7 +107,7 @@ static partial class CovariantInterfaceReturnBridge
 
         PropertyAndInterfaceSourceSelfTest(refs, isValue, broad, narrow);
         ReferencedAndSuspendSourceSelfTest(refs, isValue, broad, narrow);
-        ListGetSourceSelfTest(refs);
+        ListGetSourceSelfTest();
         Console.WriteLine("[owning covariant interface bridge] self-test OK (exact source identity, frames, virtual forwarding, property/DIM, referenced slots, suspend and terminal custody)");
     }
 

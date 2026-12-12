@@ -12,7 +12,7 @@
       "params": [
         {
           "name": "surface",
-          "type": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" }
+          "type": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" }
         }
       ],
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
@@ -21,7 +21,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
@@ -33,7 +33,7 @@
             ],
             "overrides": [
               {
-                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
                 "member": "select",
                 "kind": "method",
                 "declarationId": "A",
@@ -46,7 +46,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "select",
@@ -58,7 +58,7 @@
             ],
             "overrides": [
               {
-                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
                 "member": "select",
                 "kind": "method",
                 "declarationId": "B",
@@ -71,7 +71,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "transform",
@@ -84,7 +84,7 @@
             ],
             "overrides": [
               {
-                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
                 "member": "transform",
                 "kind": "method",
                 "declarationId": "C",
@@ -97,7 +97,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+            "ownerType": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "virtual": true,
             "recv": { "k": "local", "name": "surface" },
             "method": "transform",
@@ -110,7 +110,7 @@
             ],
             "overrides": [
               {
-                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+                "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
                 "member": "transform",
                 "kind": "method",
                 "declarationId": "D",
@@ -136,7 +136,7 @@
           "name": "surface",
           "type": {
             "t": "fqn",
-            "name": "DotKt.Tests.GenericDerivedSurface",
+            "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
             "args": [{ "t": "tv", "scope": "method", "i": 0 }]
           }
         },
@@ -150,7 +150,7 @@
             "k": "callInstance",
             "ownerType": {
               "t": "fqn",
-              "name": "DotKt.Tests.GenericDerivedSurface",
+              "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
               "args": [{ "t": "tv", "scope": "method", "i": 0 }]
             },
             "virtual": true,
@@ -164,7 +164,7 @@
               {
                 "owner": {
                   "t": "fqn",
-                  "name": "DotKt.Tests.GenericDerivedSurface",
+                  "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
                   "args": [{ "t": "tv", "scope": "method", "i": 0 }]
                 },
                 "member": "select",
@@ -190,7 +190,7 @@
           "name": "surface",
           "type": {
             "t": "fqn",
-            "name": "DotKt.Tests.GenericDerivedSurface",
+            "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         }
@@ -203,7 +203,7 @@
             "k": "callInstance",
             "ownerType": {
               "t": "fqn",
-              "name": "DotKt.Tests.GenericDerivedSurface",
+              "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
             "virtual": true,
@@ -219,7 +219,7 @@
               {
                 "owner": {
                   "t": "fqn",
-                  "name": "DotKt.Tests.GenericDerivedSurface",
+                  "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 },
                 "member": "select",
@@ -245,7 +245,7 @@
           "name": "surface",
           "type": {
             "t": "fqn",
-            "name": "DotKt.Tests.GenericDerivedSurface",
+            "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
             "args": [{ "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } }]
           }
         },
@@ -262,7 +262,7 @@
             "k": "callInstance",
             "ownerType": {
               "t": "fqn",
-              "name": "DotKt.Tests.GenericDerivedSurface",
+              "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
               "args": [{ "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } }]
             },
             "virtual": true,
@@ -276,7 +276,7 @@
               {
                 "owner": {
                   "t": "fqn",
-                  "name": "DotKt.Tests.GenericDerivedSurface",
+                  "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
                   "args": [{ "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } }]
                 },
                 "member": "select",
@@ -300,7 +300,7 @@
       "vis": "public",
       "base": null,
       "interfaces": [
-        { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" }
+        { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" }
       ],
       "fields": [],
       "ctors": [
@@ -320,14 +320,14 @@
           "ret": { "t": "fqn", "name": "kotlin.Unit" },
           "overrides": [
             {
-              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface" },
+              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
               "member": "select",
               "kind": "method",
               "declarationId": "G",
               "arity": 1
             },
             {
-              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
               "member": "select",
               "kind": "method",
               "declarationId": "A",
@@ -350,14 +350,14 @@
           "ret": { "t": "fqn", "name": "kotlin.Unit" },
           "overrides": [
             {
-              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface" },
+              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicBaseSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
               "member": "select",
               "kind": "method",
               "declarationId": "H",
               "arity": 1
             },
             {
-              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface" },
+              "owner": { "t": "fqn", "name": "DotKt.Tests.IntrinsicDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads" },
               "member": "select",
               "kind": "method",
               "declarationId": "B",
@@ -380,7 +380,7 @@
       "interfaces": [
         {
           "t": "fqn",
-          "name": "DotKt.Tests.GenericDerivedSurface",
+          "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
           "args": [{ "t": "fqn", "name": "kotlin.Int" }]
         }
       ],
@@ -404,7 +404,7 @@
             {
               "owner": {
                 "t": "fqn",
-                "name": "DotKt.Tests.GenericBaseSurface",
+                "name": "DotKt.Tests.GenericBaseSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               },
               "member": "select",
@@ -415,7 +415,7 @@
             {
               "owner": {
                 "t": "fqn",
-                "name": "DotKt.Tests.GenericDerivedSurface",
+                "name": "DotKt.Tests.GenericDerivedSurface", "kotlinAssembly": "DotKt.Tests.ExactIntrinsicOverloads",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               },
               "member": "select",

@@ -2,6 +2,7 @@ using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 static partial class ClrMemberResolution
 {
@@ -52,8 +53,14 @@ static partial class ClrMemberResolution
     internal static void CaptureObjectSlotRole(BirFunctionDeclaration method)
     {
         if (!method.ObjectOverride.OrDefault()) return;
+        // The bare head denotes Kotlin's builtin vocabulary here. If an edge
+        // carries scope, only the compile/run stdlib twins can name that role.
         method.ObjectSlotRoleEdges = method.Overrides.OrEmpty()
-            .Where(edge => edge.Owner.OrDefault() is TypeNode.Fqn { Name: "kotlin.Any" })
+            .Where(edge => edge.Owner.OrDefault() is TypeNode.Fqn {
+                Name: "kotlin.Any", Assembly: null, ProducerRelative: not true, Args: null or { Length: 0 },
+            } owner && (owner.KotlinAssembly == null
+                || ManagedReferenceCatalog.PhysicalAssemblyName(owner.KotlinAssembly)
+                    == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false)))
             .Select(edge => (edge.Member.OrDefault(), edge.Kind.OrDefault(), edge.Arity.OrDefault())).ToArray();
     }
 

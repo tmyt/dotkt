@@ -37,7 +37,7 @@ static partial class KotlinCollectionSlotSynthesis
             if (!owner.Declaration.Methods.HasValue) continue;
             var inheritedSlots = InheritedSourceSlots(owner, definitions);
             var bridges = new List<BirFunctionDeclaration>();
-            var interfaces = new HashSet<string>(StringComparer.Ordinal);
+            var interfaces = new HashSet<TypeNode.Fqn>();
             var candidates = inherited.GetValueOrDefault(owner.Name)?.Select(candidate => new SourceTarget(candidate.Owner,
                 candidate.Method, true, candidate.Overrides, candidate.DeclarationSignature, candidate.DeclarationId, candidate.QueryBounds)).ToArray();
             foreach (var slot in Slots)
@@ -45,14 +45,15 @@ static partial class KotlinCollectionSlotSynthesis
                 if (inheritedSlots.Members.Contains(SlotKey(slot)) && DeclaresSourceConcretely(owner, slot) == null) continue;
                 if (!TryResolveSourceImplementation(owner, slot, definitions, candidates, out var target)) continue;
                 if (owner.Methods.Any(method => method.Name.OrDefault() == slot.Bridge)) continue;
-                bridges.Add(SourceBridge(owner, slot, target, definitions, refs, values));
-                interfaces.Add(slot.SlotInterface);
+                var (bridge, contract) = SourceBridge(owner, slot, target, definitions, refs, values);
+                bridges.Add(bridge);
+                interfaces.Add(contract);
             }
             if (bridges.Count == 0) continue;
             var currentInterfaces = owner.Declaration.Interfaces.OrEmpty().ToList();
-            foreach (var name in interfaces)
-                if (!currentInterfaces.OfType<TypeNode.Fqn>().Any(type => type.Name == name && type.Args is not { Length: > 0 }))
-                    currentInterfaces.Add(new TypeNode.Fqn(name));
+            foreach (var contract in interfaces)
+                if (!currentInterfaces.OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(contract, type)))
+                    currentInterfaces.Add(contract);
             owner.Declaration.Interfaces = currentInterfaces.ToArray();
             owner.Declaration.Methods = owner.Methods.Concat(bridges).ToArray();
             onAppended?.Invoke(owner.Declaration, bridges);
@@ -149,7 +150,7 @@ static partial class KotlinCollectionSlotSynthesis
             .Select(parameter => parameter.Constraints.OrEmpty()).ToArray(), facts?.Bounds);
     }
 
-    static BirFunctionDeclaration SourceBridge(SourceDefinition owner, Slot slot, SourceTarget target,
+    static (BirFunctionDeclaration Bridge, TypeNode.Fqn Contract) SourceBridge(SourceDefinition owner, Slot slot, SourceTarget target,
         IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs, ValueRepresentationLowering values)
     {
         var parameters = target.Method.Params.OrEmpty();
@@ -200,12 +201,12 @@ static partial class KotlinCollectionSlotSynthesis
                 _ => throw new InvalidOperationException($"bir2cir: unknown collection slot carrier {carrier}"),
             });
         }
+        var selected = refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity);
+        var contract = selected.Owner;
         var targetReturn = InCaller(target.Method.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Boolean"));
         var slotReturn = slot.EraseReturn ? slot.NullableReturn
             ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) : (TypeNode)new TypeNode.Fqn("kotlin.Any")
-            : (definitions.TryGetValue(slot.SlotInterface, out var slotOwner) && slotOwner.Arity == 0
-                ? slotOwner.Methods.Single(method => method.Name.OrDefault() == slot.SlotMember).Ret.OrDefault()
-                : refs?.CollectionSlotReturn(slot.SlotInterface, slot.SlotMember))
+            : selected.Signature(definitions.GetValueOrDefault(contract.Name)?.Methods ?? []).Return
                 ?? throw new InvalidOperationException($"Missing result for collection slot '{slot.SlotInterface}.{slot.SlotMember}'");
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.Owner), Virtual = true, ClrOwnerResolved = true,
             Recv = new BirThis(), Method = target.Method.ExplicitClrName.OrDefault() ?? target.Method.Name.OrDefault(),
@@ -242,13 +243,13 @@ static partial class KotlinCollectionSlotSynthesis
             Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
             Ret = BirGraphValue.CopyType(slotReturn), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(forwarded) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
-            ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = new TypeNode.Fqn(slot.SlotInterface), Member = slot.SlotMember,
-                Arity = 0, Params = signature.ToArray(), Ret = BirGraphValue.CopyType(slotReturn) } } };
+            ClrInterfaceImpls = new[] { selected.Bind(new BirMethodImpl { Member = slot.SlotMember,
+                Arity = 0, Params = signature.ToArray(), Ret = BirGraphValue.CopyType(slotReturn) }) } };
         if (owner.Kind == "interface") bridge.ClrInterfaceSlotBridge = true;
         // Match the detached old boundary: no class lexical frame or whole-file
         // replay. The generated method's own frame is the complete input here.
         values?.BindMaterializedOperations(bridge);
-        return MaterializedExecutable.NormalizeSource(bridge);
+        return (MaterializedExecutable.NormalizeSource(bridge), contract);
     }
 
     static BirLocal SourceLocal(string name) => new() { Name = name };

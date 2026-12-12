@@ -120,7 +120,69 @@ internal static class MetadataProjectionProbe
         Check(Resolve(goodConstruction) && !Resolve(badConstruction),
             "a constructed type lost the exact assembly identity of its generic definition");
         Check(Resolve(forwardedConstruction), "a forwarded generic definition lost its exact TypeDef");
+        using var scratch = new ProtocolFixture(coreName, facadeName);
+        using var binding = (IDisposable)snapshotType.GetMethod("Open")!.Invoke(null, [scratch.BindingPath])!;
+        using var namesake = (IDisposable)snapshotType.GetMethod("Open")!.Invoke(null, [scratch.NamesakePath])!;
+        var viewsType = tool.GetType("SourceInterfaceViews", true)!;
+        void CheckView(IDisposable target, string targetPath, string? expected)
+        {
+            var inputs = Array.CreateInstance(snapshotType, 3);
+            inputs.SetValue(binding, 0);
+            inputs.SetValue(facade, 1);
+            inputs.SetValue(target, 2);
+            using var types = (IDisposable)catalogType.GetMethod("Discover")!.Invoke(null, [inputs])!;
+            var views = viewsType.GetMethod("Discover")!.Invoke(null, [inputs, types])!;
+            Check(Equals(viewsType.GetMethod("View")!.Invoke(views, [targetPath, "System.IDisposable"]), expected),
+                "a protocol binding did not keep the identity named by its CLR provider");
+        }
+        CheckView(snapshot, core.Location, "Fixture.Resource");
+        CheckView(namesake, scratch.NamesakePath, null);
         Console.WriteLine("Exact signature reference identity allows version substitution, not key substitution: PASS");
+    }
+
+    private sealed class ProtocolFixture : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("dotkt-protocol-provider-");
+        public string BindingPath => Path.Combine(directory.FullName, "Binding.dll");
+        public string NamesakePath => Path.Combine(directory.FullName, "Namesake.dll");
+
+        public ProtocolFixture(AssemblyName core, AssemblyName facade)
+        {
+            Write(NamesakePath, core.Name!, "System", "IDisposable", null);
+            Write(BindingPath, "Binding", "Fixture", "Resource", facade);
+        }
+
+        private static void Write(string path, string assembly, string ns, string name, AssemblyName? provider)
+        {
+            var md = new MetadataBuilder();
+            StringHandle S(string s) => md.GetOrAddString(s);
+            md.AddModule(0, S(assembly), md.GetOrAddGuid(Guid.NewGuid()), default, default);
+            md.AddAssembly(S(assembly), new Version(1, 0), default, default, 0, AssemblyHashAlgorithm.None);
+            var fields = MetadataTokens.FieldDefinitionHandle(1);
+            var methods = MetadataTokens.MethodDefinitionHandle(1);
+            md.AddTypeDefinition(0, default, S("<Module>"), default, fields, methods);
+            var protocol = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
+                S(ns), S(name), default, fields, methods);
+            if (provider != null)
+            {
+                var scope = md.AddAssemblyReference(S(provider.Name!), provider.Version!, default,
+                    md.GetOrAddBlob(provider.GetPublicKeyToken()!), 0, default);
+                var attribute = md.AddTypeReference(scope, S("kotlin.clr"), S("ClrTypeAlias"));
+                var ctor = md.AddMemberReference(attribute, S(".ctor"), md.GetOrAddBlob(new byte[] { 0x20, 2, 1, 0x0e, 0x0e }));
+                var payload = new BlobBuilder();
+                payload.WriteUInt16(1);
+                payload.WriteSerializedString("System.IDisposable");
+                payload.WriteSerializedString(provider.Name);
+                payload.WriteUInt16(0);
+                md.AddCustomAttribute(protocol, ctor, md.GetOrAddBlob(payload));
+            }
+            var image = new BlobBuilder();
+            new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),
+                new MetadataRootBuilder(md), new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);
+            File.WriteAllBytes(path, image.ToArray());
+        }
+
+        public void Dispose() => directory.Delete(recursive: true);
     }
 
     private static void AccessorAssociations(Assembly tool)

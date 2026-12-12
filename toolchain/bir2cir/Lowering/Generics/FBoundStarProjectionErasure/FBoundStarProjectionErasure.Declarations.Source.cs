@@ -61,11 +61,9 @@ static partial class FBoundStarProjectionErasure
         foreach (var attribute in definition.Attrs.OrEmpty())
         {
             if (attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" }) continue;
-            var target = attribute.Args.OrDefault() is [BirConstant { Value.HasValue: true, Value.Value: BirLiteral.TextLiteral text }]
-                ? text.Value : null;
-            if (string.IsNullOrEmpty(target))
+            if (ClrAliasBinding.ReadSource(attribute) is not { } binding)
                 throw new InvalidOperationException($"bir2cir: malformed @ClrTypeAlias on '{name}'");
-            aliases[name] = target;
+            aliases[name] = binding.Name;
         }
         return aliases;
     }

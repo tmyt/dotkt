@@ -50,28 +50,27 @@ static partial class ConstFieldLowering
         {
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Rewrite(slot.Value)));
-            if (node is not BirStaticFieldGet field || field.ObjectValue.OrDefault()) return node;
-            Literal literal;
-            if (field.LocalFieldDefinition is { } selected)
-            {
-                if (!local.TryGetValue(selected, out literal)) return node;
-            }
-            else
-            {
-                TypeNode type = null;
-                BirLiteral value = null;
-                var found = field.FieldRef.OrDefault() is { } reference
-                    ? refs.TryResolveLiteralFieldValue(reference, out type, out value)
-                    : field.OwnerType.OrDefault() is TypeNode.Fqn scope
-                        && LocalFieldDefinitions.PublishedFieldId(field, scope) is { } id
-                    ? refs.ReadLiteralFieldValue(refs.ReadPublishedField(refs.ResolveSelectedType(scope), id, isStatic: true), out type, out value)
-                    : field.OwnerType.OrDefault() is TypeNode.Fqn owner
-                        && (owner.DeclarationAssembly != null || !names.Contains(owner.Name))
-                        && refs.TryResolveLiteralFieldValue(owner, field.Name.OrDefault(), out type, out value);
-                if (!found) return node;
-                literal = new(type, value);
-            }
+            // A singleton load names its classifier, never a literal; its storage is selected from that classifier.
+            if (node is not BirStaticFieldGet field || field.ObjectValue.OrDefault() || field.PendingStdlibSingleton.HasValue)
+                return node;
+            if (field.LocalFieldDefinition is not { } selected)
+                return refs.ReadLiteralFieldValue(SelectedReferencedField(field, refs)) ?? node;
+            if (!local.TryGetValue(selected, out var literal)) return node;
             return new BirConstant { Type = BirGraphValue.CopyType(literal.Type), Value = literal.Value };
         }
+    }
+
+    // Whether a read folds is a fact of the FieldDef its producer selected. A read without that
+    // identity, or whose identity does not resolve, has no definition to ask; a namesake is never one.
+    static System.Reflection.FieldInfo SelectedReferencedField(BirStaticFieldGet field, ReferenceMetadataIndex refs)
+    {
+        var owner = field.OwnerType.OrDefault() as TypeNode.Fqn;
+        if (field.FieldRef.OrDefault() is { } reference)
+            return refs.ResolveSelectedField(reference, isStatic: true) ?? throw new InvalidOperationException(
+                $"bir2cir: static field '{owner?.Name}.{field.Name.OrDefault()}' does not resolve to its selected FieldDef");
+        if (owner != null && LocalFieldDefinitions.PublishedFieldId(field, owner) is { } id)
+            return refs.ReadPublishedField(refs.ResolveSelectedType(owner), id, isStatic: true);
+        throw new InvalidOperationException(
+            $"bir2cir: static field '{owner?.Name}.{field.Name.OrDefault()}' has no selected FieldDef");
     }
 }

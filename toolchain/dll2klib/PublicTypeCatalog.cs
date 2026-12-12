@@ -255,8 +255,14 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             .ReturnType;
     }
 
-    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
-        _entries.TryGetValue(Key(assemblyName, name), out var entry) ? ResolveDefinition(entry) : null;
+    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name)
+    {
+        if (!_entries.TryGetValue(Key(assemblyName, name), out var entry)
+            || !_assemblyPaths.TryGetValue(assemblyName, out var path)) return null;
+        if (path == entry.AssemblyPath) return ResolveDefinition(entry);
+        var reader = LoadAssembly(path).Reader;
+        return ResolveExactForwardingPath(entry, reader, ForwardedAssembly(reader, RootName(name)), [path]);
+    }
 
     public void Dispose()
     {
@@ -309,13 +315,16 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             scope = reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
         if (scope.Kind == HandleKind.ModuleDefinition)
             return ResolveDefinition(entry);
-        if (scope.Kind != HandleKind.AssemblyReference) return null;
+        return ResolveExactForwardingPath(entry, reader, scope, new(StringComparer.Ordinal));
+    }
 
+    private ResolvedTypeDefinition? ResolveExactForwardingPath(PublicTypeCatalogEntry entry, MetadataReader reader,
+        EntityHandle scope, HashSet<string> visited)
+    {
         // Normal CLR projection uses the compile set's simple-name catalog.
         // A signature proof or Kotlin type fact requires each assembly identity;
         // the selected set may replace a version, but not its signing key.
         var root = RootName(entry.MetadataName);
-        var visited = new HashSet<string>(StringComparer.Ordinal);
         while (scope.Kind == HandleKind.AssemblyReference)
         {
             var requested = reader.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName();
@@ -326,14 +335,17 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             requested.Version = selected.Version;
             if (!StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, selected.FullName)) return null;
             if (path == entry.AssemblyPath) return ResolveDefinition(entry);
-            scope = reader.ExportedTypes.Where(row =>
-                    (reader.GetExportedType(row).Attributes & (TypeAttributes)0x00200000) != 0 &&
-                    ExportedName(reader, row) == root)
-                .Select(row => reader.GetExportedType(row).Implementation).Take(2).ToArray()
-                is [var target] ? target : default;
+            scope = ForwardedAssembly(reader, root);
         }
         return null;
     }
+
+    private static EntityHandle ForwardedAssembly(MetadataReader reader, string root) =>
+        reader.ExportedTypes.Where(row =>
+                (reader.GetExportedType(row).Attributes & (TypeAttributes)0x00200000) != 0 &&
+                ExportedName(reader, row) == root)
+            .Select(row => reader.GetExportedType(row).Implementation).Take(2).ToArray()
+            is [var target] ? target : default;
 
     private ResolvedTypeDefinition? ResolveDefinition(PublicTypeCatalogEntry entry)
     {

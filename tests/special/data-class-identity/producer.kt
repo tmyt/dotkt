@@ -19,6 +19,9 @@ data class Named(@get:kotlin.clr.ClrName("readValue") val value: Int)
 interface HasValue { val value: Int }
 data class Virtual(override val value: Int) : HasValue
 
+open class AccessorParent<T>(val value: T, val other: T)
+class AccessorChild<T>(value: T, other: T) : AccessorParent<T>(value, other)
+
 data class Hidden private constructor(val value: Int) {
     companion object {
         fun make(value: Int): Hidden = Hidden(value)

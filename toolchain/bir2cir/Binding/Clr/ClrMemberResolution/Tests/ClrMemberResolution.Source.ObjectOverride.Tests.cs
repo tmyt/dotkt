@@ -78,6 +78,10 @@ static partial class ClrMemberResolution
         }
         Reject("no kotlin.Any edge", Declaration("toString", 0, Edge(new TypeNode.Fqn("probe.Named"), "toString", 0)),
             "carries 0 override edge(s) to kotlin.Any");
+        Reject("same spelling on a CLR TypeDef", Declaration("toString", 0,
+            Edge(any with { Assembly = "Namesake" }, "toString", 0)), "carries 0 override edge(s) to kotlin.Any");
+        Reject("same spelling in another Kotlin module", Declaration("toString", 0,
+            Edge(any with { KotlinAssembly = "Namesake" }, "toString", 0)), "carries 0 override edge(s) to kotlin.Any");
         Reject("two kotlin.Any edges", Declaration("toString", 0, Edge(any, "toString", 0), Edge(any, "hashCode", 0)),
             "carries 2 override edge(s) to kotlin.Any");
         Reject("non-member role", Declaration("toString", 0, Edge(any, "finalize", 0)),
