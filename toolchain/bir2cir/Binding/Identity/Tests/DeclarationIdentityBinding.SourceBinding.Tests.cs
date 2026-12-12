@@ -43,11 +43,11 @@ static partial class DeclarationIdentityBinding
         var root = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { method } };
         var imported = new BirCallInstance { Method = "unrelatedLabel", OwnerType = new TypeNode.Fqn("Producer") { KotlinAssembly = "ProducerLibrary" },
             Overrides = new[] { new BirOverride { DeclarationId = "ordinary" } } };
-        ValidateImportedCallSelections(imported, "test");
+        DeclarationSelectionCustody.ValidateInput(imported, "test");
         imported.Overrides.Value[0].DeclarationId = default;
         bool MissingSelectionRejected(BirGraphValue input)
         {
-            try { ValidateImportedCallSelections(input, "test"); }
+            try { DeclarationSelectionCustody.ValidateInput(input, "test"); }
             catch (InvalidOperationException) { return true; }
             return false;
         }
@@ -55,17 +55,17 @@ static partial class DeclarationIdentityBinding
         var getter = imported with { Prop = "get" };
         Require(MissingSelectionRejected(getter), "a scoped Kotlin property getter cannot replace its selected accessor with a label");
         getter.Overrides = new[] { new BirOverride { Kind = "getter", DeclarationId = "ordinary" } };
-        ValidateImportedCallSelections(getter, "test");
+        DeclarationSelectionCustody.ValidateInput(getter, "test");
         var importedStatic = new BirCallStatic { Method = "unrelatedLabel",
             OwnerType = new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }, NativeMethodKey = "selected" };
-        ValidateImportedCallSelections(importedStatic, "test");
+        DeclarationSelectionCustody.ValidateInput(importedStatic, "test");
         importedStatic.NativeMethodKey = default;
         Require(MissingSelectionRejected(importedStatic), "a scoped static method still needs an exact declaration");
         importedStatic.Prop = "get";
         Require(MissingSelectionRejected(importedStatic), "a scoped CLR property getter cannot replace its selected accessor with a label");
         var nativeOwner = importedStatic.OwnerType.Value;
         var nativeStatic = new BirNativeStatic { Type = nativeOwner, Method = "staticLabel", NativeMethodKey = "selected" };
-        ValidateImportedCallSelections(nativeStatic, "test");
+        DeclarationSelectionCustody.ValidateInput(nativeStatic, "test");
         nativeStatic.NativeMethodKey = default;
         foreach (var request in new BirGraphValue[] { nativeStatic,
             new BirNativeInstance { Type = nativeOwner }, new BirGenericStatic { Type = nativeOwner },
@@ -75,8 +75,8 @@ static partial class DeclarationIdentityBinding
         var read = new BirEventGet { Type = eventOwner, Name = "DisplayOnly", EventDeclarationId = "local-event" };
         var forwarder = new BirClrEventForwarder { OwnerType = eventOwner, Name = "DisplayOnly", EventDeclarationId = "forwarding-event",
             TargetEventDeclarationId = "local-event" };
-        ValidateImportedCallSelections(read, "test");
-        ValidateImportedCallSelections(forwarder, "test");
+        DeclarationSelectionCustody.ValidateInput(read, "test");
+        DeclarationSelectionCustody.ValidateInput(forwarder, "test");
         var eventSlot = new BirNativeEventBinding { AddKey = "add", RemoveKey = "remove" };
         Require(MissingSelectionRejected(read with { EventDeclarationId = default })
             && MissingSelectionRejected(forwarder with { TargetEventDeclarationId = default })

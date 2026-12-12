@@ -1,0 +1,314 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+// Declaration selection custody: every operand that names a declaration it
+// does not own carries the exact selection its producer made, at every point
+// such an operand enters bir2cir or is created by it. The selection is a
+// frontend DeclarationId, a native MethodDef/FieldDef key, a member reference,
+// a selected override edge, or a role that names no declaration at all (a
+// primitive IL operation, an IR intrinsic, a [Flags] operation, an Object slot,
+// the await protocol). A spelled owner and member name is never a selection,
+// so no consumer downstream of these checks searches for one.
+//
+// Boundaries:
+//   Input        the module's input BIR, once all files are loaded.
+//   Materialized an inline or default payload materialized into the module.
+//   Outgoing     a payload encoded for consumers. Its operands lose every
+//                in-memory, module-local carrier, so even a local declaration
+//                must carry a portable selection.
+//   Binder       the continuing graph at the entry of CLR member resolution,
+//                including every operand a bir2cir lowering authored or rewrote.
+static partial class DeclarationSelectionCustody
+{
+    internal enum Boundary { Input, Materialized, Outgoing, Binder }
+
+    // The owners of the module this bir2cir run compiles, fixed at input.
+    internal static LocalOwners Module { get; set; } = LocalOwners.Of([]);
+
+    // A payload admitted into this module, before any rewrite inspects it.
+    internal static void Admit(BirGraphValue payload, string path) =>
+        Validate(payload, Boundary.Materialized, path, Module);
+
+    // An input operand of a module that declares nothing itself (self-tests).
+    internal static void ValidateInput(BirGraphValue root, string path) =>
+        Validate(root, Boundary.Input, path, LocalOwners.Of([]));
+
+    // A payload about to be encoded for consumers.
+    internal static void Publish(BirGraphValue payload, string path) =>
+        Validate(payload, Boundary.Outgoing, path, Module);
+
+    // The owners a module declares itself. Their operands are bound by local
+    // definition identity, which this module allocates and checks on its own.
+    internal sealed class LocalOwners
+    {
+        readonly HashSet<string> _names;
+        LocalOwners(HashSet<string> names) => _names = names;
+
+        internal static LocalOwners Of(IEnumerable<string> names) => new(new HashSet<string>(names, StringComparer.Ordinal));
+
+        internal static LocalOwners OfModule(IEnumerable<BirFileDeclaration> files)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            void AddType(IBirTypeDeclaration type)
+            {
+                if (type.Name.OrDefault() is string name) names.Add(name);
+            }
+            foreach (var file in files)
+            {
+                if (file.FileClass.OrDefault() is string facade) names.Add(facade);
+                foreach (var type in file.Types.OrEmpty()) AddType(type);
+                foreach (var cell in file.RefTypes.OrEmpty())
+                    if (cell.Name.OrDefault() is string name) names.Add(name);
+            }
+            return new(names);
+        }
+
+        internal bool Contains(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && _names.Contains(owner.Name);
+    }
+
+    internal static void Validate(BirGraphValue root, Boundary boundary, string path, LocalOwners local)
+    {
+        if (root == null) return;
+        var portable = boundary == Boundary.Outgoing;
+        // A type the graph itself declares (a closure or class a payload
+        // carries) travels with it; its members are the graph's own.
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        void Declarations(BirGraphValue node)
+        {
+            var name = node switch {
+                IBirTypeDeclaration type => type.Name.OrDefault(),
+                BirClosureDefinition closure => closure.Name.OrDefault(),
+                _ => null,
+            };
+            if (name != null) declared.Add(name);
+            node.VisitChildren(Declarations);
+        }
+        Declarations(root);
+        bool Own(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && declared.Contains(owner.Name)
+            || !portable && local.Contains(owner);
+        void Visit(BirGraphValue node)
+        {
+            // Nested payloads are checked where they are materialized or encoded.
+            if (node is IBirExecutablePayload && !ReferenceEquals(node, root)) return;
+            Check(node);
+            node.VisitChildren(Visit);
+        }
+        Visit(root);
+
+        void Check(BirGraphValue node)
+        {
+            switch (node)
+            {
+                case BirCallStatic call:
+                    RequireCall("call", StaticOwner(call), call.Method.OrDefault(), call.Args.OrEmpty().Length,
+                        call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
+                            || call.ExternalMember.HasValue || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
+                        StaticRole(call));
+                    break;
+                case BirCallInstance call:
+                    RequireCall("call", call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Args.OrEmpty().Length,
+                        call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
+                            || call.ExternalMember.HasValue || SelectedEdge(call.Overrides) || LocalCarrier(node),
+                        InstanceRole(call));
+                    break;
+                case BirConstrainedCall call:
+                    Require("constrained call", call.Iface.OrDefault(), call.Method.OrDefault(),
+                        call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || LocalCarrier(node));
+                    break;
+                case BirNativeStatic call:
+                    Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
+                    break;
+                case BirNativeInstance call:
+                    Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
+                    break;
+                case BirGenericStatic call:
+                    Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
+                    break;
+                case BirGenericInstance call:
+                    Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
+                    break;
+                case BirNew construction:
+                    Require("construction", construction.Type.OrDefault(), "<init>",
+                        construction.ConstructorDeclarationId.HasValue || construction.ConstructorNativeKey.HasValue
+                            || construction.MemberRef.HasValue || !portable && construction.LocalCtorIndex.HasValue);
+                    break;
+                case BirNewClr construction:
+                    Require("construction", construction.Type.OrDefault(), "<init>",
+                        construction.ConstructorNativeKey.HasValue || construction.MemberRef.HasValue);
+                    break;
+                case BirNewDelegate reference:
+                    Require("function reference", reference.CalleeOwner.OrDefault(), reference.Method.OrDefault(),
+                        reference.DeclarationId.HasValue || reference.MemberRef.HasValue || LocalCarrier(node));
+                    break;
+                case BirNewBoundDelegate reference:
+                    RequireCall("bound function reference", reference.CalleeOwner.OrDefault() ?? reference.OwnerType.OrDefault(),
+                        reference.Method.OrDefault(), 0,
+                        reference.DeclarationId.HasValue || reference.MemberRef.HasValue || LocalCarrier(node),
+                        reference.AnySlot.OrDefault() ? Role.ObjectSlot : Role.None);
+                    break;
+                case BirBoundClrDelegate reference:
+                    Require("CLR function reference", reference.ClrType.OrDefault(), reference.Method.OrDefault(),
+                        reference.NativeMethodKey.HasValue || reference.MemberRef.HasValue);
+                    break;
+                case BirClrStaticDelegate reference:
+                    Require("CLR function reference", reference.ClrType.OrDefault(), reference.Method.OrDefault(),
+                        reference.NativeMethodKey.HasValue || reference.MemberRef.HasValue);
+                    break;
+                case BirPropertyGet access:
+                    Require("property read", access.Type.OrDefault(), access.Name.OrDefault(),
+                        access.DeclarationId.HasValue || access.NativeMethodKey.HasValue || access.MemberRef.HasValue);
+                    break;
+                case BirPropertySet access:
+                    Require("property write", access.Type.OrDefault(), access.Name.OrDefault(),
+                        access.DeclarationId.HasValue || access.NativeMethodKey.HasValue || access.MemberRef.HasValue);
+                    break;
+                case BirFieldGet field:
+                    RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey.HasValue || field.MemberRef.HasValue, node);
+                    break;
+                case BirFieldSetExpression field:
+                    RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey.HasValue || field.MemberRef.HasValue, node);
+                    break;
+                case BirSetField field:
+                    RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey.HasValue || field.MemberRef.HasValue, node);
+                    break;
+                // A pending standard-library singleton names its classifier; the
+                // object's storage is the one declaration that classifier owns.
+                case BirStaticFieldGet field when !field.ObjectValue.OrDefault():
+                    RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey.HasValue || field.FieldRef.HasValue || field.PendingStdlibSingleton.HasValue, node);
+                    break;
+                case BirStaticFieldSet field:
+                    RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.NativeFieldKey.HasValue || field.FieldRef.HasValue, node);
+                    break;
+                // A lateinit check around a lowered read (`value`) accesses no
+                // field itself; the read it wraps is checked on its own.
+                case BirLateinitGet field when !field.Value.HasValue:
+                    RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,
+                        field.FieldRef.HasValue, node);
+                    break;
+                case BirEventGet read:
+                    RequireEvent(read.Type.OrDefault(), read.Name.OrDefault(), read.EventDeclarationId, read.NativeEvent.HasValue);
+                    break;
+                case BirClrEventForwarder forwarder:
+                    RequireEvent(forwarder.OwnerType.OrDefault(), forwarder.Name.OrDefault(),
+                        forwarder.TargetEventDeclarationId, forwarder.NativeEvent.HasValue);
+                    break;
+            }
+        }
+
+        // A module-local definition carrier selects a declaration this module
+        // emits; it does not survive encoding.
+        bool LocalCarrier(BirGraphValue node) => !portable
+            && (node.LocalMethodDefinition != null || node is BirCallStatic { LocalMethodDefinitionSlot.HasValue: true }
+                or BirCallInstance { LocalMethodDefinitionSlot.HasValue: true }
+                or BirConstrainedCall { LocalMethodDefinitionSlot.HasValue: true }
+                or BirNewDelegate { LocalMethodDefinitionSlot.HasValue: true }
+                or BirNewBoundDelegate { LocalMethodDefinitionSlot.HasValue: true });
+
+        void RequireCall(string kind, TypeNode owner, string member, int arguments, bool selected, Role role)
+        {
+            if (selected) return;
+            switch (role)
+            {
+                case Role.Primitive when owner is TypeNode.Fqn { DeclarationAssembly: null } primitive
+                    && PrimitiveBuiltins.Contains(primitive.Name):
+                    return;
+                case Role.Intrinsic when owner is TypeNode.Fqn { DeclarationAssembly: null, Name: IntrinsicOwner }:
+                    return;
+                case Role.ObjectSlot when ObjectSlot(member, arguments):
+                    return;
+                case Role.Flags or Role.Await:
+                    return;
+            }
+            Require(kind, owner, member, false);
+        }
+
+        void Require(string kind, TypeNode owner, string member, bool selected)
+        {
+            if (selected) return;
+            if (owner is TypeNode.Fqn fqn && Own(fqn)) return;
+            throw new InvalidOperationException(
+                $"bir2cir: {path}: {Describe(boundary)} {kind} '{(owner as TypeNode.Fqn)?.Name ?? owner?.ToString() ?? "<no owner>"}.{member}' "
+                + "carries no selected declaration; its producer must record the declaration it selected");
+        }
+
+        // A Kotlin field of another module is selected by its source field
+        // identity on a Kotlin-scoped owner; a CLR field by its FieldDef key.
+        void RequireField(TypeNode owner, string name, OptionalField<string> sourceField, bool native, BirGraphValue node)
+        {
+            if (native) return;
+            if (owner is TypeNode.Fqn fqn)
+            {
+                if (sourceField.HasValue && (fqn.KotlinAssembly != null || fqn.DeclarationAssembly == null)) return;
+                if (!portable && node.LocalFieldDefinition != null || Own(fqn)) return;
+            }
+            Require("field access", owner, name, false);
+        }
+
+        // A Kotlin event is selected by its declaration identity, on a module-
+        // local or Kotlin-scoped owner; a CLR event by its native binding.
+        void RequireEvent(TypeNode type, string name, OptionalField<string> declared, bool native)
+        {
+            if (type is not TypeNode.Fqn owner || declared.HasValue == native
+                || declared.HasValue && (owner.Assembly != null || string.IsNullOrEmpty(declared.Value)))
+                throw new InvalidOperationException(
+                    $"bir2cir: {path}: {Describe(boundary)} event '{(type as TypeNode.Fqn)?.Name}.{name}' must have exactly one selected declaration");
+        }
+    }
+
+    enum Role { None, Primitive, Intrinsic, ObjectSlot, Flags, Await }
+
+    // Kotlin's body-less primitive members are built-in vocabulary, not emitted
+    // declarations: kotc gives them no identity and bir2cir lowers each to its
+    // IL operation. kotc's rule is `isPrimitiveType()` on the owner.
+    static readonly HashSet<string> PrimitiveBuiltins = new(StringComparer.Ordinal)
+    {
+        "kotlin.Int", "kotlin.Long", "kotlin.Short", "kotlin.Byte", "kotlin.Double", "kotlin.Float",
+        "kotlin.Boolean", "kotlin.Char",
+    };
+
+    // The owner kotc stamps on Kotlin IR intrinsic operations (comparisons,
+    // EQEQ, data-class array members). They name no declaration.
+    const string IntrinsicOwner = "kotlin.internal.ir";
+
+    static Role StaticRole(BirCallStatic call) =>
+        call.ClrFlagsOperation.HasValue ? Role.Flags
+        : call.ClrAwaitBridge.OrDefault() ? Role.Await
+        : call.AnySlot.OrDefault() ? Role.ObjectSlot
+        : Role.Intrinsic;
+
+    static Role InstanceRole(BirCallInstance call) =>
+        call.ClrFlagsOperation.HasValue ? Role.Flags
+        : call.ClrAwaitBridge.OrDefault() ? Role.Await
+        : call.AnySlot.OrDefault() ? Role.ObjectSlot
+        : Role.Primitive;
+
+    // An Object slot is the role itself: its Kotlin or CLR spelling and arity.
+    static bool ObjectSlot(string member, int arguments) => member switch
+    {
+        "toString" or "hashCode" or "ToString" or "GetHashCode" => arguments == 0,
+        "equals" or "Equals" => arguments == 1,
+        _ => false,
+    };
+
+    static TypeNode StaticOwner(BirCallStatic call) =>
+        call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault();
+
+    // A selected override edge names the declaration the call dispatches to.
+    static bool SelectedEdge(OptionalField<BirOverride[]> edges) => edges.OrEmpty().Any(edge =>
+        edge.DeclarationId.HasValue || edge.NativeMethodKey.HasValue
+        || edge.InheritedTargets.OrEmpty().Any(target => target.DeclarationId.HasValue));
+
+    static string Describe(Boundary boundary) => boundary switch
+    {
+        Boundary.Input => "input",
+        Boundary.Materialized => "materialized payload",
+        Boundary.Outgoing => "outgoing payload",
+        _ => "bound",
+    };
+}

@@ -15,14 +15,14 @@
       "methods": [
         {
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
-          "propertyAssociation": "item-int", "static": false, "override": false,
+          "propertyAssociation": "item-int", "declarationId": "semantic-item-int-get", "static": false, "override": false,
           "virtual": true, "abstract": true, "vis": "public",
           "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.Int" } }],
           "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [], "attrs": []
         },
         {
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
-          "propertyAssociation": "item-string", "static": false, "override": false,
+          "propertyAssociation": "item-string", "declarationId": "semantic-item-string-get", "static": false, "override": false,
           "virtual": true, "abstract": true, "vis": "public",
           "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
           "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [], "attrs": []
@@ -63,7 +63,7 @@
             "ownerType": { "t": "fqn", "name": "SemanticPropertyBox" },
             "virtual": true,
             "recv": { "k": "local", "name": "box" },
-            "method": "item", "prop": "get",
+            "method": "item", "prop": "get", "declarationId": "semantic-item-string-get",
             "sig": [{ "t": "fqn", "name": "kotlin.String" }],
             "ret": { "t": "fqn", "name": "kotlin.String" },
             "args": [{ "k": "const", "type": { "t": "fqn", "name": "kotlin.String" }, "value": "ctx" }]

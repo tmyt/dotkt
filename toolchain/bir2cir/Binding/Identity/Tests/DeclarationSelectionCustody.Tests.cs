@@ -1,0 +1,128 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+static partial class DeclarationSelectionCustody
+{
+    internal static void SelfTest()
+    {
+        static void Require(bool value, string message)
+        { if (!value) throw new InvalidOperationException("Declaration selection custody: " + message); }
+        static string Rejection(Action check)
+        {
+            try { check(); }
+            catch (InvalidOperationException error) { return error.Message; }
+            return null;
+        }
+        var saved = Module;
+        try
+        {
+            Module = LocalOwners.Of(["LocalKt", "Local"]);
+            var imported = new TypeNode.Fqn("Producer") { KotlinAssembly = "ProducerLibrary" };
+            var clr = new TypeNode.Fqn("System.Version") { Assembly = "System.Runtime" };
+            var integer = new TypeNode.Fqn("kotlin.Int");
+            BirGraphValue Body(params IBirExpression[] expressions) => new BirFileDeclaration {
+                FileClass = "LocalKt",
+                Methods = new[] { new BirFunctionDeclaration { Name = "use",
+                    Body = expressions.Select(expression => (IBirStatement)new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }).ToArray() } },
+            };
+            string Input(params IBirExpression[] expressions) =>
+                Rejection(() => Validate(Body(expressions), Boundary.Input, "input", Module));
+
+            // Every node kind that names another module's declaration needs its selection.
+            var keyless = new IBirExpression[] {
+                new BirCallStatic { Owner = imported, Method = "f" },
+                new BirCallInstance { OwnerType = imported, Method = "m", Recv = new BirLocal { Name = "r" } },
+                new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
+                new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
+                new BirNewDelegate { CalleeOwner = imported, Method = "f" },
+                new BirNewBoundDelegate { OwnerType = imported, Method = "m" },
+                new BirPropertyGet { Type = clr, Name = "Major" },
+                new BirPropertySet { Type = clr, Name = "Major" },
+                new BirNativeStatic { Type = clr, Method = "Parse" },
+                new BirClrStaticDelegate { ClrType = clr, Method = "Parse" },
+                new BirStaticFieldGet { OwnerType = clr, Name = "Empty" },
+            };
+            foreach (var node in keyless)
+                Require(Input(node)?.Contains("carries no selected declaration") == true,
+                    $"keyless {((BirGraphNode)node).Tag} on another module's owner was accepted");
+
+            // The selection, not the spelling, is what passes.
+            Require(Input(new BirCallStatic { Owner = imported, Method = "f", DeclarationId = "f" },
+                new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "ctor" },
+                new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(), ConstructorNativeKey = "ctor" },
+                new BirPropertyGet { Type = clr, Name = "Major", NativeMethodKey = "get" },
+                new BirCallInstance { OwnerType = imported, Method = "m", Overrides = new[] { new BirOverride { DeclarationId = "m" } } },
+                new BirStaticFieldGet { OwnerType = clr, Name = "Empty", NativeFieldKey = "field" }) == null,
+                "selected operands were rejected");
+
+            // A pending standard-library singleton names its classifier's one
+            // object; a lateinit check names no field itself, only its read does.
+            Require(Input(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), PendingStdlibSingleton = "kotlin.Unit" },
+                new BirLateinitGet { Name = "late", Value = OptionalField<IBirExpression>.Of(
+                    new BirStaticFieldGet { OwnerType = clr, Name = "Empty", NativeFieldKey = "field" }) }) == null,
+                "a pending singleton or a lateinit check around a selected read was rejected");
+            Require(Input(new BirLateinitGet { Name = "late", Value = OptionalField<IBirExpression>.Of(
+                    new BirStaticFieldGet { OwnerType = clr, Name = "Empty" }) })?.Contains("field access 'System.Version.Empty'") == true,
+                "a lateinit check hid its keyless read");
+
+            // An event names exactly one selection: a Kotlin declaration identity
+            // (also on another Kotlin module's owner) or a CLR native binding.
+            Require(Input(new BirEventGet { Type = imported, Name = "Changed", EventDeclarationId = "changed" }) == null,
+                "a Kotlin event selected on a Kotlin-scoped owner was rejected");
+            Require(Input(new BirEventGet { Type = clr, Name = "Changed", EventDeclarationId = "changed" })?.Contains("exactly one selected declaration") == true
+                && Input(new BirEventGet { Type = imported, Name = "Changed" })?.Contains("exactly one selected declaration") == true,
+                "a CLR event selected by a Kotlin identity, or a keyless event, was accepted");
+
+            // An unscoped owner the module does not declare is no selection either.
+            Require(Input(new BirCallStatic { Owner = new TypeNode.Fqn("Elsewhere"), Method = "f" }) != null,
+                "an unscoped foreign owner was accepted as local");
+            Require(Input(new BirCallStatic { Owner = new TypeNode.Fqn("LocalKt"), Method = "f" }) == null,
+                "a module-local call was rejected at input");
+
+            // Roles name no declaration; they are checked as roles, not exempted.
+            Require(Input(new BirCallInstance { OwnerType = integer, Method = "plus", Args = new IBirExpression[] { new BirLocal { Name = "x" } } },
+                new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "EQEQ" },
+                new BirCallInstance { OwnerType = imported, Method = "toString", AnySlot = true }) == null,
+                "primitive, intrinsic or Object-slot roles were rejected");
+            Require(Input(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.String"), Method = "plus" }) != null,
+                "a non-primitive keyless member passed as a primitive operation");
+            Require(Input(new BirCallInstance { OwnerType = imported, Method = "toString", AnySlot = true,
+                    Args = new IBirExpression[] { new BirLocal { Name = "x" } } }) != null,
+                "an Object-slot role with the wrong arity was accepted");
+            Require(Input(new BirStaticFieldGet { OwnerType = clr, Name = "Empty", SourceFieldId = "kotlin-field" }) != null,
+                "a Kotlin source field identity was accepted on a CLR owner");
+
+            // A materialized payload is admitted under the same contract.
+            var payload = new BirInlinePayload { V = 1, Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = new BirCallStatic { Owner = imported, Method = "f" } } } };
+            Require(Rejection(() => MaterializedBirPayload.AdmitInline(payload, "inline payload of Producer.g"))
+                    ?.Contains("materialized payload call 'Producer.f'") == true,
+                "a keyless materialized inline payload was admitted");
+            Require(Rejection(() => MaterializedBirPayload.AdmitDefault(new BirNewClr { Type = clr,
+                    ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }, "default payload")) != null,
+                "a keyless materialized default payload was admitted");
+
+            // An outgoing payload loses module-local carriers: a local
+            // definition is no selection for a consumer.
+            var local = new BirCallStatic { Owner = new TypeNode.Fqn("LocalKt"), Method = "helper",
+                LocalMethodDefinition = new MethodDefinitionIdentity() };
+            Require(Rejection(() => Publish(local, "inline payload of LocalKt.g"))?.Contains("outgoing payload call 'LocalKt.helper'") == true,
+                "an outgoing payload published a call whose only selection is module-local");
+            Require(Rejection(() => Validate(local, Boundary.Binder, "bound", Module)) == null,
+                "a local definition was rejected inside its own module");
+            Require(Rejection(() => Publish(local with { DeclarationId = "helper" }, "inline payload of LocalKt.g")) == null,
+                "an outgoing call carrying its declaration identity was rejected");
+            Require(Rejection(() => DefaultBirCarrier.Create(0, new BirNew { Type = new TypeNode.Fqn("Local"),
+                    ArgTypes = Array.Empty<TypeNode>(), LocalCtorIndex = 0 })) != null,
+                "an outgoing default published a module-local constructor index");
+
+            // A lowering-authored operand on a foreign owner is checked at the binder.
+            Require(Rejection(() => Validate(Body(new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(),
+                    Args = Array.Empty<IBirExpression>() }), Boundary.Binder, "bound", LocalOwners.Of(["LocalKt"])))
+                    ?.Contains("bound construction") == true,
+                "an authored keyless construction reached member resolution");
+        }
+        finally { Module = saved; }
+    }
+}

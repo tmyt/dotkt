@@ -22,6 +22,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "c" },
             "method": "sortAll",
+            "declarationId": "fixture:reject-unrouted-collection-member:sortAll",
             "sig": [],
             "ret": { "t": "fqn", "name": "kotlin.Boolean" },
             "args": []

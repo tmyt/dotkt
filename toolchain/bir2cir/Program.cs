@@ -135,6 +135,7 @@ static class Bir2Cir
                 NetInteropBinding.TypedSelfTest();
                 PropertyReferenceFunctionLowering.SelfTestSource();
                 LocalStaticOwnerBinding.SelfTestSource();
+                DeclarationSelectionCustody.SelfTest();
                 NullableTvErasureCallRealign.SelfTestSourceFixedSlots();
                 NullableTvErasureCallRealign.SelfTestSourceUses();
                 ValueSlotNullableWrite.SelfTestSource();
@@ -374,12 +375,17 @@ sealed class Pipeline
         ReferenceMetadataIndex refs)
     {
         var inputsWithSources = new List<(string Path, DotKt.Bir.Lowering.BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
-        foreach (var input in inputs)
+        var inputSources = inputs.Select(input => (Path: Path.GetFullPath(input), Source: BirFileCodec.Read(Path.GetFullPath(input)))).ToArray();
+        // The module's own owners are known only once every input is read;
+        // every other operand must arrive carrying its producer's selection.
+        DeclarationSelectionCustody.Module = DeclarationSelectionCustody.LocalOwners.OfModule(inputSources.Select(input => input.Source));
+        foreach (var (path, inputSource) in inputSources)
         {
-            var path = Path.GetFullPath(input);
-            var inputSource = BirFileCodec.Read(path);
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
-            DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
+            DeclarationSelectionCustody.Validate(inputSource, DeclarationSelectionCustody.Boundary.Input, path, DeclarationSelectionCustody.Module);
+        }
+        foreach (var (path, inputSource) in inputSources)
+        {
             SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
@@ -1365,6 +1371,11 @@ sealed class Pipeline
         BirStaticFieldGet UnitValue() => stdlibSingleton(ClrMemberResolution.UnitFqn);
         // Resolve every file's operands on its continuing owning graph before
         // declaration binding or CGI can add edits.
+        // Every operand reaching member resolution, including each one a lowering
+        // authored or rewrote, names a local owner or carries its selection.
+        var boundOwners = DeclarationSelectionCustody.LocalOwners.Of(emittedLocalTypes);
+        foreach (var (root, name) in physicalRoots)
+            DeclarationSelectionCustody.Validate(root, DeclarationSelectionCustody.Boundary.Binder, name, boundOwners);
         foreach (var root in physicalDocuments)
             ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);

@@ -1,0 +1,2 @@
+input property read 'System.Version.Major' carries no selected declaration
+its producer must record the declaration it selected

@@ -10,7 +10,7 @@
   "methods": [
     {
       "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
-      "propertyAssociation": "owner-a-selected", "static": true,
+      "propertyAssociation": "owner-a-selected", "declarationId": "owner-a-selected-get", "static": true,
       "typeParams": [{ "name": "T" }],
       "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
@@ -22,7 +22,7 @@
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [{
         "k": "exprStmt", "expr": {
-          "k": "callStatic", "method": "selected", "prop": "get",
+          "k": "callStatic", "method": "selected", "prop": "get", "declarationId": "owner-a-selected-get",
           "calleeOwner": { "t": "fqn", "name": "TopLevelPropertyOwnerAKt" },
           "typeArgs": [{ "t": "fqn", "name": "kotlin.Int" }],
           "shapeTypes": [{ "t": "fqn", "name": "kotlin.Int" }],

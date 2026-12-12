@@ -89,8 +89,8 @@ sealed partial class AliasConstructorDelegationExpansion
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         foreach (var metadata in new[] { false, true })
         {
-            // The alias's terminal is a real CLR class: materialization selects
-            // its constructor once the Kotlin row is consumed.
+            // The alias's terminal is a real CLR class: materialization replaces
+            // the consumed Kotlin row with the CLR constructor it selects.
             var owner = new TypeNode.Fqn("System.Exception");
             const string identity = "selected-alias-constructor";
             var alias = new BirClassDefinition { Name = owner.Name, Kind = "class",
@@ -120,7 +120,7 @@ sealed partial class AliasConstructorDelegationExpansion
                 || delegation.DelegationDeclarationId.OrDefault() != identity)
                 throw new InvalidOperationException("Alias collection discarded a selected constructor before expansion");
             if (!metadata) expansion.Apply(file);
-            if (uses.Any(use => use.ConstructorDeclarationId.HasValue != metadata)
+            if (uses.Any(use => use.ConstructorDeclarationId.HasValue != metadata || use.ConstructorNativeKey.HasValue == metadata)
                 || delegation.DelegationDeclarationId.HasValue != metadata || delegation.DelegationNativeKey.HasValue == metadata
                 || !ReferenceEquals(method.InlineBir.Value, opaque))
                 throw new InvalidOperationException("Only alias materialization may consume the selected source identity");

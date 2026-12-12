@@ -86,6 +86,7 @@ static partial class OpaqueCarrierTypeBinding
                 {
                     var payload = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
                     BindExecutablePayload(payload, payloadTypes, publishField: publishField);
+                    DeclarationSelectionCustody.Publish(payload, $"inline payload of {method.Name.OrDefault()}");
                     method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);
                 }
                 if (physical.Count > 0) method.SuspendResult = Map(method.SuspendResult, Local);

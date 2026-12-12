@@ -12,6 +12,7 @@
       } } }],
       "body": [{ "k": "return", "value": {
         "k": "callInstance", "method": "invoke", "suspendCall": true,
+        "declarationId": "dotkt-declaration-v1:a34cd663ce2831310ab522440bc2094204fa81d26e4c411c1ec374f7105ea4d8",
         "recv": { "k": "local", "name": "fn", "sty": { "t": "oblivious", "of": {
           "t": "fn", "suspend": true, "ret": { "t": "fqn", "name": "kotlin.Unit" }, "params": []
         } } },
@@ -27,6 +28,7 @@
       } } }],
       "body": [{ "k": "return", "value": {
         "k": "callInstance", "method": "invoke", "suspendCall": true,
+        "declarationId": "dotkt-declaration-v1:a34cd663ce2831310ab522440bc2094204fa81d26e4c411c1ec374f7105ea4d8",
         "recv": { "k": "local", "name": "fn" },
         "sig": [], "args": [], "ret": { "t": "fqn", "name": "kotlin.Unit" }
       } }]

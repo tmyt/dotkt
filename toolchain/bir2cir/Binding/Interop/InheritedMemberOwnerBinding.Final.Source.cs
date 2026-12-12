@@ -136,6 +136,10 @@ static partial class InheritedMemberOwnerBinding
         if (call.SetSignature == null || call.Method is not string method) return;
         if (LocalType(owner) == null && !refs.TryReferenceTypeShape(owner, out _, out _, out _, out _)) return;
         var sig = call.Signature;
+        // A compiler-authored call already names the local definition it starts.
+        if (node.LocalMethodDefinition is { } started
+            && LocalType(owner)?.Methods?.SingleOrDefault(method => ReferenceEquals(method.LocalMethodDefinition, started)) is { } exact)
+        { BindLocal(exact); return; }
         if (call.DeclarationId is string id)
         {
             var local = declarations.TryGetValue(id, out var selected);

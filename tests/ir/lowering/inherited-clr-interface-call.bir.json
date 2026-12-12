@@ -111,6 +111,7 @@
             "virtual": true,
             "recv": { "k": "local", "name": "values" },
             "method": "add",
+            "declarationId": "dotkt-declaration-v1:38e059aad7f25e1db66427f3565ad6511faec5ff03ae91f01609ca45716ba2be",
             "sig": [
               { "t": "fqn", "name": "kotlin.Int" },
               { "t": "tv", "scope": "type", "i": 0 }
@@ -170,7 +171,8 @@
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 1
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:bf9da3a02ab4e57a8a2f930981ca0d55f98d84afc4e85968725483080d41ea75"
               },
               {
                 "owner": {
@@ -180,7 +182,8 @@
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 1
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:3c1459e9f4f3d787d4eb256171b341c740bc35cc2d674d371d97f7adbb022010"
               },
               {
                 "owner": {
@@ -190,7 +193,8 @@
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 1
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
               }
             ]
           }

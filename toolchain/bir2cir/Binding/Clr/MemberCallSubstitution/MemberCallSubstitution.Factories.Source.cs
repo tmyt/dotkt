@@ -48,8 +48,7 @@ static partial class MemberCallSubstitution
         var target = viaAlias ? (TypeNode.Fqn)ClrOwnerType(refs, owner) : owner;
         BirCallBinding[] plan = null;
         var declared = node.ArgTypes.OrDefault();
-        if (arguments.Length == 2 && viaAlias && declared?.Length == 2
-            && declared[1] is TypeNode.Fqn { Args: null, Name: "kotlin.Float" or "float" })
+        if (viaAlias && MapsAwayLoadFactor(declared, arguments.Length))
         {
             plan = MapAwayArguments(arguments, declared, 1, out arguments);
             declared = new[] { declared[0] };
@@ -61,16 +60,58 @@ static partial class MemberCallSubstitution
             KotlinCollectionCopy = node.KotlinCollectionCopy,
             ConstructorNativeKey = node.ConstructorNativeKey,
             SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner) != null };
-        // An alias constructor binds the CLR constructor with its own declared
-        // parameter vector. Select that target here, where the alias is replaced.
-        if (viaAlias) ClrMemberResolution.AliasConstruction(refs, lowered, refs.IsKotlinHashStorageOwner(owner.Name)
-            ? [KotlinHashStorageLowering.RequestComparer(lowered)] : []);
+        if (viaAlias)
+        {
+            if (refs.IsKotlinHashStorageOwner(owner.Name)) KotlinHashStorageLowering.RequestComparer(lowered);
+            // A terminal alias construction carries the CLR constructor its
+            // expansion selected; any other alias construction selects it here.
+            if (!node.ConstructorNativeKey.HasValue) lowered.ConstructorNativeKey = AliasConstructionKey(refs, node)
+                ?? throw new InvalidOperationException($"bir2cir: alias construction of '{owner.Name}' selects no CLR constructor");
+        }
         else if (!node.ConstructorNativeKey.HasValue) throw new InvalidOperationException(
             $"bir2cir: CLR construction of '{owner.Name}' carries no selected native constructor");
         // Only a projected CLR declaration keeps the authored native signature.
         if (!viaAlias && node.MemberSignature.HasValue)
             lowered.MemberSignature = node.MemberSignature.Value.Select(FactoryType).ToArray();
         return plan == null ? lowered : MaterialiseMappedArguments(plan, lowered, target);
+    }
+
+    // A Kotlin hash collection's (capacity, loadFactor) maps to the CLR
+    // capacity constructor; the load factor is evaluated and dropped.
+    static bool MapsAwayLoadFactor(TypeNode[] declared, int argumentCount) =>
+        argumentCount == 2 && declared?.Length == 2
+        && declared[1] is TypeNode.Fqn { Args: null, Name: "kotlin.Float" or "float" };
+
+    // The CLR constructor an alias construction becomes, selected where the
+    // alias is replaced: the alias's declared parameter vector (less a mapped-
+    // away load factor) plus the comparer a Kotlin hash storage owner completes
+    // it with. An identical vector wins; otherwise exactly one may accept it.
+    // Null when the construction becomes no CLR constructor call, or when its
+    // owner is neither an alias nor a CLR class the reference universe declares.
+    internal static string AliasConstructionKey(ReferenceMetadataIndex refs, BirNew construction)
+    {
+        if (construction.Type.OrDefault() is not TypeNode.Fqn owner || AliasValueConstruction(refs, construction)
+            || !refs.TryResolveClrOwner(owner, out _, out _) && !refs.TryReferenceTypeShape(owner, out _, out _, out _, out _)) return null;
+        var target = ClrMemberResolution.AliasPhysicalOwner(refs, owner);
+        var declared = construction.ArgTypes.OrDefault();
+        var count = construction.Args.OrEmpty().Length;
+        if (MapsAwayLoadFactor(declared, count)) { declared = new[] { declared[0] }; count = 1; }
+        var signature = CharSequenceSnapshotSignature(CtorArgTypes(declared, count))
+            .Select(type => ClrMemberResolution.AliasFrameApplication(refs, type)).ToArray();
+        var trailing = refs.IsKotlinHashStorageOwner(owner.Name)
+            ? new TypeNode[] { KotlinHashStorageLowering.ComparerSlot(target) } : [];
+        return ClrMemberResolution.AliasConstructorKey(refs, target, signature.Concat(trailing).ToArray());
+    }
+
+    // An alias construction that becomes no CLR constructor call: an unsigned
+    // array storage wrap, an inline value, or a struct or enum representation.
+    internal static bool AliasValueConstruction(ReferenceMetadataIndex refs, BirNew construction)
+    {
+        if (construction.Type.OrDefault() is not TypeNode.Fqn owner) return false;
+        var arity = construction.Args.OrEmpty().Length;
+        return UnsignedArraySignedElem.ContainsKey(owner.Name) && BirTypeLowering.PrimArrayElem.ContainsKey(owner.Name) && arity == 1
+            || refs.TryResolveClrOwner(owner, out _, out var kind)
+                && (refs.IsInlineValueClass(owner.Name) && arity == 1 || kind is "struct" or "enum");
     }
 
     static TypeNode[] CtorArgTypes(TypeNode[] declared, int argumentCount)
@@ -126,13 +167,21 @@ static partial class MemberCallSubstitution
     static void CoerceCharSequenceCtorArgs(IBirExpression[] arguments, TypeNode[] signature)
     {
         for (var index = 0; index < signature.Length && index < arguments.Length; index++)
-        {
-            var type = signature[index];
-            while (type is TypeNode.Nullable nullable) type = nullable.Of;
-            if (type is not TypeNode.Fqn { Name: SharedSyntheticSynthesis.CharSeq or "kotlin.CharSequence" }) continue;
-            arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
-            signature[index] = new TypeNode.Fqn("kotlin.String");
-        }
+            if (IsCharSequenceSlot(signature[index]))
+            {
+                arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
+                signature[index] = new TypeNode.Fqn("kotlin.String");
+            }
+    }
+
+    // An alias constructor's CharSequence slot receives a String snapshot.
+    static TypeNode[] CharSequenceSnapshotSignature(TypeNode[] signature) =>
+        signature.Select(type => IsCharSequenceSlot(type) ? new TypeNode.Fqn("kotlin.String") : type).ToArray();
+
+    static bool IsCharSequenceSlot(TypeNode type)
+    {
+        while (type is TypeNode.Nullable nullable) type = nullable.Of;
+        return type is TypeNode.Fqn { Name: SharedSyntheticSynthesis.CharSeq or "kotlin.CharSequence" };
     }
 
     internal static IBirExpression TryFactorySubst(BirCallStatic node, ReferenceMetadataIndex refs,

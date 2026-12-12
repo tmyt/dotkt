@@ -30,7 +30,9 @@ static partial class SuspendColdLowering
                     Init = AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()) },
                 Ret(new BirCallInstance { OwnerType = sm, Virtual = true, Recv = Local(StateMachineLocal),
                     Method = "invokeSuspend", Sig = new TypeNode[] { AnyTn },
-                    Args = new IBirExpression[] { NullConst(AnyTn) }, Ret = AnyTn }),
+                    Args = new IBirExpression[] { NullConst(AnyTn) }, Ret = AnyTn,
+                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(_machineInvoke
+                        ?? throw new InvalidOperationException("bir2cir: a cold entry has no state machine to start")) }),
             });
             entry.ColdEntryMachine = (_smType, _ownerTypeParams.Count);
             return entry;

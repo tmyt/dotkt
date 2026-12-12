@@ -118,7 +118,7 @@ sealed partial class InlineExpansion
         if (Frame.Depth > 32) Fail("inline splice depth > 32 (recursive-inline data corruption)");
         var selected = InlineSplice.ResolvePayload(call, Pass.Bodies, Pass.References);
         if (selected.Payload == null) Fail(selected.Diagnostic);
-        var payload = MaterializedBirPayload.Normalize(selected.Payload);
+        var payload = MaterializedBirPayload.AdmitInline(selected.Payload, $"inline payload of {owner}.{name}");
         owner = payload.Owner.OrDefault();
         if (payload.V.OrDefault() != 1) Fail("unsupported [KotlinInline] payload version");
         if (!payload.Body.HasValue) Fail("payload has no body");

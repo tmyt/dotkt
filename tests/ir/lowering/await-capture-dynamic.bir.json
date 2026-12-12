@@ -72,6 +72,7 @@
                       "t": "fqn",
                       "name": "kotlin.NullPointerException"
                     },
+                    "constructorDeclarationId": "dotkt-declaration-v1:1e720f8a38b42dc0d5e3abaa8d688d672901a663f5e816ff4797f937efbcbde0",
                     "argTypes": [
                       {
                         "t": "fqn",

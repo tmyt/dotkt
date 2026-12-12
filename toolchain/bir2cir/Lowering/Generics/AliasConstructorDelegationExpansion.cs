@@ -104,9 +104,7 @@ sealed partial class AliasConstructorDelegationExpansion
             // exact selected source ID is still available at this same boundary.
             PreserveCollectionCopy(construction);
             var expanded = ExpandConstruction(construction);
-            // A terminal CLR construction no longer names the Kotlin constructor.
-            construction.ConstructorDeclarationId = default;
-            if (expanded == null) return construction;
+            if (expanded == null) return SelectTerminal(construction);
             return RewriteConstructions(expanded);
         }
         return node;
@@ -143,6 +141,7 @@ sealed partial class AliasConstructorDelegationExpansion
         // A wrapper constructor may copy a collection even when its own input
         // does not, or delegate to capacity construction instead of copying.
         terminal.KotlinCollectionCopy = adapter.TerminalCollectionCopy;
+        SelectTerminal(terminal);
         terminalConstructions.Add(terminal);
         return new BirValueBlock { Stmts = host.PreStmts.OrEmpty().Concat(materialized.Statements.Value).ToArray(), Result = terminal };
     }
@@ -175,6 +174,21 @@ sealed partial class AliasConstructorDelegationExpansion
             constructor.DelegationSig = adapter.TerminalSignature.Value.ToArray();
             constructor.DelegationNativeKey = TerminalBaseConstructor(baseType, adapter.TerminalSignature.Value.ToArray());
         }
+    }
+
+    // A terminal construction no longer names the Kotlin constructor: it
+    // carries the CLR constructor it becomes, selected the one way an alias
+    // construction is ever selected. One that becomes no CLR constructor call
+    // (an inline value, a struct) keeps the Kotlin constructor it selected.
+    BirNew SelectTerminal(BirNew construction)
+    {
+        if (!construction.ConstructorNativeKey.HasValue && references != null
+            && MemberCallSubstitution.AliasConstructionKey(references, construction) is { } key)
+            construction.ConstructorNativeKey = key;
+        if (construction.ConstructorNativeKey.HasValue || references == null
+            || !MemberCallSubstitution.AliasValueConstruction(references, construction))
+            construction.ConstructorDeclarationId = default;
+        return construction;
     }
 
     string TerminalBaseConstructor(TypeNode.Fqn baseType, TypeNode[] signature) =>

@@ -1,0 +1,26 @@
+{
+  "fileClass": "KeylessImportedPropertyReadProbeKt",
+  "fields": [],
+  "types": [],
+  "refTypes": [],
+  "methods": [
+    {
+      "name": "major",
+      "static": true,
+      "vis": "public",
+      "params": [ { "name": "version", "type": { "t": "fqn", "name": "System.Version", "assembly": "System.Runtime" } } ],
+      "ret": { "t": "fqn", "name": "System.Int32" },
+      "body": [
+        {
+          "k": "return",
+          "value": {
+            "k": "clrPropGet",
+            "type": { "t": "fqn", "name": "System.Version", "assembly": "System.Runtime" },
+            "name": "Major",
+            "recv": { "k": "local", "name": "version" }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -45,6 +45,7 @@ static partial class SuspendColdLowering
                 Ret = AnyTn, Body = invokeBody, Attrs = Array.Empty<BirAttribute>(),
             };
             if (!_baseIsLocal) PendRuntimeBaseOverride(invoke, AnyTn);
+            _machineInvoke = invoke;
             var methods = new List<BirFunctionDeclaration> { invoke };
             if (lambda) methods.AddRange(CreateMethods());
             methods.AddRange(_awaitResumeMethods);
