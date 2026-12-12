@@ -12,6 +12,8 @@ static partial class ClrMemberResolution
     internal static void NativeCallsSourceSelfTest()
     {
         QuotedGetterRetainsSelectedDeclaration();
+        AuthoredNullableSignatureSelectsValueOverload();
+        AliasFactoryUsesCurrentArgumentFrame();
         static void Need(bool condition, string reason)
         { if (!condition) throw new InvalidOperationException("Typed native calls: " + reason); }
         static BirExpressionStatement Evaluate(IBirExpression expression)
@@ -251,6 +253,62 @@ static partial class ClrMemberResolution
                 ConstructorDeclarationId = "missing-current-selected-constructor" }), "selects 0 runtime declarations");
         }
         Console.WriteLine("[source native calls] constructors, exact open declarations, dispatch roots, protected/array/delegate roles and owning operands: OK");
+    }
+
+    public static class NullableOperandProbe
+    {
+        public static int Select(int value) => value;
+        public static int Select(int? value) => value ?? 0;
+    }
+
+    static void AuthoredNullableSignatureSelectsValueOverload()
+    {
+        var probe = typeof(NullableOperandProbe);
+        var core = typeof(object).Assembly.Location;
+        var facade = Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll");
+        using var refs = ReferenceMetadataIndex.Build(new[] { core, facade, probe.Assembly.Location });
+        var owner = new TypeNode.Fqn(probe.FullName) { Assembly = probe.Assembly.GetName().Name };
+        var intType = new TypeNode.Fqn("System.Int32");
+        var nullableInt = new TypeNode.Nullable(intType);
+        foreach (var type in new TypeNode[] { intType, nullableInt })
+        {
+            var expected = probe.GetMethod(nameof(NullableOperandProbe.Select),
+                new[] { type == nullableInt ? typeof(int?) : typeof(int) })!;
+            var key = refs.NativeMethodKeyOf(expected);
+            BirNativeStatic Call() => new() { Type = owner, Method = expected.Name, ArgTypes = new[] { type } };
+            if (Authored(refs, Call()).NativeMethodKey.OrDefault() != key
+                || Bound(refs, Call()).NativeMethodKey.OrDefault() != key)
+                throw new InvalidOperationException("Compiler-authored selection changed a nullable value parameter");
+        }
+    }
+
+    public sealed class AliasConstructorProbe
+    {
+        public AliasConstructorProbe(List<string> items) { }
+    }
+
+    static void AliasFactoryUsesCurrentArgumentFrame()
+    {
+        const string alias = "probe.AliasList";
+        var metadata = new ReferenceDotKtMetadata();
+        metadata.Aliases[alias] = "System.Collections.Generic.List";
+        var frame = metadata.NullableFrames[alias] = new NullableRepresentationFrame(1, [0], [1, 0]);
+        var probe = typeof(AliasConstructorProbe);
+        var core = typeof(object).Assembly.Location;
+        var framework = Path.GetDirectoryName(core)!;
+        using var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, [
+            core, Path.Combine(framework, "System.Runtime.dll"), Path.Combine(framework, "System.Collections.dll"), probe.Assembly.Location,
+        ]);
+        var expected = refs.NativeConstructorKeyOf(probe.GetConstructors().Single());
+        var owner = new TypeNode.Fqn(probe.FullName) { Assembly = probe.Assembly.GetName().Name };
+        var text = new TypeNode.Fqn("System.String");
+        var arguments = frame.Close([text], type => type, _ => new TypeNode.Fqn("System.Object"));
+        var factory = AliasConstruction(refs, new BirNewClr {
+            Type = owner, ArgTypes = new TypeNode[] { new TypeNode.Fqn(alias, arguments) },
+        });
+        if (factory.ConstructorNativeKey.OrDefault() != expected
+            || AliasConstructorKey(refs, owner, [new TypeNode.Fqn(alias, [text])]) != expected)
+            throw new InvalidOperationException("Alias constructors changed the selected declaration across application frames");
     }
 
     static void QuotedGetterRetainsSelectedDeclaration()

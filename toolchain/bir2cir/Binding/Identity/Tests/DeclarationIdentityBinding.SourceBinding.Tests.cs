@@ -9,7 +9,6 @@ static partial class DeclarationIdentityBinding
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Selected reference binding: " + message); }
         var integer = new TypeNode.Fqn("kotlin.Int");
-        var text = new TypeNode.Fqn("kotlin.String");
         var metadata = new ReferenceDotKtMetadata();
         var producer = new DeclaringReference("ProducerLibrary", "PhysicalProducer", Guid.Empty);
         var namesake = producer with { AssemblyName = "OtherProducerLibrary" };
@@ -23,11 +22,8 @@ static partial class DeclarationIdentityBinding
         metadata.MemberBindings.Add(new MemberBinding("kotlin.Array", "physicalMember", 0, null, false, false,
             ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: "alias"));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
-        var function = new TypeNode.Fn(false, integer, new TypeNode[] { text });
         var signature = new TypeNode[] { new TypeNode.Tv("method", 1) };
-        var direct = new BirNewDelegate { Method = "intrinsic", DeclarationId = "intrinsic", FuncType = function,
-            Sig = signature, TypeArgs = OptionalField<TypeNode[]>.Null,
-            ResolvedMemberParams = OptionalField<TypeNode[]>.Null };
+        var direct = new BirCallStatic { Method = "intrinsic", DeclarationId = "intrinsic", Sig = signature };
         var outer = new BirCallStatic { Method = "read", DeclarationId = "ordinary", Prop = "get",
             Args = new IBirExpression[] { direct } };
         var factory = new BirCallStatic { Method = "factory", DeclarationId = "factory", DeclarationReferencedFactory = false };
@@ -92,12 +88,8 @@ static partial class DeclarationIdentityBinding
             && outer.Owner.Value == new TypeNode.Fqn("PhysicalProducer") { KotlinAssembly = "ProducerLibrary" }
             && outer.CalleeOwner.Value == outer.Owner.Value
             && !outer.Prop.IsPresent && outer.DeclarationId.Value == "ordinary", "owning postorder/physical association/early ID retention changed");
-        Require(outer.Args.Value[0] is BirClrStaticDelegate target && target.Method.Value == "Abs"
-            && target.ClrType.Value == new TypeNode.Fqn("System.Math")
-            && target.ArgTypes.Value.Single() == new TypeNode.Tv("method", 1)
-            && !ReferenceEquals(target.ArgTypes.Value, signature)
-            && target.TypeArgs.IsNull && target.ResolvedMemberParams.IsNull
-            && ReferenceEquals(target.FuncType.Value, function), "intrinsic delegate lost exact signature, presence or independent argument vector");
+        Require(ReferenceEquals(outer.Args.Value[0], direct) && direct.DeclarationReferencedIntrinsic.Value
+            && ReferenceEquals(direct.Sig.Value, signature), "nested intrinsic call lost its selected signature");
         Require(factory.DeclarationReferencedFactory.Value && !factory.Owner.IsPresent && factory.Method.Value == "factory"
             && intrinsic.DeclarationReferencedIntrinsic.Value && intrinsic.Method.Value == "intrinsic"
             && bound.DeclarationReferencedIntrinsic.Value && alias.Method.Value == "member" && alias.Prop.Value == "get"
@@ -108,12 +100,6 @@ static partial class DeclarationIdentityBinding
             new BirExpressionStatement { Expr = local } } } } };
         BindReferenced(localRoot, refs, new HashSet<string> { "ordinary" }, deferUnknown: true);
         Require(local.Method.Value == "local" && !local.CalleeOwner.IsPresent, "local selected identity was rebound externally");
-
-        var empty = BindStaticIntrinsicDelegate(new BirNewDelegate { FuncType = function, Sig = Array.Empty<TypeNode>() }, "intrinsic", "System.Math.Abs");
-        var receiverFunction = new TypeNode.Fn(false, integer, new TypeNode[] { integer }, text);
-        var fallback = BindStaticIntrinsicDelegate(new BirNewDelegate { FuncType = receiverFunction }, "intrinsic", "System.Math.Abs");
-        Require(empty.ArgTypes.Value.Length == 0 && fallback.ArgTypes.Value.SequenceEqual(new TypeNode[] { text, integer }),
-            "empty selected signature or explicit extension receiver order was inferred differently");
 
         var late = new BirCallStatic { Method = "factory", DeclarationId = "factory", DeclarationReferencedFactory = false };
         var lateRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {

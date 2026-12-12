@@ -243,7 +243,7 @@ static partial class ClrMemberResolution
         var answers = new List<InheritedExternalCallPlan>();
         foreach (var (spec, _) in SupertypeGraph.Reachable(projectedOwner, defs, refs))
         {
-            if (defs.ContainsKey(spec.Name)) continue;
+            if (spec.DeclarationAssembly == null && defs.ContainsKey(spec.Name)) continue;
             // An edge with no .NET declaration cannot hold the keyed member; the key decides among the rest.
             if (ResolveOwnerType(spec, refs: refs) is not { } open) continue;
             var declaration = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance

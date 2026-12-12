@@ -53,7 +53,7 @@ class InlineDefaultCaptureTests {
         check(inlineDefaultCall({ 61 }) == 61)
         check(capturedCellDefault() == 42)
         check(capturedCellDefault(7) == 7)
-        check(capturedCellLambdaDefault() == 1112)
+        repeat(2) { check(capturedCellLambdaDefault() == 1112) }
         check(capturedCellLambdaDefault({ 3 }) == 303)
         check(capturedGenericCellDefault("seed") == "seed")
         check(capturedGenericCellDefault(4) == 4)

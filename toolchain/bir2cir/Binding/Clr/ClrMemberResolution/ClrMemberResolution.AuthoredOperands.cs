@@ -84,8 +84,16 @@ static partial class ClrMemberResolution
         var construction = new BirNew { Type = owner, ArgTypes = parameters, Args = arguments };
         // An alias's Kotlin constructor row has no CLR declaration of its own,
         // except where a metadata build keeps the local alias as its own type.
-        var ownRow = !refs.IsAliasedOwner(owner) || refs.EmitsReferenceStdlib && refs.TryGetLocalTypeAlias(owner, out _, out _);
+        var aliased = refs.IsAliasedOwner(owner);
+        var ownRow = !aliased || refs.EmitsReferenceStdlib && refs.TryGetLocalTypeAlias(owner, out _, out _);
         if (identity != null && ownRow) construction.ConstructorDeclarationId = identity;
+        else if (!aliased)
+        {
+            var declaration = SelectAuthoredConstructor(refs, owner, parameters);
+            construction.ConstructorDeclarationId = ReferenceMetadataReader.ReadKotlinConstructorId(declaration, primary: true)
+                ?? ReferenceMetadataReader.ReadKotlinConstructorId(declaration, primary: false)
+                ?? throw new InvalidOperationException($"bir2cir: runtime construction of '{owner.Name}' has no selected Kotlin constructor identity");
+        }
         else construction.ConstructorNativeKey = AliasConstructorKey(refs, owner, parameters);
         return construction;
     }
@@ -203,7 +211,7 @@ static partial class ClrMemberResolution
     static List<TypeNode> PhysicalBindingSignature(ReferenceMetadataIndex refs, IReadOnlyList<TypeNode> parameters,
         bool currentFrames = false)
     {
-        var physical = new BirTypeLowering.PhysicalTypeContext(refs, isValue: _ => false, includeFrames: currentFrames);
+        var physical = new BirTypeLowering.PhysicalTypeContext(refs, includeFrames: currentFrames);
         return parameters.Select(type => BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(WithoutProjectionShells(type), physical, typeArg: false))).ToList();
     }
@@ -256,17 +264,19 @@ static partial class ClrMemberResolution
     {
         var parameters = construction.ArgTypes.OrDefault();
         construction.ConstructorNativeKey = AliasConstructorKey(refs, construction.Type.OrDefault(),
-            parameters == null || trailing.Length == 0 ? parameters : parameters.Concat(trailing).ToArray());
+            parameters == null || trailing.Length == 0 ? parameters : parameters.Concat(trailing).ToArray(),
+            currentFrames: true);
         return construction;
     }
 
-    internal static string AliasConstructorKey(ReferenceMetadataIndex refs, TypeNode aliasOwner, TypeNode[] parameters)
+    internal static string AliasConstructorKey(ReferenceMetadataIndex refs, TypeNode aliasOwner, TypeNode[] parameters,
+        bool currentFrames = false)
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException("bir2cir: alias construction carries no exact parameter vector");
-        var owner = PhysicalBindingSignature(refs, new[] { aliasOwner })[0];
+        var owner = PhysicalBindingSignature(refs, new[] { aliasOwner }, currentFrames)[0];
         var provider = AuthoredProvider(refs, owner, "alias construction");
-        var signature = PhysicalBindingSignature(refs, parameters);
+        var signature = PhysicalBindingSignature(refs, parameters, currentFrames);
         var ownerArguments = AuthoredOwnerArguments(owner);
         var matches = provider.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .Where(constructor => constructor.GetParameters().Length == signature.Count)

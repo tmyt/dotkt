@@ -665,10 +665,11 @@ static partial class MemberCallSubstitution
         if (RetToken(node) is { } result) call.Ret = result;
         if (refs.DeclarationSourceParameters(node.DeclarationId.OrDefault()) is { Length: > 0 } source
             && source[0] is TypeNode.Fqn { Args.Length: > 0 } sourceReceiver
-            && refs.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
+            && refs.DeclaredClrAlias(sourceReceiver) is { } sourceAlias
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
-            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
+            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs,
+                refs.BindAliasTarget(new TypeNode.Fqn(sourceAlias.Name, sourceReceiver.Args), sourceAlias),
                 intrinsic, source.Skip(1).ToArray(), out var target))
         {
             var openOwner = ClrMemberResolution.ResolveOwnerType(physicalReceiver, refs);

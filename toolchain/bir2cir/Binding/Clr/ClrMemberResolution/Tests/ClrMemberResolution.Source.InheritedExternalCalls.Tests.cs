@@ -56,6 +56,13 @@ static partial class ClrMemberResolution
             Resolve(file);
             Require(ReferenceEquals(call.MemberRef.Value, selected) && ReferenceEquals(method.Body.Value[0], file.Methods.Value[0].Body.Value[0]),
                 "a second physical invocation rebound an already-selected call");
+            var scopedOwner = ListOwner();
+            scopedOwner.Base = ((TypeNode.Fqn)scopedOwner.Base.Value) with { Assembly = listItem.Assembly.GetName().Name };
+            var scopedCall = Keyed(Call(new TypeNode.Fqn("LocalList", [text]), "get_Item", text, integer), listItem, "get_Item");
+            Resolve(File(scopedCall, scopedOwner, ListOwner(listItem.FullName)));
+            Require(scopedCall.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var scopedElement] }
+                && scopedCall.MemberRef.Value.Assembly.Value == listItem.Assembly.GetName().Name && scopedElement == text,
+                "a local namesake suppressed the selected external edge");
             var exact = new BirFunctionDeclaration { Name = "physicalGet", Static = false, Ret = text,
                 Params = new[] { new BirParameter { Type = integer } } };
             var preselected = Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "get_Item", text, integer);
