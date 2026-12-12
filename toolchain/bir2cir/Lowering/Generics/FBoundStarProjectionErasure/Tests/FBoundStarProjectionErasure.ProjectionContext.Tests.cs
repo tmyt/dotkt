@@ -42,9 +42,16 @@ static partial class FBoundStarProjectionErasure
         var sameNameRetired = new BirClassDefinition { Name = "FrameOwner", Kind = "class",
             TypeParams = new[] { Parameter("A"), Parameter("B") },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(otherFrame) };
+        // A local alias is selected only from its own @ClrTypeAlias declaration.
+        static BirAttribute[] AliasOf(string target) => [new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+            Args = new IBirAttributeValue[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.String"),
+                Value = new BirLiteral.TextLiteral(target) } } }];
+        lastRetired.Attrs = AliasOf("System.Collections.Generic.List`1");
         var hostedAlias = new BirInterfaceDefinition { Name = "HostedAlias", Kind = "interface",
             TypeParams = new[] { Parameter("T", "out"), Parameter("Nullable") },
-            KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame) };
+            KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame),
+            Attrs = AliasOf("System.Collections.Generic.IReadOnlyCollection") };
+        refs.WithFixtureLocalAliases(lastRetired, hostedAlias);
         var host = new BirClassDefinition { Name = "HostedAlias", Kind = "class", Generated = true,
             TypeParams = hostedAlias.TypeParams };
         const string referenceFace = "System.Collections.Generic.IEnumerable";

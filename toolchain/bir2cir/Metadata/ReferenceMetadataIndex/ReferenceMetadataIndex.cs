@@ -1409,7 +1409,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var name in reference.DotKt.AliasesByTypeDef.Keys)
             {
                 var key = new ReferenceTypeKey(reference.Name, name);
-                if (TypeKindOf(key) != "class" || ResolveRefTypeIn(name, reference.Name) is not { } source)
+                // A storage class whose alias provider is not a compile reference cannot be named by this
+                // compile's IL. That is not a selection: a use of the alias still fails in its provider.
+                if (TypeKindOf(key) != "class" || ClrAliasOf(key) is { Assembly: { } provider } && !_universe.References(provider)
+                    || ResolveRefTypeIn(name, reference.Name) is not { } source)
                     continue;
                 var interfaces = source.GetInterfaces().Select(Open).ToArray();
                 if ((interfaces.Contains(readOnly) || interfaces.Contains(mutable))
@@ -1538,8 +1541,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type PhysicalOwnerDefinition(TypeNode.Fqn owner)
     {
         if (owner == null) return null;
-        if (TryResolveClrOwner(owner, out var alias, out _))
-            return ResolveDeclaredAliasTarget(alias, AliasTargetArguments(owner).Length) ?? ResolveDeclaredAliasTarget(alias, 0);
+        if (DeclaredClrAlias(owner, out var arity) is { } binding)
+            return AliasApplicationDefinition(owner.Name, binding, arity, AliasTargetArguments(owner).Length);
         // A local declaration is its own physical head, also while the stdlib compiles against its reference twin.
         if (owner.DeclarationAssembly == null && owner.ProducerRelative != true && IsLocalEmittedType(owner.Name)) return null;
         return DefinitionOf(owner);
@@ -1682,13 +1685,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         arguments ??= source.Args;
         if (source.KotlinAssembly != null)
-            return DeclaredClrAlias(source) is { } selected
-                ? ResolveForeignAliasProjection(source, selected, arguments) : null;
+            return DeclaredClrAlias(source, out var selectedArity) is { } selected
+                ? ResolveForeignAliasProjection(source, selected, selectedArity, arguments) : null;
         if (_metadataBuild && TryGetLocalTypeAlias(source, out _, out _)) return null;
-        if (DeclaredClrAlias(source) is { } binding)
-            return ResolveForeignAliasProjection(source, binding, arguments);
-        if (TryResolveClrOwner(source, out var target, out _))
-            return ResolveForeignAliasProjection(source, new(target), arguments);
+        if (DeclaredClrAlias(source, out var arity) is { } binding)
+            return ResolveForeignAliasProjection(source, binding, arity, arguments);
         return ResolveNetType(source);
     }
 
@@ -1726,35 +1727,58 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static TypeNode.Fqn ClrDefinitionType(Type definition) =>
         new(ExactPhysicalMetadataName(definition)) { Assembly = definition.Assembly.GetName().Name };
 
-    // The selected Kotlin declaration's binding gives the CLR name. This is
-    // the initial lookup of that target, not a search for another source type.
-    // Once selected, the physical declaration travels with its application.
-    internal TypeNode.Fqn BindAliasTarget(TypeNode.Fqn target, ClrAliasBinding binding = null)
+    // An alias target is selected once, from the alias declaration's own binding: in the provider the declaration
+    // names, or in the target core library when it names none. `head` is the CLR head PhysicalHead derived from that
+    // binding for one application (a generic target takes the ordinary arguments; an object-valued classifier or a
+    // collapsed Comparable face takes none). The exact TypeDef travels with the returned node; no consumer selects
+    // the spelling again. An already scoped head was selected earlier and is returned unchanged.
+    internal TypeNode.Fqn BindAliasTarget(TypeNode.Fqn head, ClrAliasBinding binding)
     {
-        var arity = target.Args?.Length ?? 0;
-        if (target.DeclarationAssembly != null) return target;
-        if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(target.Name) && binding?.Assembly == null) return target;
-        var definition = ResolveDeclaredAliasTarget(target.Name, arity, binding)
-            ?? throw new InvalidOperationException($"The CLR alias target '{target.Name}' has no definition with {arity} type arguments");
-        return ClrDefinitionType(definition) with { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name), Args = target.Args };
+        if (head.DeclarationAssembly != null) return head;
+        var definition = ResolveDeclaredAliasTarget(binding, head);
+        // An ECMA primitive token of the target core library stays an unscoped primitive token.
+        if (head.Args == null && IsCoreSignaturePrimitive(definition)) return head;
+        return ClrDefinitionType(definition) with { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name), Args = head.Args };
     }
 
-    internal Type ResolveDeclaredAliasTarget(string target, int arity, ClrAliasBinding binding = null)
+    // The exact CLR TypeDef `head` names under the alias declaration `binding`. The declaration's own target is
+    // read only in its provider (or the target core library); a head PhysicalHead substituted for it (System.Object
+    // for an object-valued Kotlin classifier) is a compiler carrier of the target core library. No other compile
+    // reference is consulted, and a provider that does not define the head is an error, never a reason to look
+    // elsewhere or at another arity.
+    internal Type ResolveDeclaredAliasTarget(ClrAliasBinding binding, TypeNode.Fqn head)
     {
-        string MetadataName(string spelling) => arity == 0 || HasExactOwnerPunctuation(spelling)
-            ? spelling : $"{spelling}`{arity}";
-        var name = MetadataName(target);
-        // A declaration in the target core image (or its forwarding graph)
-        // fixes the target of a trusted alias. Other CLR assemblies may
-        // legitimately define a different type with that same name.
-        // A physical-shape decision may instead select a compiler-owned core
-        // carrier (e.g. System.Object). Its selection does not use the alias's
-        // provider, which applies only to its own CLR metadata name.
-        var definition = binding?.Assembly is { } assembly && MetadataName(binding.Name) == name
-            ? ResolveRefTypeIn(name, assembly)
-            : _universe.CoreType(name);
-        return definition?.GetGenericArguments().Length == arity ? definition : null;
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(head);
+        var arity = head.Args?.Length ?? 0;
+        var name = arity == 0 || HasExactOwnerPunctuation(head.Name) ? head.Name : $"{head.Name}`{arity}";
+        var provider = head.Name == binding.Name ? binding.Assembly : null;
+        var definition = provider != null ? ResolveRefTypeIn(name, provider) : _universe.CoreType(name);
+        if (definition != null && definition.GetGenericArguments().Length == arity) return definition;
+        throw new InvalidOperationException(provider != null && !_universe.References(provider)
+            ? $"bir2cir: the CLR alias target '{name}' of '{binding.Name}' is declared in {provider}, which is not a compile reference"
+            : $"bir2cir: the CLR alias target '{name}' of '{binding.Name}' has no definition in {provider ?? "the target core library"}");
     }
+
+    // The CLR TypeDef an alias declaration of Kotlin ordinary arity `arity` binds, as a declaration: its formal type
+    // variables stand for the arguments, so only the declaration decides the head.
+    internal Type DeclaredAliasDefinition(string kotlinName, ClrAliasBinding binding, int arity) =>
+        ResolveDeclaredAliasTarget(binding, DeclaredAliasHead(kotlinName, binding, arity));
+
+    static TypeNode.Fqn DeclaredAliasHead(string kotlinName, ClrAliasBinding binding, int arity) =>
+        BirTypeLowering.PhysicalHead(kotlinName, binding.Name, FormalArguments(arity));
+
+    // The CLR TypeDef one use of an alias denotes. A generic head needs the declaration's complete ordinary
+    // application: a raw or partially erased use (`Map<K>` for `Map<K, *>`) names no single CLR TypeDef and gets
+    // null. That is decided by the declaration's arity, never by asking the provider for another arity.
+    internal Type AliasApplicationDefinition(string kotlinName, ClrAliasBinding binding, int arity, int suppliedArity)
+    {
+        var head = DeclaredAliasHead(kotlinName, binding, arity);
+        return head.Args != null && suppliedArity != arity ? null : ResolveDeclaredAliasTarget(binding, head);
+    }
+
+    static TypeNode[] FormalArguments(int arity) => arity == 0 ? null
+        : Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
 
     internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source) =>
         ClrDefinitionType(ResolveSelectedType(source)) with { Classifier = source.Classifier };
@@ -1764,7 +1788,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
     };
 
-    Type ResolveForeignAliasProjection(TypeNode.Fqn source, ClrAliasBinding binding, IReadOnlyList<TypeNode> arguments)
+    Type ResolveForeignAliasProjection(TypeNode.Fqn source, ClrAliasBinding binding, int arity, IReadOnlyList<TypeNode> arguments)
     {
         if (arguments != null && OwnerRepresentationFrame(source) is { } frame && arguments.Count == frame.PhysicalArity)
             arguments = frame.OrdinaryArguments(arguments);
@@ -1776,7 +1800,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false))) return null;
         // A declared binding names a CLR reference, not an unqualified source owner. Do not apply the
         // source-local shadow rule to its target; it takes the Kotlin arguments, not the frame's storage.
-        return ResolveDeclaredAliasTarget(binding.Name, arguments == null ? 0 : AliasTargetArguments(source, arguments).Length, binding);
+        return AliasApplicationDefinition(source.Name, binding, arity,
+            arguments == null ? 0 : AliasTargetArguments(source, arguments).Length);
     }
 
     // Resolve one exact public CLR member used through a Kotlin star-projected FOREIGN generic. There is no CLR
@@ -3231,31 +3256,28 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var source = FactOwner(sourceOwner);
         var bareOwner = BareOwnerFqn(sourceOwner.Name);
         var ownerArity = ownerTypeArguments?.Length ?? 0;
-        var aliased = TryResolveClrOwner(source, out var aliasOwner, out _);
+        var aliased = TryResolveClrOwner(source, out _, out _);
         TypeNode.Fqn PhysicalOwner(Type definition, TypeNode[] arguments) =>
             new(ExactPhysicalMetadataName(definition), arguments) { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name) };
         Type ownerType;
         if (aliased)
         {
-            var binding = DeclaredClrAlias(source);
+            var binding = DeclaredClrAlias(source, out var arity)
+                ?? throw new InvalidOperationException($"bir2cir: aliased owner '{source.Name}' has no declared CLR alias binding");
             // A MethodSemantics read needs the definition even when the
             // caller has not instantiated the owner. Its ordinary arity is
             // a property of the selected declaration, not the supplied arguments.
             var declaration = source.DeclarationAssembly != null || IsLocalEmittedType(bareOwner) || CompileStdlibName == null
                 ? source : source with { KotlinAssembly = CompileStdlibName };
             var frame = OwnerRepresentationFrame(declaration);
-            var arity = frame?.SourceArity ?? (ownerArity != 0 ? ownerArity
-                : declaration.DeclarationAssembly != null
-                    ? SelectedTypeKey(declaration) is { } key ? TypeArity(key) : 0
-                    : OwnerArity(bareOwner));
             var arguments = ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null;
             if (arguments != null && frame != null && arguments.Length == frame.PhysicalArity)
                 arguments = frame.OrdinaryArguments(arguments);
-            if (arguments == null && arity > 0)
-                arguments = Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
-            var head = BirTypeLowering.PhysicalHead(bareOwner, aliasOwner, arguments);
-            ownerType = ResolveDeclaredAliasTarget(head.Name, head.Args?.Length ?? 0, binding);
-            physicalOwner = ownerType == null ? null : PhysicalOwner(ownerType, head.Args);
+            // An application that does not supply the declaration's ordinary arguments reads the open definition.
+            if (arguments?.Length != arity) arguments = FormalArguments(arity);
+            var head = BirTypeLowering.PhysicalHead(bareOwner, binding.Name, arguments);
+            ownerType = ResolveDeclaredAliasTarget(binding, head);
+            physicalOwner = PhysicalOwner(ownerType, head.Args);
         }
         else
         {

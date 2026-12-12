@@ -97,6 +97,21 @@ sealed partial class ReferenceMetadataIndex
         return this;
     }
 
+    // Make `declarations` this module's own @ClrTypeAlias declarations, as while the stdlib compiles: the module emits
+    // them, and an alias target is selected from each declaration's own binding. A synthetic reference plays the
+    // stdlib twin unless the test already named one.
+    internal ReferenceMetadataIndex WithFixtureLocalAliases(params IBirTypeDeclaration[] declarations)
+    {
+        if (_fixtureCompileStdlib == null)
+            WithFixtureReference("fixture-local-aliases", new ReferenceDotKtMetadata()).AsFixtureCompileStdlib("fixture-local-aliases");
+        _fixtureCompilesStdlib = true;
+        _vocabulary = null;
+        SetLocalEmittedTypes(_localEmittedTypes.Concat(declarations.Select(declaration => declaration.Name.Value))
+            .ToHashSet(StringComparer.Ordinal));
+        CaptureCompilerRuntimeDeclarations([new BirFileDeclaration { Types = declarations }]);
+        return this;
+    }
+
     // Re-read one reference's catalog after a test added synthetic declarations or member rows to it.
     internal ReferenceMetadataIndex ReindexFixtureReference(string name)
     {

@@ -10,7 +10,6 @@ using DotKt.Toolchain;
 sealed partial class ReferenceMetadataUniverse : IDisposable
 {
     readonly ManagedReferenceCatalog catalog;
-    readonly Dictionary<string, Type> aliasTargets = new(StringComparer.Ordinal);
     readonly Dictionary<string, Type> platformTypes = new(StringComparer.Ordinal);
     HashSet<string> platformAssemblies;
     readonly Dictionary<(string Name, string Assembly), Type> scopedTypes = new();
@@ -46,27 +45,6 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         get { EnsureReferences(); return references; }
     }
 
-    // The CLR TypeDef a @ClrTypeAlias declaration names by its exact metadata name. This is the one remaining
-    // initial selection that reads a spelling across the compile set: a published alias target carries no
-    // assembly yet (system 14 of #2390 gives it one). Distinct definers are an error, never a first-reference
-    // winner; forwarders collapse to their one defining assembly.
-    internal Type ResolveAliasTarget(string metadataName)
-    {
-        RequireActive();
-        if (aliasTargets.TryGetValue(metadataName, out var cached)) return cached;
-        if (ExactReferenceTypeName.IsPrimitiveName(metadataName)) return aliasTargets[metadataName] = CoreType(metadataName);
-        EnsureReferences();
-        var matches = new Dictionary<string, Type>(StringComparer.Ordinal);
-        foreach (var assembly in references)
-            if (TryType(assembly, metadataName) is { } match)
-                matches.TryAdd(match.Assembly.GetName().FullName ?? match.Assembly.GetName().Name!, match);
-        if (matches.Count > 1)
-            throw new InvalidOperationException(
-                $"bir2cir: CLR alias target '{metadataName}' is defined by multiple compile references: " +
-                string.Join(", ", matches.Keys.OrderBy(value => value, StringComparer.Ordinal)));
-        return aliasTargets[metadataName] = matches.Values.SingleOrDefault();
-    }
-
     // Whether any compile reference defines `name` (or its `arity spelling). A name-space question for compiler-
     // synthesized names; it selects nothing.
     internal bool AnyReferenceDefines(string name, int arity)
@@ -93,6 +71,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         definition == (physicalStdlib != null && definition.Assembly == physicalStdlib
             ? TryType(physicalContext.LoadFromAssemblyName(new AssemblyName(assemblySimpleName)), name)
             : ResolveTypeIn(name, assemblySimpleName));
+
+    // True when the compile reference set supplies an assembly of this simple name.
+    internal bool References(string assemblySimpleName)
+    {
+        EnsureReferences();
+        return referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out _);
+    }
 
     internal Type CoreType(string name)
     {
@@ -226,7 +211,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         disposed = true;
         foreach (var cached in metadataImages.Values) cached.Image.Dispose();
         metadataImages.Clear();
-        aliasTargets.Clear(); platformTypes.Clear(); platformAssemblies = null; scopedTypes.Clear(); references = Array.Empty<Assembly>(); physicalStdlib = null;
+        platformTypes.Clear(); platformAssemblies = null; scopedTypes.Clear(); references = Array.Empty<Assembly>(); physicalStdlib = null;
         Release(physicalContext); physicalContext = null;
         Release(referencesContext); referencesContext = null;
     }

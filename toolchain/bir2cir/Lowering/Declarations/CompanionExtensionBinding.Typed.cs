@@ -117,11 +117,14 @@ static partial class CompanionExtensionBinding
         var physicalParameters = PhysicalReceiverTypeParameters(parameters);
         var arity = parameters.Length;
         var arguments = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        if (!scoped && refs.Vocabulary.Aliases.TryGetValue(classifier, out var alias))
+        if (!scoped && refs.Vocabulary.Aliases.ContainsKey(classifier))
         {
+            var alias = refs.DeclaredClrAlias(new TypeNode.Fqn(classifier), out var aliasArity)
+                ?? throw new InvalidOperationException($"Companion receiver alias '{classifier}' has no declared CLR binding");
             arguments = refs.Vocabulary.NullableFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
-            physicalClassifier = refs.ResolveDeclaredAliasTarget(alias, arguments.Length)?.FullName
-                ?? throw new InvalidOperationException("Companion receiver alias has no exact CLR declaration");
+            // The selected TypeDef keeps its scope: the marker parameter names it, not its spelling.
+            selected = refs.ScopedTypeNode(refs.AliasApplicationDefinition(classifier, alias, aliasArity, arguments.Length)
+                ?? throw new InvalidOperationException("Companion receiver alias has no exact CLR declaration"));
         }
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();

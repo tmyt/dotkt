@@ -165,7 +165,8 @@ sealed partial class GenericRepresentationPolicy
         if (bound is not TypeNode.Fqn named) return false;
         var facts = StorageOwner(named);
         if (named.Assembly == null && facts.KotlinSlots && named.Args is { Length: > 0 }) return false;
-        if (facts.Alias != null) return _references?.IsClassType(new TypeNode.Fqn(facts.Alias, named.Args)) == true;
+        // An aliased owner's kind is its declared CLR target's, selected in the declaration's provider.
+        if (facts.Alias != null) return _references?.PhysicalOwnerDefinition(named) is { IsClass: true };
         if (facts.Definition != null) return facts.Definition.IsClass;
         return _sourceHierarchy.TryGetValue(named.Name, out var local) ? local.Kind == "class"
             : _references?.IsClassType(named) == true;

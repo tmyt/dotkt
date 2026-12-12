@@ -352,7 +352,8 @@ sealed partial class ReferenceMetadataIndex
                 || boundRows[2].Constraints.Value.Single() != nominalBound)
                 throw new InvalidOperationException("Alias constraint erasure did not follow the selected TypeDef");
             var applicationType = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
-            var expectedList = aliasIndex.ResolveDeclaredAliasTarget(target, 1).MakeGenericType(aliasIndex.PlatformDefinition("System.String"));
+            var expectedList = aliasIndex.ResolveDeclaredAliasTarget(new ClrAliasBinding(target),
+                new TypeNode.Fqn(target, [new TypeNode.Tv("type", 0)])).MakeGenericType(aliasIndex.PlatformDefinition("System.String"));
             foreach (var localTypes in new[] { new HashSet<string>(), new HashSet<string> { target, owner } })
             {
                 aliasIndex.SetLocalEmittedTypes(localTypes);
@@ -376,8 +377,8 @@ sealed partial class ReferenceMetadataIndex
             }
             catch (InvalidOperationException error) when (error.Message.Contains("the producer dropped its assembly scope")) { }
             aliasIndex.SetLocalEmittedTypes(new HashSet<string> { target, owner });
-            if (AliasVarianceRepresentation.RequiresErasureFromSource(unscopedApplication, aliasIndex, ["out"], target))
-                throw new InvalidOperationException("A caller-supplied source binding consulted a namesake reference frame");
+            if (AliasVarianceRepresentation.RequiresErasureFromSource(unscopedApplication, aliasIndex, ["out"]))
+                throw new InvalidOperationException("A local owner without a declared alias consulted a namesake reference frame");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -917,9 +918,20 @@ sealed partial class ReferenceMetadataIndex
             var alias = new ClrAliasBinding(scope.Name, "OtherProducer");
             var authored = scope with { Assembly = "DotKt.Private.Stdlib" };
             if (scoped.BindAliasTarget(scope, alias).Assembly != alias.Assembly
-                || scoped.BindAliasTarget(authored, alias) != authored
-                || scoped.ResolveDeclaredAliasTarget(scope.Name, 0, alias with { Assembly = "MissingProducer" }) != null)
+                || scoped.BindAliasTarget(authored, alias) != authored)
                 throw new InvalidOperationException("A CLR alias replaced its declared provider or retargeted an already scoped reference");
+            // Two other references define the target's metadata name. A provider that does not define it, or that
+            // is not a compile reference, fails; neither namesake answers for it.
+            var core = typeof(object).Assembly.GetName().Name;
+            foreach (var (provider, reason) in new[] {
+                (core, $"has no definition in {core}"),
+                ("MissingProducer", "declared in MissingProducer, which is not a compile reference") })
+                try
+                {
+                    scoped.ResolveDeclaredAliasTarget(alias with { Assembly = provider }, scope);
+                    throw new Exception("A CLR alias target missing from its declared provider was selected elsewhere");
+                }
+                catch (InvalidOperationException error) when (error.Message.Contains(reason)) { }
             const string physicalId = "selected-callable";
             bool Selects(string assembly, string name)
             {

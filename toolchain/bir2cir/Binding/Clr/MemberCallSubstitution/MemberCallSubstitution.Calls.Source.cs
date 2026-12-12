@@ -63,8 +63,8 @@ static partial class MemberCallSubstitution
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
         var frame = representation.Frame;
-        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0, representation.AliasBinding)
-                is not { IsInterface: true }) return null;
+        refs.DeclaredClrAlias(owner, out var arity);
+        if (refs.DeclaredAliasDefinition(owner.Name, representation.AliasBinding, arity) is not { IsInterface: true }) return null;
         ExactClrMemberBinding selected = null;
         (string Declaration, TypeNode.Fqn Owner) selectedSlot = default;
         foreach (var edge in SelectedInheritedAliasEdges(call.Overrides.OrEmpty()))
@@ -316,7 +316,7 @@ static partial class MemberCallSubstitution
             if (refs.IsRule3Member(owner, node.Method.OrDefault()))
                 return Rule3HelperCall(node, refs, owner, node.Method.OrDefault(), companionArguments, true);
         }
-        if (!refs.TryResolveClrOwner(owner, out var bcl, out var ownerKind))
+        if (!refs.TryResolveClrOwner(owner, out _, out var ownerKind))
         {
             if (node.Prop.OrDefault() is ("get" or "set") and var propertyKind && node.Method.HasValue)
             {
@@ -343,7 +343,7 @@ static partial class MemberCallSubstitution
             return new BirConvert { To = new TypeNode.Fqn(inlineConversion), E = CopyCallExpression(node.Receiver.OrDefault()) };
         if (instance && CollectionCall(node, owner, refs, context, CollectionCallKind.Static) is { } collection)
         { BindAuthoredHelper(collection, refs, context); return collection; }
-        var clrOwner = (instance ? ClrValueOwnerType(refs, owner) : ClrOwnerType(refs, owner)) ?? new TypeNode.Fqn(bcl);
+        var clrOwner = instance ? ClrValueOwnerType(refs, owner) : ClrOwnerType(refs, owner);
         BirGraphValue PreserveMapped(BirGraphValue result, string site) => (BirGraphValue)TypedCallEvalLowering.PreserveUnreadValueBefore(
             mappedReceiver, (IBirExpression)result, site);
         if (mappedReceiver != null && companionBinding.PropertyName != null)
@@ -470,12 +470,12 @@ static partial class MemberCallSubstitution
         if (context == null || built is not BirNativeInstance call || !source.Receiver.HasValue) return built;
         var receiver = context.Receiver(source.Receiver.Value);
         if (receiver is not TypeNode.Tv variable
-            || !refs.TryResolveClrOwner(sourceOwner, out var bcl, out var kind) || kind != "interface") return built;
+            || !refs.TryResolveClrOwner(sourceOwner, out _, out var kind) || kind != "interface") return built;
         var declarations = ConstrainedReceiverPolicy.ConstraintDeclarations(variable,
             slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
         if (ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, refs).Application is not { } application) return built;
         return new BirConstrainedCall {
-            RecvType = CopyCallType(receiver), Iface = CopyCallType(ProjectAliasApplication(refs, application, bcl)),
+            RecvType = CopyCallType(receiver), Iface = CopyCallType(ProjectAliasApplication(refs, application)),
             Method = call.Method, Recv = CopyCallExpression(call.Recv.OrDefault()), Args = CloneCallExpressions(call.Args.OrEmpty()),
             ArgTypes = call.ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(call.ArgTypes.Value.Select(CopyCallType).ToArray()) : call.ArgTypes,
             Ret = CopyCallType(call.Ret),
@@ -662,10 +662,10 @@ static partial class MemberCallSubstitution
         if (RetToken(node) is { } result) call.Ret = result;
         if (refs.DeclarationSourceParameters(node.DeclarationId.OrDefault()) is { Length: > 0 } source
             && source[0] is TypeNode.Fqn { Args.Length: > 0 } sourceReceiver
-            && refs.TryResolveClrOwner(sourceReceiver, out var sourceClrOwner, out _)
+            && refs.TryResolveClrOwner(sourceReceiver, out _, out _)
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
-            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, ProjectAliasApplication(refs, sourceReceiver, sourceClrOwner),
+            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, ProjectAliasApplication(refs, sourceReceiver),
                 intrinsic, source.Skip(1).ToArray(), out var target))
         {
             var openOwner = ClrMemberResolution.ResolveOwnerType(physicalReceiver, refs);
