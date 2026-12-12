@@ -290,6 +290,19 @@ static partial class ClrMemberResolution
 
     static void WriteNativeMethodSelection(BirGraphValue node, NativeCallSelection selected)
     {
+        // The operand's method type arguments are the selected CLR definition's: ilemit requires the two counts to
+        // agree. A Kotlin generic declaration bound to a non-generic CLR method keeps its Kotlin type arguments only
+        // on the Kotlin side, so they leave this node; any other disagreement is a binding defect.
+        var arity = selected.Declaration.IsGenericMethod ? selected.Declaration.GetGenericArguments().Length : 0;
+        var supplied = node.ApplicationTypeArguments.OrEmpty().Length;
+        if (supplied != arity)
+        {
+            if (arity != 0)
+                throw new InvalidOperationException(
+                    $"bir2cir: {selected.Declaration.DeclaringType}.{selected.Declaration.Name} declares {arity} method type "
+                    + $"parameter(s), but its call supplies {supplied}");
+            node.ApplicationTypeArguments = default;
+        }
         var parameters = NativeResolvedMethodTypeParameters(selected.Declaration, node.ApplicationTypeArguments.OrEmpty().Length);
         switch (node)
         {

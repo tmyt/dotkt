@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     internal static IBirExpression AlignCallResultSource(IBirExpression call, TypeNode physicalResult,
-        bool protectExactCast)
+        ReferenceMetadataIndex refs, bool protectExactCast)
     {
         var node = (BirGraphValue)call;
         var semantic = node.ResultTypeStamp;
@@ -13,7 +13,7 @@ static partial class FBoundStarProjectionErasure
             || IsVoidResult(physicalResult) && IsVoidResult(semantic)) return call;
         var hadStamp = SourceResultStamp(node).HasValue;
         SetSourceCallResult(node, physicalResult);
-        var restored = StringCharSequenceBridge.RestoreMaterializedValue(call, physicalResult, semantic);
+        var restored = StringCharSequenceBridge.RestoreMaterializedValue(call, physicalResult, semantic, refs);
         if (restored != null)
         {
             if (hadStamp) SetSourceResultStamp((BirGraphValue)restored, semantic);

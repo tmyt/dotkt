@@ -47,6 +47,8 @@ class CharSequenceBoundaryTests {
         val dst = arrayOf<CharSequence>(custom)
         boundaryStore(dst, System.Func1<String> { calls++; text })
         check(dst[0].length == 4 && calls == 5)
+        val adapted: Any = dst[0]
+        check(adapted.toString() == text)
     }
 
     @TestAttribute

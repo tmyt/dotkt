@@ -119,6 +119,7 @@ static class Bir2Cir
                 ClrMemberResolution.SourceInheritedExternalCallsSelfTest();
                 ClrMemberResolution.NativeCallsSourceSelfTest();
                 ClrMemberResolution.NativeStorageSourceSelfTest();
+                ClrMemberResolution.ObjectOverrideRoleSourceSelfTest();
                 ClrMemberResolution.NativeTemplatesSourceSelfTest();
                 ClrMemberResolution.TypedGenericParameterFactsSelfTest();
                 BirGraphNameFieldsTests.SelfTest();
@@ -337,7 +338,6 @@ sealed class Pipeline
 
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
-        StringCharSequenceBridge.UseReferences(refs);
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize(_options.Release);
         // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
@@ -442,9 +442,11 @@ sealed class Pipeline
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
         var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarations: !appBuild);
-        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => appBuild
-            ? sourceIndex.DeclarationIds.Contains(id) ? null : refs.SelectedStdlibDeclaration(id)
-            : sourceIndex.SelectedDeclaration(id);
+        // The selected ID establishes where to read the declaration. Runtime
+        // metadata emission also works on modules referencing the stdlib.
+        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
+            ? sourceIndex.SelectedDeclaration(id)
+            : refs.SelectedStdlibDeclaration(id);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
@@ -801,7 +803,7 @@ sealed class Pipeline
             {
                 // Preserve real CharSequence implementations in both runtime
                 // and application builds; a sealed String needs an adapter.
-                var bridge = StringCharSequenceBridge.Apply(source, charSequenceCtorSlots, charSeqReturnViews[index], charSeqResults);
+                var bridge = StringCharSequenceBridge.Apply(source, refs, charSequenceCtorSlots, charSeqReturnViews[index], charSeqResults);
                 var callbacks = ClosureSynthesis.ApplyMaterialized(
                     source, bridge.DelegateAdapters, refs, scalarSlots.ProjectMethod);
                 // Both producers report their actual append order. Neither is
@@ -901,7 +903,7 @@ sealed class Pipeline
             genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
                 AdmitBridgeMethods(owner, new[] { method });
                 if (referenceBuild) return;
-                var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method);
+                var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method, refs);
                 foreach (var type in appended)
                 {
                     currentDeclarations.GetSource(type);
@@ -962,7 +964,7 @@ sealed class Pipeline
             referenceBuild, genericRepresentations, sourceCovariantSlots, localExistentialOwners,
             valuePolicy.HasClassifier, (file, owner, method, descriptor) => {
                 if (method != null) suspendTransitions.PublishMethods(file, owner, new[] { method });
-                if (method != null && !referenceBuild && StringCharSequenceBridge.EmitPendingAdapter(file) is { Count: > 0 } appended)
+                if (method != null && !referenceBuild && StringCharSequenceBridge.EmitPendingAdapter(file, refs) is { Count: > 0 } appended)
                     suspendTransitions.PublishTypes(file, appended);
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
@@ -1148,7 +1150,7 @@ sealed class Pipeline
                 localTypes: physicalPreparation.EmittedLocalTypes,
                 nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
-                file: outputName));
+                file: outputName), SelectedStdlibDeclaration);
             FunctionSignatureIdentity.Complete(collisionSource);
             declarationCollisionSources.Add(collisionSource);
             BirTypeLowering.Apply(source, new BirTypeLowering.PhysicalTypeContext(refs,
@@ -1157,7 +1159,7 @@ sealed class Pipeline
                 localTypes: physicalPreparation.EmittedLocalTypes,
                 nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
-                file: outputName));
+                file: outputName), SelectedStdlibDeclaration);
         }
 
         // Allocate one module-wide signature/name plan from the isolated runtime

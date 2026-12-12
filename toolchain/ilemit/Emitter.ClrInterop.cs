@@ -432,13 +432,9 @@ sealed partial class Emitter
         var type = ClrRef(owner);
         // bir2cir already resolved the overload and carried the complete memberRef; ilemit only links that identity.
         var mi = LinkClrMethod(type, name, target, instance);
-        // A generic BCL method (`System.Array.Fill<T>(T[],T,int,int)`) resolved as its open DEFINITION must be
-        // instantiated with the call's type args (threaded by bir2cir from the @ClrIntrinsic generic Kotlin callee),
-        // or the emitted MethodSpec stays open -> "method/type not fully instantiated" at run. Non-generic targets
-        // leave IsGenericMethodDefinition false, so this is a no-op there.
-        if (mi.IsGenericMethodDefinition
-            && typeArguments.HasValue && typeArguments.Value.Length > 0)
-            mi = ConstructedMethod(mi, typeArguments.Value.Select(MapType).ToArray());
+        // A generic BCL method (`System.Array.Fill<T>(T[],T,int,int)`) is named by its open DEFINITION and
+        // instantiated with exactly the call's own type args; a count that disagrees with the definition fails.
+        mi = InstantiateSelected(mi, MethodTypeArguments(typeArguments), $"clr{(instance ? "Instance" : "Static")} call");
         // A value-type receiver's instance method needs a managed pointer (e.g. struct Vec2.Mag2()); the `constrained.`
         // dispatch (below) likewise needs the receiver ADDRESS. (A generic `Array<T>.clone()` is already retargeted by
         // bir2cir to the `System.Array` owner, so its `T[]` receiver is statically assignable — no cast needed here.)

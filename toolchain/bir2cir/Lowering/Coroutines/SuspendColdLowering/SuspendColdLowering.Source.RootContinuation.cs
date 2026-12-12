@@ -13,8 +13,8 @@ static partial class SuspendColdLowering
 
     // A cold success has CLR type object on both completion paths. Materialize the
     // selected destination view only after checking for suspension and failure.
-    static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target) =>
-        IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
+    static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target, ReferenceMetadataIndex refs) =>
+        IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target, refs)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
     static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, string tcsBcl, TypeNode projectedResult)
@@ -55,7 +55,7 @@ static partial class SuspendColdLowering
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
                     new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
                         Method = "value", Prop = "get", DeclarationId = resultValue.Identity,
-                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
+                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable, module.References))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
                 Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, new BirPropertyGet {
@@ -83,11 +83,11 @@ static partial class SuspendColdLowering
                 }, sink) } } },
             Methods = new[] {
                 new BirFunctionDeclaration { Name = "resumeWith", Static = false, Override = false, Virtual = true,
-                    Abstract = false, ObjectOverride = false, Vis = "public",
+                    Abstract = false, Vis = "public",
                     Params = new[] { new BirParameter { Name = "result", Type = result } },
                     Ret = VoidTn, Body = resumeBody, Attrs = Array.Empty<BirAttribute>() },
                 new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
-                    Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false, Vis = "public",
+                    Static = false, Override = false, Virtual = true, Abstract = false, Vis = "public",
                     Params = Array.Empty<BirParameter>(), Ret = context,
                     Body = new IBirStatement[] { new BirReturn {
                         Value = ClrMemberResolution.RequestStdlibSingleton("kotlin.coroutines.EmptyCoroutineContext") } },

@@ -308,8 +308,9 @@ sealed partial class Emitter
                 if (NeedsBoxToRef(at)) _il.Emit(OpCodes.Box, at);
                 EmitMethod(_il, OpCodes.Callvirt, WellKnown<MethodInfo>("Object.Equals"));
                 return Bcl("System.Boolean");
+            default:
+                throw new InvalidOperationException($"ilemit: objMethod names no System.Object role '{e.Method}'");
         }
-        return Bcl("System.Object");
     }
 
     Type EmitObjEq(CirObjectEqual e)

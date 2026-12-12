@@ -8,6 +8,7 @@ static partial class StringCharSequenceBridge
 {
     internal static void CallSignatureSelfTest()
     {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var shape = new TypeNode[] { new TypeNode.Tv("method", 0), new TypeNode.Fqn(CharSeq) };
         var value = new BirLocal { Name = "value" };
         var text = new BirConstant { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral("text") };
@@ -34,7 +35,7 @@ static partial class StringCharSequenceBridge
             TypeParams = Enumerable.Range(0, 6).Select(index => new BirTypeParameter { Name = "T" + index }).ToArray(),
             Methods = new[] { method },
         } } };
-        Apply(file, null, null);
+        Apply(file, refs, null, null);
         if (call.Sig.IsPresent || !ReferenceEquals(call.ShapeTypes.Value, shape)
             || call.ShapeTypes.Value is not [TypeNode.Tv { Scope: "method", I: 0 }, TypeNode.Fqn { Name: CharSeq }]
             || !ReferenceEquals(call.OwnerType.Value, owner)

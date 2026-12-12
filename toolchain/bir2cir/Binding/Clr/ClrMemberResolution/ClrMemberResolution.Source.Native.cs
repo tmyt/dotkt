@@ -11,6 +11,7 @@ static partial class ClrMemberResolution
     {
         localTypes = localTypes ?? new HashSet<string>();
         var declarations = new List<string>();
+        var classes = new List<string>();
         Walk(root);
 
         void Walk(BirGraphValue node)
@@ -19,6 +20,8 @@ static partial class ClrMemberResolution
             var named = node is BirFunctionDeclaration { Name.HasValue: true, Params.HasValue: true } method
                 ? method.Name.Value : null;
             if (named != null) declarations.Add(named);
+            var definedClass = (node as BirClassDefinition)?.Name.OrDefault();
+            if (definedClass != null) classes.Add(definedClass);
             try
             {
                 node.VisitOwnChildSlots((_, role, slot) => {
@@ -26,7 +29,11 @@ static partial class ClrMemberResolution
                 });
                 try
                 {
-                    if (node is BirFunctionDeclaration declaration) ResolveNativeOverrideSource(localTypes, refs, declaration);
+                    if (node is BirFunctionDeclaration declaration)
+                    {
+                        ResolveObjectOverrideSource(refs, declaration, classes.LastOrDefault());
+                        ResolveNativeOverrideSource(localTypes, refs, declaration);
+                    }
                     ResolveNativeCallsSource(localTypes, refs, node, metadataBuild);
                     ResolveNativeStorageSource(localTypes, refs, node, stdlibSingleton, metadataBuild);
                     ResolveNativeTemplatesSource(localTypes, refs, node);
@@ -40,6 +47,7 @@ static partial class ClrMemberResolution
             finally
             {
                 if (named != null) declarations.RemoveAt(declarations.Count - 1);
+                if (definedClass != null) classes.RemoveAt(classes.Count - 1);
             }
         }
     }

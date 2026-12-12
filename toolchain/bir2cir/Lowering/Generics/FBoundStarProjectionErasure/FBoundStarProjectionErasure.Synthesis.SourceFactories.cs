@@ -43,7 +43,7 @@ static partial class FBoundStarProjectionErasure
             .Select(index => direct.Contains(index) ? InnerFactoryBottomTypeArgument : methodIndex[index]).ToArray();
         var slot = new BirFunctionDeclaration {
             Name = name, Static = false, Override = false, Virtual = true, Abstract = true,
-            ObjectOverride = false, Vis = "public", Params = parameters.Select(parameter => (BirParameter)parameter.DeepClone()).ToArray(),
+            Vis = "public", Params = parameters.Select(parameter => (BirParameter)parameter.DeepClone()).ToArray(),
             Ret = result, Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(), Generated = true,
             ExistentialInnerConstructorFactory = new BirInnerConstructorFactory {
                 Inner = inner.Name, Declaration = declaration, TypeArgs = typeArgs.ToArray(),
@@ -74,7 +74,7 @@ static partial class FBoundStarProjectionErasure
         };
         if (typeParameters.Length > 0) implementation.TypeParams = typeParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         var bridge = new BirFunctionDeclaration {
-            Name = name, Static = false, Override = false, Virtual = true, Abstract = false, ObjectOverride = false,
+            Name = name, Static = false, Override = false, Virtual = true, Abstract = false,
             Vis = "private", Params = parameters, Ret = result,
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(construction) } },
             Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true,

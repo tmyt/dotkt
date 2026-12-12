@@ -47,7 +47,7 @@ static partial class SuspendColdLowering
             output.Add(new BirSetLocal { Name = ResumeResultParameter, Value = SourceOperandField(ColdCall(callNode, output)) });
             EmitSuspensionMerge(output, resume);
             output.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
-            output.Add(SetField(field, ProjectColdResult(Local(ResumeResultParameter), resultType)));
+            output.Add(SetField(field, ProjectColdResult(Local(ResumeResultParameter), resultType, _refs)));
             return FieldOf(field, resultType);
         }
 

@@ -215,7 +215,7 @@ static partial class SharedSyntheticSynthesis
         var integer = new TypeNode.Fqn("kotlin.Int");
         BirFunctionDeclaration Method(string name, TypeNode result, params BirParameter[] parameters) => new() {
             Name = name, Static = false, Override = false, Virtual = true, Abstract = true,
-            ObjectOverride = false, Vis = "public", Params = parameters, Ret = result, Body = Array.Empty<IBirStatement>(),
+            Vis = "public", Params = parameters, Ret = result, Body = Array.Empty<IBirStatement>(),
         };
         var length = Method("length", integer);
         length.PropertyName = "length";

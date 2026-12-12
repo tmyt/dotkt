@@ -167,7 +167,7 @@ static partial class FBoundStarProjectionErasure
             call.TypeArgs = Enumerable.Range(0, slot.TypeParams.Value.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
         return new BirFunctionDeclaration {
             Name = "$ref$invoke", Static = true, Vis = "public", Generated = true,
-            Override = false, Virtual = false, Abstract = false, ObjectOverride = false,
+            Override = false, Virtual = false, Abstract = false,
             Params = parameters.ToArray(), Ret = BirGraphValue.CopyType(slot.Ret.Value),
             TypeParams = slot.TypeParams.OrEmpty().Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray(),
             Body = new IBirStatement[] { IsVoidResult(slot.Ret.Value)

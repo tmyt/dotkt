@@ -1025,10 +1025,15 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	}
 	val sf = { e: IrEnumEntry -> BirStaticFieldGet(ownerType = TypeNode.Fqn(name), name = e.name.asString(),
 		sourceFieldId = enumEntryStorageId(e)) }
+	// The synthesized name reader implements the toString this enum inherits, so it carries that member's override
+	// closure (through kotlin.Enum to kotlin.Any) exactly as a source `override fun toString()` would.
+	val inheritedToString = if (declaresToString) null else ec.declarations.filterIsInstance<IrSimpleFunction>()
+		.single { isInheritedSynthetic(it) && !isKotlinStaticFunction(it) && it.name.asString() == "toString" && isAnySlotMethod(it) }
 	val toStr = BirFunctionDeclaration(emptyList(), TypeNode.Fqn("kotlin.String"),
 		listOf(BirReturn(BirFieldGet(TypeNode.Fqn(name), BirThis(), "__name", sourceFieldId = nameStorage))),
 		name = "toString", isStatic = false,
-		isOverride = true, isVirtual = true, objectOverride = true, vis = "public")
+		isOverride = true, isVirtual = true, objectOverride = true, vis = "public",
+		overrides = inheritedToString?.let { overrideDeclarations(it) })
 	fun enumApi(kind: IrSyntheticBodyKind, params: List<BirParameter>, ret: TypeNode, body: List<BirStatement>): BirFunctionDeclaration {
 		val declaration = ec.declarations.filterIsInstance<IrSimpleFunction>()
 			.single { (it.body as? IrSyntheticBody)?.kind == kind }
@@ -2557,8 +2562,8 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
 	// `override fun toString()/equals()/hashCode()` emits the KOTLIN name + `objectOverride:true` (a pure-Kotlin
-	// fact); bir2cir/ilemit map it onto the System.Object slot so CLR virtual dispatch (Console.WriteLine,
-	// structural `==`) finds the override.
+	// fact); bir2cir binds it to the exact System.Object slot as a MethodImpl so CLR virtual dispatch
+	// (Console.WriteLine, structural `==`) finds the override.
 	val isAnySlot = isAnySlotMethod(fn)
 	val emitName = fn.name.asString()
 	val isOvr = isOverride || isAnySlot

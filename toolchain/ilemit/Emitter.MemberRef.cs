@@ -541,20 +541,19 @@ sealed partial class Emitter
     /// </summary>
     MemberInfo AnchorOnUseSite(MemberInfo declaration, MemberRefNode reference)
     {
-        if (reference.DeclaringType is not TypeNode.Fqn { Args: { Length: > 0 } args }) return declaration;
-        // A definition can only be instantiated with its OWN arity. The reference states the declarer's
-        // instantiation, so a count that disagrees is not an instantiation of this declarer at all — anchoring
-        // does not apply and the declaration stands, which is what a member on a non-generic declarer gets too.
+        // A definition can only be instantiated with its OWN arity, and an operand's declarer always states that
+        // instantiation: arguments on a non-generic declarer and a generic declarer without its arguments both
+        // describe a declarer other than the one selected. Emitting the declaration anyway would write an open
+        // generic token where a constructed one belongs, or drop arguments the producer meant. Say which
+        // reference, and stop.
         var definition = declaration.DeclaringType;
-        if (definition == null || !definition.IsGenericTypeDefinition) return declaration;
-        // Past this point the reference DOES state an instantiation for a generic declarer, so failing to build
-        // it is not a shape anchoring does not apply to — it is a reference the target cannot honour. Emitting
-        // the open declaration instead writes a generic token where a constructed one belongs: invalid IL, blamed
-        // on nothing. Say which reference, and stop.
-        if (definition.GetGenericArguments().Length != args.Length)
+        var args = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? [];
+        var arity = definition is { IsGenericTypeDefinition: true } ? definition.GetGenericArguments().Length : 0;
+        if (arity != args.Length)
             throw new InvalidOperationException(
                 $"ilemit: {reference.Describe()} instantiates its declarer with {args.Length} argument(s), but "
-                + $"{definition.FullName} declares {definition.GetGenericArguments().Length}");
+                + $"{definition?.FullName} declares {arity}");
+        if (arity == 0) return declaration;
         Type owner;
         try { owner = ConstructedType(definition, args.Select(MapType).ToArray()); }
         catch (Exception ex)

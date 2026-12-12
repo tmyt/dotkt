@@ -97,7 +97,7 @@ static partial class FBoundStarProjectionErasure
                 && ReferenceEquals(row.Original, context.Bindings.GetCapturedSource(method))
                 && ReferenceEquals(row.Slot, slot) && ReferenceEquals(row.EmittedSlot, slot), "original occurrences or emitted row changed");
             Require(slot.Name.Value == "$star$apply$0" && slot.Abstract.Value && slot.Virtual.Value
-                && slot.Vis.Value == "public" && !slot.Static.Value && !slot.Override.Value && !slot.ObjectOverride.Value
+                && slot.Vis.Value == "public" && !slot.Static.Value && !slot.Override.Value
                 && slot.Body.Value.Length == 0 && slot.Attrs.OrEmpty().Length == 0 && !slot.Generated.IsPresent
                 && slot.DeclarationId.Value == ExistentialSlotIdentity("apply", "Box")
                 && context.Declarations.PhysicalDeclarationSources[slot.DeclarationId.Value] == "apply"

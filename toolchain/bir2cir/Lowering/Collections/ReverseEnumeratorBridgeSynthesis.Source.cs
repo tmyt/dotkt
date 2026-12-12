@@ -239,7 +239,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     static BirFunctionDeclaration SourceMethod(string name, string visibility, TypeNode result, IBirStatement[] body, bool terminates = true)
     {
         var method = new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = true,
-            Abstract = false, ObjectOverride = false, Vis = visibility, Params = Array.Empty<BirParameter>(),
+            Abstract = false, Vis = visibility, Params = Array.Empty<BirParameter>(),
             Ret = BirGraphValue.CopyType(result), Body = body };
         if (terminates) method.BodyTerminates = true;
         return method;

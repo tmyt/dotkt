@@ -62,7 +62,7 @@ static partial class KotlinOverrideSlotBridge
             body.Add(Result(Flag(false)));
             var method = MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
                 Name = name, Vis = "protected", Generated = true, Virtual = true, PhysicalSlotBridge = true,
-                Static = false, Override = false, Abstract = false, ObjectOverride = false,
+                Static = false, Override = false, Abstract = false,
                 Params = new[] { Param("face", signature[0]), Param("index", signature[1]), Param("element", signature[2]) },
                 Ret = result, Body = body.ToArray(),
                 Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = Array.Empty<BirMethodImpl>(),
