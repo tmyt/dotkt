@@ -5,9 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-- Name `IntPtr`/`UIntPtr`/`TypedReference` signature types, projected `DllImportAttribute` metadata and Kotlin source-interface views by their declaring assembly, and recognize `DllImportAttribute` by that platform identity instead of its spelling, so a same-named declaration in another reference cannot stand in for them; companion-extension receivers are published scoped to their producer, and dll2klib now rejects any non-`kotlin.*` carrier classifier that names no declaring assembly (#2390).
+- Name `IntPtr`/`UIntPtr`/`TypedReference` signature types, projected `DllImportAttribute` metadata and Kotlin source-interface views by their declaring assembly, and recognize `DllImportAttribute` by its platform identity rather than its spelling. Publish companion-extension receivers with their producer scope (#2390).
 - Keep the selected declaration on CLR slot views and generated forwarders of Kotlin classes in referenced assemblies, including explicitly implemented collection slots, so `CopyTo`, `Count` and `IndexOf` calls no longer abort or bind by name (#2390).
-- Keep the selected declaration on star-projected member references, `Lazy` delegate reads, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).
+- Keep the selected declaration on star-projected member references, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).
 - Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
 - Preserve the declared CLR provider and generic application of Kotlin stdlib aliases when other references define same-named types (#2390).
 - Fold a referenced constant only from the field the frontend selected, never from a same-named field found on the owner or its base types; a read that reaches constant folding without its selected field now fails (#2390).

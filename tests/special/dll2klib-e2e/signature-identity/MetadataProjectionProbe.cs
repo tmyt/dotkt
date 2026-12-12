@@ -137,6 +137,23 @@ internal static class MetadataProjectionProbe
         }
         CheckView(snapshot, core.Location, ("Fixture.Resource", "Binding"));
         CheckView(namesake, scratch.NamesakePath, null);
+        using var objectFacade = (IDisposable)snapshotType.GetMethod("Open")!.Invoke(null, [scratch.ObjectFacadePath])!;
+        var coreInputs = Array.CreateInstance(snapshotType, 3);
+        coreInputs.SetValue(snapshot, 0);
+        coreInputs.SetValue(objectFacade, 1);
+        coreInputs.SetValue(binding, 2);
+        using var coreTypes = (IDisposable)catalogType.GetMethod("Discover")!.Invoke(null, [coreInputs])!;
+        var consumer = new MetadataBuilder();
+        consumer.AddModule(0, consumer.GetOrAddString("ImplicitSignatureUse"), consumer.GetOrAddGuid(Guid.NewGuid()), default, default);
+        consumer.AddAssemblyReference(consumer.GetOrAddString("ObjectFacade"), new Version(1, 0), default, default, 0, default);
+        var consumerBlob = new BlobBuilder();
+        new MetadataRootBuilder(consumer).Serialize(consumerBlob, 0, 0);
+        using var consumerMetadata = MetadataReaderProvider.FromMetadataImage(consumerBlob.ToImmutableArray());
+        var implicitType = catalogType.GetMethod("ResolveCoreSignatureType", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(coreTypes, [consumerMetadata.GetMetadataReader(), "System.IntPtr"])!;
+        var definingReader = (MetadataReader)implicitType.GetType().GetProperty("Reader")!.GetValue(implicitType)!;
+        Check(definingReader.GetString(definingReader.GetAssemblyDefinition().Name) == coreName.Name,
+            "implicit signature type did not follow Object to the defining core library");
         Console.WriteLine("Exact signature reference identity allows version substitution, not key substitution: PASS");
     }
 
@@ -145,14 +162,16 @@ internal static class MetadataProjectionProbe
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("dotkt-protocol-provider-");
         public string BindingPath => Path.Combine(directory.FullName, "Binding.dll");
         public string NamesakePath => Path.Combine(directory.FullName, "Namesake.dll");
+        public string ObjectFacadePath => Path.Combine(directory.FullName, "ObjectFacade.dll");
 
         public ProtocolFixture(AssemblyName core, AssemblyName facade)
         {
             Write(NamesakePath, core.Name!, "System", "IDisposable", null);
             Write(BindingPath, "Binding", "Fixture", "Resource", facade);
+            Write(ObjectFacadePath, "ObjectFacade", "System", "Object", core, forwarder: true);
         }
 
-        private static void Write(string path, string assembly, string ns, string name, AssemblyName? provider)
+        private static void Write(string path, string assembly, string ns, string name, AssemblyName? provider, bool forwarder = false)
         {
             var md = new MetadataBuilder();
             StringHandle S(string s) => md.GetOrAddString(s);
@@ -161,20 +180,28 @@ internal static class MetadataProjectionProbe
             var fields = MetadataTokens.FieldDefinitionHandle(1);
             var methods = MetadataTokens.MethodDefinitionHandle(1);
             md.AddTypeDefinition(0, default, S("<Module>"), default, fields, methods);
-            var protocol = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
-                S(ns), S(name), default, fields, methods);
-            if (provider != null)
+            AssemblyReferenceHandle Reference(AssemblyName identity) =>
+                md.AddAssemblyReference(S(identity.Name!), identity.Version!, default,
+                    md.GetOrAddBlob(identity.GetPublicKeyToken()!), 0, default);
+            if (forwarder)
+                md.AddExportedType((TypeAttributes)0x00200000, S(ns), S(name), Reference(provider!), 0);
+            else
             {
-                var scope = md.AddAssemblyReference(S(provider.Name!), provider.Version!, default,
-                    md.GetOrAddBlob(provider.GetPublicKeyToken()!), 0, default);
-                var attribute = md.AddTypeReference(scope, S("kotlin.clr"), S("ClrTypeAlias"));
-                var ctor = md.AddMemberReference(attribute, S(".ctor"), md.GetOrAddBlob(new byte[] { 0x20, 2, 1, 0x0e, 0x0e }));
-                var payload = new BlobBuilder();
-                payload.WriteUInt16(1);
-                payload.WriteSerializedString("System.IDisposable");
-                payload.WriteSerializedString(provider.Name);
-                payload.WriteUInt16(0);
-                md.AddCustomAttribute(protocol, ctor, md.GetOrAddBlob(payload));
+                var protocol = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
+                    S(ns), S(name), default, fields, methods);
+                if (provider != null)
+                {
+                    var scope = Reference(provider);
+                    md.AddTypeDefinition(TypeAttributes.Public, S("System"), S("IntPtr"), default, fields, methods);
+                    var attribute = md.AddTypeReference(scope, S("kotlin.clr"), S("ClrTypeAlias"));
+                    var ctor = md.AddMemberReference(attribute, S(".ctor"), md.GetOrAddBlob(new byte[] { 0x20, 2, 1, 0x0e, 0x0e }));
+                    var payload = new BlobBuilder();
+                    payload.WriteUInt16(1);
+                    payload.WriteSerializedString("System.IDisposable");
+                    payload.WriteSerializedString(provider.Name);
+                    payload.WriteUInt16(0);
+                    md.AddCustomAttribute(protocol, ctor, md.GetOrAddBlob(payload));
+                }
             }
             var image = new BlobBuilder();
             new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),

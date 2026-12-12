@@ -277,7 +277,7 @@ static partial class PInvokeLowering
         return attr.AttrExternal.OrDefault() && member?.Kind.OrDefault() == "ctor"
             && member.DeclaringType.OrDefault() is TypeNode.Fqn { Name: DllImport }
             && member.Assembly.OrDefault() is { Length: > 0 } scope
-            && refs.WellKnownType(DllImport) is { } platform && refs.ResolveRefTypeIn(DllImport, scope) == platform;
+            && refs.PlatformInteropType(DllImport) is { } platform && refs.ResolveRefTypeIn(DllImport, scope) == platform;
     }
 
     static BirMemberReference StandardStringCtor(BirFunctionDeclaration method, string label, BirAttribute attr,

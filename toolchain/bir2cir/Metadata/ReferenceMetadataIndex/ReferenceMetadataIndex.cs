@@ -1532,10 +1532,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
-    // The C# well-known-type rule, matching dll2klib's projection of platform declarations: the core library's
-    // declaration, else the single declaration among the compile references. Distinct candidates select nothing.
-    internal Type WellKnownType(string metadataName) => CoreType(metadataName)
-        ?? _universe.ResolveType(metadataName, 0, out _, throwOnAmbiguity: false, exact: true);
+    // The target's interop contract is part of the platform, not an arbitrary declaration in the reference set.
+    internal Type PlatformInteropType(string metadataName) => CoreType(metadataName)
+        ?? _universe.ResolveTypeIn(metadataName, NativePseudoAnnotation.InteropContractAssembly);
 
     readonly Dictionary<(int Arity, int Index), FieldInfo> _compilerValueTupleFields = new();
 
@@ -2274,8 +2273,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // exact System.FlagsAttribute, not a same-FQN lookalike.
     public FlagsEnumRepresentation ResolveFlagsEnum(TypeNode typeNode)
     {
-        if (typeNode is not TypeNode.Fqn owner) return null;
-        var type = ResolveRefType(owner);
+        if (typeNode is not TypeNode.Fqn { DeclarationAssembly: not null } owner) return null;
+        var type = ResolveSelectedType(owner);
         if (type == null || !type.IsEnum) return null;
         Type underlying;
         Type enumBase;

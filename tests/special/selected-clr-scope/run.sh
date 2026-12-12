@@ -22,6 +22,9 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e 'any(.. | objects; .clrFlagsOperation? == "inv"
+                and .ownerType.name == "ScopeCase.Mode" and .ownerType.assembly == "ScopePublic")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.RuntimeDerivedList")
                 | any(.methods[] | select(any(.clrInterfaceImpls[]?; .member == "dotktListUsesSourceGet"));
                     .body[-1].value.memberRef.assembly == "ScopeLibrary"

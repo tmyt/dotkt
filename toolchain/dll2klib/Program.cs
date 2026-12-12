@@ -1672,7 +1672,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // The source protocol is a declaration of the binding's own assembly; both the supertype and the view
             // marker name it by that scope.
             result.Supertype.Add(signatures.NamedType(sourceView.Name, sourceView.Assembly));
-            result.ClassAnnotation.Add(ClrSourceViewAnnotation(names, sourceView.Name, sourceView.Assembly));
+            binding.Argument.Add(SourceViewArgument(names, sourceView.Name, sourceView.Assembly));
         }
 
         var typeParameterIds = new Dictionary<GenericParameterHandle, int>();
@@ -4203,7 +4203,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     // A pseudo-custom attribute projected from ImplMap metadata names well-known platform declarations.
     private int WellKnownClass(NameTable names, string name)
     {
-        var definition = _publicTypeCatalog.ResolveWellKnownType(_md, name);
+        var definition = _publicTypeCatalog.ResolvePlatformInteropType(_md, name);
         var (package, nested) = SignatureDecoderSeeds.DefinitionKotlinPath(definition.Reader, _arityNames, definition.Handle);
         return names.Class(package, nested, SignatureDecoderSeeds.ClassifierAssembly(definition.Reader));
     }
@@ -6086,20 +6086,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         return annotation;
     }
 
-    private static Annotation ClrSourceViewAnnotation(NameTable names, string source, string assembly)
-    {
-        var annotation = new Annotation { Id = names.Class("kotlin.clr.ClrSourceView") };
-        annotation.Argument.Add(new Annotation.Types.Argument
+    private static Annotation.Types.Argument SourceViewArgument(NameTable names, string source, string assembly) =>
+        new()
         {
-            NameId = names.String("view"),
+            NameId = names.String("sourceView"),
             Value = new Annotation.Types.Argument.Types.Value
             {
                 Type = Annotation.Types.Argument.Types.Value.Types.Type.Class,
                 ClassId = names.Class(source, assembly),
             },
-        });
-        return annotation;
-    }
+        };
 
     private void ApplyPInvokeProjection(MethodDefinition method, Function function, NameTable names)
     {
@@ -8177,7 +8173,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     // A signature element type without a TypeRef names its well-known platform declaration.
     internal KType WellKnownNamed(string name)
     {
-        var definition = _publicTypeCatalog.ResolveWellKnownType(_md, name);
+        var definition = _publicTypeCatalog.ResolveCoreSignatureType(_md, name);
         return Named(DefinitionKotlinClassName(definition.Reader, definition.Handle));
     }
 

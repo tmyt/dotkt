@@ -9,6 +9,7 @@ import ScopeCase.IOwnerConstrained
 import ScopeCase.IProjectedDefault
 import ScopeCase.ISelectedDefault
 import ScopeCase.ISource
+import ScopeCase.Mode
 import ScopeCase.Node
 import ScopeCase.NodeSource
 import ScopeCase.SelectedSingleton
@@ -163,6 +164,7 @@ fun main() {
     check(Factory.Invoke { it + 1 } == 42)
     check(Factory.Verify(Source(), wrapFunction { it }, Constrained()))
     check(Factory.ReadMode() == 42)
+    check(Factory.ReadMode(Mode.Default.inv()) == -43)
     check(Factory.Field == 42)
     Factory.Field = 7
     check(Factory.Field == 7)

@@ -6,8 +6,10 @@ static partial class PInvokeLowering
 {
     internal static void SelfTest()
     {
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location,
-            Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location), "System.Runtime.dll") });
+        var core = typeof(object).Assembly.Location;
+        var framework = Path.GetDirectoryName(core);
+        var refs = ReferenceMetadataIndex.Build(new[] { core, Path.Combine(framework, "System.Runtime.dll"),
+            Path.Combine(framework, NativePseudoAnnotation.InteropContractAssembly + ".dll") });
         TypeNode integer = new TypeNode.Fqn("System.Int32"), text = new TypeNode.Fqn("System.String");
         var ctor = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Ctor,
             typeof(System.Runtime.InteropServices.DllImportAttribute).Assembly.GetName().Name,

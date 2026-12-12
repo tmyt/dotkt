@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using DotKt.Bir;
 
 internal sealed record PublicTypeCatalogEntry(
     string AssemblyName,
@@ -166,6 +167,17 @@ internal sealed partial class PublicTypeCatalog : IDisposable
                 if (definitionPath is not null && !StringComparer.Ordinal.Equals(definitionPath, path))
                     dependencies.Add(definitionPath);
             }
+            // An ImplMap has no TypeRef to its projected platform annotation. Keep that provider in the cache
+            // graph even when the import's signature and declaring class mention only core types.
+            if (input.Reader.MethodDefinitions.Any(handle =>
+                (input.Reader.GetMethodDefinition(handle).Attributes & MethodAttributes.PinvokeImpl) != 0))
+            {
+                var contract = NativePseudoAnnotation.InteropContractAssembly;
+                if (_assemblyPaths.TryGetValue(contract, out var provider) && provider != path) dependencies.Add(provider);
+                foreach (var name in new[] { "DllImportAttribute", "CallingConvention", "CharSet" })
+                    if (_entries.TryGetValue(Key(contract, contract + "." + name), out var selected) && selected.AssemblyPath != path)
+                        dependencies.Add(selected.AssemblyPath);
+            }
             result[path] = dependencies
                 .OrderBy(dependency => dependency, StringComparer.Ordinal)
                 .ToArray();
@@ -264,23 +276,18 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         return ResolveExactForwardingPath(entry, reader, ForwardedAssembly(reader, RootName(name)), [path]);
     }
 
-    // ECMA-335 element types without a TypeRef (I, U, TYPEDBYREF) and pseudo-custom attributes (DllImport and its
-    // enums) name platform declarations that metadata never scopes. Select them by the C# well-known-type rule: the
-    // declaration of the reader's core library (the one assembly, among the reader and its references, whose
-    // System.Object roots the type hierarchy), else the single declaration in the reference set. Reference packs place
-    // DllImportAttribute in a contract beside the core library. Distinct candidates are never a first-match winner.
-    internal ResolvedTypeDefinition ResolveWellKnownType(MetadataReader reader, string name)
-    {
-        var core = _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this);
-        if (ResolveScopedDefinition(core, name) is { } declared) return declared;
-        var definitions = _entries.Values.Where(entry => entry.MetadataName == name)
-            .GroupBy(entry => entry.AssemblyPath, StringComparer.Ordinal).ToArray();
-        if (definitions.Length != 1)
-            throw new InvalidDataException(
-                $"well-known type '{name}' of '{ReaderName(reader)}' has {definitions.Length} candidate declarations");
-        return ResolveDefinition(definitions[0].First()) ?? throw new InvalidDataException(
-            $"well-known type '{name}' has no definition in '{definitions[0].Key}'");
-    }
+    private ResolvedTypeDefinition? CoreDefinition(MetadataReader reader, string name) => ResolveScopedDefinition(
+        _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this), name);
+
+    // ECMA-335 signature atoms without a TypeRef belong to the defining core library.
+    internal ResolvedTypeDefinition ResolveCoreSignatureType(MetadataReader reader, string name) =>
+        CoreDefinition(reader, name) ?? throw new InvalidDataException(
+            $"core type '{name}' of '{ReaderName(reader)}' has no declaration");
+
+    // ImplMap's pseudo-attribute is also implicit, but its definition can live in the target interop contract.
+    internal ResolvedTypeDefinition ResolvePlatformInteropType(MetadataReader reader, string name) =>
+        CoreDefinition(reader, name) ?? ResolveScopedDefinition(NativePseudoAnnotation.InteropContractAssembly, name)
+        ?? throw new InvalidDataException($"platform interop type '{name}' of '{ReaderName(reader)}' has no declaration");
 
     private readonly ConcurrentDictionary<MetadataReader, string> _coreLibraries = new(ReferenceEqualityComparer.Instance);
 
@@ -297,7 +304,8 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         if (candidates.Length != 1)
             throw new InvalidDataException(
                 $"'{ReaderName(reader)}' must reference exactly one core library; found {candidates.Length}");
-        return candidates[0].First().Name;
+        // A facade that forwards Object need not forward any other core signature type.
+        return AssemblyName(candidates[0].First().Root!.Reader);
     }
 
     internal static bool IsHierarchyRoot(ResolvedTypeDefinition definition)

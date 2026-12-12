@@ -12,10 +12,10 @@ import org.jetbrains.kotlin.diagnostics.impl.BaseDiagnosticsCollector
 import org.jetbrains.kotlin.fir.languageVersionSettings
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.declarations.FirClass
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.getKClassArgument
-import org.jetbrains.kotlin.fir.expressions.FirAnnotation
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
@@ -45,8 +45,8 @@ import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtFile
 
-private val sourceViewClassId = ClassId.topLevel(FqName("kotlin.clr.ClrSourceView"))
-private val sourceViewName = Name.identifier("view")
+private val clrExternalClassId = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
+private val sourceViewName = Name.identifier("sourceView")
 private val sourceViewLookup = ThreadLocal.withInitial { false }
 
 /** A lookup view is not a declaration contract. Restore the mode even for failed or nested compilations. */
@@ -97,12 +97,15 @@ internal fun resolveAndCheckClrFir(module: ClrFirModuleResolution, reporter: Bas
 
 /** The protocol view a projected native interface declares. dll2klib writes it as a class reference scoped by the
  * declaring assembly, so the deserialized class literal already names the selected classifier. */
-internal fun sourceInterfaceView(annotations: List<FirAnnotation>): ClassId? = annotations
-    .firstOrNull { (it.annotationTypeRef.coneType as? ConeClassLikeType)?.lookupTag?.classId == sourceViewClassId }
-    ?.let { annotation ->
-        val view = annotation.getKClassArgument(sourceViewName) as? ConeClassLikeType
-        checkNotNull(view) { "ClrSourceView carries no classifier" }.lookupTag.classId
-    }
+internal fun sourceInterfaceView(klass: FirClass): ClassId? {
+    if (klass.origin != FirDeclarationOrigin.Library) return null
+    val binding = klass.annotations.firstOrNull {
+        (it.annotationTypeRef.coneType as? ConeClassLikeType)?.lookupTag?.classId == clrExternalClassId
+    } ?: return null
+    if (sourceViewName !in binding.argumentMapping.mapping) return null
+    val view = binding.getKClassArgument(sourceViewName) as? ConeClassLikeType
+    return checkNotNull(view) { "ClrExternal sourceView carries no classifier" }.lookupTag.classId
+}
 
 internal fun sourceInterfaceLookupScope(klass: FirClass, session: FirSession, scopeSession: ScopeSession,
     nativeScope: FirTypeScope, phase: FirResolvePhase?): FirTypeScope {
@@ -116,7 +119,7 @@ internal fun sourceInterfaceLookupScope(klass: FirClass, session: FirSession, sc
 private fun sourceInterfaceViews(klass: FirClass, session: FirSession): List<FirRegularClassSymbol> {
     val classes = listOf(klass) + lookupSuperTypes(klass, lookupInterfaces = true, deep = true,
         useSiteSession = session, substituteTypes = false).mapNotNull { it.lookupTag.toRegularClassSymbol(session)?.fir }
-    return classes.mapNotNull { sourceInterfaceView(it.annotations) }.distinct().map { view ->
+    return classes.mapNotNull(::sourceInterfaceView).distinct().map { view ->
         checkNotNull(session.symbolProvider.getClassLikeSymbolByClassId(view) as? FirRegularClassSymbol) {
             "source interface view '$view' is not a declared class"
         }

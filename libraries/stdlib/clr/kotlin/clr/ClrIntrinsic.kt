@@ -8,13 +8,6 @@
 //  - on a TOP-LEVEL fun -> a STATIC .NET method, splitting "Namespace.Type.Method" at the last '.'.
 package kotlin.clr
 
-// A Kotlin protocol view that dll2klib attaches to a projected native interface: it names the binding declaration
-// (scoped by its declaring assembly) for assignability, not extra native members or implementation obligations. The
-// frontend consumes only that source identity.
-@Target(AnnotationTarget.CLASS)
-@Retention(AnnotationRetention.BINARY)
-public annotation class ClrSourceView(val view: kotlin.reflect.KClass<*>)
-
 // CLR owner provenance attached by dll2klib to a projected CLR class or top-level declaration. bir2cir remains the
 // sole layer that interprets this owner and chooses a physical call/property/field/operator shape. Exact Kotlin
 // declaration identity is a separate compiler fact carried by KotlinDeclarationIdentity below.
@@ -51,6 +44,8 @@ public annotation class ClrExternal(
     val iteratorProtocol: String = "",
     // Exact open FieldDef of a projected CLR field, independent of its Kotlin property view.
     val fieldKey: String = "",
+    // An explicitly projected Kotlin protocol view, scoped to its declaring assembly.
+    val sourceView: kotlin.reflect.KClass<*> = Any::class,
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib

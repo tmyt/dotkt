@@ -1116,10 +1116,7 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 	if (flagsOperation != null) {
 		val receiver = dispatchReceiver(call)
 		if (receiver != null) {
-			val semanticOwner = ownerSpec(declaringClass, receiver.type)
-			val operationOwner = declaringClass?.let(::clrName)?.let { physicalName ->
-				TypeNode.Fqn(physicalName, (semanticOwner as? TypeNode.Fqn)?.args)
-			} ?: semanticOwner
+			val operationOwner = ownerSpec(declaringClass, receiver.type)
 			val arguments = regularArgs(call)
 			val argumentTypes = regularParams(callee).take(arguments.size)
 				.map { birType(it.type) }
