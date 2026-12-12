@@ -3534,20 +3534,28 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         string selectedDeclarationId = null)
     {
         declaration = null;
-        if (!TryMembersByBirOwner(owner, out var list)) return false;
-        var sourceOwnerArguments = SourceHierarchyFrame(owner)?.OrdinaryArguments(ownerTypeArguments)
+        List<MemberBinding> list;
+        MemberBinding selected = null;
+        if (selectedDeclarationId != null)
+        {
+            if (!TrySelectedMethodInDeclaringFrame(owner, selectedDeclarationId, out selected)) return false;
+            list = [selected];
+        }
+        else if (!TryMembersByBirOwner(owner, out list)) return false;
+        var ownerFrame = selected == null ? SourceHierarchyFrame(owner) : SourceHierarchyFrame(selected);
+        var sourceOwnerArguments = ownerFrame?.OrdinaryArguments(ownerTypeArguments)
             ?? ownerTypeArguments;
         var matches = list.Where(member => (propertyAccessor == null
                     ? member.SourcePropertyName == null
-                        && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember
-                    : (member.SourcePropertyName ?? member.PropertyName) == sourceMember
-                        && member.AccessorKind == propertyAccessor)
+                        && (selected != null || (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember)
+                    : member.AccessorKind == propertyAccessor
+                        && (selected != null || (member.SourcePropertyName ?? member.PropertyName) == sourceMember))
                 && (member.NullableFrame?.SourceArity ?? member.MethodArity) == methodArity
                 && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                     member.SemanticMethodTypeParams ?? member.MethodTypeParams, sourceOwnerArguments) == selectedShape
                 // The selected Kotlin declaration is independent of the CLR carrier at this use site.
-                && (selectedDeclarationId is not null ? member.DeclarationId == selectedDeclarationId
-                    : MethodSignatureMatches(member, signature, resolvedReturn, ownerTypeArguments, kotlinParameters: true))
+                && (selected != null
+                    || MethodSignatureMatches(member, signature, resolvedReturn, ownerTypeArguments, kotlinParameters: true))
                 && member.ParamTypeNodes != null && member.ReturnTypeNode != null)
             .ToList();
         if (matches.Count != 1) return false;

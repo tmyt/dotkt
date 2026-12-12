@@ -860,11 +860,11 @@ sealed partial class ReferenceMetadataIndex
                 || runtimeMethod != index.EmittedMethodOf(owner.GetMethod("Read")))
                 throw new InvalidOperationException("Generated static selection exchanged an explicit provider for its twin");
             var slotDirectory = directory.CreateSubdirectory("virtual");
-            string EmitSlot(string assembly, string name, bool shipped)
+            string EmitSlot(string assembly, string name, bool shipped, string identity = "selected-override")
             {
                 var path = Path.Combine(slotDirectory.FullName, assembly + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [], marked: true,
-                    generated: true, fields: [], physicalMethod: (name, "selected-override"),
+                    generated: true, fields: [], physicalMethod: (name, identity),
                     modifiedArrayReturn: shipped, authoredVirtualMethod: true, sourceMethodName: "originalRead"));
                 return path;
             }
@@ -880,6 +880,20 @@ sealed partial class ReferenceMetadataIndex
                     || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } }
                     || recipe.Identity != "selected-override" || recipe.Reference != declaring.GetMethod("Read"))
                     throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");
+            }
+            var chosenPath = EmitSlot("InheritedProvider", "ReadSelected", false, "inherited-provider");
+            var otherSlotPath = EmitSlot("InheritedNamesake", "ReadNamesake", false, "inherited-namesake");
+            foreach (var order in new[] { new[] { chosenPath, otherSlotPath }, new[] { otherSlotPath, chosenPath } })
+            {
+                using var slots = Build([typeof(object).Assembly.Location, .. order]);
+                var declaringSlot = new TypeNode.Fqn("CarrierScanSubject") { KotlinAssembly = "InheritedProvider" };
+                var otherOwner = declaringSlot with { KotlinAssembly = "InheritedNamesake" };
+                if (!slots.TrySelectedSourceMethodDeclaration(declaringSlot, "notTheMetadataName", 0, [], null, [], [], [],
+                        out var inheritedMethod, selectedDeclarationId: "inherited-provider")
+                    || inheritedMethod.PhysicalMember != "ReadSelected"
+                    || slots.TrySelectedSourceMethodDeclaration(otherOwner, "originalRead", 0, [], null, [], [], [],
+                        out _, selectedDeclarationId: "inherited-provider"))
+                    throw new InvalidOperationException("Inherited declaration identity was replaced by a method or owner spelling");
             }
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
             using var scoped = Build([typeof(object).Assembly.Location, reference, runtime, unrelated]);

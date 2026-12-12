@@ -307,6 +307,10 @@ static partial class KotlinOverrideSlotBridge
                     string nativeMethodKey = null)
                 {
                     var projected = selectedSource?.SuspendSourceParameters.HasValue == true;
+                    TypeNode[] ordinaryOwnerArguments = null;
+                    TypeNode[] OrdinaryOwnerArguments() => ordinaryOwnerArguments ??= sourceOwner != null
+                        ? sourceOwner.Frame?.OrdinaryArguments(args) ?? args
+                        : refs.SourceArgumentsOfPhysicalOwner(spec with { Args = args });
                     var header = new SelectedMethodHeader {
                         Source = selectedSource?.Source,
                         Name = projected ? selectedSource.Name : fact.Header.Name,
@@ -323,8 +327,7 @@ static partial class KotlinOverrideSlotBridge
                     if (frame is { RequiresMetadata: true }) header.NullableRepresentationFrame = frame;
                     if (fact.ImplementationBounds is { } bounds)
                     {
-                        var ownerFrame = sourceOwner != null ? sourceOwner.Frame : refs?.Unscoped.NullableFrames.GetValueOrDefault(spec.Name);
-                        var ownerArgs = ownerFrame?.OrdinaryArguments(args) ?? args;
+                        var ownerArgs = OrdinaryOwnerArguments();
                         header.MethodTypeParameterBoundsPre = bounds.RewriteTypes(type => SupertypeGraph.SubstOwnerTvs(type, ownerArgs));
                     }
                     if (logicalResult != null) header.SuspendResult = logicalResult;
@@ -337,7 +340,7 @@ static partial class KotlinOverrideSlotBridge
                     result.Add(new(callOwner, header, fact.Source, fact.Header.Overrides.OrEmpty(), defaults,
                         signature, declarationId, queryBounds?.Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
                         physicalParams.Select((type, index) => kotlinParameters?[index] is {} semantic
-                            ? SupertypeGraph.SubstOwnerTvs(semantic, refs.Unscoped.NullableFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(args) ?? args)
+                            ? SupertypeGraph.SubstOwnerTvs(semantic, OrdinaryOwnerArguments())
                             : index < factParams.Length ? factParams[index] : type).ToArray(), defaults ? spec : null,
                         metadataToken, nativeReference, nativeMethodKey));
                 }
