@@ -39,8 +39,11 @@ static partial class KotlinCollectionClassifierLowering
         Check(candidate.Method.Value == CastCandidate && candidate.Args.Value.Length == 11 && candidate.Sig.Value.Length == 11
             && candidate.MemberRef.Value.Assembly.Value == "DotKt.Stdlib"
             && candidate.MemberRef.Value.ParameterTypes.Value.SequenceEqual(candidate.Sig.Value)
-            && ((TypeNode.Fqn)((BirClassReference)lastStorage.Args.Value[2]).Type.Value).Name == "Storage.Second"
-            && ((TypeNode.Fqn)((BirClassReference)firstStorage.Args.Value[2]).Type.Value).Name == "Storage.First"
+            && candidate.Args.Value.Skip(2).OfType<BirClassReference>().All(arg =>
+                arg.Type.Value is TypeNode.Fqn { Assembly: not null } face
+                && refs.FindSelectedType(face) == refs.CoreType(face.Name))
+            && ((BirClassReference)lastStorage.Args.Value[2]).Type.Value is TypeNode.Fqn { Name: "Storage.Second", Assembly: "SelectedStorage" }
+            && ((BirClassReference)firstStorage.Args.Value[2]).Type.Value is TypeNode.Fqn { Name: "Storage.First", Assembly: "SelectedStorage" }
             && firstStorage.Args.Value[0] is BirCallStatic { Method.Value: "castEffect" }
             && cast.Type.Value == new TypeNode.Nullable(any) && cast.Sty.Value == cast.Type.Value,
             "cast candidate nesting must preserve storage order, original effect and opaque physical nullability");
@@ -76,7 +79,10 @@ sealed partial class ReferenceMetadataIndex
             .Declare("kotlin.collections.MutableList`1", kind: "interface", arity: 1, kotlin: true,
                 sourceName: "kotlin.collections.MutableList", alias: "System.Collections.Generic.IList",
                 typeParameters: new[] { new BirTypeParameter { Name = "T" } }));
-        index._kotlinMapStorageDefinitions = new[] { "Storage.First", "Storage.Second" };
+        index._kotlinMapStorageDefinitions = [
+            new("Storage.First") { Assembly = "SelectedStorage" },
+            new("Storage.Second") { Assembly = "SelectedStorage" },
+        ];
         return index;
     }
 }

@@ -103,6 +103,10 @@ sealed partial class ReferenceMetadataIndex
         {
             using var producers = new ReferenceMetadataIndex(order.ToList(),
                 ManagedReferenceCatalog.Create([typeof(List<>).Assembly.Location], "bir2cir"));
+            var selected = producers.SelectedTypeKey(aliased).Value;
+            if (producers.TypeArity(selected) != 2
+                || producers.ResolveAliasDefinition(selected)?.FullName != typeof(List<>).FullName)
+                throw new InvalidOperationException("Alias target selection used the producer's expanded physical arity");
             var projection = new BirTypeLowering.PhysicalTypeContext(producers, isValue: _ => false);
             TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: false);
             var annotations = BirTypeLowering.AnnotationArguments(aliased,

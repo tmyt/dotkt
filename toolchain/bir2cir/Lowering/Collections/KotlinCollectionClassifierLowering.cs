@@ -28,7 +28,7 @@ static partial class KotlinCollectionClassifierLowering
         RewriteClassifierOperations(root, operation => Rewrite(operation, names, mapStorage, refs, externalRuntime, ref next));
     }
 
-    static BirGraphValue Rewrite(ClassifierOperation operation, HashSet<string> names, IReadOnlyList<string> mapStorage,
+    static BirGraphValue Rewrite(ClassifierOperation operation, HashSet<string> names, IReadOnlyList<TypeNode.Fqn> mapStorage,
         ReferenceMetadataIndex refs, bool externalRuntime, ref int next)
     {
         if (!operation.Operand.HasValue) return operation.Node;
@@ -60,7 +60,10 @@ static partial class KotlinCollectionClassifierLowering
         var integer = new TypeNode.Fqn("System.Int32");
         var boolean = new TypeNode.Fqn("System.Boolean");
         var obj = new TypeNode.Fqn("System.Object");
-        BirClassReference ClassRef(string name) => new() { Type = new TypeNode.Fqn(name) };
+        BirClassReference ClassRef(string name) => new() {
+            Type = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType(name)
+                ?? throw new InvalidOperationException($"The target framework has no collection type '{name}'")),
+        };
         BirCallStatic RuntimeCall(string helper, TypeNode result, IBirExpression value, params BirClassReference[] types) =>
             LocalRuntimeStaticCalls.Call(RuntimeOwner, helper, result,
                 new TypeNode[] { obj, integer }.Concat(Enumerable.Repeat<TypeNode>(runtimeType, types.Length)).ToArray(),
@@ -72,8 +75,8 @@ static partial class KotlinCollectionClassifierLowering
                 ClassRef("System.Collections.IList"), ClassRef("System.Collections.Generic.IList`1"),
                 ClassRef("System.Collections.Generic.IReadOnlyList`1"), ClassRef("System.Collections.Generic.ICollection`1"),
                 ClassRef("System.Collections.Generic.IReadOnlyCollection`1"));
-        BirCallStatic StorageCall(string helper, TypeNode result, IBirExpression value, string storage) =>
-            RuntimeCall(helper, result, value, ClassRef(storage),
+        BirCallStatic StorageCall(string helper, TypeNode result, IBirExpression value, TypeNode.Fqn storage) =>
+            RuntimeCall(helper, result, value, new BirClassReference { Type = storage },
                 ClassRef("System.Collections.IList"), ClassRef("System.Collections.Generic.IList`1"),
                 ClassRef("System.Collections.Generic.IReadOnlyList`1"), ClassRef("System.Collections.Generic.ISet`1"),
                 ClassRef("System.Collections.Generic.IReadOnlySet`1"));

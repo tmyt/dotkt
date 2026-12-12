@@ -30,7 +30,7 @@ static partial class MemberCallSubstitution
                 ? recorded : new NullableRepresentationFrame(arity, Array.Empty<int>());
             var receiver = AliasHelperHoist.ReceiverType(ownerName, frame, representations);
             signature.Add(AliasHelperHoist.RebindRule3Type(receiver, arity));
-            var binding = representations.BindingAlias(ownerName);
+            var binding = representations.BindingAlias(owner);
             opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)
                 && receiver is TypeNode.Fqn named
                 && AliasVarianceRepresentation.RequiresErasure(named, refs, binding: binding, sourceFrame: frame);

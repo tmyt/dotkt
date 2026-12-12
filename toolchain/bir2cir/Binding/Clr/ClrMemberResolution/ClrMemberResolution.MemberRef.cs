@@ -58,8 +58,12 @@ static partial class ClrMemberResolution
             scoped: true);
         var visibility = method.IsPrivate ? "private" : method.IsAssembly ? "internal"
             : method.IsFamily || method.IsFamilyOrAssembly || method.IsFamilyAndAssembly ? "protected" : null;
-        return new(method.Name, reference, parameters, result, visibility, visibility == null ? null
-            : refs.OwnerTypeParametersInPhysicalFrame((TypeNode.Fqn)reference.DeclaringType));
+        // Read constraints from the same emitted MethodDef used by MemberRefOf.
+        var ownerParameters = visibility == null ? null
+            : refs.SelectedPhysicalOwnerTypeParameters(
+                refs.EmittedMethodOf(ClrMemberReferences.OpenDeclarationOf(method)).DeclaringType);
+        return new(method.Name, reference, parameters, result, visibility,
+            ownerParameters is { Length: > 0 } ? ownerParameters : null);
     }
 
     internal static MemberRefNode ArrayStorageMethodOf(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, string name, string[] parameters,

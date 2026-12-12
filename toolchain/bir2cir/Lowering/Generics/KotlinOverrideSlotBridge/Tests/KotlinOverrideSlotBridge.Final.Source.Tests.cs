@@ -120,6 +120,12 @@ static partial class KotlinOverrideSlotBridge
             implementation.Overrides = new[] { inherited };
             Require(index.TryResolveClrOwner(alias, out var target, out _) && target == typeof(IList<>).FullName,
                 "test alias lacks its scoped representation: " + target);
+            var extensionReceiver = MemberCallSubstitution.ProjectAliasApplication(index, alias, target);
+            Require(extensionReceiver.Assembly == typeof(IList<>).Assembly.GetName().Name
+                && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(index, extensionReceiver, "RemoveAt",
+                    [integer], out var extensionMethod)
+                && extensionMethod.DeclaringType.FullName == typeof(IList<>).FullName,
+                "intrinsic extension matching must use the selected alias TypeDef, not its source namesake");
             List<SelectedSlot> Select(TypeNode.Fqn spec)
             {
                 var slots = new List<SelectedSlot>();

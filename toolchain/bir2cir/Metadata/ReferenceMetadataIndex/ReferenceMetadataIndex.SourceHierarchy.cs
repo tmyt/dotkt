@@ -107,11 +107,15 @@ sealed partial class ReferenceMetadataIndex
     // Kotlin ABI shape still have a producer TypeDef entry, including nested classifier names.
     // Decode a spelling inside one selected assembly: its DotKt declaration when the spelling is a Kotlin source
     // name, otherwise the TypeDef it names. The assembly is already chosen; ambiguity inside it is an error.
-    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner) =>
-        metadata == null ? null
-            : metadata.PhysicalTypeShapes.ContainsKey(owner.Name) ? owner.Name
-            : metadata.ResolveTypeDef(owner.Name, owner.Args?.Length, semanticOnly: true)
-                ?? metadata.ResolveTypeDef(owner.Name, owner.Args?.Length ?? 0);
+    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner)
+    {
+        if (metadata == null) return null;
+        if (metadata.PhysicalTypeShapes.ContainsKey(owner.Name)
+            && (HasExactOwnerPunctuation(owner.Name) || owner.Args is not { Length: > 0 }))
+            return owner.Name;
+        return metadata.ResolveTypeDef(owner.Name, owner.Args?.Length, semanticOnly: true)
+            ?? metadata.ResolveTypeDef(owner.Name, owner.Args?.Length ?? 0);
+    }
 
     internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
     {

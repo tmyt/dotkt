@@ -89,8 +89,9 @@ sealed partial class ReferenceMetadataIndex
     {
         if (ReferenceTypeOf(owner, owner.Args?.Length ?? 0) is not { } key)
         {
-            if (FoundationalRefAliases.TryGetValue(BareOwnerFqn(owner.Name), out var foundational)
-                && TypeKeyOf(ResolveNetType(foundational, 0)) is { } bcl) yield return bcl;
+            if (owner.DeclarationAssembly == null && owner.ProducerRelative != true && !IsLocalEmittedType(owner.Name)
+                && FoundationalRefAliases.TryGetValue(BareOwnerFqn(owner.Name), out var foundational)
+                && TypeKeyOf(ResolveDeclaredAliasTarget(foundational, 0)) is { } bcl) yield return bcl;
             yield break;
         }
         yield return key;
@@ -99,8 +100,11 @@ sealed partial class ReferenceMetadataIndex
 
     // The exact CLR TypeDef a @ClrTypeAlias declaration binds, or null for a TypeDef without one.
     internal ReferenceTypeKey? AliasTypeKey(ReferenceTypeKey key) =>
-        DeclaredAliasOf(key) is { } binding
-            ? TypeKeyOf(ResolveDeclaredAliasTarget(binding.Name, NullableFrameOf(key)?.SourceArity ?? TypeArity(key), binding))
+        TypeKeyOf(ResolveAliasDefinition(key));
+
+    Type ResolveAliasDefinition(ReferenceTypeKey key) =>
+        ClrAliasOf(key) is { } alias
+            ? ResolveDeclaredAliasTarget(alias.Name, NullableFrameOf(key)?.SourceArity ?? TypeArity(key), alias)
             : null;
 
     // ---- Exact facts. Each takes the declaration's identity; none accepts a spelling. ----
@@ -126,9 +130,7 @@ sealed partial class ReferenceMetadataIndex
     internal NullableRepresentationFrame ConstructorFrameOf(ReferenceTypeKey key) =>
         Catalog(key).KotlinConstructorOwnerFrames.GetValueOrDefault(key.MetadataName);
 
-    ClrAliasBinding DeclaredAliasOf(ReferenceTypeKey key) => Catalog(key).AliasesByTypeDef.GetValueOrDefault(key.MetadataName);
-
-    internal string ClrAliasOf(ReferenceTypeKey key) => DeclaredAliasOf(key)?.Name;
+    internal ClrAliasBinding ClrAliasOf(ReferenceTypeKey key) => Catalog(key).AliasesByTypeDef.GetValueOrDefault(key.MetadataName);
 
     internal bool IsKotlinAbiType(ReferenceTypeKey key) => Catalog(key).KotlinAbiTypeDefs.Contains(key.MetadataName);
 
@@ -210,6 +212,10 @@ sealed partial class ReferenceMetadataIndex
                 // docs/dotkt-semantics.md 8d), so an arity-free spelling of a family with a non-generic member
                 // denotes that member. A family without one (Func`1..`17) stays ambiguous.
                 var all = rows.Distinct().ToArray();
+                // Kotlin's semantic spelling can itself name an open generic TypeDef. The CLR rule
+                // does not apply to that spelling, even if another assembly has a non-generic namesake.
+                if (all.Any(key => index.Catalog(key).TypeDefsSpelled(spelling, semanticOnly: true).Contains(key.MetadataName)))
+                    return all;
                 var nonGeneric = all.Where(key => index.TypeArity(key) == 0).ToArray();
                 return nonGeneric.Length != 0 && nonGeneric.Length != all.Length ? nonGeneric : all;
             }
@@ -250,8 +256,13 @@ sealed partial class ReferenceMetadataIndex
         UnscopedSpellingView<T> View<T>(Func<ReferenceDotKtMetadata, IEnumerable<string>> definitions,
             Func<ReferenceDotKtMetadata, string, (bool Has, T Value)> factOf,
             Func<ReferenceDotKtMetadata, string, string, bool> spells = null)
+            => View(definitions, factOf, value => value, spells);
+
+        UnscopedSpellingView<TResult> View<T, TResult>(Func<ReferenceDotKtMetadata, IEnumerable<string>> definitions,
+            Func<ReferenceDotKtMetadata, string, (bool Has, T Value)> factOf, Func<T, TResult> project,
+            Func<ReferenceDotKtMetadata, string, string, bool> spells = null, bool requireUnique = false)
         {
-            var unique = new Dictionary<string, T>(StringComparer.Ordinal);
+            var unique = new Dictionary<string, TResult>(StringComparer.Ordinal);
             var ambiguous = new Dictionary<string, ReferenceTypeKey[]>(StringComparer.Ordinal);
             foreach (var reference in index._assemblies)
                 foreach (var exact in definitions(reference.DotKt))
@@ -260,25 +271,28 @@ sealed partial class ReferenceMetadataIndex
                         if (spells != null && !spells(reference.DotKt, spelling, exact)) continue;
                         if (unique.ContainsKey(spelling) || ambiguous.ContainsKey(spelling)) continue;
                         var rows = Candidates(spelling, null).ToArray();
-                        if (rows.Length == 0 && index.IsLocalEmittedType(spelling)) continue;
+                        if (rows.Length == 0 && (index.IsLocalEmittedType(spelling)
+                            || IsCompilerRuntimeSpelling(spelling) && reference.Name != index.ScopedReference(index.CompileStdlibName)?.Name))
+                            continue;
                         if (rows.Length == 0)
                             throw new InvalidOperationException($"bir2cir: reference '{reference.Name}' records a fact for undeclared TypeDef '{exact}'");
                         var answers = rows.Select(row => factOf(index.Catalog(row), row.MetadataName)).ToArray();
-                        if (answers.All(answer => answer.Has && EqualityComparer<T>.Default.Equals(answer.Value, answers[0].Value)))
-                            unique.Add(spelling, answers[0].Value);
+                        if ((!requireUnique || rows.Length == 1)
+                            && answers.All(answer => answer.Has && EqualityComparer<T>.Default.Equals(answer.Value, answers[0].Value)))
+                            unique.Add(spelling, project(answers[0].Value));
                         else ambiguous.Add(spelling, rows);
                     }
-            return new UnscopedSpellingView<T>(unique, ambiguous);
+            return new UnscopedSpellingView<TResult>(unique, ambiguous);
         }
 
         static (bool, T) Row<T>(Dictionary<string, T> facts, string exact) =>
             facts.TryGetValue(exact, out var value) ? (true, value) : (false, default);
 
         // Spelling -> the @ClrTypeAlias CLR target of the TypeDef it names.
+        // Agreement is on the binding (including provider), not the projected name.
         internal IReadOnlyDictionary<string, string> Aliases => aliases ??= View(
-            metadata => metadata.AliasesByTypeDef.Keys,
-            (metadata, exact) => metadata.AliasesByTypeDef.TryGetValue(exact, out var binding)
-                ? (true, binding.Name) : (false, null));
+            metadata => metadata.AliasesByTypeDef.Keys, (metadata, exact) => Row(metadata.AliasesByTypeDef, exact),
+            binding => binding.Name);
 
         // Spelling -> the Kotlin representation frame of the TypeDef it names.
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames => nullableFrames ??= View(
@@ -292,9 +306,10 @@ sealed partial class ReferenceMetadataIndex
         internal UnscopedSpellingView<string> SemanticTypeDefs => semanticTypeDefs ??= View(
             metadata => metadata.TypeSpellings.Values.SelectMany(row => row).Where(row => row.Value)
                 .Select(row => row.Key).Distinct(StringComparer.Ordinal),
-            (metadata, exact) => (true, exact),
+            (metadata, exact) => (true, exact), exact => exact,
             (metadata, spelling, exact) => spelling != exact
-                && metadata.TypeDefsSpelled(spelling, semanticOnly: true).Contains(exact));
+                && metadata.TypeDefsSpelled(spelling, semanticOnly: true).Contains(exact),
+            requireUnique: true);
 
         // SemanticTypeDefs minus local declarations, with this module's own carriers in place of their reference
         // twins. Reference mappings are complete at construction; replacing the local inventory starts a new snapshot.

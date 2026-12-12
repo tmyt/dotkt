@@ -59,6 +59,14 @@ sealed partial class ReferenceMetadataIndex
                 Name: "System.Collections.ObjectModel.Collection`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
             || field.Assembly != core.GetName().Name || field.DeclaringType is not TypeNode.Fqn { Name: "System.DateTime" })
             throw new InvalidOperationException("Selected reflected members lost their declaring TypeDefs to a source alias");
+        var receiverArgs = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32") };
+        var receiverType = new TypeNode.Fqn(receiver.FullName, receiverArgs) { Assembly = keyed.Assembly.GetName().Name };
+        var found = index.TryExternalPropertyAccessor(receiverType, "Count", "get", 0, 0, [], receiverArgs,
+            out var owner, out _, out var accessor);
+        if (!found || owner.Assembly != collection.Assembly.GetName().Name
+            || owner.Name != collection.FullName || accessor != "get_Count")
+            throw new InvalidOperationException($"Selected inherited CLR property lost its declaring TypeDef: found={found}, "
+                + $"selected=[{owner?.Assembly}]{owner?.Name}.{accessor}, expected=[{collection.Assembly.GetName().Name}]{collection.FullName}.get_Count");
     }
 
     static void NativePropertyAssociationSelfTest()
@@ -79,8 +87,8 @@ sealed partial class ReferenceMetadataIndex
         index.WithFixtureReference("native-properties", native);
         foreach (var (receiver, owner, method) in new[] { ("NativeClass", "NativeClass", "ReadClass"),
                      ("Middle", "NativeClass", "ReadClass"), ("NativeInterface", "NativeInterface", "ReadInterface") })
-            if (!index.TryExternalPropertyAccessor(receiver, "P", "get", 0, 0, empty, null,
-                    out var declaring, out _, out var getter) || declaring != owner || getter != method)
+            if (!index.TryExternalPropertyAccessor(new TypeNode.Fqn(receiver), "P", "get", 0, 0, empty, null,
+                    out var declaring, out _, out var getter) || declaring.Name != owner || getter != method)
                 throw new InvalidOperationException($"Expected {receiver}.P to bind to {owner}.{method}");
 
         var aliased = new TypeNode.Fqn("AliasCollection", [new TypeNode.Fqn("kotlin.String")]);
