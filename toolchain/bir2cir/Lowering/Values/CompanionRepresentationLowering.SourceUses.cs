@@ -17,16 +17,16 @@ static partial class CompanionRepresentationLowering
     {
         if (node is IBirExecutablePayload) return;
         var marker = node switch {
-            BirClassDefinition value => value.CompanionCaptureOwner.OrDefault(),
-            BirNew value => value.CompanionCaptureOwner.OrDefault(),
-            BirNewSuspendLambda value => value.CompanionCaptureOwner.OrDefault(),
+            BirClassDefinition value => (TypeNode.Fqn)value.CompanionCaptureOwner.OrDefault(),
+            BirNew value => (TypeNode.Fqn)value.CompanionCaptureOwner.OrDefault(),
+            BirNewSuspendLambda value => (TypeNode.Fqn)value.CompanionCaptureOwner.OrDefault(),
             _ => null,
         };
         if (marker != null)
         {
             var representation = ResolveMarker(marker, local, refs, bindExternal);
             // A reference build leaves imported receivers for body squashing, without a transient marker.
-            if (representation == null && (bindExternal || marker.Contains("<companion:", StringComparison.Ordinal)))
+            if (representation == null && (bindExternal || marker.Name.Contains("<companion:", StringComparison.Ordinal)))
                 throw new InvalidOperationException($"unknown companion capture association '{marker}'");
             if (representation != null) NormalizeCaptureTypesAndOwners(node, representation);
             switch (node) {

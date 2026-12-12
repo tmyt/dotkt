@@ -12,10 +12,10 @@ import org.jetbrains.kotlin.diagnostics.impl.BaseDiagnosticsCollector
 import org.jetbrains.kotlin.fir.languageVersionSettings
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.declarations.FirClass
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
-import org.jetbrains.kotlin.fir.declarations.getStringArgument
-import org.jetbrains.kotlin.fir.expressions.FirAnnotation
+import org.jetbrains.kotlin.fir.declarations.getKClassArgument
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.builder.buildArgumentList
@@ -45,7 +45,7 @@ import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtFile
 
-private val externalClassId = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
+private val clrExternalClassId = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
 private val sourceViewName = Name.identifier("sourceView")
 private val sourceViewLookup = ThreadLocal.withInitial { false }
 
@@ -95,9 +95,17 @@ internal fun resolveAndCheckClrFir(module: ClrFirModuleResolution, reporter: Bas
     return SingleModuleFrontendOutput(session, scopeSession, resolved)
 }
 
-internal fun sourceInterfaceView(annotations: List<FirAnnotation>): String? = annotations
-    .firstOrNull { (it.annotationTypeRef.coneType as? ConeClassLikeType)?.lookupTag?.classId == externalClassId }
-    ?.getStringArgument(sourceViewName)?.takeIf { it.isNotEmpty() }
+/** The protocol view a projected native interface declares. dll2klib writes it as a class reference scoped by the
+ * declaring assembly, so the deserialized class literal already names the selected classifier. */
+internal fun sourceInterfaceView(klass: FirClass): ClassId? {
+    if (klass.origin != FirDeclarationOrigin.Library) return null
+    val binding = klass.annotations.firstOrNull {
+        (it.annotationTypeRef.coneType as? ConeClassLikeType)?.lookupTag?.classId == clrExternalClassId
+    } ?: return null
+    if (sourceViewName !in binding.argumentMapping.mapping) return null
+    val view = binding.getKClassArgument(sourceViewName) as? ConeClassLikeType
+    return checkNotNull(view) { "ClrExternal sourceView carries no classifier" }.lookupTag.classId
+}
 
 internal fun sourceInterfaceLookupScope(klass: FirClass, session: FirSession, scopeSession: ScopeSession,
     nativeScope: FirTypeScope, phase: FirResolvePhase?): FirTypeScope {
@@ -111,8 +119,10 @@ internal fun sourceInterfaceLookupScope(klass: FirClass, session: FirSession, sc
 private fun sourceInterfaceViews(klass: FirClass, session: FirSession): List<FirRegularClassSymbol> {
     val classes = listOf(klass) + lookupSuperTypes(klass, lookupInterfaces = true, deep = true,
         useSiteSession = session, substituteTypes = false).mapNotNull { it.lookupTag.toRegularClassSymbol(session)?.fir }
-    return classes.mapNotNull { sourceInterfaceView(it.annotations) }.distinct().map { name ->
-        session.symbolProvider.getClassLikeSymbolByClassId(ClassId.topLevel(FqName(name))) as FirRegularClassSymbol
+    return classes.mapNotNull(::sourceInterfaceView).distinct().map { view ->
+        checkNotNull(session.symbolProvider.getClassLikeSymbolByClassId(view) as? FirRegularClassSymbol) {
+            "source interface view '$view' is not a declared class"
+        }
     }
 }
 
@@ -214,10 +224,10 @@ private class SourceViewLookupScope(private val native: FirTypeScope, private va
 
 /** A projected protocol view supplies assignability, not a second set of native implementation obligations. */
 internal fun sourceInterfaceViewScope(klass: FirClass, session: FirSession, scope: FirTypeScope,
-    sourceView: String?): FirTypeScope {
+    sourceView: ClassId?): FirTypeScope {
     if (sourceView == null) return scope
     val view = klass.superTypeRefs.asSequence().mapNotNull { it.coneType as? ConeClassLikeType }
-        .firstOrNull { it.lookupTag.classId.asSingleFqName().asString() == sourceView }
+        .firstOrNull { it.lookupTag.classId == sourceView }
         ?.lookupTag?.toRegularClassSymbol(session) ?: return scope
     val owners = lookupSuperTypes(view.fir, lookupInterfaces = true, deep = true,
         useSiteSession = session, substituteTypes = false)

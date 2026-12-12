@@ -202,7 +202,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 			call.arguments.getOrNull(ai)
 		}
 	// The semantic owner is independent of the declaration ID used to retrieve the payload.
-	val owner = (callee.parent as? IrClass)?.let { importedTypeHead(it) ?: TypeNode.Fqn(typeName(it)) }
+	val owner = (callee.parent as? IrClass)?.let(::classifierHead)
 		?: TypeNode.Fqn(clrExternalOwner(callee) ?: fileClassOf(callee))
 	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)

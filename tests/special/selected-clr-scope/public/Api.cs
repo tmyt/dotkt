@@ -43,6 +43,7 @@ public interface IOwnerConstrained<T> where T : Slot<string>
 public sealed class BoundNode : Node, IBound { }
 public delegate Node Transform(Node value);
 public delegate int Callback(int value);
+[System.Flags]
 public enum Mode { Default = 42 }
 
 public static class Factory

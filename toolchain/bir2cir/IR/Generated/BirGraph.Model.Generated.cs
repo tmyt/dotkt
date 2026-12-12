@@ -7181,7 +7181,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> DefaultDeclarationId { get; set; }
     public OptionalField<TypeNode> DefaultOwnerType { get; set; }
-    public OptionalField<bool> DotktFrontendDeclarationConsumed { get; set; }
     public OptionalField<string> ClrFlagsOperation { get; set; }
     public OptionalField<bool> AnySlot { get; set; }
     public OptionalField<TypeNode> Sty { get; set; }
@@ -7821,7 +7820,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DefaultDeclarationId, value.DefaultDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DefaultOwnerType, value.DefaultOwnerType, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(DotktFrontendDeclarationConsumed, value.DotktFrontendDeclarationConsumed, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ClrFlagsOperation, value.ClrFlagsOperation, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AnySlot, value.AnySlot, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Sty, value.Sty, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -7885,7 +7883,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "defaultDeclarationId", DefaultDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "defaultOwnerType", DefaultOwnerType, (writer, value) => { TypeNode.WriteJson(writer, value); });
-        WriteOptional(writer, "dotktFrontendDeclarationConsumed", DotktFrontendDeclarationConsumed, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "clrFlagsOperation", ClrFlagsOperation, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "anySlot", AnySlot, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "sty", Sty, (writer, value) => { TypeNode.WriteJson(writer, value); });
@@ -7951,7 +7948,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (DefaultDeclarationId.IsPresent) result["defaultDeclarationId"] = DefaultDeclarationId.IsNull ? null : JsonValue.Create(DefaultDeclarationId.Value);
         if (DefaultOwnerType.IsPresent) result["defaultOwnerType"] = DefaultOwnerType.IsNull ? null : TypeNode.Write(DefaultOwnerType.Value);
-        if (DotktFrontendDeclarationConsumed.IsPresent) result["dotktFrontendDeclarationConsumed"] = DotktFrontendDeclarationConsumed.IsNull ? null : JsonValue.Create(DotktFrontendDeclarationConsumed.Value);
         if (ClrFlagsOperation.IsPresent) result["clrFlagsOperation"] = ClrFlagsOperation.IsNull ? null : JsonValue.Create(ClrFlagsOperation.Value);
         if (AnySlot.IsPresent) result["anySlot"] = AnySlot.IsNull ? null : JsonValue.Create(AnySlot.Value);
         if (Sty.IsPresent) result["sty"] = Sty.IsNull ? null : TypeNode.Write(Sty.Value);
@@ -8028,7 +8024,6 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> DefaultDeclarationId { get; set; }
     public OptionalField<TypeNode> DefaultOwnerType { get; set; }
-    public OptionalField<bool> DotktFrontendDeclarationConsumed { get; set; }
     public OptionalField<string> ClrFlagsOperation { get; set; }
     public OptionalField<TypeNode> Sty { get; set; }
     public OptionalField<string> MemberVisibility { get; set; }
@@ -8667,7 +8662,6 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DefaultDeclarationId, value.DefaultDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DefaultOwnerType, value.DefaultOwnerType, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(DotktFrontendDeclarationConsumed, value.DotktFrontendDeclarationConsumed, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ClrFlagsOperation, value.ClrFlagsOperation, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Sty, value.Sty, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -8734,7 +8728,6 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "defaultDeclarationId", DefaultDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "defaultOwnerType", DefaultOwnerType, (writer, value) => { TypeNode.WriteJson(writer, value); });
-        WriteOptional(writer, "dotktFrontendDeclarationConsumed", DotktFrontendDeclarationConsumed, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "clrFlagsOperation", ClrFlagsOperation, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "sty", Sty, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
@@ -8803,7 +8796,6 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (DefaultDeclarationId.IsPresent) result["defaultDeclarationId"] = DefaultDeclarationId.IsNull ? null : JsonValue.Create(DefaultDeclarationId.Value);
         if (DefaultOwnerType.IsPresent) result["defaultOwnerType"] = DefaultOwnerType.IsNull ? null : TypeNode.Write(DefaultOwnerType.Value);
-        if (DotktFrontendDeclarationConsumed.IsPresent) result["dotktFrontendDeclarationConsumed"] = DotktFrontendDeclarationConsumed.IsNull ? null : JsonValue.Create(DotktFrontendDeclarationConsumed.Value);
         if (ClrFlagsOperation.IsPresent) result["clrFlagsOperation"] = ClrFlagsOperation.IsNull ? null : JsonValue.Create(ClrFlagsOperation.Value);
         if (Sty.IsPresent) result["sty"] = Sty.IsNull ? null : TypeNode.Write(Sty.Value);
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
@@ -16675,7 +16667,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public OptionalField<bool> Generated { get; set; }
     public OptionalField<TypeNode> Base { get; set; }
     public OptionalField<string> LocalClassifierName { get; set; }
-    public OptionalField<string> CompanionCaptureOwner { get; set; }
+    public OptionalField<TypeNode> CompanionCaptureOwner { get; set; }
     public OptionalField<BirTypeParameter[]> TypeParams { get; set; }
     public OptionalField<string> SemanticOwner { get; set; }
     public OptionalField<TypeNode[]> Interfaces { get; set; }
@@ -16718,6 +16710,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Base.HasValue) { visit("base", (TypeNode)Base.Value); }
+        if (CompanionCaptureOwner.HasValue) { visit("companionCaptureOwner", (TypeNode)CompanionCaptureOwner.Value); }
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { visit("interfaces", (TypeNode)item0); } }
         if (Underlying.HasValue) { visit("underlying", (TypeNode)Underlying.Value); }
     }
@@ -16725,6 +16718,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
         if (Base.HasValue) Base = OptionalField<TypeNode>.Of(rewrite("base", BirGenericFrameRole.Lexical, Base.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite("companionCaptureOwner", BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value));
         if (Interfaces.HasValue) Interfaces = OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => rewrite("interfaces", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (Underlying.HasValue) Underlying = OptionalField<TypeNode>.Of(rewrite("underlying", BirGenericFrameRole.Lexical, Underlying.Value));
     }
@@ -16733,6 +16727,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
         if (Base.HasValue) Base = OptionalField<TypeNode>.Of(rewrite("base", BirGenericFrameRole.Lexical, Base.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite("companionCaptureOwner", BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value));
         if (TypeParams.HasValue) { for (var index0 = 0; index0 < TypeParams.Value.Length; index0++) { var at0 = index0; var child0 = TypeParams.Value[at0]; visit("typeParams", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)TypeParams.Value[at0]!, replacement => TypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (Interfaces.HasValue) Interfaces = OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => rewrite("interfaces", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (Fields.HasValue) { for (var index0 = 0; index0 < Fields.Value.Length; index0++) { var at0 = index0; var child0 = Fields.Value[at0]; visit("fields", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Fields.Value[at0]!, replacement => Fields.Value[at0] = (BirFieldDeclaration)replacement)); } }
@@ -16761,6 +16756,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
     {
         if (Base.HasValue) Base = OptionalField<TypeNode>.Of(type("base", BirPhysicalTypeRole.Value, Base.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(type("companionCaptureOwner", BirPhysicalTypeRole.Structural, CompanionCaptureOwner.Value));
         if (TypeParams.HasValue) { for (var index0 = 0; index0 < TypeParams.Value.Length; index0++) { var at0 = index0; var child0 = TypeParams.Value[at0]; child("typeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)TypeParams.Value[at0]!, replacement => TypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (Interfaces.HasValue) Interfaces = OptionalField<TypeNode[]>.Of(vector("interfaces", BirPhysicalTypeRole.Interfaces, Interfaces.Value));
         if (Fields.HasValue) { for (var index0 = 0; index0 < Fields.Value.Length; index0++) { var at0 = index0; var child0 = Fields.Value[at0]; child("fields", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Fields.Value[at0]!, replacement => Fields.Value[at0] = (BirFieldDeclaration)replacement)); } }
@@ -16792,7 +16788,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (Kind.HasValue) { visit((string)Kind.Value); }
         if (Base.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Base.Value, visit); }
         if (LocalClassifierName.HasValue) { visit((string)LocalClassifierName.Value); }
-        if (CompanionCaptureOwner.HasValue) { visit((string)CompanionCaptureOwner.Value); }
+        if (CompanionCaptureOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)CompanionCaptureOwner.Value, visit); }
         if (SemanticOwner.HasValue) { visit((string)SemanticOwner.Value); }
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (Vis.HasValue) { visit((string)Vis.Value); }
@@ -16804,6 +16800,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     {
         if (Name.HasValue) visit(Name.Value);
         if (Base.HasValue) { BirGraphNameFields.VisitType((TypeNode)Base.Value, visit); }
+        if (CompanionCaptureOwner.HasValue) { BirGraphNameFields.VisitType((TypeNode)CompanionCaptureOwner.Value, visit); }
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
         if (Underlying.HasValue) { BirGraphNameFields.VisitType((TypeNode)Underlying.Value, visit); }
     }
@@ -16899,6 +16896,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public override BirGraphValue DeepClone() => this with
     {
         Base = Base.HasValue ? OptionalField<TypeNode>.Of(CopyType(Base.Value)) : Base,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         TypeParams = TypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(TypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone()).ToArray()) : TypeParams,
         Interfaces = Interfaces.HasValue ? OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => CopyType(item0)).ToArray()) : Interfaces,
         Fields = Fields.HasValue ? OptionalField<BirFieldDeclaration[]>.Of(Fields.Value.Select(item0 => (BirFieldDeclaration)((BirGraphValue)item0).DeepClone()).ToArray()) : Fields,
@@ -16926,6 +16924,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         var result = this with
         {
             Base = Base.HasValue ? OptionalField<TypeNode>.Of(CopyType(Base.Value)) : Base,
+            CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
             TypeParams = TypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(TypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone(born)).ToArray()) : TypeParams,
             Interfaces = Interfaces.HasValue ? OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => CopyType(item0)).ToArray()) : Interfaces,
             Fields = Fields.HasValue ? OptionalField<BirFieldDeclaration[]>.Of(Fields.Value.Select(item0 => (BirFieldDeclaration)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Fields,
@@ -16954,6 +16953,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
     {
         Base = Base.HasValue ? OptionalField<TypeNode>.Of(rewrite(Base.Value)) : Base,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(rewrite(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         Interfaces = Interfaces.HasValue ? OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => rewrite(item0)).ToArray()) : Interfaces,
         Underlying = Underlying.HasValue ? OptionalField<TypeNode>.Of(rewrite(Underlying.Value)) : Underlying,
     };
@@ -16962,6 +16962,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
         Base = Base.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Base.Value)) : Base,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         TypeParams = TypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(TypeParams.Value.Select(item0 => (BirTypeParameter)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : TypeParams,
         Interfaces = Interfaces.HasValue ? OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : Interfaces,
         Fields = Fields.HasValue ? OptionalField<BirFieldDeclaration[]>.Of(Fields.Value.Select(item0 => (BirFieldDeclaration)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Fields,
@@ -16987,6 +16988,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
         if (Base.HasValue) Base = OptionalField<TypeNode>.Of(rewrite(Base.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite(CompanionCaptureOwner.Value));
         if (Interfaces.HasValue) Interfaces = OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => rewrite(item0)).ToArray());
         if (Underlying.HasValue) Underlying = OptionalField<TypeNode>.Of(rewrite(Underlying.Value));
     }
@@ -16995,6 +16997,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
         if (Base.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Base.Value); }
+        if (CompanionCaptureOwner.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)CompanionCaptureOwner.Value); }
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
         if (Fields.HasValue) { foreach (var item0 in Fields.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
@@ -17022,6 +17025,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
         if (Base.HasValue) { Base = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Base.Value)); }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value)); }
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Interfaces.HasValue) { Interfaces = OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
         if (Fields.HasValue) { foreach (var item0 in Fields.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
@@ -17049,6 +17053,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
         if (Base.HasValue) { Base = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, Base.Value)); }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, CompanionCaptureOwner.Value)); }
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (Interfaces.HasValue) { Interfaces = OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (Fields.HasValue) { foreach (var item0 in Fields.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
@@ -17076,6 +17081,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         Action<BirOwnershipRole, BirGraphValue> child)
     {
         if (Base.HasValue) { Base = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Base.Value)); }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, CompanionCaptureOwner.Value)); }
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Interfaces.HasValue) { Interfaces = OptionalField<TypeNode[]>.Of(Interfaces.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (Fields.HasValue) { foreach (var item0 in Fields.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
@@ -17105,7 +17111,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
             && EqualField(Generated, value.Generated, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Base, value.Base, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(LocalClassifierName, value.LocalClassifierName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(TypeParams, value.TypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SemanticOwner, value.SemanticOwner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Interfaces, value.Interfaces, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -17153,7 +17159,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         WriteOptional(writer, "generated", Generated, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "base", Base, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "localClassifierName", LocalClassifierName, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "typeParams", TypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "semanticOwner", SemanticOwner, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "interfaces", Interfaces, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -17203,7 +17209,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (Generated.IsPresent) result["generated"] = Generated.IsNull ? null : JsonValue.Create(Generated.Value);
         if (Base.IsPresent) result["base"] = Base.IsNull ? null : TypeNode.Write(Base.Value);
         if (LocalClassifierName.IsPresent) result["localClassifierName"] = LocalClassifierName.IsNull ? null : JsonValue.Create(LocalClassifierName.Value);
-        if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : JsonValue.Create(CompanionCaptureOwner.Value);
+        if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : TypeNode.Write(CompanionCaptureOwner.Value);
         if (TypeParams.IsPresent) result["typeParams"] = TypeParams.IsNull ? null : new JsonArray(TypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SemanticOwner.IsPresent) result["semanticOwner"] = SemanticOwner.IsNull ? null : JsonValue.Create(SemanticOwner.Value);
         if (Interfaces.IsPresent) result["interfaces"] = Interfaces.IsNull ? null : new JsonArray(Interfaces.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -20195,7 +20201,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
     public OptionalField<IBirStatement[]> Body { get; set; }
     public OptionalField<TypeNode> FuncType { get; set; }
     public OptionalField<TypeNode> ExternalCompanionOwner { get; set; }
-    public OptionalField<string> CompanionCaptureOwner { get; set; }
+    public OptionalField<TypeNode> CompanionCaptureOwner { get; set; }
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> TypeFrame { get; set; }
     public OptionalField<TypeNode[]> _suspendDeclarationTypeArgs { get; set; }
@@ -20212,6 +20218,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (TypeArgs.HasValue) { foreach (var item0 in TypeArgs.Value) { visit("typeArgs", (TypeNode)item0); } }
         if (FuncType.HasValue) { visit("funcType", (TypeNode)FuncType.Value); }
         if (ExternalCompanionOwner.HasValue) { visit("externalCompanionOwner", (TypeNode)ExternalCompanionOwner.Value); }
+        if (CompanionCaptureOwner.HasValue) { visit("companionCaptureOwner", (TypeNode)CompanionCaptureOwner.Value); }
         if (_suspendDeclarationTypeArgs.HasValue) { foreach (var item0 in _suspendDeclarationTypeArgs.Value) { visit("_suspendDeclarationTypeArgs", (TypeNode)item0); } }
         if (Sty.HasValue) { visit("sty", (TypeNode)Sty.Value); }
     }
@@ -20222,6 +20229,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (TypeArgs.HasValue) TypeArgs = OptionalField<TypeNode[]>.Of(TypeArgs.Value.Select(item0 => rewrite("typeArgs", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite("funcType", BirGenericFrameRole.Lexical, FuncType.Value));
         if (ExternalCompanionOwner.HasValue) ExternalCompanionOwner = OptionalField<TypeNode>.Of(rewrite("externalCompanionOwner", BirGenericFrameRole.Lexical, ExternalCompanionOwner.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite("companionCaptureOwner", BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value));
         if (_suspendDeclarationTypeArgs.HasValue) _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => rewrite("_suspendDeclarationTypeArgs", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite("sty", BirGenericFrameRole.Lexical, Sty.Value));
     }
@@ -20238,6 +20246,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; visit("body", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite("funcType", BirGenericFrameRole.Lexical, FuncType.Value));
         if (ExternalCompanionOwner.HasValue) ExternalCompanionOwner = OptionalField<TypeNode>.Of(rewrite("externalCompanionOwner", BirGenericFrameRole.Lexical, ExternalCompanionOwner.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite("companionCaptureOwner", BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value));
         if (_suspendDeclarationTypeArgs.HasValue) _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => rewrite("_suspendDeclarationTypeArgs", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite("sty", BirGenericFrameRole.Lexical, Sty.Value));
     }
@@ -20255,6 +20264,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; child("body", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(type("funcType", BirPhysicalTypeRole.Delegate, FuncType.Value));
         if (ExternalCompanionOwner.HasValue) ExternalCompanionOwner = OptionalField<TypeNode>.Of(type("externalCompanionOwner", BirPhysicalTypeRole.Structural, ExternalCompanionOwner.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(type("companionCaptureOwner", BirPhysicalTypeRole.Structural, CompanionCaptureOwner.Value));
         if (_suspendDeclarationTypeArgs.HasValue) _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(vector("_suspendDeclarationTypeArgs", BirPhysicalTypeRole.Structural, _suspendDeclarationTypeArgs.Value));
     }
     public override void ConsumePhysicalSourceFacts()
@@ -20268,7 +20278,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (TypeArgs.HasValue) { foreach (var item0 in TypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (FuncType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)FuncType.Value, visit); }
         if (ExternalCompanionOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ExternalCompanionOwner.Value, visit); }
-        if (CompanionCaptureOwner.HasValue) { visit((string)CompanionCaptureOwner.Value); }
+        if (CompanionCaptureOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)CompanionCaptureOwner.Value, visit); }
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (TypeFrame.HasValue) { visit((string)TypeFrame.Value); }
         if (_suspendDeclarationTypeArgs.HasValue) { foreach (var item0 in _suspendDeclarationTypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
@@ -20280,6 +20290,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (TypeArgs.HasValue) { foreach (var item0 in TypeArgs.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
         if (FuncType.HasValue) { BirGraphNameFields.VisitType((TypeNode)FuncType.Value, visit); }
         if (ExternalCompanionOwner.HasValue) { BirGraphNameFields.VisitType((TypeNode)ExternalCompanionOwner.Value, visit); }
+        if (CompanionCaptureOwner.HasValue) { BirGraphNameFields.VisitType((TypeNode)CompanionCaptureOwner.Value, visit); }
         if (_suspendDeclarationTypeArgs.HasValue) { foreach (var item0 in _suspendDeclarationTypeArgs.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
         if (Sty.HasValue) { BirGraphNameFields.VisitType((TypeNode)Sty.Value, visit); }
     }
@@ -20345,6 +20356,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)((BirGraphValue)item0).DeepClone()).ToArray()) : Body,
         FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FuncType.Value)) : FuncType,
         ExternalCompanionOwner = ExternalCompanionOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(ExternalCompanionOwner.Value)) : ExternalCompanionOwner,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         _suspendDeclarationTypeArgs = _suspendDeclarationTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => CopyType(item0)).ToArray()) : _suspendDeclarationTypeArgs,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(CopyType(Sty.Value)) : Sty,
     };
@@ -20361,6 +20373,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
             Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Body,
             FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FuncType.Value)) : FuncType,
             ExternalCompanionOwner = ExternalCompanionOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(ExternalCompanionOwner.Value)) : ExternalCompanionOwner,
+            CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
             _suspendDeclarationTypeArgs = _suspendDeclarationTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => CopyType(item0)).ToArray()) : _suspendDeclarationTypeArgs,
             Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(CopyType(Sty.Value)) : Sty,
         };
@@ -20373,6 +20386,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         TypeArgs = TypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(TypeArgs.Value.Select(item0 => rewrite(item0)).ToArray()) : TypeArgs,
         FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(rewrite(FuncType.Value)) : FuncType,
         ExternalCompanionOwner = ExternalCompanionOwner.HasValue ? OptionalField<TypeNode>.Of(rewrite(ExternalCompanionOwner.Value)) : ExternalCompanionOwner,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(rewrite(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         _suspendDeclarationTypeArgs = _suspendDeclarationTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => rewrite(item0)).ToArray()) : _suspendDeclarationTypeArgs,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(rewrite(Sty.Value)) : Sty,
     };
@@ -20389,6 +20403,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Body,
         FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FuncType.Value)) : FuncType,
         ExternalCompanionOwner = ExternalCompanionOwner.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ExternalCompanionOwner.Value)) : ExternalCompanionOwner,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         _suspendDeclarationTypeArgs = _suspendDeclarationTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : _suspendDeclarationTypeArgs,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Sty.Value)) : Sty,
     };
@@ -20398,6 +20413,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (TypeArgs.HasValue) TypeArgs = OptionalField<TypeNode[]>.Of(TypeArgs.Value.Select(item0 => rewrite(item0)).ToArray());
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite(FuncType.Value));
         if (ExternalCompanionOwner.HasValue) ExternalCompanionOwner = OptionalField<TypeNode>.Of(rewrite(ExternalCompanionOwner.Value));
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite(CompanionCaptureOwner.Value));
         if (_suspendDeclarationTypeArgs.HasValue) _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => rewrite(item0)).ToArray());
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite(Sty.Value));
     }
@@ -20414,6 +20430,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (FuncType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)FuncType.Value); }
         if (ExternalCompanionOwner.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)ExternalCompanionOwner.Value); }
+        if (CompanionCaptureOwner.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)CompanionCaptureOwner.Value); }
         if (_suspendDeclarationTypeArgs.HasValue) { foreach (var item0 in _suspendDeclarationTypeArgs.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
         if (Sty.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Sty.Value); }
     }
@@ -20430,6 +20447,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FuncType.Value)); }
         if (ExternalCompanionOwner.HasValue) { ExternalCompanionOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ExternalCompanionOwner.Value)); }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value)); }
         if (_suspendDeclarationTypeArgs.HasValue) { _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
         if (Sty.HasValue) { Sty = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Sty.Value)); }
     }
@@ -20446,6 +20464,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, FuncType.Value)); }
         if (ExternalCompanionOwner.HasValue) { ExternalCompanionOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, ExternalCompanionOwner.Value)); }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, CompanionCaptureOwner.Value)); }
         if (_suspendDeclarationTypeArgs.HasValue) { _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (Sty.HasValue) { Sty = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.ResultStamp, Sty.Value)); }
     }
@@ -20462,6 +20481,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, FuncType.Value)); }
         if (ExternalCompanionOwner.HasValue) { ExternalCompanionOwner = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, ExternalCompanionOwner.Value)); }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, CompanionCaptureOwner.Value)); }
         if (_suspendDeclarationTypeArgs.HasValue) { _suspendDeclarationTypeArgs = OptionalField<TypeNode[]>.Of(_suspendDeclarationTypeArgs.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (Sty.HasValue) { Sty = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Sty.Value)); }
     }
@@ -20477,7 +20497,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
             && EqualField(Body, value.Body, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(FuncType, value.FuncType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(ExternalCompanionOwner, value.ExternalCompanionOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(TypeFrame, value.TypeFrame, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(_suspendDeclarationTypeArgs, value._suspendDeclarationTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -20496,7 +20516,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         WriteOptional(writer, "body", Body, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "funcType", FuncType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "externalCompanionOwner", ExternalCompanionOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
-        WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "typeFrame", TypeFrame, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "_suspendDeclarationTypeArgs", _suspendDeclarationTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -20517,7 +20537,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Body.IsPresent) result["body"] = Body.IsNull ? null : new JsonArray(Body.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (FuncType.IsPresent) result["funcType"] = FuncType.IsNull ? null : TypeNode.Write(FuncType.Value);
         if (ExternalCompanionOwner.IsPresent) result["externalCompanionOwner"] = ExternalCompanionOwner.IsNull ? null : TypeNode.Write(ExternalCompanionOwner.Value);
-        if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : JsonValue.Create(CompanionCaptureOwner.Value);
+        if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : TypeNode.Write(CompanionCaptureOwner.Value);
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (TypeFrame.IsPresent) result["typeFrame"] = TypeFrame.IsNull ? null : JsonValue.Create(TypeFrame.Value);
         if (_suspendDeclarationTypeArgs.IsPresent) result["_suspendDeclarationTypeArgs"] = _suspendDeclarationTypeArgs.IsNull ? null : new JsonArray(_suspendDeclarationTypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
@@ -27370,7 +27390,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     public OptionalField<IBirExpression[]> Args { get; set; }
     public OptionalField<string> ConstructorDeclarationId { get; set; }
     public OptionalField<string> ConstructorNativeKey { get; set; }
-    public OptionalField<string> CompanionCaptureOwner { get; set; }
+    public OptionalField<TypeNode> CompanionCaptureOwner { get; set; }
     public OptionalField<BirPropertyFunction> PropertyFunction { get; set; }
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
@@ -27393,6 +27413,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     {
         if (Type.HasValue) { visit("type", (TypeNode)Type.Value); }
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { visit("argTypes", (TypeNode)item0); } }
+        if (CompanionCaptureOwner.HasValue) { visit("companionCaptureOwner", (TypeNode)CompanionCaptureOwner.Value); }
         if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { visit("memberSignature", (TypeNode)item0); } }
         if (MemberReturnType.HasValue) { visit("memberReturnType", (TypeNode)MemberReturnType.Value); }
         if (ResolvedMemberParams.HasValue) { foreach (var item0 in ResolvedMemberParams.Value) { visit("resolvedMemberParams", (TypeNode)item0); } }
@@ -27403,6 +27424,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (ArgTypes.HasValue) ArgTypes = OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => rewrite("argTypes", BirGenericFrameRole.Lexical, item0)).ToArray());
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite("companionCaptureOwner", BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value));
         if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite("memberSignature", BirGenericFrameRole.ReferencedDeclaration, item0)).ToArray());
         if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(rewrite("memberReturnType", BirGenericFrameRole.ReferencedDeclaration, MemberReturnType.Value));
         if (ResolvedMemberParams.HasValue) ResolvedMemberParams = OptionalField<TypeNode[]>.Of(ResolvedMemberParams.Value.Select(item0 => rewrite("resolvedMemberParams", BirGenericFrameRole.ReferencedDeclaration, item0)).ToArray());
@@ -27415,6 +27437,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (ArgTypes.HasValue) ArgTypes = OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => rewrite("argTypes", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (Args.HasValue) { for (var index0 = 0; index0 < Args.Value.Length; index0++) { var at0 = index0; var child0 = Args.Value[at0]; visit("args", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Args.Value[at0]!, replacement => Args.Value[at0] = (IBirExpression)replacement)); } }
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite("companionCaptureOwner", BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value));
         if (PropertyFunction.HasValue) { visit("propertyFunction", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)PropertyFunction.Value!, replacement => PropertyFunction = OptionalField<BirPropertyFunction>.Of((BirPropertyFunction)replacement))); }
         if (MemberOwnerTypeParams.HasValue) { for (var index0 = 0; index0 < MemberOwnerTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = MemberOwnerTypeParams.Value[at0]; visit("memberOwnerTypeParams", BirGenericFrameRole.ReferencedDeclaration, new BirGraphSlot(() => (BirGraphValue)MemberOwnerTypeParams.Value[at0]!, replacement => MemberOwnerTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (MemberMethodTypeParams.HasValue) { for (var index0 = 0; index0 < MemberMethodTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = MemberMethodTypeParams.Value[at0]; visit("memberMethodTypeParams", BirGenericFrameRole.ReferencedDeclaration, new BirGraphSlot(() => (BirGraphValue)MemberMethodTypeParams.Value[at0]!, replacement => MemberMethodTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
@@ -27433,6 +27456,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(type("type", BirPhysicalTypeRole.Value, Type.Value));
         if (ArgTypes.HasValue) ArgTypes = OptionalField<TypeNode[]>.Of(vector("argTypes", BirPhysicalTypeRole.Value, ArgTypes.Value));
         if (Args.HasValue) { for (var index0 = 0; index0 < Args.Value.Length; index0++) { var at0 = index0; var child0 = Args.Value[at0]; child("args", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Args.Value[at0]!, replacement => Args.Value[at0] = (IBirExpression)replacement)); } }
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(type("companionCaptureOwner", BirPhysicalTypeRole.Structural, CompanionCaptureOwner.Value));
         if (PropertyFunction.HasValue) { child("propertyFunction", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)PropertyFunction.Value!, replacement => PropertyFunction = OptionalField<BirPropertyFunction>.Of((BirPropertyFunction)replacement))); }
         if (MemberOwnerTypeParams.HasValue) { for (var index0 = 0; index0 < MemberOwnerTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = MemberOwnerTypeParams.Value[at0]; child("memberOwnerTypeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)MemberOwnerTypeParams.Value[at0]!, replacement => MemberOwnerTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (MemberMethodTypeParams.HasValue) { for (var index0 = 0; index0 < MemberMethodTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = MemberMethodTypeParams.Value[at0]; child("memberMethodTypeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)MemberMethodTypeParams.Value[at0]!, replacement => MemberMethodTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
@@ -27453,7 +27477,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (ConstructorDeclarationId.HasValue) { visit((string)ConstructorDeclarationId.Value); }
         if (ConstructorNativeKey.HasValue) { visit((string)ConstructorNativeKey.Value); }
-        if (CompanionCaptureOwner.HasValue) { visit((string)CompanionCaptureOwner.Value); }
+        if (CompanionCaptureOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)CompanionCaptureOwner.Value, visit); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (MemberReturnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberReturnType.Value, visit); }
@@ -27464,6 +27488,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     {
         if (Type.HasValue) { BirGraphNameFields.VisitType((TypeNode)Type.Value, visit); }
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
+        if (CompanionCaptureOwner.HasValue) { BirGraphNameFields.VisitType((TypeNode)CompanionCaptureOwner.Value, visit); }
         if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
         if (MemberReturnType.HasValue) { BirGraphNameFields.VisitType((TypeNode)MemberReturnType.Value, visit); }
         if (ResolvedMemberParams.HasValue) { foreach (var item0 in ResolvedMemberParams.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
@@ -27511,6 +27536,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
         ArgTypes = ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => CopyType(item0)).ToArray()) : ArgTypes,
         Args = Args.HasValue ? OptionalField<IBirExpression[]>.Of(Args.Value.Select(item0 => (IBirExpression)((BirGraphValue)item0).DeepClone()).ToArray()) : Args,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         PropertyFunction = PropertyFunction.HasValue ? OptionalField<BirPropertyFunction>.Of((BirPropertyFunction)((BirGraphValue)PropertyFunction.Value).DeepClone()) : PropertyFunction,
         MemberOwnerTypeParams = MemberOwnerTypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(MemberOwnerTypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone()).ToArray()) : MemberOwnerTypeParams,
         MemberMethodTypeParams = MemberMethodTypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(MemberMethodTypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone()).ToArray()) : MemberMethodTypeParams,
@@ -27529,6 +27555,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
             Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
             ArgTypes = ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => CopyType(item0)).ToArray()) : ArgTypes,
             Args = Args.HasValue ? OptionalField<IBirExpression[]>.Of(Args.Value.Select(item0 => (IBirExpression)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Args,
+            CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
             PropertyFunction = PropertyFunction.HasValue ? OptionalField<BirPropertyFunction>.Of((BirPropertyFunction)((BirGraphValue)PropertyFunction.Value).DeepClone(born)) : PropertyFunction,
             MemberOwnerTypeParams = MemberOwnerTypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(MemberOwnerTypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone(born)).ToArray()) : MemberOwnerTypeParams,
             MemberMethodTypeParams = MemberMethodTypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(MemberMethodTypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone(born)).ToArray()) : MemberMethodTypeParams,
@@ -27547,6 +27574,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     {
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(rewrite(Type.Value)) : Type,
         ArgTypes = ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => rewrite(item0)).ToArray()) : ArgTypes,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(rewrite(CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         MemberSignature = MemberSignature.HasValue ? OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite(item0)).ToArray()) : MemberSignature,
         MemberReturnType = MemberReturnType.HasValue ? OptionalField<TypeNode>.Of(rewrite(MemberReturnType.Value)) : MemberReturnType,
         ResolvedMemberParams = ResolvedMemberParams.HasValue ? OptionalField<TypeNode[]>.Of(ResolvedMemberParams.Value.Select(item0 => rewrite(item0)).ToArray()) : ResolvedMemberParams,
@@ -27559,6 +27587,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Type.Value)) : Type,
         ArgTypes = ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : ArgTypes,
         Args = Args.HasValue ? OptionalField<IBirExpression[]>.Of(Args.Value.Select(item0 => (IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Args,
+        CompanionCaptureOwner = CompanionCaptureOwner.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value)) : CompanionCaptureOwner,
         PropertyFunction = PropertyFunction.HasValue ? OptionalField<BirPropertyFunction>.Of((BirPropertyFunction)child(BirGenericFrameRole.Lexical, (BirGraphValue)PropertyFunction.Value)) : PropertyFunction,
         MemberOwnerTypeParams = MemberOwnerTypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(MemberOwnerTypeParams.Value.Select(item0 => (BirTypeParameter)child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)item0)).ToArray()) : MemberOwnerTypeParams,
         MemberMethodTypeParams = MemberMethodTypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(MemberMethodTypeParams.Value.Select(item0 => (BirTypeParameter)child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)item0)).ToArray()) : MemberMethodTypeParams,
@@ -27574,6 +27603,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite(Type.Value));
         if (ArgTypes.HasValue) ArgTypes = OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => rewrite(item0)).ToArray());
+        if (CompanionCaptureOwner.HasValue) CompanionCaptureOwner = OptionalField<TypeNode>.Of(rewrite(CompanionCaptureOwner.Value));
         if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(MemberSignature.Value.Select(item0 => rewrite(item0)).ToArray());
         if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(rewrite(MemberReturnType.Value));
         if (ResolvedMemberParams.HasValue) ResolvedMemberParams = OptionalField<TypeNode[]>.Of(ResolvedMemberParams.Value.Select(item0 => rewrite(item0)).ToArray());
@@ -27586,6 +27616,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Type.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Type.Value); }
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (CompanionCaptureOwner.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)CompanionCaptureOwner.Value); }
         if (PropertyFunction.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)PropertyFunction.Value); }
         if (MemberOwnerTypeParams.HasValue) { foreach (var item0 in MemberOwnerTypeParams.Value) { child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)item0); } }
         if (MemberMethodTypeParams.HasValue) { foreach (var item0 in MemberMethodTypeParams.Value) { child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)item0); } }
@@ -27604,6 +27635,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Type.Value)); }
         if (ArgTypes.HasValue) { ArgTypes = OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, CompanionCaptureOwner.Value)); }
         if (PropertyFunction.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)PropertyFunction.Value); }
         if (MemberOwnerTypeParams.HasValue) { foreach (var item0 in MemberOwnerTypeParams.Value) { child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)item0); } }
         if (MemberMethodTypeParams.HasValue) { foreach (var item0 in MemberMethodTypeParams.Value) { child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)item0); } }
@@ -27622,6 +27654,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.ValueType, Type.Value)); }
         if (ArgTypes.HasValue) { ArgTypes = OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, CompanionCaptureOwner.Value)); }
         if (PropertyFunction.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)PropertyFunction.Value); }
         if (MemberOwnerTypeParams.HasValue) { foreach (var item0 in MemberOwnerTypeParams.Value) { child(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.TypeParameterDeclarations, (BirGraphValue)item0); } }
         if (MemberMethodTypeParams.HasValue) { foreach (var item0 in MemberMethodTypeParams.Value) { child(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.TypeParameterDeclarations, (BirGraphValue)item0); } }
@@ -27639,6 +27672,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Type.Value)); }
         if (ArgTypes.HasValue) { ArgTypes = OptionalField<TypeNode[]>.Of(ArgTypes.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
+        if (CompanionCaptureOwner.HasValue) { CompanionCaptureOwner = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, CompanionCaptureOwner.Value)); }
         if (PropertyFunction.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)PropertyFunction.Value); }
         if (MemberOwnerTypeParams.HasValue) { foreach (var item0 in MemberOwnerTypeParams.Value) { child(BirOwnershipRole.MemberDescriptor, (BirGraphValue)item0); } }
         if (MemberMethodTypeParams.HasValue) { foreach (var item0 in MemberMethodTypeParams.Value) { child(BirOwnershipRole.MemberDescriptor, (BirGraphValue)item0); } }
@@ -27663,7 +27697,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
             && EqualField(Args, value.Args, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(ConstructorDeclarationId, value.ConstructorDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ConstructorNativeKey, value.ConstructorNativeKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(PropertyFunction, value.PropertyFunction, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -27687,7 +27721,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         WriteOptional(writer, "args", Args, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "constructorDeclarationId", ConstructorDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "constructorNativeKey", ConstructorNativeKey, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "propertyFunction", PropertyFunction, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -27713,7 +27747,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (Args.IsPresent) result["args"] = Args.IsNull ? null : new JsonArray(Args.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (ConstructorDeclarationId.IsPresent) result["constructorDeclarationId"] = ConstructorDeclarationId.IsNull ? null : JsonValue.Create(ConstructorDeclarationId.Value);
         if (ConstructorNativeKey.IsPresent) result["constructorNativeKey"] = ConstructorNativeKey.IsNull ? null : JsonValue.Create(ConstructorNativeKey.Value);
-        if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : JsonValue.Create(CompanionCaptureOwner.Value);
+        if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : TypeNode.Write(CompanionCaptureOwner.Value);
         if (PropertyFunction.IsPresent) result["propertyFunction"] = PropertyFunction.IsNull ? null : ((BirGraphValue)PropertyFunction.Value).ToDom(projected);
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
@@ -39072,7 +39106,6 @@ internal static class BirCallConversion
             CompanionReceiver = source.CompanionReceiver,
             DefaultDeclarationId = source.DefaultDeclarationId,
             DefaultOwnerType = source.DefaultOwnerType,
-            DotktFrontendDeclarationConsumed = source.DotktFrontendDeclarationConsumed,
             ClrFlagsOperation = source.ClrFlagsOperation,
             Sty = source.Sty,
             MemberMethodTypeParams = source.MemberMethodTypeParams,

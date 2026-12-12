@@ -2587,13 +2587,6 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 		overrides = overrideDeclarations(fn), pos = sourcePosition(fn))
 }
 
-private const val DLL_IMPORT_ATTRIBUTE = "System.Runtime.InteropServices.DllImportAttribute"
-
-private fun BirEmitter.isDllImportAnnotation(annotation: IrConstructorCall): Boolean {
-	val declaration = annotation.symbol.owner.parent as? IrClass ?: return false
-	return clrName(declaration) == DLL_IMPORT_ATTRIBUTE
-}
-
 private fun BirEmitter.reportPInvokeError(fn: IrSimpleFunction, detail: String) {
 	hadError = true
 	messageCollector?.report(
@@ -2603,18 +2596,11 @@ private fun BirEmitter.reportPInvokeError(fn: IrSimpleFunction, detail: String) 
 	)
 }
 
-/** Validate only Kotlin declaration facts here. bir2cir owns interpreting DllImport arguments and the CLR ABI. */
+/** An `external` CLR function is a P/Invoke import. Validate only its Kotlin declaration facts here; which applied
+ *  attribute is the core library's DllImportAttribute is a CLR identity question that bir2cir answers against the
+ *  selected reference assemblies, together with the DllImport arguments and the CLR ABI. */
 private fun BirEmitter.validatePInvokeDeclaration(fn: IrSimpleFunction, static: Boolean) {
-	val imports = fn.annotations.filter(::isDllImportAnnotation)
-	if (!fn.isExternal && imports.isEmpty()) return
-	if (!fn.isExternal) {
-		reportPInvokeError(fn, "@DllImportAttribute requires an external function with no Kotlin body")
-		return
-	}
-	if (imports.size != 1) {
-		reportPInvokeError(fn, "an external CLR function requires exactly one @DllImportAttribute application")
-		return
-	}
+	if (!fn.isExternal) return
 	if (!static)
 		reportPInvokeError(fn, "only top-level or otherwise static functions are supported")
 	if (fn.isSuspend)
