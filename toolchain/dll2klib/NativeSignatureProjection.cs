@@ -87,7 +87,7 @@ internal sealed partial class SignatureDecoder
         bool ContainsPointer(KType type) => type.HasClassName && decoder._names.ClassName(type.ClassName) == FunctionPointerVocabulary.Pointer
             || type.Argument.Any(argument => argument.Type is { } nested && ContainsPointer(nested));
         public SignatureType GetPrimitiveType(PrimitiveTypeCode code) => new(decoder.GetPrimitiveType(code), code switch {
-            PrimitiveTypeCode.TypedReference => decoder.Named("System.TypedReference"),
+            PrimitiveTypeCode.TypedReference => decoder.WellKnownNamed("System.TypedReference"),
             _ => null,
         });
         public SignatureType GetGenericMethodParameter(GenericContext context, int index) => new(decoder.GetGenericMethodParameter(context, index));

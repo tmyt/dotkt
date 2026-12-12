@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using DotKt.Bir;
 
 internal sealed record PublicTypeCatalogEntry(
     string AssemblyName,
@@ -166,6 +167,17 @@ internal sealed partial class PublicTypeCatalog : IDisposable
                 if (definitionPath is not null && !StringComparer.Ordinal.Equals(definitionPath, path))
                     dependencies.Add(definitionPath);
             }
+            // An ImplMap has no TypeRef to its projected platform annotation. Keep that provider in the cache
+            // graph even when the import's signature and declaring class mention only core types.
+            if (input.Reader.MethodDefinitions.Any(handle =>
+                (input.Reader.GetMethodDefinition(handle).Attributes & MethodAttributes.PinvokeImpl) != 0))
+            {
+                var contract = NativePseudoAnnotation.InteropContractAssembly;
+                if (_assemblyPaths.TryGetValue(contract, out var provider) && provider != path) dependencies.Add(provider);
+                foreach (var name in new[] { "DllImportAttribute", "CallingConvention", "CharSet" })
+                    if (_entries.TryGetValue(Key(contract, contract + "." + name), out var selected) && selected.AssemblyPath != path)
+                        dependencies.Add(selected.AssemblyPath);
+            }
             result[path] = dependencies
                 .OrderBy(dependency => dependency, StringComparer.Ordinal)
                 .ToArray();
@@ -263,6 +275,47 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         var reader = LoadAssembly(path).Reader;
         return ResolveExactForwardingPath(entry, reader, ForwardedAssembly(reader, RootName(name)), [path]);
     }
+
+    private ResolvedTypeDefinition? CoreDefinition(MetadataReader reader, string name) => ResolveScopedDefinition(
+        _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this), name);
+
+    // ECMA-335 signature atoms without a TypeRef belong to the defining core library.
+    internal ResolvedTypeDefinition ResolveCoreSignatureType(MetadataReader reader, string name) =>
+        CoreDefinition(reader, name) ?? throw new InvalidDataException(
+            $"core type '{name}' of '{ReaderName(reader)}' has no declaration");
+
+    // ImplMap's pseudo-attribute is also implicit, but its definition can live in the target interop contract.
+    internal ResolvedTypeDefinition ResolvePlatformInteropType(MetadataReader reader, string name) =>
+        CoreDefinition(reader, name) ?? ResolveScopedDefinition(NativePseudoAnnotation.InteropContractAssembly, name)
+        ?? throw new InvalidDataException($"platform interop type '{name}' of '{ReaderName(reader)}' has no declaration");
+
+    private readonly ConcurrentDictionary<MetadataReader, string> _coreLibraries = new(ReferenceEqualityComparer.Instance);
+
+    private string CoreLibraryScope(MetadataReader reader)
+    {
+        var candidates = reader.AssemblyReferences
+            .Select(handle => reader.GetString(reader.GetAssemblyReference(handle).Name))
+            .Prepend(ReaderName(reader))
+            .Where(name => name is not null)
+            .Select(name => (Name: name!, Root: ResolveScopedDefinition(name!, "System.Object")))
+            .Where(candidate => candidate.Root is { } root && IsHierarchyRoot(root))
+            .GroupBy(candidate => candidate.Root!.DefinitionPath, StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length != 1)
+            throw new InvalidDataException(
+                $"'{ReaderName(reader)}' must reference exactly one core library; found {candidates.Length}");
+        // A facade that forwards Object need not forward any other core signature type.
+        return AssemblyName(candidates[0].First().Root!.Reader);
+    }
+
+    internal static bool IsHierarchyRoot(ResolvedTypeDefinition definition)
+    {
+        var row = definition.Reader.GetTypeDefinition(definition.Handle);
+        return row.BaseType.IsNil && (row.Attributes & TypeAttributes.Interface) == 0;
+    }
+
+    private static string? ReaderName(MetadataReader reader) =>
+        reader.IsAssembly ? reader.GetString(reader.GetAssemblyDefinition().Name) : null;
 
     public void Dispose()
     {

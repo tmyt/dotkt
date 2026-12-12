@@ -202,9 +202,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
 		val property = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 		val annotations: List<IrConstructorCall> = fn.annotations + property?.annotations.orEmpty()
-		val identity = annotations.singleOrNull {
-			it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity"
-		} ?: return null
+		val carriers = annotations.filter { it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity" }
+		check(carriers.size <= 1) { "Declaration '${fn.name}' carries ${carriers.size} identity carriers" }
+		val identity = carriers.singleOrNull() ?: return null
 		// Plugins can copy an overridden declaration's annotations. A real declaration
 		// in this compilation owns its identity; an inherited view can still carry it.
 		if (ownsSourceCallable(fn)) return null

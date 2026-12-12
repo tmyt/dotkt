@@ -46,14 +46,18 @@ static partial class CompanionRepresentationLowering
             ? new(semantic?.Name, carrier) : null;
     }
 
-    static UseRepresentation ResolveMarker(string marker, IReadOnlyList<Association> local, ReferenceMetadataIndex refs, bool bindExternal)
+    // The marker is the producer's scoped classifier: an unscoped marker names a companion of this module. As a type
+    // reference it follows that companion's placement, so it may already name the placed physical declaration.
+    static UseRepresentation ResolveMarker(TypeNode.Fqn marker, IReadOnlyList<Association> local, ReferenceMetadataIndex refs, bool bindExternal)
     {
-        var association = local.SingleOrDefault(a => a.SemanticName == marker);
-        if (association != null) return new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
+        if (marker.DeclarationAssembly == null)
+        {
+            var association = local.SingleOrDefault(a => IsCompanionMemberOwner(marker.Name, a));
+            if (association != null) return new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
+        }
         if (!bindExternal) return null;
-        var named = new TypeNode.Fqn(marker);
-        if (refs.TryCompanionPhysicalOwner(named, out var selected)) return new(marker, selected);
-        return refs.TryCompanionSemanticType(named, out var semantic)
+        if (refs.TryCompanionPhysicalOwner(marker, out var selected)) return new(marker.Name, selected);
+        return refs.TryCompanionSemanticType(marker, out var semantic)
             && refs.TryCompanionPhysicalOwner(semantic, out var carrier)
             ? new(semantic.Name, carrier) : null;
     }

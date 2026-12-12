@@ -12,7 +12,8 @@ internal readonly record struct NativePseudoAnnotation(NativePseudoAnnotation.Ki
 {
     internal enum Kind { CustomAttribute, Flags, ImplFlags, FieldOffset, Layout, Marshal, MethodImpl, Import }
 
-    private const string Interop = "System.Runtime.InteropServices.";
+    internal const string InteropContractAssembly = "System.Runtime.InteropServices";
+    private const string Interop = InteropContractAssembly + ".";
     private const string Compiler = "System.Runtime.CompilerServices.";
 
     internal string? FixedEnum => Storage switch
@@ -24,7 +25,7 @@ internal readonly record struct NativePseudoAnnotation(NativePseudoAnnotation.Ki
     };
 
     internal static bool IsFrameworkAssembly(string? name) =>
-        NativeAnnotationValues.IsPrimitiveAssembly(name) || name == "System.Runtime.InteropServices";
+        NativeAnnotationValues.IsPrimitiveAssembly(name) || name == InteropContractAssembly;
 
 #pragma warning disable SYSLIB0050 // Inspect metadata flags, not formatter-based serialization.
     internal static NativePseudoAnnotation Of(HandleKind owner, string type) => (owner, type) switch
