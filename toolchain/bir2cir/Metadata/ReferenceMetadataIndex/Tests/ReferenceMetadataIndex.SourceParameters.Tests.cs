@@ -27,12 +27,8 @@ sealed partial class ReferenceMetadataIndex
             || ReferenceEquals(first, Create().OwnerTypeParametersInPhysicalFrame("external.Frame"))
             || index.OwnerTypeParametersInPhysicalFrame("external.Missing") != null)
             throw new InvalidOperationException("Typed reference parameters lost facts or index-local cache ownership");
-        var selected = index.OwnerTypeParamDeclarations("external.Frame");
-        selected[2].Constraints.Value[0] = new TypeNode.Fqn("changed");
-        selected[0].Name = "changed";
-        if (first[0].Name.Value != "O" || first[2].Constraints.Value[0] != new TypeNode.Tv("type", 0)
-            || index.OwnerTypeParamDeclarations("external.Invariant")[0].Constraints.IsPresent)
-            throw new InvalidOperationException("Selected reference parameter results alias the read-only catalog or invent absent bounds");
+        if (index.SourceOwnerParameters(new TypeNode.Fqn("external.Invariant")).Rows[0].Constraints.IsPresent)
+            throw new InvalidOperationException("Reference parameter facts invented absent bounds");
         return index;
     }
 }

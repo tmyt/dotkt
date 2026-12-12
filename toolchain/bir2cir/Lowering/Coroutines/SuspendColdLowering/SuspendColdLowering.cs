@@ -11,10 +11,6 @@ static partial class SuspendColdLowering
     static readonly TypeNode BoolTn = new TypeNode.Fqn("kotlin.Boolean");
     static readonly TypeNode VoidTn = new TypeNode.Fqn("void");
     static readonly TypeNode UnitTn = new TypeNode.Fqn("kotlin.Unit");
-    static readonly TypeNode ContAnyTn = new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { new TypeNode.Fqn("kotlin.Any") });
-    static readonly TypeNode NullableContAnyTn = new TypeNode.Nullable(new TypeNode.Fqn(
-        "kotlin.coroutines.Continuation", new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }));
-    static readonly TypeNode ContUnitTn = new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { new TypeNode.Fqn("kotlin.Unit") });
 
     static bool IsUnitTn(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" };
     static bool IsAnyTn(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "kotlin.Any" };

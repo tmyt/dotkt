@@ -172,9 +172,12 @@ static partial class ClrMemberResolution
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException($"bir2cir: bound operation '{name}' carries no parameter vector");
-        owner = PhysicalBindingSignature(refs, new[] { owner })[0];
+        // Intrinsic substitution runs after the Kotlin representation frames
+        // have been applied. The selected alias TypeDef consumes only the
+        // ordinary positions of those applications.
+        owner = PhysicalBindingSignature(refs, new[] { owner }, currentFrames: true)[0];
         var provider = AuthoredProvider(refs, owner, $"bound operation '{name}'");
-        var signature = PhysicalBindingSignature(refs, parameters);
+        var signature = PhysicalBindingSignature(refs, parameters, currentFrames: true);
         var ownerArguments = AuthoredOwnerArguments(owner);
         var flags = BindingFlags.Public | BindingFlags.NonPublic | (instance ? BindingFlags.Instance : BindingFlags.Static);
         var matches = Candidates(refs, provider, name, signature, ownerArguments, flags)
@@ -197,9 +200,10 @@ static partial class ClrMemberResolution
     // its Kotlin parameter types become, as the member will receive them. A
     // use-site projection (`Array<out Any?>`) has no CLR representation: the
     // member receives its bound, so the shell is removed before lowering.
-    static List<TypeNode> PhysicalBindingSignature(ReferenceMetadataIndex refs, IReadOnlyList<TypeNode> parameters)
+    static List<TypeNode> PhysicalBindingSignature(ReferenceMetadataIndex refs, IReadOnlyList<TypeNode> parameters,
+        bool currentFrames = false)
     {
-        var physical = new BirTypeLowering.PhysicalTypeContext(refs, isValue: _ => false, includeFrames: false);
+        var physical = new BirTypeLowering.PhysicalTypeContext(refs, isValue: _ => false, includeFrames: currentFrames);
         return parameters.Select(type => BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(WithoutProjectionShells(type), physical, typeArg: false))).ToList();
     }

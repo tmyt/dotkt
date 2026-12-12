@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using DotKt.Bir;
 
 internal sealed record PublicTypeCatalogEntry(
     string AssemblyName,
@@ -166,6 +167,17 @@ internal sealed partial class PublicTypeCatalog : IDisposable
                 if (definitionPath is not null && !StringComparer.Ordinal.Equals(definitionPath, path))
                     dependencies.Add(definitionPath);
             }
+            // An ImplMap has no TypeRef to its projected platform annotation. Keep that provider in the cache
+            // graph even when the import's signature and declaring class mention only core types.
+            if (input.Reader.MethodDefinitions.Any(handle =>
+                (input.Reader.GetMethodDefinition(handle).Attributes & MethodAttributes.PinvokeImpl) != 0))
+            {
+                var contract = NativePseudoAnnotation.InteropContractAssembly;
+                if (_assemblyPaths.TryGetValue(contract, out var provider) && provider != path) dependencies.Add(provider);
+                foreach (var name in new[] { "DllImportAttribute", "CallingConvention", "CharSet" })
+                    if (_entries.TryGetValue(Key(contract, contract + "." + name), out var selected) && selected.AssemblyPath != path)
+                        dependencies.Add(selected.AssemblyPath);
+            }
             result[path] = dependencies
                 .OrderBy(dependency => dependency, StringComparer.Ordinal)
                 .ToArray();
@@ -255,8 +267,55 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             .ReturnType;
     }
 
-    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
-        _entries.TryGetValue(Key(assemblyName, name), out var entry) ? ResolveDefinition(entry) : null;
+    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name)
+    {
+        if (!_entries.TryGetValue(Key(assemblyName, name), out var entry)
+            || !_assemblyPaths.TryGetValue(assemblyName, out var path)) return null;
+        if (path == entry.AssemblyPath) return ResolveDefinition(entry);
+        var reader = LoadAssembly(path).Reader;
+        return ResolveExactForwardingPath(entry, reader, ForwardedAssembly(reader, RootName(name)), [path]);
+    }
+
+    private ResolvedTypeDefinition? CoreDefinition(MetadataReader reader, string name) => ResolveScopedDefinition(
+        _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this), name);
+
+    // ECMA-335 signature atoms without a TypeRef belong to the defining core library.
+    internal ResolvedTypeDefinition ResolveCoreSignatureType(MetadataReader reader, string name) =>
+        CoreDefinition(reader, name) ?? throw new InvalidDataException(
+            $"core type '{name}' of '{ReaderName(reader)}' has no declaration");
+
+    // ImplMap's pseudo-attribute is also implicit, but its definition can live in the target interop contract.
+    internal ResolvedTypeDefinition ResolvePlatformInteropType(MetadataReader reader, string name) =>
+        CoreDefinition(reader, name) ?? ResolveScopedDefinition(NativePseudoAnnotation.InteropContractAssembly, name)
+        ?? throw new InvalidDataException($"platform interop type '{name}' of '{ReaderName(reader)}' has no declaration");
+
+    private readonly ConcurrentDictionary<MetadataReader, string> _coreLibraries = new(ReferenceEqualityComparer.Instance);
+
+    private string CoreLibraryScope(MetadataReader reader)
+    {
+        var candidates = reader.AssemblyReferences
+            .Select(handle => reader.GetString(reader.GetAssemblyReference(handle).Name))
+            .Prepend(ReaderName(reader))
+            .Where(name => name is not null)
+            .Select(name => (Name: name!, Root: ResolveScopedDefinition(name!, "System.Object")))
+            .Where(candidate => candidate.Root is { } root && IsHierarchyRoot(root))
+            .GroupBy(candidate => candidate.Root!.DefinitionPath, StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length != 1)
+            throw new InvalidDataException(
+                $"'{ReaderName(reader)}' must reference exactly one core library; found {candidates.Length}");
+        // A facade that forwards Object need not forward any other core signature type.
+        return AssemblyName(candidates[0].First().Root!.Reader);
+    }
+
+    internal static bool IsHierarchyRoot(ResolvedTypeDefinition definition)
+    {
+        var row = definition.Reader.GetTypeDefinition(definition.Handle);
+        return row.BaseType.IsNil && (row.Attributes & TypeAttributes.Interface) == 0;
+    }
+
+    private static string? ReaderName(MetadataReader reader) =>
+        reader.IsAssembly ? reader.GetString(reader.GetAssemblyDefinition().Name) : null;
 
     public void Dispose()
     {
@@ -309,13 +368,16 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             scope = reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
         if (scope.Kind == HandleKind.ModuleDefinition)
             return ResolveDefinition(entry);
-        if (scope.Kind != HandleKind.AssemblyReference) return null;
+        return ResolveExactForwardingPath(entry, reader, scope, new(StringComparer.Ordinal));
+    }
 
+    private ResolvedTypeDefinition? ResolveExactForwardingPath(PublicTypeCatalogEntry entry, MetadataReader reader,
+        EntityHandle scope, HashSet<string> visited)
+    {
         // Normal CLR projection uses the compile set's simple-name catalog.
         // A signature proof or Kotlin type fact requires each assembly identity;
         // the selected set may replace a version, but not its signing key.
         var root = RootName(entry.MetadataName);
-        var visited = new HashSet<string>(StringComparer.Ordinal);
         while (scope.Kind == HandleKind.AssemblyReference)
         {
             var requested = reader.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName();
@@ -326,14 +388,17 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             requested.Version = selected.Version;
             if (!StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, selected.FullName)) return null;
             if (path == entry.AssemblyPath) return ResolveDefinition(entry);
-            scope = reader.ExportedTypes.Where(row =>
-                    (reader.GetExportedType(row).Attributes & (TypeAttributes)0x00200000) != 0 &&
-                    ExportedName(reader, row) == root)
-                .Select(row => reader.GetExportedType(row).Implementation).Take(2).ToArray()
-                is [var target] ? target : default;
+            scope = ForwardedAssembly(reader, root);
         }
         return null;
     }
+
+    private static EntityHandle ForwardedAssembly(MetadataReader reader, string root) =>
+        reader.ExportedTypes.Where(row =>
+                (reader.GetExportedType(row).Attributes & (TypeAttributes)0x00200000) != 0 &&
+                ExportedName(reader, row) == root)
+            .Select(row => reader.GetExportedType(row).Implementation).Take(2).ToArray()
+            is [var target] ? target : default;
 
     private ResolvedTypeDefinition? ResolveDefinition(PublicTypeCatalogEntry entry)
     {

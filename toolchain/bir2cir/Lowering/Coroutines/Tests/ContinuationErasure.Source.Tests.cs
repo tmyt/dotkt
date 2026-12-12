@@ -35,7 +35,11 @@ static partial class ContinuationErasure
         var nullable = new BirParameter { Name = "nullable", Type = original, NullableGeneric = sourceFact };
         var existing = new BirParameter { Name = "recorded", Type = original, KotlinType = sourceFact };
         var unchanged = new BirParameter { Name = "unchanged", Type = integer };
-        var method = new BirFunctionDeclaration { Name = "resumeWith", Params = new[] { ordinary, nullable, existing, unchanged }, Ret = original,
+        var selected = original with { KotlinAssembly = "DotKt.Stdlib" };
+        var foreign = original with { Assembly = "ForeignProtocol" };
+        var imported = new BirParameter { Name = "selected", Type = selected };
+        var namesake = new BirParameter { Name = "namesake", Type = foreign };
+        var method = new BirFunctionDeclaration { Name = "resumeWith", Params = new[] { ordinary, nullable, existing, unchanged, imported, namesake }, Ret = original,
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { original } } },
             MethodTypeParameterBoundsPre = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> { [0] = new TypeNode[] { original } }),
             SuspendResult = sourceFact, InlineBir = encoded, Body = new IBirStatement[] {
@@ -59,6 +63,9 @@ static partial class ContinuationErasure
         Apply(file, names);
         var erased = new TypeNode.Fqn(Cont, new TypeNode[] { any });
         EqualSourceType(ordinary.Type.Value, erased, "ordinary parameter ABI");
+        EqualSourceType(imported.Type.Value, erased with { KotlinAssembly = "DotKt.Stdlib" }, "selected continuation ABI");
+        EqualSourceType(imported.KotlinType.Value, selected, "selected continuation source surface");
+        EqualSourceType(namesake.Type.Value, foreign, "unrelated CLR continuation namesake");
         EqualSourceType(lambdaParameter.Type.Value, erased, "lambda parameter ABI");
         EqualSourceType(ordinary.KotlinType.Value, original, "ordinary source surface");
         EqualSourceType(lambdaParameter.KotlinType.Value, original, "lambda source surface");

@@ -2,6 +2,7 @@ import roundtrip.dataidentity.*
 
 var reads = 0
 fun nextPoint(): Point { reads++; return Point(8) }
+fun inheritedValue(box: AccessorChild<*>): Any? = box.value
 
 fun main() {
     val point = Point()
@@ -20,6 +21,7 @@ fun main() {
     check(FieldData(14).copy().value == 14)
     check(Named(16).copy().value == 16)
     check(Virtual(18).copy().value == 18)
+    check(inheritedValue(AccessorChild("selected", "sibling")) == "selected")
     val star: Box<*> = Box("star")
     check(star.copy().value == "star")
     check(Box<Int?>(null).copy().value == null)

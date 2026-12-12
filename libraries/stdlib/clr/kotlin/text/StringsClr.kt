@@ -179,7 +179,7 @@ public actual fun String.toCharArray(startIndex: Int = 0, endIndex: Int = this.l
 // The no-arg ctor is replacement-based (malformed -> U+FFFD); the (Boolean, Boolean) ctor binds
 // UTF8Encoding(encoderShouldEmitBOM, throwOnInvalidBytes) whose throwing fallbacks raise
 // DecoderFallbackException/EncoderFallbackException on malformed input — used for throwOnInvalidSequence=true.
-@kotlin.clr.ClrTypeAlias("System.Text.UTF8Encoding")
+@kotlin.clr.ClrTypeAlias("System.Text.UTF8Encoding", "System.Text.Encoding.Extensions")
 internal class DotktUtf8 {
     constructor()
     constructor(encoderShouldEmitBOM: Boolean, throwOnInvalidBytes: Boolean)

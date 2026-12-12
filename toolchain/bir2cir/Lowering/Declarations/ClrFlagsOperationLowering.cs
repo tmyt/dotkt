@@ -136,6 +136,7 @@ static partial class ClrFlagsOperationLowering
             expected.EnumType is not TypeNode.Fqn wanted)
             return false;
         return StringComparer.Ordinal.Equals(actual.Name, wanted.Name) &&
+            StringComparer.Ordinal.Equals(actual.Assembly, wanted.Assembly) &&
             (actual.Args?.Length ?? 0) == (wanted.Args?.Length ?? 0) &&
             resolved.Underlying == expected.Underlying;
     }

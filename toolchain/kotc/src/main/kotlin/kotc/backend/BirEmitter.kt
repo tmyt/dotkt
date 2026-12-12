@@ -220,9 +220,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
 		val property = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 		val annotations: List<IrConstructorCall> = fn.annotations + property?.annotations.orEmpty()
-		val identity = annotations.singleOrNull {
-			it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity"
-		} ?: return null
+		val carriers = annotations.filter { it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity" }
+		check(carriers.size <= 1) { "Declaration '${fn.name}' carries ${carriers.size} identity carriers" }
+		val identity = carriers.singleOrNull() ?: return null
 		// Plugins can copy an overridden declaration's annotations. A real declaration
 		// in this compilation owns its identity; an inherited view can still carry it.
 		if (ownsSourceCallable(fn)) return null
@@ -793,9 +793,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
 	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
 	internal val functionCapturesWithThis = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
-	// The delegate type while projecting a generated accessor body. Lazy.getValue is
-	// @InlineOnly; unlike ordinary convention calls it has no runtime declaration.
-	internal var activeDelegateType: IrType? = null
 	// The `buf` parameter of an active `stackBuffer { buf -> … }` block -> its stack allocation (ptr local + length
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
 	internal class StackBufInfo(val ptrName: String, val lenName: String, val elemT: TypeNode)

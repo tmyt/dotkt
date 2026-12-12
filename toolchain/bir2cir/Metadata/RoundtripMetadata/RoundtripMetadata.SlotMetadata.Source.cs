@@ -34,6 +34,9 @@ static partial class RoundtripMetadata
             if (node is IBirExecutablePayload or IBirExpression or IBirStatement) return;
             if (node is BirPendingSlotMetadata slot)
                 slot.RewriteTypeFieldsInPlace(BindType);
+            // A companion extension's associated classifier is a published declaration like any slot type.
+            if (node is BirPendingCompanionExtension { Receiver.HasValue: true } extension)
+                extension.Receiver = BindType(extension.Receiver.Value);
             if (node is BirRoundtripDeclarationIdentity { DeclarationSemanticSignature.HasValue: true } identity)
                 identity.DeclarationSemanticSignature = identity.DeclarationSemanticSignature.Value.Rewrite(Bind);
             if (node is IBirTypeDeclaration declaration && declaration.RoundtripTypeFacts is { } facts)

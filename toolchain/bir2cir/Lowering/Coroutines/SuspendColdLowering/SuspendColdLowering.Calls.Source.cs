@@ -142,7 +142,7 @@ static partial class SuspendColdLowering
                         Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
                     if (call.CalleeOwner.HasValue) plain.CalleeOwner = call.CalleeOwner;
                     if (identity != null) plain.DeclarationId = identity;
-                    _module.ProjectCallSignature(call, plain, ContAny());
+                    _module.ProjectCallSignature(call, plain, ContStar());
                     var staticSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
                         arguments.Length - 1, call.NullableWitnessCount.OrDefault());
                     plain.Sig = staticSignature;
@@ -178,8 +178,10 @@ static partial class SuspendColdLowering
         static OptionalField<TypeNode> ExplicitCallType(OptionalField<TypeNode> type) => type.HasValue
             ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(type.Value)) : OptionalField<TypeNode>.Null;
         static TypeNode[] CopyCallTypes(IEnumerable<TypeNode> types) => types.Select(BirGraphValue.CopyType).ToArray();
-        static TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContAny()).ToArray();
-        static TypeNode[] SelectedColdSignature(OptionalField<TypeNode[]> selected, OptionalField<TypeNode[]> signature,
+        // Preserve the source slots of the selected callable. The appended slot,
+        // unlike those operands, belongs to the compiler's physical cold ABI.
+        TypeNode[] AppendCompletion(IEnumerable<TypeNode> parameters) => CopyCallTypes(parameters).Append(ContStar()).ToArray();
+        TypeNode[] SelectedColdSignature(OptionalField<TypeNode[]> selected, OptionalField<TypeNode[]> signature,
             OptionalField<TypeNode[]> arguments, OptionalField<TypeNode[]> shape, int argumentCount, int witnessCount)
         {
             var parameters = selected.OrDefault() ?? signature.OrDefault() ?? arguments.OrDefault() ?? shape.OrEmpty();
@@ -210,10 +212,10 @@ static partial class SuspendColdLowering
                     Owner = new TypeNode.Fqn(StartSuspendOwner), Method = "startSuspendUninterceptedOrReturnN",
                     Args = new IBirExpression[] { receiver, new BirNewArray { Elem = AnyTn, Elems = invokeArguments }, completion }, Ret = AnyTn,
                 }, 1, new TypeNode[] { new TypeNode.Nullable(AnyTn), new TypeNode.Array(new TypeNode.Nullable(AnyTn)),
-                    new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { new TypeNode.Tv("method", 0) }) });
+                    _module.ContinuationOf(new TypeNode.Tv("method", 0)) });
             var parameters = new List<TypeNode> { new TypeNode.Nullable(AnyTn) };
             if (invokeArguments.Length == 1) parameters.Add(new TypeNode.Tv("method", 0));
-            parameters.Add(new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { new TypeNode.Tv("method", invokeArguments.Length) }));
+            parameters.Add(_module.ContinuationOf(new TypeNode.Tv("method", invokeArguments.Length)));
             return BindAuthoredCall(new BirCallStatic {
                 Owner = new TypeNode.Fqn(StartSuspendOwner), Method = "startSuspendUninterceptedOrReturn",
                 Args = new[] { receiver }.Concat(invokeArguments).Append(completion).ToArray(), Ret = AnyTn,

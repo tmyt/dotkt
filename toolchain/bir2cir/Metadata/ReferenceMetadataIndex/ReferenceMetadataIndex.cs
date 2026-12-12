@@ -95,8 +95,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A referenced concrete type satisfies the CLR new() constraint exactly when it is a non-abstract reference type
     // with a public parameterless instance constructor, or any value type. This is a physical metadata fact used by
     // ExternalGenericConstraintValidation; Kotlin has no nominal upper bound that can encode it.
-    readonly HashSet<OwnerTypeIdentity> _publicParameterlessConstructibleOwners = new();
-    readonly HashSet<string> _publicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
     // Per owner-FQN, the CLR generic-parameter CONSTRAINT class of each flattened type-param position:
     // "struct" (NotNullableValueTypeConstraint), "class" (ReferenceTypeConstraint), or "unconstrained". Drives the
     // struct-ness ORACLE for a type variable (#37/#48 nullability fold): a struct-constrained `T?` is `Nullable<T>`,
@@ -136,10 +134,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal string PublishedInheritedProjection(TypeNode.Fqn owner, BirOverride edge, bool cold = false)
     {
         if (owner.KotlinAssembly == null || edge?.InheritedTargets.OrDefault() is not { Length: > 0 } targets
-            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || IsAliasedOwner(owner))
+            || edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue)
             return null;
+        return PublishedInheritedProjection(owner, targets.Select(target => target.DeclarationId.Value).ToArray(), cold);
+    }
+
+    internal string PublishedInheritedProjection(TypeNode.Fqn owner, string[] selectedSourceIds, bool cold = false)
+    {
+        if (owner.KotlinAssembly == null || selectedSourceIds.Length == 0 || IsAliasedOwner(owner)) return null;
         var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
-            targets.Select(target => target.DeclarationId.Value));
+            selectedSourceIds);
         if (cold) id += "|cold";
         return HasPublishedMethodDefinition(owner, id) ? id : null;
     }
@@ -499,21 +503,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (binding?.ParamTypeNodes == null || binding.ReturnTypeNode == null) return false;
         factory = new(carrier, binding.Name, binding.MethodArity, binding.ParamTypeNodes, binding.ReturnTypeNode);
         return true;
-    }
-
-    readonly Dictionary<(string Owner, string Member), (TypeNode[] Parameters, TypeNode Return)> _collectionSlotSignatures = new();
-
-    internal TypeNode CollectionSlotReturn(string owner, string member) => CollectionSlotSignature(owner, member).Return;
-
-    internal (TypeNode[] Parameters, TypeNode Return) CollectionSlotSignature(string owner, string member)
-    {
-        if (_collectionSlotSignatures.TryGetValue((owner, member), out var result)) return result;
-        // The slot belongs to the non-generic TypeDef in the stdlib, not to other
-        // references exposing an identically spelled owner at a different arity.
-        var carrier = ResolveRefTypeIn(owner, CompileStdlibName);
-        var method = carrier?.GetMethod(member, BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
-        return _collectionSlotSignatures[(owner, member)] = method == null ? default :
-            (method.GetParameters().Select(parameter => DeclarationTypeNode(parameter.ParameterType)).ToArray(), DeclarationTypeNode(method.ReturnType));
     }
 
     internal bool IsGenericScalarReturn(string id) =>
@@ -882,14 +871,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return definingName != null && _compileRefs.TryGet(new AssemblyName { Name = definingName }, out var selected)
             ? selected.Identity.Name : definingName;
     }
-    readonly record struct FieldLookup(string Assembly, string Owner, int Arity, string Name)
-    {
-        public FieldLookup(TypeNode.Fqn owner, string name)
-            : this(owner.DeclarationAssembly, owner.Name, owner.Args?.Length ?? 0, name) { }
-    }
-
-    readonly Dictionary<FieldLookup, (bool Found, TypeNode Type, BirLiteral Value)> _literalFieldCache = new();
-
     // The bare FQNs of every type DECLARED in THIS compilation (this run's BIR `types`). A local declaration is the
     // AUTHORITY for its identity — it wins over a referenced .NET/Kotlin dll that exports the SAME FQN (the #15
     // pathological layout: an app whose `**/*.kt` glob pulls in a nested ProjectReference lib's SOURCE — so it compiles
@@ -940,6 +921,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ["kotlin.Nothing"] = "System.Object",
     };
 
+    internal static string FoundationalReferenceAlias(string name) => FoundationalRefAliases.GetValueOrDefault(name);
+
     // The foundational VALUE-type identities (seed for the struct-ness ORACLE): the numeric/bool/char primitives and
     // the unsigned set, in BOTH their kotlin.* spelling and the CLR shorthand a lowered/synthesized node may carry.
     // A nullable value type is the structural `System.Nullable<T>` (a DISTINCT type), so it keeps its `{t:nullable}`
@@ -965,21 +948,29 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _metadataBuild = metadataBuild;
         _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
-        TypeNode.Fqn LinkedType(string scope, string name, bool projectSource)
+        TypeNode.Fqn LinkedType(string scope, string name)
         {
             if (ResolveRefTypeIn(name, scope) is not { } declaration)
                 return new TypeNode.Fqn(name) { Assembly = LinkAssemblyName(new AssemblyName(scope).Name) };
-            var physical = projectSource ? ClrDeclarationMatching.AliasResolve(this, declaration) : declaration;
-            return new TypeNode.Fqn(ExactPhysicalMetadataName(physical)) {
-                Assembly = LinkAssemblyName(physical.Assembly.GetName().Name),
+            return new TypeNode.Fqn(ExactPhysicalMetadataName(declaration)) {
+                Assembly = LinkAssemblyName(declaration.Assembly.GetName().Name),
             };
         }
-        _linkSignatures = new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: false));
+        TypeNode.Fqn ProjectLinkedApplication(TypeNode.Fqn type)
+        {
+            if (type.Assembly is not { } scope) return type;
+            if (ResolveRefTypeIn(type.Name, scope) is { } declaration
+                && ClrDeclarationMatching.ProjectReferenceTwinAlias(this, declaration, type.Args) is { } projected)
+                return projected;
+            return LinkedType(scope, type.Name) with { Args = type.Args };
+        }
+        _linkSignatures = new NativeSignatureReader(nominal: LinkedType);
         // The runtime stdlib producer has a Kotlin reference image but not
         // its own shipped image. Project its exact TypeDefs inside the decoded
         // signature; the modifier positions and order still come from the blob.
         _linkMethodSignatures = runtimeStdlibBuild && compileRefs.PhysicalStdlibPath == null
-            ? new NativeSignatureReader(nominal: (scope, name) => LinkedType(scope, name, projectSource: true))
+            ? new NativeSignatureReader(nominal: (scope, name) => new(name) { Assembly = scope },
+                project: type => SourceDeclarationSignature.RewriteType(type, ProjectLinkedApplication))
             : _linkSignatures;
         _executablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>
             new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaultsByDeclarationId,
@@ -1080,10 +1071,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 else if (asm.DotKt.InnerSemanticOwner.ContainsKey(StripGenericArity(DottedFqn(kv.Key))))
                     _unscopedInnerFrameCatalogs.Add(kv.Key, asm.DotKt);
             }
-            foreach (var owner in asm.DotKt.PublicParameterlessConstructibleOwners)
-                _publicParameterlessConstructibleOwners.Add(owner);
-            foreach (var owner in asm.DotKt.PublicParameterlessConstructiblePhysicalOwners)
-                _publicParameterlessConstructiblePhysicalOwners.Add(owner);
             foreach (var kv in asm.DotKt.TypeParamConstraints) _ownerTypeParamConstraints[kv.Key] = kv.Value;
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
             foreach (var m in asm.DotKt.MemberBindings)
@@ -1177,7 +1164,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             _ownerKind.Remove(ambiguous);
             _byRefLikeOwners.Remove(ambiguous);
-            _publicParameterlessConstructibleOwners.Remove(ambiguous);
             _referenceTypeShapes.Remove(ambiguous);
         }
     }
@@ -1550,6 +1536,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
     internal Type CoreType(string metadataName) => _universe.CoreType(metadataName);
 
+    // The target's interop contract is part of the platform, not an arbitrary declaration in the reference set.
+    internal Type PlatformInteropType(string metadataName) => CoreType(metadataName)
+        ?? _universe.ResolveTypeIn(metadataName, NativePseudoAnnotation.InteropContractAssembly);
+
     readonly Dictionary<(int Arity, int Index), FieldInfo> _compilerValueTupleFields = new();
 
     // Lowering known compiler-owned tuple storage picks the exact BCL FieldDef
@@ -1645,7 +1635,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryResolveClrOwner(string ownerToken, out string bcl, out string kind)
     {
         var fqn = BareOwnerFqn(ownerToken);
-        if (FoundationalRefAliases.TryGetValue(fqn, out bcl)) { kind = "class"; return true; }
+        if ((bcl = FoundationalReferenceAlias(fqn)) != null) { kind = "class"; return true; }
         if (_ownerAlias.TryGetValue(fqn, out bcl)) { kind = _ownerAliasKind.GetValueOrDefault(fqn, "class"); return true; }
         bcl = null; kind = null; return false;
     }
@@ -1813,11 +1803,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         arguments ??= source.Args;
         if (source.KotlinAssembly != null)
-            return DescribeSelectedType(source).ClrAlias is { } alias
-                ? ResolveForeignAliasProjection(source.Name, alias, arguments) : null;
+            return DeclaredClrAlias(source) is { } selected
+                ? ResolveForeignAliasProjection(source, selected, arguments) : null;
         if (_metadataBuild && TryGetLocalTypeAlias(source, out _, out _)) return null;
+        if (DeclaredClrAlias(source) is { } binding)
+            return ResolveForeignAliasProjection(source, binding, arguments);
         if (TryResolveClrOwner(source, out var target, out _))
-            return ResolveForeignAliasProjection(source.Name, target, arguments);
+            return ResolveForeignAliasProjection(source, new(target), arguments);
         return ResolveNetType(ReflectedOwnerFqn(source.Name), arguments?.Count ?? 0);
     }
 
@@ -1838,19 +1830,30 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The selected Kotlin declaration's binding gives the CLR name. This is
     // the initial lookup of that target, not a search for another source type.
     // Once selected, the physical declaration travels with its application.
-    internal TypeNode.Fqn BindAliasTarget(TypeNode.Fqn target)
+    internal TypeNode.Fqn BindAliasTarget(TypeNode.Fqn target, ClrAliasBinding binding = null)
     {
         var arity = target.Args?.Length ?? 0;
-        if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(target.Name)) return target;
-        var definition = ResolveDeclaredAliasTarget(target.Name, arity)
+        if (target.DeclarationAssembly != null) return target;
+        if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(target.Name) && binding?.Assembly == null) return target;
+        var definition = ResolveDeclaredAliasTarget(target.Name, arity, binding)
             ?? throw new InvalidOperationException($"The CLR alias target '{target.Name}' has no definition with {arity} type arguments");
         return ClrDefinitionType(definition) with { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name), Args = target.Args };
     }
 
-    internal Type ResolveDeclaredAliasTarget(string target, int arity)
+    internal Type ResolveDeclaredAliasTarget(string target, int arity, ClrAliasBinding binding = null)
     {
-        var name = arity == 0 || HasExactOwnerPunctuation(target) ? target : $"{target}`{arity}";
-        var definition = _universe.ResolveExactType(name);
+        string MetadataName(string spelling) => arity == 0 || HasExactOwnerPunctuation(spelling)
+            ? spelling : $"{spelling}`{arity}";
+        var name = MetadataName(target);
+        // A declaration in the target core image (or its forwarding graph)
+        // fixes the target of a trusted alias. Other CLR assemblies may
+        // legitimately define a different type with that same name.
+        // A physical-shape decision may instead select a compiler-owned core
+        // carrier (e.g. System.Object). Its selection does not use the alias's
+        // provider, which applies only to its own CLR metadata name.
+        var definition = binding?.Assembly is { } assembly && MetadataName(binding.Name) == name
+            ? ResolveRefTypeIn(name, assembly)
+            : _universe.CoreType(name);
         return definition?.GetGenericArguments().Length == arity ? definition : null;
     }
 
@@ -1862,17 +1865,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
     };
 
-    Type ResolveForeignAliasProjection(string source, string target, IReadOnlyList<TypeNode> arguments)
+    Type ResolveForeignAliasProjection(TypeNode.Fqn source, ClrAliasBinding binding, IReadOnlyList<TypeNode> arguments)
     {
+        if (arguments != null && OwnerRepresentationFrame(source) is { } frame && arguments.Count == frame.PhysicalArity)
+            arguments = frame.OrdinaryArguments(arguments);
         // A collapsed alias head is an operational/declaration face, not a constructed generic owner.
         // Ordinary variant values may still use opaque storage and their declaration-owned classifier;
         // this path must not invent a closed native owner from that storage.
-        if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source, target)
-            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source, target, arguments,
+        if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source.Name, binding.Name)
+            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source.Name, binding.Name, arguments,
                 new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false))) return null;
         // A declared binding names a CLR reference, not an unqualified source
         // owner. Do not apply the source-local shadow rule to its target.
-        return ProbeNetType(target, arguments?.Count ?? 0);
+        return ResolveDeclaredAliasTarget(binding.Name, arguments?.Count ?? 0, binding);
     }
 
     // Resolve one exact public CLR member used through a Kotlin star-projected FOREIGN generic. There is no CLR
@@ -2142,36 +2147,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         catch { return false; }
     }
 
-    // A referenced Literal FieldDef has no storage to load. Select its exact Constant-table value and Kotlin surface
-    // type here so ConstFieldLowering can author an owning BIR constant; ilemit must not rediscover this representation.
-    internal bool TryResolveLiteralFieldValue(TypeNode.Fqn owner, string name, out TypeNode type, out BirLiteral value)
-    {
-        type = null;
-        value = null;
-        if (owner == null || string.IsNullOrEmpty(name)) return false;
-        var cacheKey = new FieldLookup(owner, name);
-        if (_literalFieldCache.TryGetValue(cacheKey, out var cached))
-        {
-            type = cached.Type;
-            value = cached.Value;
-            return cached.Found;
-        }
-        var reflectedOwner = ResolveRefType(owner);
-        FieldInfo field;
-        try
-        {
-            field = reflectedOwner?.GetField(name,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-        }
-        catch { return CacheLiteralMiss(cacheKey, out type, out value); }
-        if (!ReadLiteralFieldValue(field, out type, out value)) return CacheLiteralMiss(cacheKey, out type, out value);
-        _literalFieldCache[cacheKey] = (true, type, value);
-        return true;
-    }
-
-    internal bool TryResolveLiteralFieldValue(BirMemberReference selected, out TypeNode type, out BirLiteral value)
-        => ReadLiteralFieldValue(ResolveSelectedField(selected, isStatic: true), out type, out value);
-
     internal FieldInfo ResolveSelectedField(BirMemberReference selected, bool isStatic)
     {
         if (selected.Kind.OrDefault() == MemberRefNode.Kinds.Field
@@ -2186,26 +2161,29 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return null;
     }
 
-    internal bool ReadLiteralFieldValue(FieldInfo field, out TypeNode type, out BirLiteral value)
+    // A referenced Literal FieldDef has no storage to load. Read the selected definition's exact Constant-table
+    // value and Kotlin surface type so ConstFieldLowering can author an owning BIR constant; ilemit must not
+    // rediscover this representation. No expression for a FieldDef that is not a literal.
+    internal BirGraphValue ReadLiteralFieldValue(FieldInfo field)
     {
-        type = null;
-        value = null;
-        if (field == null || !field.IsLiteral) return false;
-        object raw;
-        try { raw = field.GetRawConstantValue(); }
-        catch { return false; }
-        type = SlotFacts(field)?.Exact
-            ?? TypeNodeOf(field.FieldType);
-        value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
-        return type != null && value != null;
-    }
-
-    bool CacheLiteralMiss(FieldLookup cacheKey, out TypeNode type, out BirLiteral value)
-    {
-        _literalFieldCache[cacheKey] = (false, null, null);
-        type = null;
-        value = null;
-        return false;
+        ArgumentNullException.ThrowIfNull(field);
+        if (!field.IsLiteral) return null;
+        var raw = field.GetRawConstantValue();
+        var physicalType = field.FieldType;
+        var semanticType = SlotFacts(field)?.Exact;
+        if (raw == null && physicalType.IsValueType)
+            throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has a null Constant for a value type");
+        if (physicalType.IsEnum)
+            return new BirEnumValue {
+                Type = semanticType ?? LinkFieldSignature(field, required: true),
+                Underlying = physicalType.GetEnumUnderlyingType().FullName,
+                PhysicalValue = EnumConstantText(raw),
+            };
+        var type = semanticType ?? TypeNodeOf(physicalType) ?? LinkFieldSignature(field, required: true);
+        var value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
+        if (value == null)
+            throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has no representable Constant value");
+        return new BirConstant { Type = type, Value = value };
     }
 
     // Reference constants enter the same typed scalar vocabulary as Kotlin constants.
@@ -2311,8 +2289,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // exact System.FlagsAttribute, not a same-FQN lookalike.
     public FlagsEnumRepresentation ResolveFlagsEnum(TypeNode typeNode)
     {
-        if (typeNode is not TypeNode.Fqn owner) return null;
-        var type = ResolveRefType(owner);
+        if (typeNode is not TypeNode.Fqn { DeclarationAssembly: not null } owner) return null;
+        var type = ResolveSelectedType(owner);
         if (type == null || !type.IsEnum) return null;
         Type underlying;
         Type enumBase;
@@ -2568,7 +2546,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         _shippedCache.Clear();
         _physicalDefinitions.Clear();
-        _literalFieldCache.Clear(); _awaitPlanCache.Clear();
+        _awaitPlanCache.Clear();
         _nativeSignatures = null;
         _universe.Dispose();
     }
@@ -2728,9 +2706,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ?? _ownerTypeParamDeclarations.GetValueOrDefault(StripGenericArity(DottedFqn(ownerFqn)));
     }
 
-    public BirTypeParameter[] OwnerTypeParamDeclarations(string ownerFqn) =>
-        CloneReferencedTypeParameters(OwnerTypeParameterRows(ownerFqn));
-
     // Source declaration facts retain CLR parameter positions. Map source indices
     // through NullableRepresentationFrame.SourcePosition before indexing this list.
     internal IReadOnlyList<BirTypeParameter> OwnerTypeParametersInPhysicalFrame(string ownerFqn)
@@ -2855,17 +2830,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // A reference-only declaration absent from its required runtime twin has no physical rows. It must not
         // become a runtime proof merely because PhysicalOwnerOf also returns null for ordinary non-twin assemblies.
         return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? reference : PhysicalOwnerOf(reference);
-    }
-
-    public bool HasPublicParameterlessConstructor(TypeNode.Fqn owner)
-    {
-        if (owner == null) return false;
-        var identity = OwnerIdentity(owner.Name, owner.Args?.Length ?? 0);
-        if (HasExactOwnerPunctuation(owner.Name))
-            return _publicParameterlessConstructiblePhysicalOwners.Contains(owner.Name);
-        if (_exactPhysicalTypeByDottedName.TryGetValue(identity, out var exact))
-            return exact != null && _publicParameterlessConstructiblePhysicalOwners.Contains(exact);
-        return _publicParameterlessConstructibleOwners.Contains(identity);
     }
 
     public bool TryExactPhysicalTypeName(string ownerFqn, int arity, out string exact)
@@ -3176,8 +3140,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declarationResult = null;
         physicalResult = null;
         if (sourceOwner == null || sourceMember == null) return false;
-        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
-            || !TryMembersByBirOwner(candidateOwner, out var members)) return false;
+        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)) return false;
+        // A referenced property call must have selected its accessor before
+        // it reaches the carrier. Its display name cannot choose a sibling.
+        if (declarationId == null && accessorKind is "get" or "set")
+            throw new InvalidOperationException($"bir2cir: referenced existential accessor '{sourceOwner.Name}.{sourceMember}' has no selected declaration");
+        if (!TryMembersByBirOwner(candidateOwner, out var members)) return false;
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
         semanticMembers ??= new List<MemberBinding>();
 
@@ -3195,9 +3163,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var declarations = semanticMembers.Where(m => !m.IsStatic
             && (declarationId != null
                 ? (m.DeclarationId ?? m.PublishedPhysicalId) == declarationId
-                : accessorKind is "get" or "set"
-                    ? !m.IsPropertyBridge && m.SourcePropertyName == sourceMember && m.AccessorKind == accessorKind
-                    : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
+                : m.SourcePropertyName == null && (m.SourceMethodName ?? m.Name) == sourceMember)
             && m.MethodArity == methodArity && m.ParamCount == paramCount
             && (declarationId != null || authoredSignature == null
                 || SourceParameters(m) is { } ps && ps.Length == authoredSignature.Count
@@ -3423,11 +3389,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner == null || sourcePropertyName == null || accessorKind is not ("get" or "set")) return false;
         var bareOwner = BareOwnerFqn(sourceOwner);
         var ownerArity = ownerTypeArguments?.Length ?? 0;
+        var aliased = TryResolveClrOwner(bareOwner, out var aliasOwner, out _);
         Type ownerType;
-        if (TryResolveClrOwner(bareOwner, out var aliasOwner, out _))
+        if (aliased)
         {
-            physicalOwner = aliasOwner;
-            ownerType = ResolveNetType(aliasOwner, ownerArity);
+            var source = new TypeNode.Fqn(bareOwner, ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null);
+            var binding = DeclaredClrAlias(source);
+            // A MethodSemantics read needs the definition even when the
+            // caller has not instantiated the owner. Its ordinary arity is
+            // a property of the selected declaration, not the supplied arguments.
+            var declaration = IsLocalEmittedType(bareOwner) || CompileStdlibName == null
+                ? source : source with { KotlinAssembly = CompileStdlibName };
+            var frame = OwnerRepresentationFrame(declaration);
+            var arity = frame?.SourceArity ?? (ownerArity == 0 ? OwnerArity(bareOwner) : ownerArity);
+            var arguments = source.Args;
+            if (arguments != null && frame != null && arguments.Length == frame.PhysicalArity)
+                arguments = frame.OrdinaryArguments(arguments);
+            if (arguments == null && arity > 0)
+                arguments = Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+            var head = BirTypeLowering.PhysicalHead(bareOwner, aliasOwner, arguments);
+            physicalOwner = head.Name;
+            ownerType = ResolveDeclaredAliasTarget(head.Name, head.Args?.Length ?? 0, binding);
         }
         else
         {
@@ -3465,7 +3447,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // A caller carrying the frontend-resolved property signature must never fall back to a name-only sibling.
         // The reference index records the exact MethodSemantics association for ordinary CLR properties as well as
         // compiler-authored carriers, so failure here means no physical binding was stated.
-        var indexedOwner = TryResolveClrOwner(bareOwner, out _, out _) ? bareOwner : sourceOwner;
+        var indexedOwner = aliased ? bareOwner : sourceOwner;
         if (!TryReferencedPropertyPhysicalBinding(indexedOwner, sourcePropertyName, accessorKind, paramCount,
                 methodArity, accessorSignature, ownerTypeArguments,
                 new HashSet<string>(StringComparer.Ordinal), out physicalPropertyName, out exactMethod))
@@ -3474,9 +3456,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         // Metadata indexing may succeed even when reflection cannot load the referenced owner. The exact physical
         // association is already complete in that case; downstream member resolution re-anchors inherited owners.
+        // An aliased owner is different: the semantic Property row belongs to
+        // the Kotlin TypeDef, not to its CLR storage representation.
         if (ownerType == null)
         {
-            if (exactMethod == null) return false;
+            if (aliased || exactMethod == null) return false;
             physicalMethodName = exactMethod;
             return true;
         }
@@ -3768,7 +3752,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return false;
         // The recorded implementation is the authority for its constraints
         // and CLR frame. The reached edge supplies only its construction.
-        declaration = DescribeSelectedMethod(selected, owner.Name);
+        declaration = DescribeSelectedMethod(selected, owner.Name) with {
+            PhysicalDeclaration = SelectedReferenceMethod(selected),
+        };
         return true;
     }
 
@@ -4953,44 +4939,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Exact accessor identity carried by a referenced Kotlin declaration's PropertyInfo/MethodSemantics association.
-    // The reference assembly intentionally keeps the Kotlin declaration shape: an implementation such as
-    // ArrayDeque.size therefore retains its dedicated Kotlin accessor even though a separate MethodImpl maps that
-    // MethodDef to ICollection<T>.get_Count. Return the declaration's own associated MethodDef, never the interface
-    // slot it implements. The caller excludes directly @ClrTypeAlias-bound owners, whose CLR Property allocation is
-    // handled by the external-member path instead.
-    public bool TryKotlinPropertyAccessor(string ownerFqn, string propertyName, string accessorKind, int paramCount,
-        int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out string physicalMethodName, out bool isVirtual)
-    {
-        physicalMethodName = null;
-        isVirtual = false;
-        if (!TryKotlinPropertyAccessorBinding(new TypeNode.Fqn(ownerFqn), propertyName, accessorKind, paramCount,
-            methodArity, accessorSignature, ownerTypeArguments, out var selected)) return false;
-        physicalMethodName = selected.Name;
-        isVirtual = selected.IsVirtual;
-        return true;
-    }
-
-    internal bool TryKotlinPropertyAccessorBinding(TypeNode.Fqn owner, string propertyName, string accessorKind, int paramCount,
-        int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out MemberBinding selected)
-    {
-        selected = null;
-        if (!TryMembersByBirOwner(owner, out var list)) return false;
-        var declarations = list.Where(member => member.SourcePropertyName == propertyName
-                && !member.IsPropertyBridge && member.AccessorKind == accessorKind && member.ParamCount == paramCount
-                && member.MethodArity == methodArity)
-            .ToList();
-        if (accessorSignature == null && declarations.Count > 1) return false;
-        var candidates = declarations.Where(member => AccessorSignatureMatches(
-                member, accessorSignature, ownerTypeArguments))
-            .GroupBy(member => (member.Name, member.IsVirtual, member.MetadataToken)).ToList();
-        if (candidates.Count != 1) return false;
-        selected = candidates[0].First();
-        return true;
-    }
-
     // A referenced DotKt interface can carry a private exact MethodImpl bridge from its dedicated Kotlin accessor to
     // a foreign CLR property slot. The frontend-selected fake-override fact identifies the Kotlin declaration; this
     // lookup then returns only MethodImpl rows whose trusted accessor carrier identifies a bridge for that declaration.
@@ -6006,6 +5954,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
 sealed record ReferenceAssembly(string Path, string Name, string Version, ReferenceDotKtMetadata DotKt);
 
+sealed record ClrAliasBinding(string Name, string Assembly = null)
+{
+    internal static ClrAliasBinding ReadSource(BirAttribute attribute)
+    {
+        static string Text(IBirAttributeValue argument) => (argument switch {
+            BirConstant value => value.Value.OrDefault(),
+            BirAttributeLiteral value => value.Value.OrDefault(),
+            _ => null,
+        }) is BirLiteral.TextLiteral text ? text.Value : null;
+        var args = attribute?.Args.OrEmpty();
+        if (Text(args?.ElementAtOrDefault(0)) is not { Length: > 0 } name) return null;
+        var assembly = Text(args.ElementAtOrDefault(1));
+        return new(name, string.IsNullOrEmpty(assembly) ? null : assembly);
+    }
+}
+
 sealed class ReferenceDotKtMetadata
 {
     public readonly Dictionary<string, ValueRepresentationBinding> ValueRepresentations = new(StringComparer.Ordinal);
@@ -6015,7 +5979,7 @@ sealed class ReferenceDotKtMetadata
     // ownerFqn (the Kotlin FQN, e.g. "kotlin.String") -> the BCL alias it binds to ("System.String"), from a
     // class-level @ClrTypeAlias (the type-identity binding) or, for a not-yet-renamed bound class, a class-level @ClrIntrinsic.
     public readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal);
-    public readonly Dictionary<string, string> AliasesByTypeDef = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, ClrAliasBinding> AliasesByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> AliasKinds = new(StringComparer.Ordinal);
     public readonly Dictionary<ReferenceMetadataReader.OwnerTypeIdentity, string> TypeKinds = new();
     public readonly Dictionary<string, string> PhysicalTypeKinds = new(StringComparer.Ordinal);
@@ -6039,8 +6003,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, BirTypeParameter[]> TypeParamDeclarationsByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> NullableFrames = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
-    public readonly HashSet<ReferenceMetadataReader.OwnerTypeIdentity> PublicParameterlessConstructibleOwners = new();
-    public readonly HashSet<string> PublicParameterlessConstructiblePhysicalOwners = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string[]> TypeParamConstraints = new(StringComparer.Ordinal); // ownerFqn -> per-param "struct"/"class"/"unconstrained"
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape

@@ -43,12 +43,15 @@ sealed partial class ReferenceMetadataIndex
                         ? !TypeNodeDataEquality.Equal(method.KotlinReturnType, semantic)
                         : method.KotlinReturnType != null))
                     throw new InvalidOperationException("Complete carrier scan lost its current payload or trusted/foreign distinction");
-                // The late field lookup must use the same declaring-module row
-                // even when the assembly is not DotKt-owned.
-                if (!index.TryResolveLiteralFieldValue(new TypeNode.Fqn("CarrierScanSubject"), "Literal", out var fieldType, out var value)
-                    || (trusted ? !TypeNodeDataEquality.Equal(fieldType, semantic)
-                        : fieldType != new TypeNode.Fqn("System.String"))
-                    || value is not BirLiteral.TextLiteral { Value: "literal" })
+                // The literal reader must use the selected FieldDef's own declaring-module
+                // row even when the assembly is not DotKt-owned.
+                var literalField = index.ResolveRefTypeIn("CarrierScanSubject", Path.GetFileNameWithoutExtension(file))
+                    ?.GetField("Literal", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                    ?? throw new InvalidOperationException("Carrier scan lost its literal FieldDef");
+                if (index.ReadLiteralFieldValue(literalField) is not BirConstant literal
+                    || (trusted ? !TypeNodeDataEquality.Equal(literal.Type.Value, semantic)
+                        : literal.Type.Value != new TypeNode.Fqn("System.String"))
+                    || literal.Value.Value is not BirLiteral.TextLiteral { Value: "literal" })
                     throw new InvalidOperationException("Physical field lookup accepted a foreign carrier or lost its CLR fallback");
             }
             finally { File.Delete(file); }
@@ -326,7 +329,7 @@ sealed partial class ReferenceMetadataIndex
                     kotlin with { KotlinAssembly = "DotKt.Stdlib" }, kotlin);
             using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile, objectPath]);
             const string target = "System.Collections.Generic.List";
-            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
+            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = new(target);
             aliasIndex._ownerAlias[BareOwnerFqn(owner)] = target;
             var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
             var capturedAlias = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
@@ -739,7 +742,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("Reflected signature matching consulted the unscoped alias map");
             // The fixture publishes TypeDef provenance; supply the stdlib's binding
             // separately so this check isolates where that existing alias is applied.
-            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = "System.Boolean";
+            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = new("System.Boolean");
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
             var referenceDelegate = index.ResolveRefType("System.Func`1").MakeGenericType(semanticBoolean);
             var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);
@@ -747,6 +750,35 @@ sealed partial class ReferenceMetadataIndex
             if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }]
                 || ClrDeclarationMatching.AliasResolve(index, semanticBoolean) != index.ResolveRefType("System.Boolean"))
                 throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
+
+            var genericTwin = Path.Combine(fixture.CreateSubdirectory("generic").FullName, "DotKt.Private.Stdlib.dll");
+            File.WriteAllBytes(genericTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true, constructedSelfReturn: true));
+            using (var generic = Build([typeof(object).Assembly.Location, native, genericTwin, authored], runtimeStdlibBuild: true))
+            {
+                var metadata = generic._assembliesByName["DotKt.Private.Stdlib"].DotKt;
+                metadata.AliasesByTypeDef[peer] = new("CarrierScanSubject", "SelectedKotlin");
+                var source = generic.ResolveRefTypeIn(peer, "DotKt.Private.Stdlib");
+                var target = generic.ResolveRefTypeIn(peer, "SelectedKotlin");
+                var argument = generic.ResolveRefType("System.String");
+                if (ClrDeclarationMatching.RefTypeOf(generic, null, source, scoped: true)
+                        is not TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin", Args: null }
+                    || ClrDeclarationMatching.AliasResolve(generic, source) != target
+                    || ClrDeclarationMatching.AliasResolve(generic, source.MakeGenericType(argument)) != target.MakeGenericType(argument))
+                    throw new InvalidOperationException("Open and closed alias types must keep the selected provider in both matchers");
+
+                metadata.AliasesByTypeDef[peer] = new("System.IComparable");
+                var closed = source.MakeGenericType(generic.ResolveRefType("System.Object"));
+                if (ClrDeclarationMatching.AliasResolve(generic, closed) != generic.ResolveRefType("System.IComparable")
+                    || ClrDeclarationMatching.RefTypeOf(generic, null, closed) is not TypeNode.Fqn { Name: "System.IComparable", Args: null })
+                    throw new InvalidOperationException("Both alias matchers must select the closed non-generic signature");
+
+                metadata.AliasesByTypeDef[peer] = new("System.Object");
+                if (generic.LinkMethodSignature(source.GetMethod("Read"), required: true).Return
+                    is not TypeNode.Fqn { Name: "System.Object", Args: null })
+                    throw new InvalidOperationException("A PE signature must project the constructed alias, not substitute its generic head alone");
+            }
 
             var runtimeTwin = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");
             File.WriteAllBytes(runtimeTwin, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1,
@@ -839,6 +871,12 @@ sealed partial class ReferenceMetadataIndex
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
             using var scoped = Build([typeof(object).Assembly.Location, reference, runtime, unrelated]);
             TypeNode.Fqn scope = new("CarrierScanSubject");
+            var alias = new ClrAliasBinding(scope.Name, "OtherProducer");
+            var authored = scope with { Assembly = "DotKt.Private.Stdlib" };
+            if (scoped.BindAliasTarget(scope, alias).Assembly != alias.Assembly
+                || scoped.BindAliasTarget(authored, alias) != authored
+                || scoped.ResolveDeclaredAliasTarget(scope.Name, 0, alias with { Assembly = "MissingProducer" }) != null)
+                throw new InvalidOperationException("A CLR alias replaced its declared provider or retargeted an already scoped reference");
             const string physicalId = "selected-callable";
             bool Selects(string assembly, string name)
             {
@@ -1066,7 +1104,7 @@ sealed partial class ReferenceMetadataIndex
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
-        string physicalParameterType = null)
+        string physicalParameterType = null, bool constructedSelfReturn = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1187,6 +1225,8 @@ sealed partial class ReferenceMetadataIndex
                 : modifiedArrayReturn ? Signature(virtualMethod ? (byte)0x20 : (byte)0, 0, 0x1d, 0x20,
                     checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
                 : physicalParameterType != null ? ParameterizedRead()
+                : constructedSelfReturn ? Signature(0, 0, 0x15, 0x12,
+                    checked((byte)(MetadataTokens.GetRowNumber(subject) << 2)), 1, 0x13, 0)
                 : virtualMethod ? Signature(0x20, 0, 0x1c)
                 : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), virtualMethod ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
