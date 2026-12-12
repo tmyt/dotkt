@@ -44,7 +44,7 @@ static partial class FunctionValueRepresentation
                 yield return new(fn, impl.Owner.Value, impl.Member.Value, method.Params.OrEmpty(), method.Ret.Value, impl.DeclarationId);
     }
 
-    internal static void MaterializeNominalFunctions(BirFileDeclaration[] roots, ValueTypeOracle byRefLike)
+    internal static void MaterializeNominalFunctions(BirFileDeclaration[] roots, ReferenceMetadataIndex references)
     {
         // Neither the object implementing invoke nor a lambda has a common CLR
         // base more specific than Object. Keep the Kotlin bound in its carrier.
@@ -62,10 +62,11 @@ static partial class FunctionValueRepresentation
             if (functions.Length == 0) continue;
             var methods = owner.Methods.OrEmpty().ToList();
             var branches = new List<IBirStatement>();
-            var delegateType = new TypeNode.Nullable(new TypeNode.Fqn("DotKt.Runtime.CompilerServices.FunctionDelegate"));
+            var delegateType = new TypeNode.Nullable(references.CompilerRuntimeDeclaration(
+                "DotKt.Runtime.CompilerServices.FunctionDelegate"));
             foreach (var (edge, target, member, declared, ret, id) in functions)
             {
-                var physical = (TypeNode.Fn)RepresentType(edge, byRefLike);
+                var physical = (TypeNode.Fn)RepresentType(edge, references.IsByRefLikeFqn);
                 var slots = physical.DelegateParams.ToArray();
                 if (slots.Length != declared.Length)
                     throw new InvalidOperationException("Function supertype and invoke parameter counts disagree on " + self.Name);
@@ -93,11 +94,12 @@ static partial class FunctionValueRepresentation
                     Body = new IBirStatement[] { new BirReturn { Value = capture } } } } });
             }
             branches.Add(new BirReturn { Value = new BirConstant { Type = delegateType, Value = new BirLiteral.NullLiteral() } });
-            var contract = new TypeNode.Fqn(FunctionSource);
+            var slot = references.CompilerRuntimeInstanceSlot(FunctionSource, CreateView, parameters: 1);
+            var contract = slot.Owner;
             methods.Add(new BirFunctionDeclaration { Name = "dotkt$createFunctionView", Generated = true, Static = false, Virtual = true,
                 Vis = "private", ClrInterfaceSlotBridge = true,
-                ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = contract, Member = CreateView, Arity = 0,
-                    Params = new[] { Int }, Ret = delegateType } },
+                ClrInterfaceImpls = new[] { slot.Bind(new BirMethodImpl { Member = CreateView, Arity = 0,
+                    Params = new[] { Int }, Ret = delegateType }) },
                 Params = new[] { new BirParameter { Name = "arity", Type = Int } }, Ret = delegateType,
                 Body = branches.ToArray(), BodyTerminates = true });
             owner.Interfaces = owner.Interfaces.OrEmpty().Append(contract).ToArray();

@@ -52,6 +52,10 @@ static partial class DeclarationIdentityBinding
             return false;
         }
         Require(MissingSelectionRejected(imported), "an unkeyed override cannot replace the selected Kotlin declaration");
+        var getter = imported with { Prop = "get" };
+        Require(MissingSelectionRejected(getter), "a scoped Kotlin property getter cannot replace its selected accessor with a label");
+        getter.Overrides = new[] { new BirOverride { Kind = "getter", DeclarationId = "ordinary" } };
+        ValidateImportedCallSelections(getter, "test");
         var importedStatic = new BirCallStatic { Method = "unrelatedLabel",
             OwnerType = new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }, NativeMethodKey = "selected" };
         ValidateImportedCallSelections(importedStatic, "test");

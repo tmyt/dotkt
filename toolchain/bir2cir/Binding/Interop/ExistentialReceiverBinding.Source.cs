@@ -133,11 +133,36 @@ static partial class ExistentialReceiverBinding
         var physicalReceiver = authoredOwner != null && IsCarrier(authoredOwner)
             ? authoredOwner : SourceReceiverType(receiver as BirGraphValue, locals, index) as TypeNode.Fqn;
         if (physicalReceiver == null || !IsCarrier(physicalReceiver)) return node;
+        // A producer such as an existential inner-constructor factory can
+        // already bind the physical slot. Its display name is not a new
+        // semantic member request.
+        if (node is BirCallInstance { MemberRef.HasValue: true } linked
+            && ClrMemberResolution.ExactDeclaringOwner(linked.MemberRef.Value) is { } declaring
+            && TypeNodeDataEquality.Equal(ClrMemberResolution.SelectedPhysicalSlotKey(declaring, refs, linkedDefinition: true),
+                ClrMemberResolution.SelectedPhysicalSlotKey(physicalReceiver, refs, linkedDefinition: true))) return node;
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
         if (signature?.Any(type => type == null) == true) signature = null;
-        var selected = SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
-            accessor, count, methodArguments.Length, signature, node.DeclarationIdentityFact.OrDefault(),
-            authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null);
+        SlotSelection Select(string identity, TypeNode.Fqn selectedSourceOwner = null) =>
+            SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
+                accessor, count, methodArguments.Length, signature, identity,
+                authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, selectedSourceOwner);
+        var selectedId = node.DeclarationIdentityFact.OrDefault();
+        var referencedReceiver = physicalReceiver.DeclarationAssembly != null
+            || !index.SemanticOwnerByPhysical.ContainsKey(physicalReceiver.Name);
+        var inherited = selectedId == null && node.LocalMethodDefinition == null && node is BirCallInstance callWithEdges
+            ? SelectedInheritedReferenceTargets(callWithEdges.Overrides.OrEmpty(), referencedReceiver ? refs : null)
+                .Distinct().ToArray() : [];
+        var selected = inherited.Length == 0 ? Select(selectedId) : null;
+        if (inherited.Length != 0)
+        {
+            // A FIR fake override can give the use a receiver classifier but
+            // no MethodDef. Its explicit inherited declarations are the only
+            // authorities for a referenced slot, even when the names match.
+            var slots = inherited.Select(target => Select(target.Identity, target.Owner))
+                .Where(slot => slot is { Identity: not null })
+                .DistinctBy(slot => (slot.Owner, slot.Identity)).Take(2).ToArray();
+            if (slots is [var only]) selected = only;
+        }
         if (selected == null)
         {
             // When the base and subclass come from different compilations there need not be a
@@ -192,6 +217,31 @@ static partial class ExistentialReceiverBinding
         var physical = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(selected.Result, methodArguments);
         if (replacement.ResultTypeStamp == null && expected != null) replacement.Sty = BirGraphValue.CopyType(expected);
         return (BirGraphValue)FBoundStarProjectionErasure.AlignCallResultSource(replacement, physical, protectExactCast: false);
+    }
+
+    static IEnumerable<(TypeNode.Fqn Owner, string Identity)> SelectedInheritedReferenceTargets(IEnumerable<BirOverride> edges,
+        ReferenceMetadataIndex refs)
+    {
+        // A metadata build's source edge can be unscoped even when the
+        // receiver is being lowered against the stdlib reference. The selected
+        // declaration's published identity supplies its defining scope.
+        TypeNode.Fqn DeclaringOwner(TypeNode type, string id) => type switch {
+            TypeNode.Fqn { KotlinAssembly: not null } owner => owner with { Args = null },
+            TypeNode.Fqn { DeclarationAssembly: null } => refs?.SelectedReferenceMemberOwner(id),
+            _ => null,
+        };
+        foreach (var edge in edges)
+        {
+            if (edge.DeclarationId.HasValue)
+            {
+                if (DeclaringOwner(edge.Owner.OrDefault(), edge.DeclarationId.Value) is { } owner)
+                    yield return (owner, edge.DeclarationId.Value);
+                continue;
+            }
+            foreach (var target in edge.InheritedTargets.OrEmpty())
+                if (target.DeclarationId.HasValue && DeclaringOwner(target.Owner.OrDefault(), target.DeclarationId.Value) is { } owner)
+                    yield return (owner, target.DeclarationId.Value);
+        }
     }
 
     static TypeNode SourceReceiverType(BirGraphValue receiver, IReadOnlyDictionary<string, TypeNode> locals, Index index)

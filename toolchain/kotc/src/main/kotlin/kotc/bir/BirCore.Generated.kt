@@ -1249,7 +1249,6 @@ data class BirFieldGet(
     val companionCall: Boolean? = null,
     val sourceFieldId: String? = null,
     val outer: Boolean? = null,
-    val dataClassCopyDefault: Boolean? = null,
     val generatedEqualsFieldRead: Boolean? = null,
     val ret: TypeNode? = null,
     val sty: TypeNode? = null,
@@ -1276,10 +1275,6 @@ data class BirFieldGet(
         }
         outer?.let { value ->
             output.append(",\"outer\":")
-            output.append(value)
-        }
-        dataClassCopyDefault?.let { value ->
-            output.append(",\"dataClassCopyDefault\":")
             output.append(value)
         }
         generatedEqualsFieldRead?.let { value ->

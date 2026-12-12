@@ -394,7 +394,7 @@ internal static class Program
         var companions = CompanionReferenceCatalog.Discover(metadata.Assemblies);
         var inners = InnerReferenceCatalog.Discover(metadata.Assemblies);
         var publicTypes = PublicTypeCatalog.Discover(metadata.Assemblies);
-        var sourceViews = SourceInterfaceViews.Discover(metadata.Assemblies);
+        var sourceViews = SourceInterfaceViews.Discover(metadata.Assemblies, publicTypes);
         return new BatchCatalogDiscovery(
             inputs,
             inputMetadata,

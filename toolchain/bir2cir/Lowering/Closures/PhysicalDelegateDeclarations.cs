@@ -92,7 +92,8 @@ sealed partial class PhysicalDelegateDeclarations
         if (plan.PublishReturn)
         {
             nativeResultTargets.Add(name);
-            declaration.Interfaces = new TypeNode[] { new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinCallbackEntry") };
+            declaration.Interfaces = new TypeNode[] { references.CompilerRuntimePhysicalDeclaration(
+                "DotKt.Runtime.CompilerServices.KotlinCallbackEntry") };
             declaration.Methods = new[] { invoke, new BirFunctionDeclaration {
                 Name = "dotktKotlinEntry", Vis = "public", Virtual = true, ClrFinal = true,
                 Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("System.Object"),

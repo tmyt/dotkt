@@ -1376,7 +1376,6 @@ internal static class BirGraphDom
                 case "name": break;
                 case "sourceFieldId": break;
                 case "outer": break;
-                case "dataClassCopyDefault": break;
                 case "generatedEqualsFieldRead": break;
                 case "ret": break;
                 case "sty": break;
@@ -1410,7 +1409,6 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
-            DataClassCopyDefault = Field<bool>(fields, "dataClassCopyDefault", value => value!.GetValue<bool>()),
             GeneratedEqualsFieldRead = Field<bool>(fields, "generatedEqualsFieldRead", value => value!.GetValue<bool>()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),

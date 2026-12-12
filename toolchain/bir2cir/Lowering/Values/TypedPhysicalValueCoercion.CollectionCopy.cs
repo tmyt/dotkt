@@ -14,32 +14,25 @@ static partial class TypedPhysicalValueCoercion
 
         internal BirValueBlock CollectionElementView(TypeNode.Fqn target, IBirExpression source)
         {
-            const string owner = "System.Linq.Enumerable";
-            if (collectionElementView == null)
-            {
-                TypeNode[] signature = [RawEnumerable];
-                if (References == null || !References.TryResolveStaticMemberSignature(new TypeNode.Fqn(owner), "Cast", 1, true, signature,
-                        out var method, out var declaring))
-                    throw new InvalidOperationException("Missing CLR collection element conversion");
-                collectionElementView = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, References, method, "method", declaring, null));
-            }
+            collectionElementView ??= ValueElementIterableCoercion.BindEnumerableCast(References).Reference;
+            var inputSlot = collectionElementView.ParameterTypes.Value[0];
             // The source-view selector preserves its exact GetEnumerator and
             // Current. Only a compiler-owned Kotlin cursor exposes an erased
             // payload independent of ordinary T; foreign cursors stay typed.
             var temporary = ArrayNames.Next("$collectionCopy$");
-            BirLocal Read() => new() { Name = temporary, Sty = RawEnumerable };
+            BirLocal Read() => new() { Name = temporary, Sty = inputSlot };
             var prepared = LocalRuntimeStaticCalls.Call(CollectionCopyRuntime, "collectionCopySource", Object,
                 [Object, Object], References?.OwnsStdlibRuntimeDeclaration(CollectionCopyRuntime) != true,
                 Read(), new BirClassReference { Type = target });
-            var converted = new BirGenericStatic { Type = new TypeNode.Fqn(owner), Method = "Cast", TypeArgs = target.Args,
+            var converted = new BirGenericStatic { Type = ClrMemberResolution.ExactDeclaringOwner(collectionElementView), Method = collectionElementView.Name, TypeArgs = target.Args,
                 MemberRef = collectionElementView,
-                Args = new IBirExpression[] { new BirCast { Type = RawEnumerable, E = prepared } }, Ret = target };
+                Args = new IBirExpression[] { new BirCast { Type = inputSlot, E = prepared } }, Ret = target };
             // Keep the selected constructor's own null and ICollection<E>
             // Count/CopyTo behavior. Array covariance follows the CLR's actual
             // interface test here; no generic-interface invariance is presumed.
             return new() { Type = target, Stmts = new IBirStatement[] { new BirVariable {
-                Name = temporary, Type = RawEnumerable,
-                Init = new BirCast { Type = RawEnumerable, E = OptionalField<IBirExpression>.Of(source) },
+                Name = temporary, Type = inputSlot,
+                Init = new BirCast { Type = inputSlot, E = OptionalField<IBirExpression>.Of(source) },
             } }, Result = new BirConditional { Type = target,
                 Cond = new BirBinaryOperation { Op = "==", Lhs = Read(),
                     Rhs = new BirConstant { Type = Object, Value = new BirLiteral.NullLiteral() } },

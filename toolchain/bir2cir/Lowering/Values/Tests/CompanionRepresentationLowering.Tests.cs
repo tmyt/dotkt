@@ -184,7 +184,7 @@ static class CompanionRepresentationLoweringTests
         var selectedCarrier = new TypeNode.Fqn(physical) { KotlinAssembly = "companion" };
         bool Singleton(IBirExpression expression) => expression is BirStaticFieldGet load
             && load.OwnerType.OrDefault() == selectedCarrier && load.Sty.OrDefault() == selectedCarrier
-            && load.ObjectValue.OrDefault();
+            && load.ObjectValue.OrDefault() && !load.Name.IsPresent;
         if (!ReferenceEquals(accessor.Expr.Value, selectedField) || !selectedField.NativeFieldKey.HasValue
             || call.OwnerType.Value != selectedCarrier
             || !call.CompanionCall.Value || call.DeclarationId.Value != "ref-selected"

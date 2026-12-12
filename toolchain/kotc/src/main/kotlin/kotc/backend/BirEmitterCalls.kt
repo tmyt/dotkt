@@ -991,30 +991,6 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 		return replacement(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = callee.name.asString(), args = call.arguments.filterNotNull().map { expr(it) }))
 	}
 	lateinitInitializationQuery(call)?.let { return replacement(it) }
-	// A member/top-level delegated property is represented by a real CLR property accessor. Its frontend-generated
-	// accessor body already contains the resolved getValue/setValue call, so ordinary call emission is sufficient.
-	// `Lazy.getValue` alone is @InlineOnly and has no runtime declaration: lower that call, here in the accessor body,
-	// to the real Lazy.value getter. Access sites still call the property getter and never see the delegate implementation.
-	// This compiler-authored operation selects its provider once, on the stdlib `Lazy` interface itself, and carries that
-	// selection exactly as a source `lazy.value` read would.
-	if (activeDelegateType?.classFqName?.asString() == "kotlin.Lazy" &&
-		callee.fqNameWhenAvailable?.asString() == "kotlin.getValue") {
-		val delegate = extensionReceiver(call)
-		if (delegate != null) {
-			val lazyClass = delegate.type.classifierOrNull?.owner as? IrClass
-				?: return replacement(invariantBroken(call, "a Lazy delegate has no class type"))
-			val getter = lazyClass.declarations.filterIsInstance<IrProperty>()
-				.single { it.name.asString() == "value" && it.getter?.parameters?.none { p -> p.kind == IrParameterKind.ExtensionReceiver } == true }
-				.getter!!
-			val owner = ownerSpec(lazyClass, delegate.type)
-			val id = declarationIdForPhysicalAllocation(getter)
-				?: return replacement(invariantBroken(call, "the stdlib Lazy.value getter has no declaration identity"))
-			return replacement(BirCallInstance(ownerType = owner, virtual = true, recv = expr(delegate), method = "value",
-				prop = "get", sig = overloadSignature(getter), args = emptyList(),
-				ret = if ((owner as? TypeNode.Fqn)?.args != null) birType(call.type) else null,
-				overrides = overrideDeclarations(getter), declarationId = id))
-		}
-	}
 	// NOTE: kotlin.text.MatchResult.value is a REAL interface property (realized by ClrMatchResult) — it must route
 	// through the ordinary member-call path, NOT a hardcoded System...Match.Value lowering (that leftover forced the
 	// broken MatchResult->Match aliasing above and mis-typed the call).
@@ -2635,13 +2611,10 @@ private fun BirEmitter.localDelegateAccess(call: IrCall, property: IrLocalDelega
 	val previous = parameter?.let {
 		valSubst.put(it, callPlan(call).bindValue(regularArgs(call).single(), "arg", "assigned value"))
 	}
-	val saved = activeDelegateType
-	activeDelegateType = delegate.type
 	try {
 		val result = withoutSourcePoints { spliceBodyWithReturns(accessor, accessor === property.setter, pre) }
 		return if (pre.isEmpty()) result else sourceValueBlock(stmts = pre, result = result)
 	} finally {
-		activeDelegateType = saved
 		if (parameter != null) {
 			if (previous == null) valSubst.remove(parameter) else valSubst[parameter] = previous
 		}

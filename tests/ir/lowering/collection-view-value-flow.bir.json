@@ -2,15 +2,6 @@
   "fileClass": "CollectionViewValueFlowProbeKt",
   "fields": [
     {
-      "name": "readonlyField",
-      "static": true,
-      "type": {
-        "t": "fqn",
-        "name": "kotlin.collections.List",
-        "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-      }
-    },
-    {
       "name": "mutableField",
       "sourceFieldId": "mutable-collection-field",
       "static": true,
@@ -438,17 +429,18 @@
           "k": "exprStmt",
           "expr": {
             "k": "staticFieldSet",
-            "ownerType": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+            "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "name": "readonlyField",
             "fieldRef": {
               "kind": "field",
-              "assembly": "CollectionViewValueFlowProbe",
-              "declaringType": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+              "assembly": "DotKt.Tests.ExactIntrinsicOverloads",
+              "declaringType": { "t": "fqn", "name": "CollectionViewAccessorOwner" },
               "name": "readonlyField",
               "genericArity": 0,
               "returnType": {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IReadOnlyList",
+                "name": "System.Collections.Generic.IReadOnlyList`1",
+                "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "System.Int32" }]
               }
             },
@@ -469,7 +461,7 @@
           "k": "exprStmt",
           "expr": {
             "k": "staticField",
-            "ownerType": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+            "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" },
             "name": "readonlyField",
             "ret": {
               "t": "fqn",
@@ -478,13 +470,14 @@
             },
             "fieldRef": {
               "kind": "field",
-              "assembly": "CollectionViewValueFlowProbe",
-              "declaringType": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+              "assembly": "DotKt.Tests.ExactIntrinsicOverloads",
+              "declaringType": { "t": "fqn", "name": "CollectionViewAccessorOwner" },
               "name": "readonlyField",
               "genericArity": 0,
               "returnType": {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IReadOnlyList",
+                "name": "System.Collections.Generic.IReadOnlyList`1",
+                "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "System.Int32" }]
               }
             }

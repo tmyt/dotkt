@@ -138,10 +138,16 @@ static partial class CompanionRepresentationLowering
         }).ToArray();
     }
 
-    static BirStaticFieldGet SingletonLoad(Association association) => LocalFieldDefinitions.Select(
-        SingletonLoad(new TypeNode.Fqn(association.PhysicalName)), association.Singleton);
+    static BirStaticFieldGet SingletonLoad(Association association)
+    {
+        var read = SingletonLoad(new TypeNode.Fqn(association.PhysicalName));
+        read.Name = association.Singleton.Name;
+        return LocalFieldDefinitions.Select(read, association.Singleton);
+    }
+    // The carrier classifier is the whole selection: its validated companion association, never a field
+    // spelling, selects the singleton FieldDef when the load is bound.
     static BirStaticFieldGet SingletonLoad(TypeNode.Fqn owner) => new() {
-        OwnerType = owner, Name = "$INSTANCE", Sty = owner, ObjectValue = true,
+        OwnerType = owner, Sty = owner, ObjectValue = true,
     };
 
     static void RewriteUses(BirGraphValue root, IReadOnlyList<Association> associations)

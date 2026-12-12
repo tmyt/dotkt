@@ -6,7 +6,12 @@ static partial class SuspendLambdaLowering
 {
     internal static void SourceSelfTest()
     {
-        var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+        // The lambda's generated Task bridge selects the actual owning slot,
+        // even in a source lowering fixture without a referenced stdlib.
+        references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
+            Types = new IBirTypeDeclaration[] { SuspendColdLowering.TestContinuationDeclaration() },
+        }]);
         using var callSignatures = new ReferencedCallSignatures();
         var integer = new TypeNode.Fqn("kotlin.Int");
         var b = new TypeNode.Tv("type", 1);

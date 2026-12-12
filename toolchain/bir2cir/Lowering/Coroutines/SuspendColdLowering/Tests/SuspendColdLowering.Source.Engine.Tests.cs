@@ -16,7 +16,10 @@ static partial class SuspendColdLowering
         {
             static void Check(bool condition, string reason)
             { if (!condition) throw new InvalidOperationException("Typed suspend engine: " + reason); }
-            var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+            using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+            references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
+                Types = new IBirTypeDeclaration[] { TestContinuationDeclaration() },
+            }]);
             using var callSignatures = new ReferencedCallSignatures();
             var method = new BirFunctionDeclaration { Name = "core", Mods = new BirModifiers { Suspend = true },
                 Ret = IntTn, SuspendRet = IntTn, SuspendResult = IntTn,

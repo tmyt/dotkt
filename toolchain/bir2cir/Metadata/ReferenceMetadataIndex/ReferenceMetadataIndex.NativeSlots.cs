@@ -75,11 +75,22 @@ sealed partial class ReferenceMetadataIndex
             || reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
             || reference.Assembly.OrDefault() is not { } scope
             || ResolvePhysicalMemberOwner(owner, scope) is not { } definition) return false;
-        bool Matches(MethodInfo method) => method.DeclaringType == definition && method.Name == reference.Name.OrDefault()
-            && method.GetGenericArguments().Length == reference.GenericArity.Value
-            && ClrMemberReferences.ConventionOf(method) == reference.CallingConvention.OrDefault()
-            && IsSelectedNativeSlotSignature(reference, method);
+        bool Matches(MethodInfo method) => method.DeclaringType == definition && MatchesLinkedMethod(reference, method);
         return Matches(declaration) || PhysicalTwinOf(declaration) is { } twin && Matches(twin);
+    }
+
+    bool MatchesLinkedMethod(BirMemberReference reference, MethodInfo method) =>
+        method.Name == reference.Name.OrDefault() && method.GetGenericArguments().Length == reference.GenericArity.Value
+        && ClrMemberReferences.ConventionOf(method) == reference.CallingConvention.OrDefault()
+        && IsSelectedNativeSlotSignature(reference, method);
+
+    // Decode an already linked MethodDef, including return type and modifiers.
+    // A miss must not try a different owner, inherited method or overload.
+    internal MethodInfo ResolveSelectedMethod(BirMemberReference reference)
+    {
+        if (!reference.GenericArity.HasValue || reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+            || ResolvePhysicalMemberOwner(owner, reference.Assembly.OrDefault()) is not { } definition) return null;
+        return definition.GetMethods(MemberProbeFlags).SingleOrDefault(method => MatchesLinkedMethod(reference, method));
     }
 
     // Match the declaration of a real MethodImpl row, before examining its body.

@@ -422,21 +422,51 @@ static class ClrDeclarationMatching
         if (t.IsGenericType && !t.IsGenericTypeDefinition)
         {
             var def = t.GetGenericTypeDefinition();
-            var rdef = AliasDef(references, def);
-            var args = t.GetGenericArguments().Select(type => AliasResolve(references, type)).ToArray();
-            if (rdef == null && args.Zip(t.GetGenericArguments(), ReferenceEquals).All(x => x)) return t;
-            try { return (rdef ?? def).MakeGenericType(args); } catch { return t; }
+            var original = t.GetGenericArguments();
+            if (SemanticReferenceTwin(def) && references.SelectedKotlinType(def) is { AliasBinding: not null } selected)
+            {
+                var head = AliasHead(def, selected, original.Select(type => RefTypeOf(references, null, type)).ToArray());
+                var physical = RequiredAliasDefinition(references, head, selected.AliasBinding);
+                if (!physical.IsGenericTypeDefinition) return physical;
+                var ordinary = selected.Frame is { } frame
+                    ? Enumerable.Range(0, frame.SourceArity).Select(index => original[frame.SourcePosition(index)])
+                    : original;
+                return physical.MakeGenericType(ordinary.Select(type => AliasResolve(references, type)).ToArray());
+            }
+            var args = original.Select(type => AliasResolve(references, type)).ToArray();
+            if (args.Zip(original, ReferenceEquals).All(x => x)) return t;
+            try { return def.MakeGenericType(args); } catch { return t; }
         }
-        return AliasDef(references, t) ?? t;
+        return SemanticReferenceTwin(t) && references.SelectedKotlinType(t) is { AliasBinding: not null } alias
+            ? RequiredAliasDefinition(references, AliasHead(t, alias, null), alias.AliasBinding) : t;
     }
 
-    // The BCL-MLC type an @ClrTypeAlias def maps to, or null when the def is not aliased.
-    static Type AliasDef(ReferenceMetadataIndex references, Type def)
+    // A PE signature supplies the selected reference TypeDef and its full
+    // application together. Never substitute just the leaf inside a TypeSpec.
+    internal static TypeNode.Fqn ProjectReferenceTwinAlias(ReferenceMetadataIndex references, Type definition, TypeNode[] arguments)
     {
-        return SemanticReferenceTwin(def) && references.SelectedKotlinType(def).Alias is { } bcl
-            ? RefDef(references, bcl, def.IsGenericType ? def.GetGenericArguments().Length : 0)
-            : null;
+        if (!SemanticReferenceTwin(definition)
+            || references.SelectedKotlinType(definition) is not { AliasBinding: not null } selected)
+            return null;
+        var head = AliasHead(definition, selected, arguments);
+        var physical = RequiredAliasDefinition(references, head, selected.AliasBinding);
+        return new(PhysicalTypeName(physical), arguments == null ? null : head.Args) { Assembly = LinkScope(references, physical) };
     }
+
+    static TypeNode.Fqn AliasHead(Type definition, BirTypeLowering.SelectedKotlinRepresentation selected,
+        TypeNode[] arguments, IReadOnlySet<string> localTypes = null)
+    {
+        // The formal frame selects the open CLR TypeDef without constructing it.
+        if (selected.AliasBinding != null && definition.IsGenericTypeDefinition && arguments == null)
+            arguments = definition.GetGenericArguments().Select(parameter =>
+                (TypeNode)new TypeNode.Tv("type", parameter.GenericParameterPosition)).ToArray();
+        return BirTypeLowering.PhysicalHead(AliasKey(definition), selected.Alias, arguments,
+            localTypes: localTypes, selectedFrame: selected.Frame);
+    }
+
+    static Type RequiredAliasDefinition(ReferenceMetadataIndex references, TypeNode.Fqn head, ClrAliasBinding binding) =>
+        references.ResolveDeclaredAliasTarget(head.Name, head.Args?.Length ?? 0, binding)
+        ?? throw new InvalidOperationException($"No definition for CLR alias '{head.Name}' in '{binding.Assembly ?? "the target core library"}'");
 
     static bool SemanticReferenceTwin(Type definition) =>
         definition.Assembly.GetName().Name is { } assembly
@@ -709,9 +739,9 @@ static class ClrDeclarationMatching
             // from the unrelated definitions indexed for Kotlin-source use.
             var kotlinName = AliasKey(def);
             var selected = references.SelectedKotlinType(def);
-            var head = BirTypeLowering.PhysicalHead(kotlinName, selected.Alias, arguments,
-                localTypes: localTypes, selectedFrame: selected.Frame);
-            return MetadataSpelling(references, head, def, kotlinName, scoped);
+            var head = AliasHead(def, selected, arguments, localTypes);
+            var projected = MetadataSpelling(references, head, def, kotlinName, selected.AliasBinding, scoped);
+            return type.IsGenericTypeDefinition ? projected with { Args = null } : projected;
         }
     }
 
@@ -732,10 +762,12 @@ static class ClrDeclarationMatching
     /// reflected type's own FullName IS that spelling. When it substituted a BCL type, the substitute is named
     /// in the same universe, so its definition supplies the spelling rather than a backtick pasted on by hand.
     /// </remarks>
-    static TypeNode MetadataSpelling(ReferenceMetadataIndex references, TypeNode head, Type def, string kotlinName, bool scoped)
+    static TypeNode.Fqn MetadataSpelling(ReferenceMetadataIndex references, TypeNode.Fqn f, Type def, string kotlinName,
+        ClrAliasBinding binding, bool scoped)
     {
-        if (head is not TypeNode.Fqn f) return head;
-        var selected = f.Assembly == null && f.Name == kotlinName ? def : RefDef(references, f);
+        var selected = f.DeclarationAssembly != null ? references.ResolveSelectedType(f)
+            : binding != null ? RequiredAliasDefinition(references, f, binding)
+            : f.Name == kotlinName ? def : references.ResolveDeclaredAliasTarget(f.Name, f.Args?.Length ?? 0);
         return selected == null ? f : f with {
             Name = PhysicalTypeName(selected),
             Assembly = scoped ? LinkScope(references, selected) : null,

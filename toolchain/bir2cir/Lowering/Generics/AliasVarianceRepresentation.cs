@@ -36,7 +36,7 @@ static class AliasVarianceRepresentation
         sourceVariances = ResolveSourceVariances(application, refs, sourceVariances, ref sourceFrame);
         if (!HasApplicationArity(arguments.Length, sourceVariances, sourceFrame)) return false;
         var ordinary = OrdinaryParameters(sourceVariances, sourceFrame);
-        var physical = refs.ResolveDeclaredAliasTarget(binding, ordinary.Count);
+        var physical = refs.ResolveDeclaredAliasTarget(binding, ordinary.Count, refs.DeclaredClrAlias(application));
         if (physical == null || !physical.IsGenericType || physical.IsValueType) return false;
         // A Kotlin List alias admits multiple backing constructions for its
         // ordinary value. A genuine CLR List<T> has no Kotlin alias here.
