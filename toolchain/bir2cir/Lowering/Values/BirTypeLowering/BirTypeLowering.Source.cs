@@ -6,7 +6,8 @@ static partial class BirTypeLowering
 {
     // One owning projection. The generated field profile selects physical slots;
     // generic-frame traversal alone is deliberately not this pass's domain.
-    internal static void Apply(BirFileDeclaration root, PhysicalTypeContext context)
+    internal static void Apply(BirFileDeclaration root, PhysicalTypeContext context,
+        Func<string, SourceModuleIndex.Declaration?> selectStdlibDeclaration = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(context);
@@ -59,7 +60,8 @@ static partial class BirTypeLowering
                     .Select(edge => (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value,
                         (TypeNode.Fqn)ProjectType(edge.Owner.Value, BirPhysicalTypeRole.Owner, here, context)))
                     .Distinct().ToArray();
-            if (node is BirFunctionDeclaration objectOverride) ClrMemberResolution.CaptureObjectSlotRole(objectOverride);
+            if (node is BirFunctionDeclaration objectOverride)
+                ClrMemberResolution.CaptureObjectSlotRole(objectOverride, selectStdlibDeclaration);
             if (node is BirFunctionDeclaration nativeBody && nativeBody.Overrides.HasValue)
                 nativeBody.SelectedNativeOverrides = nativeBody.Overrides.Value
                     .Where(edge => edge.NativeMethodKey.HasValue && edge.Member.HasValue && edge.Owner.OrDefault() is TypeNode.Fqn)

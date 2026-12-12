@@ -26,7 +26,7 @@ static partial class StringCharSequenceBridge
     };
 
     internal static IReadOnlyList<BirClassDefinition> ApplyMaterializedReturns(
-        BirFileDeclaration file, BirFunctionDeclaration method)
+        BirFileDeclaration file, BirFunctionDeclaration method, ReferenceMetadataIndex refs)
     {
         if (!IsCharSeqT(method.Ret.OrDefault()) || !method.Body.HasValue)
             return Array.Empty<BirClassDefinition>();
@@ -38,16 +38,16 @@ static partial class StringCharSequenceBridge
             _ => throw new InvalidOperationException("Return adaptation cannot replace its method")),
             new SourceBridgeEnv(context), new(), returnsOnly: true);
         MaterializedExecutable.NormalizeSource(method);
-        return _fired ? EmitSourceAdapter(file) : Array.Empty<BirClassDefinition>();
+        return _fired ? EmitSourceAdapter(file, refs) : Array.Empty<BirClassDefinition>();
     }
 
-    internal static IReadOnlyList<BirClassDefinition> EmitPendingAdapter(BirFileDeclaration file) =>
-        _fired && !_adapterEmitted ? EmitSourceAdapter(file) : Array.Empty<BirClassDefinition>();
+    internal static IReadOnlyList<BirClassDefinition> EmitPendingAdapter(BirFileDeclaration file, ReferenceMetadataIndex refs) =>
+        _fired && !_adapterEmitted ? EmitSourceAdapter(file, refs) : Array.Empty<BirClassDefinition>();
 
-    static IReadOnlyList<BirClassDefinition> EmitSourceAdapter(BirFileDeclaration file)
+    static IReadOnlyList<BirClassDefinition> EmitSourceAdapter(BirFileDeclaration file, ReferenceMetadataIndex refs)
     {
         if (_adapterEmitted) return Array.Empty<BirClassDefinition>();
-        var adapter = BuildAdapterDeclaration();
+        var adapter = BuildAdapterDeclaration(refs);
         file.Types = file.Types.OrEmpty().Append(adapter).ToArray();
         _adapterEmitted = true;
         return new[] { adapter };
@@ -98,7 +98,7 @@ static partial class StringCharSequenceBridge
 
     // This entry owns the continuing source graph. Newly authored callback
     // ingredients are returned by their actual slots, not detached snapshots.
-    internal static SourceBridgeResult Apply(BirFileDeclaration file, ConstructorParameters constructorSlots,
+    internal static SourceBridgeResult Apply(BirFileDeclaration file, ReferenceMetadataIndex refs, ConstructorParameters constructorSlots,
         CharSeqStringLowering.CharSeqRetLambdas retLambdas, CharSeqStringLowering.MemberSlots results = null)
     {
         _retLambdas = retLambdas;
@@ -111,7 +111,7 @@ static partial class StringCharSequenceBridge
         WalkSourceBridge(new BirGraphSlot(() => file, _ => throw new InvalidOperationException("A bridge cannot replace its file")),
             new SourceBridgeEnv(context, constructorSlots), materialized, results: results);
         IReadOnlyList<BirClassDefinition> appended = Array.Empty<BirClassDefinition>();
-        if (!_adapterEmitted && (_fired || SourceUsesCharSequenceView(file))) appended = EmitSourceAdapter(file);
+        if (!_adapterEmitted && (_fired || SourceUsesCharSequenceView(file))) appended = EmitSourceAdapter(file, refs);
         return new SourceBridgeResult(appended, materialized);
     }
 
@@ -627,7 +627,7 @@ static partial class StringCharSequenceBridge
     // Whole-source and newly materialized-return paths publish this same
     // owning declaration. Its signatures and optional facts are fixed here;
     // later member/type binding still owns their physical resolution.
-    static BirClassDefinition BuildAdapterDeclaration()
+    static BirClassDefinition BuildAdapterDeclaration(ReferenceMetadataIndex refs)
     {
         TypeNode T(string name) => new TypeNode.Fqn(name);
         BirLocal Local(string name) => new() { Name = name };
@@ -635,9 +635,8 @@ static partial class StringCharSequenceBridge
         BirFieldGet ReadStorage() => LocalFieldDefinitions.Select(
             new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = storage.Name }, storage);
         BirFunctionDeclaration Method(string name, TypeNode ret, BirParameter[] parameters, IBirExpression result,
-            bool @override = false, bool @virtual = true, BirOverride objectSlot = null) => new() {
+            bool @override = false, bool @virtual = true) => new() {
             Name = name, Static = false, Override = @override, Virtual = @virtual, Abstract = false,
-            ObjectOverride = objectSlot != null, Overrides = objectSlot == null ? default : new[] { objectSlot },
             Vis = "public", Params = parameters, Ret = ret,
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(result) } },
         };
@@ -670,9 +669,9 @@ static partial class StringCharSequenceBridge
             Methods = new[] { get, subsequence, value, length,
                 Method(PhysicalWrap, T(CharSeq), [new BirParameter { Name = "text", Type = T("object") }],
                     SourceRestoreErasedCharSequence(Local("text"), T(CharSeq)), @virtual: false) with { Static = true, Vis = "internal" },
-                // The adapter's ToString implements kotlin.Any.toString; its edge carries that role like a source override's.
-                Method("ToString", T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true,
-                    objectSlot: new BirOverride { Owner = T("kotlin.Any"), Member = "toString", Kind = "method", Arity = 0 }) },
+                ClrMemberResolution.AuthoredClrObjectOverride(refs,
+                    Method(nameof(object.ToString), T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true),
+                    nameof(object.ToString)) },
             Properties = new[] {
                 new BirPropertyDeclaration { Name = "value", Type = T("kotlin.String"), KotlinAccessors = new[] { "get" }, PropertyAssociation = "string-value" },
                 new BirPropertyDeclaration { Name = "length", Type = T("kotlin.Int"), KotlinAccessors = new[] { "get" }, PropertyAssociation = "string-length" },

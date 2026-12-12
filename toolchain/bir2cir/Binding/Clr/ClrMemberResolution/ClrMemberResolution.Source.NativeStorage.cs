@@ -50,7 +50,8 @@ static partial class ClrMemberResolution
 
     // Override edges are consumed at representation entry (BirTypeLowering), before this binding runs. The role of
     // an Object override is captured there, as the Kotlin facts of its edges to kotlin.Any.
-    internal static void CaptureObjectSlotRole(BirFunctionDeclaration method)
+    internal static void CaptureObjectSlotRole(BirFunctionDeclaration method,
+        Func<string, SourceModuleIndex.Declaration?> selectStdlibDeclaration)
     {
         if (!method.ObjectOverride.OrDefault()) return;
         // The bare head denotes Kotlin's builtin vocabulary here. If an edge
@@ -61,16 +62,20 @@ static partial class ClrMemberResolution
             } owner && (owner.KotlinAssembly == null
                 || ManagedReferenceCatalog.PhysicalAssemblyName(owner.KotlinAssembly)
                     == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false)))
-            .Select(edge => (edge.Member.OrDefault(), edge.Kind.OrDefault(), edge.Arity.OrDefault())).ToArray();
+            .Select(edge => (edge.Member.OrDefault(), edge.Kind.OrDefault(), edge.Arity.OrDefault(),
+                selectStdlibDeclaration?.Invoke(edge.DeclarationId.OrDefault()))).ToArray();
     }
+
+    static ObjectSlotRole DecodeObjectSlotRole(string member) =>
+        member != null && ObjectSlotRoles.TryGetValue(member, out var kotlin) ? kotlin
+            : ObjectSlotRoles.Values.FirstOrDefault(known => known.Slot == member);
 
     // Decodes the selected kotlin.Any member, given by its Kotlin name or its already canonical slot name. A role
     // fact naming anything else, or disagreeing with that member's arity, is broken linkage.
     static ObjectSlotRole ObjectSlotRoleOf((string Member, string Kind, int Arity) edge, string context)
     {
         var member = edge.Member;
-        var role = member != null && ObjectSlotRoles.TryGetValue(member, out var kotlin) ? kotlin
-            : ObjectSlotRoles.Values.FirstOrDefault(known => known.Slot == member)
+        var role = DecodeObjectSlotRole(member)
             ?? throw new InvalidOperationException(
                 $"bir2cir: {context} overrides kotlin.Any member '{member ?? "<missing>"}', which kotlin.Any does not declare");
         if (edge.Kind != "method" || edge.Arity != role.Arity)
@@ -96,12 +101,40 @@ static partial class ClrMemberResolution
         var edges = (method.ObjectSlotRoleEdges ?? []).ToList();
         method.ObjectSlotRoleEdges = null;
         // kotlin.Any's own members override nothing in Kotlin; each is the member it would be selected as.
-        if (edges.Count == 0 && enclosingClass == "kotlin.Any")
-            edges.Add((method.Name.OrDefault(), "method", method.Params.OrEmpty().Length));
-        if (edges.Count != 1)
+        var ownDeclaration = edges.Count == 0 && enclosingClass == "kotlin.Any";
+        if (!ownDeclaration && edges.Count != 1)
             throw new InvalidOperationException(
                 $"bir2cir: Object override {context} carries {edges.Count} override edge(s) to kotlin.Any; its role needs exactly one");
-        var role = ObjectSlotRoleOf(edges[0], context);
+        ObjectSlotRole role;
+        if (ownDeclaration)
+            role = ObjectSlotRoleOf((method.Name.OrDefault(), "method", method.Params.OrEmpty().Length), context);
+        else
+        {
+            var edge = edges[0];
+            var claimed = ObjectSlotRoleOf((edge.Member, edge.Kind, edge.Arity), context);
+            if (edge.Selected is not { Owner: "kotlin.Any", Static: false } selected
+                || selected.ParameterCount != edge.Arity || DecodeObjectSlotRole(selected.Name) is not { } selectedRole
+                || selectedRole != claimed)
+                throw new InvalidOperationException($"bir2cir: Object override {context} does not match its selected kotlin.Any declaration");
+            role = selectedRole;
+        }
+        BindCoreObjectOverride(bindingReferences, method, role, context);
+    }
+
+    // A compiler-authored CLR method selects its fixed slot at creation. It
+    // does not fabricate a Kotlin declaration edge to get that slot later.
+    internal static BirFunctionDeclaration AuthoredClrObjectOverride(ReferenceMetadataIndex refs,
+        BirFunctionDeclaration method, string slot)
+    {
+        var context = $"authored CLR override '{method.Name.OrDefault()}'";
+        var role = ObjectSlotRoleOf((slot, "method", method.Params.OrEmpty().Length), context);
+        BindCoreObjectOverride(refs, method, role, context);
+        return method;
+    }
+
+    static void BindCoreObjectOverride(ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method,
+        ObjectSlotRole role, string context)
+    {
         var core = bindingReferences.CoreType("System.Object")
             ?? throw new InvalidOperationException("bir2cir: the core assembly declares no System.Object");
         var slots = core.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)

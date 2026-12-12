@@ -17,11 +17,16 @@ static partial class ClrMemberResolution
         static BirParameter[] Parameters(int count) =>
             Enumerable.Range(0, count).Select(index => new BirParameter { Name = "p" + index }).ToArray();
         BirOverride Edge(TypeNode owner, string member, int arity, string kind = "method") =>
-            new() { Owner = owner, Member = member, Kind = kind, Arity = arity, DeclarationId = $"{owner}.{member}" };
+            new() { Owner = owner, Member = member, Kind = kind, Arity = arity, DeclarationId = member };
         // Representation entry consumes override edges and captures the Object role first, as the pipeline does.
         static BirFunctionDeclaration Captured(BirFunctionDeclaration declaration)
         {
-            CaptureObjectSlotRole(declaration);
+            CaptureObjectSlotRole(declaration, id => id switch {
+                "toString" or "ToString" => new("kotlin.Any", "toString", 0, false),
+                "hashCode" => new("kotlin.Any", "hashCode", 0, false),
+                "equals" => new("kotlin.Any", "equals", 1, false),
+                _ => null,
+            });
             declaration.Overrides = default;
             return declaration;
         }
@@ -92,6 +97,8 @@ static partial class ClrMemberResolution
             "that member is a method of arity 1");
         Reject("wrong kind", Declaration("toString", 0, Edge(any, "toString", 0, "getter")),
             "as getter with arity 0");
+        Reject("conflicting selected declaration", Declaration("toString", 0, Edge(any, "toString", 0) with { DeclarationId = "hashCode" }),
+            "does not match its selected kotlin.Any declaration");
         Reject("edgeless member outside kotlin.Any", Declaration("toString", 0), "carries 0 override edge(s) to kotlin.Any");
         void RejectInAny(string label, BirFunctionDeclaration declaration, string message) => Reject(label,
             declaration, message, new BirClassDefinition { Name = "kotlin.Any", Kind = "class", Methods = new[] { declaration } });
