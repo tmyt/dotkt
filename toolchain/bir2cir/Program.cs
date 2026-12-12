@@ -441,9 +441,11 @@ sealed class Pipeline
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
         var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarations: !appBuild);
-        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => appBuild
-            ? sourceIndex.DeclarationIds.Contains(id) ? null : refs.SelectedStdlibDeclaration(id)
-            : sourceIndex.SelectedDeclaration(id);
+        // The selected ID establishes where to read the declaration. Runtime
+        // metadata emission also works on modules referencing the stdlib.
+        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
+            ? sourceIndex.SelectedDeclaration(id)
+            : refs.SelectedStdlibDeclaration(id);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
