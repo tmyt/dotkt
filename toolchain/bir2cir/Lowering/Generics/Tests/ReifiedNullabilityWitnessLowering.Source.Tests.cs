@@ -10,7 +10,7 @@ static partial class ReifiedNullabilityWitnessLowering
     {
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         SourceMethodWitnessSelfTest(refs);
-        SourceCallWitnessMaterializationSelfTest();
+        SourceCallWitnessMaterializationSelfTest(refs);
         SourceGeneratedDelegateSelfTest(refs);
         SourceCaptureWitnessSelfTest(refs);
         SourceSuspendWitnessSelfTest(refs);
@@ -95,9 +95,9 @@ static partial class ReifiedNullabilityWitnessLowering
         SourceCheck(rejected, "pending witness non-reentrance");
     }
 
-    static void SourceCallWitnessMaterializationSelfTest()
+    static void SourceCallWitnessMaterializationSelfTest(ReferenceMetadataIndex refs)
     {
-        var witness = KotlinRuntimeTypeWitness.KnownValue(new TypeNode.Fqn("kotlin.String"), null);
+        var witness = KotlinRuntimeTypeWitness.KnownValue(new TypeNode.Fqn("kotlin.String"), null, refs);
         var construction = new BirNew { Type = new TypeNode.Fqn("Generated"), Args = Array.Empty<IBirExpression>(),
             ArgTypes = Array.Empty<TypeNode>(), MemberSignature = OptionalField<TypeNode[]>.Null,
             NullablePendingWitnesses = new[] { witness } };

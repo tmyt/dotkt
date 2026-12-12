@@ -380,6 +380,7 @@ sealed class Pipeline
             var inputSource = BirFileCodec.Read(path);
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
             DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
+            SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())
@@ -770,7 +771,7 @@ sealed class Pipeline
             // Collapse only pure apps, while property identity is still explicit.
             CharSeqStringLowering.CharSeqRetLambdas charSeqReturns = null;
             if (charSeqResults != null)
-                CharSeqStringLowering.Apply(source, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
+                CharSeqStringLowering.Apply(source, refs, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
@@ -948,7 +949,7 @@ sealed class Pipeline
         // body; app declarations must already have their cold/Task shapes.
         // Retire discarded executable forests while their actual owners are live.
         if (!referenceBuild)
-            SuspendResidueLowering.ApplyAll(captured, appBuild, suspendTransitions.RetireDiscardedSubtree);
+            SuspendResidueLowering.ApplyAll(captured, refs, appBuild, suspendTransitions.RetireDiscardedSubtree);
         RoundtripMetadata.RequireSuspendResults(captured);
 
         // Compare completed suspend signatures against the existing carrier ABI.
@@ -1080,7 +1081,7 @@ sealed class Pipeline
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);
             // Body retirement must precede projection while actual registered
             // owners remain attached. Signatures and opaque metadata survive.
-            if (referenceBuild) RefBodySquash.Squash(source, suspendTransitions.RetireDiscardedSubtree);
+            if (referenceBuild) RefBodySquash.Squash(source, refs, suspendTransitions.RetireDiscardedSubtree);
 
             // Finish exact referenced selection while Kotlin descriptors still
             // distinguish declarations with the same physical erasure. Hidden
@@ -1209,7 +1210,7 @@ sealed class Pipeline
         }
         if (referenceBuild)
             physicalPreparation.EmittedLocalTypes.Add(KotlinMapStorageSynthesis.EmitReferenceSurface(
-                captured, suspendTransitions.PublishTypes));
+                captured, refs, suspendTransitions.PublishTypes));
         else
         {
             var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,

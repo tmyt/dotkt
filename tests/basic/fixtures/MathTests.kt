@@ -53,7 +53,8 @@ class MathTests {
         assertEquals(9, abs(-9))       // 9
         assertEquals(7, max(3, 7))     // 7
         assertEquals(3, min(3, 7))     // 3
-        assertEquals(4.0, sqrt(16.0))  // 4  (Double)
+        val squareRoot: (Double) -> Double = ::sqrt
+        assertEquals(4.0, squareRoot(16.0))
     }
 
     // il-mathabs (C9): kotlin.math.abs WRAPS at MIN_VALUE (unchecked negation) — it does NOT throw like

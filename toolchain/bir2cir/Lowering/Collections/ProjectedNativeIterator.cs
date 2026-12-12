@@ -332,10 +332,8 @@ static class ProjectedNativeIterator
             Methods = new[] {
                 Slot("MoveNext", boolean, new BirReturn { Value = E(protocol.Advance.Invoke(Cursor(), cursor, refs)) }),
                 Slot("get_Current", reference, new BirReturn { Value = E(protocol.Current.Invoke(Cursor(), cursor, refs)) }),
-                Slot("Reset", none, new BirThrow { Value = E(new BirNew {
-                    Type = new TypeNode.Fqn("System.NotSupportedException"),
-                    Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
-                }) }),
+                Slot("Reset", none, new BirThrow { Value = E(ClrMemberResolution.CoreConstruction(refs, "System.NotSupportedException",
+                    Array.Empty<TypeNode>(), Array.Empty<IBirExpression>())) }),
             },
         };
     }

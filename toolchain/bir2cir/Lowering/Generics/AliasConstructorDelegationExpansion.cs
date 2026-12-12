@@ -156,8 +156,14 @@ sealed partial class AliasConstructorDelegationExpansion
             if (constructor.ThisArgs.HasValue || !constructor.BaseArgs.HasValue) continue;
             var signature = constructor.DelegationSig.Value.Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray();
             var adapter = SelectAdapter(baseType, constructor.DelegationDeclarationId.OrDefault(), signature, ownerArguments);
+            // The alias's Kotlin constructor row names no CLR declaration: the
+            // terminal delegation selects the CLR base constructor it reaches.
             constructor.DelegationDeclarationId = default;
-            if (adapter == null || SameSignature(signature, adapter.TerminalSignature.Value) && IsIdentity(adapter)) continue;
+            if (adapter == null || SameSignature(signature, adapter.TerminalSignature.Value) && IsIdentity(adapter))
+            {
+                constructor.DelegationNativeKey = TerminalBaseConstructor(baseType, signature);
+                continue;
+            }
             // Complete nested arguments before reserving names for the outer call.
             for (var index = 0; index < constructor.BaseArgs.Value.Length; index++)
                 constructor.BaseArgs.Value[index] = (IBirExpression)RewriteConstructions((BirGraphValue)constructor.BaseArgs.Value[index]);
@@ -167,8 +173,13 @@ sealed partial class AliasConstructorDelegationExpansion
             constructor.PreStmts = constructor.PreStmts.OrEmpty().Concat(materialized.Statements.Value).ToArray();
             constructor.BaseArgs = materialized.Arguments.Value;
             constructor.DelegationSig = adapter.TerminalSignature.Value.ToArray();
+            constructor.DelegationNativeKey = TerminalBaseConstructor(baseType, adapter.TerminalSignature.Value.ToArray());
         }
     }
+
+    string TerminalBaseConstructor(TypeNode.Fqn baseType, TypeNode[] signature) =>
+        ClrMemberResolution.AliasConstructorKey(references ?? throw new InvalidOperationException(
+            $"Alias base delegation to '{baseType.Name}' has no reference universe to select its CLR constructor"), baseType, signature);
 
     BirConstructorAdapterPayload Expand(string owner, BirClassDefinition alias, int index, HashSet<(string Owner, int Index)> active)
     {

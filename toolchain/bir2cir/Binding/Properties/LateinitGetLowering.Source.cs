@@ -11,7 +11,6 @@ static partial class LateinitGetLowering
         const string exceptionType = "kotlin.UninitializedPropertyAccessException";
         var text = new TypeNode.Fqn("kotlin.String");
         TypeNode[] parameters = [new TypeNode.Nullable(text)];
-        (TypeNode.Fqn Owner, string Identity)? selected = null;
         foreach (var root in roots) Walk(root);
 
         void Walk(BirGraphValue node)
@@ -21,16 +20,11 @@ static partial class LateinitGetLowering
             if (node is not BirLateinitGet read || read.Exception.HasValue) return;
             var name = read.LateinitSourceName.OrDefault() ?? read.Name.OrDefault()
                 ?? throw new InvalidOperationException("lateinitGet has no property name");
-            var constructor = selected ??= references.CompilerRuntimeConstructor(exceptionType, parameters);
-            read.Exception = OptionalField<IBirExpression>.Of(new BirNew {
-                Type = constructor.Owner,
-                ArgTypes = parameters,
-                ConstructorDeclarationId = constructor.Identity == null ? default(OptionalField<string>) : constructor.Identity,
-                Args = new IBirExpression[] { new BirConstant {
+            read.Exception = OptionalField<IBirExpression>.Of(ClrMemberResolution.RuntimeConstruction(references, exceptionType,
+                parameters, new IBirExpression[] { new BirConstant {
                     Type = text,
                     Value = new BirLiteral.TextLiteral($"lateinit property {name} has not been initialized"),
-                } },
-            });
+                } }));
             read.LateinitSourceName = default;
         }
     }

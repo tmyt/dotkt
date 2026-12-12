@@ -71,10 +71,13 @@ static partial class ClrMemberResolution
             var closure = new BirNewClosure { FuncType = function, ClosureType = Type("Closure"), Captures = Array.Empty<IBirExpression>() };
             var bound = new BirNewBoundDelegate { FuncType = function, Recv = OptionalField<IBirExpression>.Of(local) };
             var nativeReceiver = new BirLocal { Name = "text", Sty = text };
+            // CLR delegate targets carry the native declaration their producer selected.
             var nativeBound = new BirBoundClrDelegate { FuncType = function, ClrType = text, Method = "ToString",
-                Recv = OptionalField<IBirExpression>.Of(nativeReceiver) };
+                Recv = OptionalField<IBirExpression>.Of(nativeReceiver),
+                NativeMethodKey = references.NativeMethodKeyOf(typeof(string).GetMethod(nameof(string.ToString), System.Type.EmptyTypes)) };
             var nativeStatic = new BirClrStaticDelegate { FuncType = function with { Params = new TypeNode[] { text, text } },
-                ClrType = text, Method = "Concat", ArgTypes = new TypeNode[] { text, text } };
+                ClrType = text, Method = "Concat", ArgTypes = new TypeNode[] { text, text },
+                NativeMethodKey = references.NativeMethodKeyOf(typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(string), typeof(string) })) };
             foreach (var node in new BirGraphValue[] { natural, closure, bound, nativeBound, nativeStatic }) Bind(node);
             Need(natural.DelegateCtorRef.Value.Name.Value == ".ctor" && closure.DelegateCtorRef.HasValue
                 && bound.DelegateCtorRef.HasValue && bound.InvokeRef.HasValue && nativeBound.DelegateCtorRef.HasValue

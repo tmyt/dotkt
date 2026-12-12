@@ -47,7 +47,7 @@ static partial class SuspendColdLowering
             output.Add(new BirSetLocal { Name = ResumeResultParameter, Value = SourceOperandField(ColdCall(callNode, output)) });
             EmitSuspensionMerge(output, resume);
             output.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
-            output.Add(SetField(field, ProjectColdResult(Local(ResumeResultParameter), resultType)));
+            output.Add(SetField(field, ProjectColdResult(Local(ResumeResultParameter), resultType, _refs)));
             return FieldOf(field, resultType);
         }
 
@@ -151,6 +151,10 @@ static partial class SuspendColdLowering
                     break;
                 default: throw new InvalidOperationException("A named cold call has no supported source call descriptor");
             }
+            // A native cold entry is the hot declaration's published twin: same
+            // owner, cold name, and the hot parameter vector plus the completion.
+            if (result is BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance)
+                ClrMemberResolution.Authored(_refs, result);
             // Appending the continuation changes the operands, not the method's
             // generic arguments or the witnesses already selected for them.
             if (source.LocalMethodDefinition is { } selected)

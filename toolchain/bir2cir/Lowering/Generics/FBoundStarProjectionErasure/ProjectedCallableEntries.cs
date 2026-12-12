@@ -246,7 +246,7 @@ sealed partial class ProjectedCallableEntries
         }
         var bridge = NewSlotForwarder(owner, method, descriptor, contract.CloneParameters(), true);
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
-        bridge.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(owner, bridge, method, actual, adaptResult: false);
+        bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, bridge, method, actual, adaptResult: false);
         var fallback = bridge.Body.Value[0];
         void DeferFallback()
         {
@@ -269,7 +269,7 @@ sealed partial class ProjectedCallableEntries
         var exact = WithConstraintEvidence(files, owner, method, bridge, anchors, Operation, otherwise: bridge.Body.Value);
         DeferFallback();
         exact.HasProjectedAddressFrame = bridge.HasProjectedAddressFrame;
-        exact.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(owner, exact, method, actual);
+        exact.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, exact, method, actual);
     }
 
     void AddSlotForwarder(IBirTypeDeclaration owner, BirFunctionDeclaration target, BirMethodImpl descriptor,
@@ -279,7 +279,7 @@ sealed partial class ProjectedCallableEntries
         // Kotlin body with its own value parameters and witness ordering.
         var bridge = NewSlotForwarder(owner, target, descriptor, contract.CloneParameters(), isInterface);
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
-        bridge.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) :
+        bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
             isInterface && NeedsTaskView(target, descriptor.Ret.Value, arguments)
                 ? ProjectedTaskBody(owner, bridge, target, (TypeNode.Fqn)descriptor.Owner.Value, contract, id)
                 : ForwardBody(owner, bridge, target, arguments);
@@ -350,6 +350,11 @@ sealed partial class ProjectedCallableEntries
         c.TypeArgs = actual; c.Sig = cold.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, instance.Args ?? [])).ToArray();
         c.CalleeParams = cold.Parameters; c.CalleeRet = cold.Return;
         c.LocalMethodDefinition = localDefinition;
+        // The template's own selection does not describe the wired cold slot: the
+        // local definition or the member reference below is the recorded new target.
+        c.DeclarationId = default;
+        c.NativeMethodKey = default;
+        if (c.SelectedGenericCallable != null) c.SelectedGenericCallable = physicalId;
         c.MemberRef = selected == null ? default(OptionalField<BirMemberReference>) :
             BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, instance.Args));
         c.Args = bridge.Params.Value.Select(p => (IBirExpression)new BirLocal { Name = p.Name }).Append(continuation).ToArray();
@@ -796,7 +801,7 @@ sealed partial class ProjectedCallableEntries
         exact.ClrFinal = exact.Virtual.OrDefault();
         exact.ClrBaseImpls = default;
         exact.ClrInterfaceImpls = default;
-        if (referenceBuild) { exact.Body = RefBodySquash.SourceThrowStubBody(references); return; }
+        if (referenceBuild) { exact.Body = RefBodySquash.LinkedThrowStubBody(references); return; }
         exact.Body = ForwardBody(owner, exact, implementation, ExactFacadeArguments(exact, plan));
     }
 

@@ -6,7 +6,8 @@ static partial class KotlinRuntimeTypeWitness
 {
     internal static void SourceSelfTest()
     {
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        // A failed checked cast throws the stdlib's Kotlin ClassCastException.
+        var refs = ClrMemberResolution.RuntimeFailureFixture(new[] { typeof(object).Assembly.Location }, "kotlin.ClassCastException");
         var text = new TypeNode.Fqn("System.String");
         BirLocal Predicate() => new() { Name = "predicate", Sty = PredicateType };
         BirClassReference Classifier() => new() { Type = text, KotlinClassifierRef = true };

@@ -1232,6 +1232,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return actual;
     }
 
+    internal string NativeConstructorKeyOf(ConstructorInfo constructor) =>
+        RawSignatureTypeProvider<object>.ConstructorKey(_universe.ModuleMetadata(constructor.Module),
+            (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(constructor.MetadataToken));
+
     internal bool MatchesNativeMethod(MethodInfo method, string key) =>
         RawSignatureTypeProvider<object>.SameDeclaration(NativeMethodKeyOf(method), key, _universe.SameDefinition);
 
@@ -1554,6 +1558,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             _compilerValueTupleFields.Add((arity, index), field);
         }
         return ClrMemberReferences.FieldRefOf(this, null, field, field.DeclaringType, tuple.Args);
+    }
+
+    // The compiler-owned tuple's one element-wise constructor, selected on the
+    // configured core declaration before any construction is published.
+    internal string CompilerValueTupleConstructorKey(int arity)
+    {
+        var owner = CoreType($"System.ValueTuple`{arity}")
+            ?? throw new InvalidOperationException("The target framework has no compiler value tuple carrier");
+        var constructor = owner.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+            .Where(candidate => candidate.GetParameters().Length == arity).ToArray() is [var single] ? single
+            : throw new InvalidOperationException($"'{owner.FullName}' has no single element-wise constructor");
+        return NativeConstructorKeyOf(constructor);
     }
 
     internal Type CanonicalDelegateDefinition(string metadataName, bool wide) =>

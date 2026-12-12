@@ -79,10 +79,10 @@ static class LocalFieldDefinitions
         {
             var id = value switch {
                 BirFieldDeclaration field => field.DeclarationId.OrDefault() ?? field.ExecutableFieldId.OrDefault(),
-                // An executable can refer to a producer cell instead of carrying a cell recipe.
-                // Synthesis gives its backing FieldDef this same declaration identity object.
-                BirRefTypeDeclaration { Name.HasValue: true } cell =>
-                    DeclarationIdentityBinding.PhysicalOnlyId(cell.Name.Value, "cell-storage"),
+                // An executable names the producer's cell, never a recipe of its own:
+                // the producer's object literals and closures already take that cell
+                // type. Synthesis gives its backing FieldDef this same identity object.
+                BirRefTypeDeclaration { Name.HasValue: true } cell => SharedSyntheticSynthesis.CellStorageId(cell.Name.Value),
                 _ => null,
             };
             if (id != null) published.Add(key, (IdentityOf(value), id));
@@ -145,6 +145,7 @@ static class LocalFieldDefinitions
         BirStaticFieldGet read => read.OwnerType.OrDefault(),
         BirStaticFieldSet write => write.OwnerType.OrDefault(),
         BirLateinitGet read => read.OwnerType.OrDefault(),
+        BirInlineCapture capture => capture.SharedCellType.OrDefault(),
         _ => null,
     };
 
@@ -158,50 +159,39 @@ static class LocalFieldDefinitions
             case BirStaticFieldGet read: read.SourceFieldId = id; break;
             case BirStaticFieldSet write: write.SourceFieldId = id; break;
             case BirLateinitGet read: read.SourceFieldId = id; break;
+            case BirInlineCapture capture: capture.SharedCellStorageId = id; break;
             default: throw new InvalidOperationException("bir2cir: invalid executable field operand");
         }
     }
 
-    internal static void CaptureInlineCells(BirInlinePayload payload,
-        IReadOnlyDictionary<FieldDefinitionIdentity, BirRefTypeDeclaration> cells)
+    // The selected declarations of a shared cell: its constructor, and its storage
+    // field, either a FieldDef of this module or the field of a producer's cell,
+    // selected by the identity that producer published.
+    internal sealed record SharedCellStorage(FieldDefinitionIdentity Local, string Published, string Constructor)
     {
-        var selected = new HashSet<FieldDefinitionIdentity>();
-        foreach (var root in InlineRoots(payload))
-            Visit(root, node => {
-                if (node.LocalFieldDefinition is { } field && cells.ContainsKey(field)) selected.Add(field);
-            });
-        if (selected.Count != 0)
-            payload.RefTypes = selected.Select(field => (BirRefTypeDeclaration)cells[field].DeepClone()).ToArray();
-    }
+        internal static SharedCellStorage Of(FieldDefinitionIdentity local, string constructor) => new(local, null, constructor);
 
-    // A splice allocates new physical storage for its own source locals. The
-    // transported IDs identify recipes within that payload, never fields in the
-    // consumer or a same-named RefCell in the producer's metadata.
-    internal static void RealizeInlineCells(BirInlinePayload payload, BirFileDeclaration destination, string suffix)
-    {
-        if (!payload.RefTypes.HasValue) return;
-        var cells = payload.RefTypes.Value;
-        var byId = cells.ToDictionary(cell => cell.SourceFieldId.Value, StringComparer.Ordinal);
-        var names = cells.ToDictionary(cell => cell.Name.Value, cell => cell.Name.Value + suffix, StringComparer.Ordinal);
-        foreach (var cell in cells)
+        internal static SharedCellStorage Of(BirInlineCapture capture)
         {
-            cell.Name = names[cell.Name.Value];
-            cell.LocalFieldDefinition = new FieldDefinitionIdentity();
-            cell.SourceFieldId = default;
+            var constructor = capture.SharedCellConstructorId.OrDefault()
+                ?? throw new InvalidOperationException("bir2cir: inline capture lacks its selected shared cell constructor");
+            return capture.LocalFieldDefinition is { } local
+                ? new(local, null, constructor)
+                : new(null, capture.SharedCellStorageId.OrDefault()
+                    ?? throw new InvalidOperationException("bir2cir: inline capture lacks its selected shared cell storage"), constructor);
         }
-        TypeNode Rewrite(TypeNode type) => SourceDeclarationSignature.RewriteType(type, classifier =>
-            classifier is { DeclarationAssembly: null, ProducerRelative: not true }
-                && names.TryGetValue(classifier.Name, out var name) ? classifier with { Name = name } : classifier);
-        foreach (var root in InlineRoots(payload).Concat(cells))
-            Visit(root, node => {
-                if (SourceId(node).OrDefault() is { } id && byId.TryGetValue(id, out var cell)) SelectSource(node, cell);
-                node.RewriteOwnTypeFieldsInPlace((_, _, type) => Rewrite(type));
-            });
-        destination.RefTypes = destination.RefTypes.OrEmpty().Concat(cells).ToArray();
-    }
 
-    static IEnumerable<BirGraphValue> InlineRoots(BirInlinePayload payload)
-        => payload.Body.OrEmpty().Cast<BirGraphValue>().Concat(payload.Lifted.OrEmpty());
+        internal T Select<T>(T operand) where T : BirGraphValue
+        {
+            if (Local != null) operand.LocalFieldDefinition = Local;
+            else WriteSourceId(operand, Published);
+            return operand;
+        }
+
+        internal bool Selects(BirGraphValue operand) => Local != null
+            ? ReferenceEquals(operand.LocalFieldDefinition, Local)
+            : operand.LocalFieldDefinition == null && SourceId(operand).OrDefault() == Published;
+    }
 
     // A materialized closure owns fresh FieldDefs. A local recipe can have
     // opaque bindings; an imported recipe carries the same edges as source IDs.

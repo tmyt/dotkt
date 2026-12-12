@@ -4,9 +4,20 @@ using DotKt.Cir;
 
 static partial class ClrEventSubscriptionBinding
 {
+    const string HandleConstructor = "kotlin.clr.ClrEvent:<init>(add,remove)";
+
+    static ReferenceMetadataIndex OwningHandles(ReferenceMetadataIndex refs)
+    {
+        refs.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Kind = "class", Name = "kotlin.clr.ClrEvent", Ctors = new[] {
+                new BirConstructor { DeclarationId = HandleConstructor, Primary = true, Params = Array.Empty<BirParameter>() } } } } }]);
+        return refs;
+    }
+
     internal static void SelfTest()
     {
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        // The stdlib owns ClrEvent; a handle selects its primary (add, remove) constructor.
+        var refs = OwningHandles(ReferenceMetadataIndex.Build(Array.Empty<string>(), metadataBuild: true));
         foreach (var mode in new[] { "dense", "lexical", "prebound" })
         {
             var disposable = new TypeNode.Fqn("System.IDisposable");
@@ -123,7 +134,7 @@ static partial class ClrEventSubscriptionBinding
         var metadata = new ReferenceDotKtMetadata();
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, storageIndices: new[] { 0 });
         metadata.NullableFrames["kotlin.clr.ClrEvent"] = frame;
-        var physicalRefs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+        var physicalRefs = OwningHandles(ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, metadataBuild: true));
         var complete = new TypeNode.Fqn("kotlin.clr.ClrEvent", frame.Close(new TypeNode[] { handler },
             ordinary => ordinary, nullable => nullable, _ => new TypeNode.Fqn("object"), nullableStorage => nullableStorage));
         var physicalRead = Read(new BirLocal { Name = "source" }); physicalRead.Sty = complete;
@@ -131,6 +142,8 @@ static partial class ClrEventSubscriptionBinding
             new BirReturn { Value = physicalRead } } } } };
         Apply(physicalFile, physicalRefs, out var physicalHandles);
         var handle = (BirValueBlock)physicalHandles.Single().Slot.Value;
+        Require(((BirNew)handle.Result.Value).ConstructorDeclarationId.OrDefault() == HandleConstructor,
+            "an event handle construction did not select the stdlib ClrEvent constructor when it was created");
         Require(TypeNodeDataEquality.Equal(handle.Sty.Value, complete) && TypeNodeDataEquality.Equal(((BirNew)handle.Result.Value).Type.Value, complete)
             && Callbacks(handle).All(callback => callback.SynthClass.Value.Params.Value[0].Type.Value == handler),
             "complete physical handle was reclosed or its storage companion was selected as the handler");

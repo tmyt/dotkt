@@ -42,21 +42,40 @@ static partial class SharedSyntheticSynthesis
                 file.Types = file.Types.Value.Append(cell).ToArray();
                 sharedCells?.Add(new CellStorage(spec.Name, "v", 0));
             }
-            // The registry owns the local cell declaration and its single constructor.
-            BindConstructions(file);
             file.RefTypes = default;
-
-            void BindConstructions(BirGraphValue node)
-            {
-                if (node is BirRefTypeDeclaration) return;
-                if (node is BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null } owner } construction
-                    && specs.ContainsKey(owner.Name))
-                    construction.LocalCtorIndex = 0;
-                node.VisitChildren(BindConstructions);
-            }
         }
 
         DropSyntheticTypeArgs(file);
+    }
+
+    // A cell is one physical declaration per producer. Every body that names it,
+    // local or carried into another module, selects its single constructor and
+    // its storage field by these identities.
+    internal static string CellConstructorId(string cell) => DeclarationIdentityBinding.PhysicalOnlyId(cell, "cell-constructor");
+    internal static string CellStorageId(string cell) => DeclarationIdentityBinding.PhysicalOnlyId(cell, "cell-storage");
+
+    // kotc allocates a cell by naming the registry entry, and an inline capture
+    // that may have to allocate one later names the same entry. Select the cell's
+    // constructor at the input boundary, before a default or inline body is
+    // captured, so a consumer of either never derives it from a cell's name.
+    internal static void SelectCellConstructions(BirFileDeclaration file)
+    {
+        var cells = file.RefTypes.OrEmpty().Where(cell => cell.Name.HasValue)
+            .Select(cell => cell.Name.Value).ToHashSet(StringComparer.Ordinal);
+        if (cells.Count == 0) return;
+        file.Visit(node => {
+            if (node is BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null } owner } construction
+                && cells.Contains(owner.Name))
+            {
+                if (construction.ConstructorDeclarationId.HasValue || construction.LocalCtorIndex.HasValue)
+                    throw new InvalidOperationException($"bir2cir: cell construction of '{owner.Name}' already selects a constructor");
+                construction.ConstructorDeclarationId = CellConstructorId(owner.Name);
+            }
+            if (node is BirInlineCapture capture
+                && capture.SharedCellType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } shared
+                && cells.Contains(shared.Name))
+                capture.SharedCellConstructorId = CellConstructorId(shared.Name);
+        });
     }
 
     internal static string CharSequenceSlotId(string slot)
@@ -180,6 +199,7 @@ static partial class SharedSyntheticSynthesis
             KotlinSupertypesPre = spec.KotlinFacts,
             Fields = new[] { storageField },
             Ctors = new[] { new BirConstructor {
+                DeclarationId = CellConstructorId(spec.Name),
                 Params = new[] { new BirParameter { Name = "v", Type = spec.ElementInFrame() } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "public",
                 Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {

@@ -5,7 +5,7 @@ using DotKt.Cir;
 sealed partial class InlineExpansion
 {
     sealed record InlineBoxRequest(string VarName, string RefName, TypeNode CellType, TypeNode Element,
-        FieldDefinitionIdentity Storage, HashSet<string> CaptureNames);
+        LocalFieldDefinitions.SharedCellStorage Storage, HashSet<string> CaptureNames);
     sealed record InlineBoxScope(BirGraphValue Declaration, BirGraphSlot Body, string LocalId);
     readonly Dictionary<string, string> refCellNames = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirRefTypeDeclaration> generatedRefCells = new(StringComparer.Ordinal);
@@ -25,7 +25,7 @@ sealed partial class InlineExpansion
         return name;
     }
 
-    FieldDefinitionIdentity RequestBox(BirInlineCapture capture, string captureName, TypeNode cellType, TypeNode element)
+    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, string captureName, TypeNode cellType, TypeNode element)
     {
         var source = capture == null ? captureName : capture.Name.OrDefault();
         if (capture?.Value.OrDefault() is { } value)
@@ -33,7 +33,7 @@ sealed partial class InlineExpansion
                 : throw new InvalidOperationException("a mutable inline capture must retain its source local location");
         var refName = cellType is TypeNode.Fqn cell ? cell.Name
             : throw new InvalidOperationException("inline capture sharedCellType must name its cell declaration");
-        FieldDefinitionIdentity storage;
+        LocalFieldDefinitions.SharedCellStorage storage;
         if (capture == null)
         {
             if (!generatedRefCells.TryGetValue(refName, out var declaration))
@@ -41,14 +41,14 @@ sealed partial class InlineExpansion
                     Name = refName, Elem = element, TypeParams = Array.Empty<BirTypeParameter>(),
                     LocalFieldDefinition = new FieldDefinitionIdentity(),
                 });
-            storage = declaration.LocalFieldDefinition;
+            storage = LocalFieldDefinitions.SharedCellStorage.Of(declaration.LocalFieldDefinition,
+                SharedSyntheticSynthesis.CellConstructorId(refName));
         }
-        else storage = capture.LocalFieldDefinition
-            ?? throw new InvalidOperationException("inline capture lacks its selected shared cell storage");
+        else storage = LocalFieldDefinitions.SharedCellStorage.Of(capture);
         var existing = boxRequests.FirstOrDefault(request => request.VarName == source && TypeNodeDataEquality.Equal(request.CellType, cellType));
         if (existing != null)
         {
-            if (!ReferenceEquals(existing.Storage, storage))
+            if (existing.Storage != storage)
                 throw new InvalidOperationException("inline capture disagrees on its selected shared cell storage");
             existing.CaptureNames.Add(captureName);
         }
@@ -58,19 +58,19 @@ sealed partial class InlineExpansion
     }
 
     static BirGraphValue RewriteBoxedCaptureInCarrier(BirGraphValue node,
-        IReadOnlyDictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, FieldDefinitionIdentity Value)> storage, string owner)
+        IReadOnlyDictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, LocalFieldDefinitions.SharedCellStorage Value)> storage, string owner)
     {
         if (node is BirLocal local && local.Name.HasValue && storage.TryGetValue(local.Name.Value, out var read))
-            return LocalFieldDefinitions.Select(new BirFieldGet {
+            return read.Value.Select(new BirFieldGet {
                 OwnerType = read.Cell, Recv = OptionalField<IBirExpression>.Of(ReadCapture(read.Field, owner)),
                 Name = "v", Sty = OptionalField<TypeNode>.Of(read.Element),
-            }, read.Value);
+            });
         if (node is BirSetLocal write && write.Name.HasValue && storage.TryGetValue(write.Name.Value, out var target))
-            return LocalFieldDefinitions.Select(new BirSetField {
+            return target.Value.Select(new BirSetField {
                 OwnerType = target.Cell, Recv = OptionalField<IBirExpression>.Of(ReadCapture(target.Field, owner)), Name = "v",
                 Value = write.Value.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)RewriteBoxedCaptureInCarrier(
                     (BirGraphValue)write.Value.Value, storage, owner)) : write.Value,
-            }, target.Value);
+            });
         WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteBoxedCaptureInCarrier(slot.Value, storage, owner)));
         return node;
     }
@@ -128,7 +128,7 @@ sealed partial class InlineExpansion
                             var cell = InstantiateBoxType(request.CellType, typeArguments);
                             var element = InstantiateBoxType(request.Element, typeArguments);
                             call.Sig.Value[index] = cell;
-                            if (argument is BirFieldGet read && ReferenceEquals(read.LocalFieldDefinition, request.Storage)
+                            if (argument is BirFieldGet read && request.Storage.Selects(read)
                                 && TypeNodeDataEquality.Equal(read.OwnerType.OrDefault(), cell) && read.Recv.HasValue)
                                 arguments[index] = Copy(read.Recv.Value);
                             else
@@ -290,28 +290,30 @@ sealed partial class InlineExpansion
         return reason ?? (declarations > 1 ? "it is declared more than once in the method (shadowing — ambiguous which binder to box)" : null);
     }
 
-    BirGraphValue BoxVarInBody(BirGraphValue node, string name, TypeNode cell, TypeNode element, FieldDefinitionIdentity storage)
+    BirGraphValue BoxVarInBody(BirGraphValue node, string name, TypeNode cell, TypeNode element,
+        LocalFieldDefinitions.SharedCellStorage storage)
     {
         if (node == null || node is BirLocalFunction) return node;
         bool IsRead(IBirExpression expression) => expression is BirLocal readLocal && readLocal.Name.OrDefault() == name;
-        BirFieldGet Read() => LocalFieldDefinitions.Select(new BirFieldGet {
+        BirFieldGet Read() => storage.Select(new BirFieldGet {
             OwnerType = cell, Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = name }), Name = "v",
             Sty = OptionalField<TypeNode>.Of(element),
-        }, storage);
+        });
         if (node is BirLocal local && local.Name.OrDefault() == name) return Read();
         if (node is BirSetLocal write && write.Name.OrDefault() == name)
-            return LocalFieldDefinitions.Select(new BirSetField {
+            return storage.Select(new BirSetField {
                 OwnerType = cell, Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = name }), Name = "v",
                 Value = write.Value.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)BoxVarInBody(
                     (BirGraphValue)write.Value.Value, name, cell, element, storage)) : write.Value,
-            }, storage);
+            });
         if (node is BirVariable variable && variable.Name.OrDefault() == name)
         {
             var argument = Copy(variable.Init.OrDefault()) ?? new BirDefaultValue { Type = element };
             argument = (IBirExpression)BoxVarInBody((BirGraphValue)argument, name, cell, element, storage);
             variable.Type = cell;
             variable.SourceLocal = default;
-            variable.Init = OptionalField<IBirExpression>.Of(new BirNew { Type = cell, ArgTypes = new[] { element }, Args = new[] { argument } });
+            variable.Init = OptionalField<IBirExpression>.Of(new BirNew { Type = cell, ArgTypes = new[] { element }, Args = new[] { argument },
+                ConstructorDeclarationId = storage.Constructor });
             return variable;
         }
         void Captures(IBirExpression[] values)

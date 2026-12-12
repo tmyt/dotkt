@@ -2967,7 +2967,7 @@ internal object BirMessagePack {
 
     private fun writeBirInlineCapture(value: BirInlineCapture, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.outer == null) 0 else 1) + (if (value.value == null) 0 else 1) + (if (value.sharedCellType == null) 0 else 1) + (if (value.sharedCellTypeParams == null) 0 else 1) + (if (value.sharedCellStorageId == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.outer == null) 0 else 1) + (if (value.value == null) 0 else 1) + (if (value.sharedCellType == null) 0 else 1) + (if (value.sharedCellTypeParams == null) 0 else 1) + (if (value.sharedCellStorageId == null) 0 else 1) + (if (value.sharedCellConstructorId == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -2994,6 +2994,10 @@ internal object BirMessagePack {
         }
         value.sharedCellStorageId?.let { child ->
             packer.packString("sharedCellStorageId")
+            MessagePackText.write(packer, child)
+        }
+        value.sharedCellConstructorId?.let { child ->
+            packer.packString("sharedCellConstructorId")
             MessagePackText.write(packer, child)
         }
     }

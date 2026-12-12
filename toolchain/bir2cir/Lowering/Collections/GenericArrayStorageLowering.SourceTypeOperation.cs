@@ -125,13 +125,11 @@ static partial class GenericArrayStorageLowering
                 "System.Boolean", new[] { "System.Type" }, declaration);
         }
         var invalid = Check(array, Read(typeName, typeType), new());
-        var exceptionOwner = refs.ResolveRefType("System.InvalidCastException");
-        var exceptionConstructor = exceptionOwner.GetConstructor(System.Type.EmptyTypes);
         IBirStatement Failure() => safe
             ? new BirSetLocal { Name = arrayName, Value = E(NullArray()) }
-            : new BirThrow { Value = E(new BirNewClr { Type = new TypeNode.Fqn("System.InvalidCastException"),
-                Args = Array.Empty<IBirExpression>(), MemberRef = BirMemberReference.FromPhysical(
-                    ClrMemberResolution.MemberRefOf(null, refs, exceptionConstructor, "ctor", exceptionOwner, null)) }) };
+            : new BirThrow { Value = E(ClrMemberResolution.Authored(refs, new BirNewClr {
+                Type = ClrMemberResolution.CoreOwner(refs, "System.InvalidCastException"),
+                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() })) };
         BirBinaryOperation IsNull() => new() { Op = "===", Lhs = E(Read(arrayName, arrayType)), Rhs = E(NullArray()) };
         var statements = new List<IBirStatement>();
         if (inputName != null) statements.Add(Variable(inputName, new TypeNode.Fqn("System.Object"), operand));

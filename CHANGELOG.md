@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind every compiler-generated CLR call, construction, delegate and base delegation to the exact declaration selected when it is created, so homonyms, reordered overloads, same-named types in two references and `new`-hidden members can no longer redirect it; an operand that carries no selection now fails compilation instead of being matched by name or applicability (#2390).
+- Construct the producer's own cell for a mutable local captured inside an imported default argument or inline body, so an object literal and a lambda that capture the same local agree on its storage type and the emitted IL verifies; such a cell's constructor and field are selected by published identity instead of by arity (#2390).
 - Bind Kotlin `toString`/`equals`/`hashCode` overrides to their exact `System.Object` slot, selected by the overridden `kotlin.Any` member rather than the method's emitted name, and reject emitter input whose type-argument counts disagree with the selected declaration (#2390).
 - Name `IntPtr`/`UIntPtr`/`TypedReference` signature types, projected `DllImportAttribute` metadata and Kotlin source-interface views by their declaring assembly, and recognize `DllImportAttribute` by its platform identity rather than its spelling. Publish companion-extension receivers with their producer scope (#2390).
 - Keep the selected declaration on CLR slot views and generated forwarders of Kotlin classes in referenced assemblies, including explicitly implemented collection slots, so `CopyTo`, `Count` and `IndexOf` calls no longer abort or bind by name (#2390).

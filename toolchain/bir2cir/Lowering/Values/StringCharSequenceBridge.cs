@@ -29,9 +29,9 @@ static partial class StringCharSequenceBridge
         CanRestoreMaterializedValue(source, target)
             ? MaterializedExecutable.Normalize(RestoreErasedCharSequence(value, TypeJson.Write(target)).AsObject()) : null;
 
-    internal static IBirExpression RestoreMaterializedValue(IBirExpression value, TypeNode source, TypeNode target) =>
+    internal static IBirExpression RestoreMaterializedValue(IBirExpression value, TypeNode source, TypeNode target, ReferenceMetadataIndex refs) =>
         CanRestoreMaterializedValue(source, target)
-            ? MaterializedExecutable.NormalizeSource(SourceRestoreErasedCharSequence(value, target)) : null;
+            ? MaterializedExecutable.NormalizeSource(SourceRestoreErasedCharSequence(value, target, refs)) : null;
 
     internal static bool CanRestoreMaterializedValue(TypeNode source, TypeNode target) =>
         source is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" } && IsScalarCharSequence(target);

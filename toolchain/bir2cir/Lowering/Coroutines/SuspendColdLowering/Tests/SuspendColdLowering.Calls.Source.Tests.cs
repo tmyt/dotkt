@@ -20,6 +20,7 @@ static partial class SuspendColdLowering
         var localCompletion = new TypeNode.Fqn(ContinuationFqn, [AnyTn]);
         var localCarrier = new TypeNode.Fqn("ContinuationCarrier");
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+        ReferenceMetadataIndex.AddPrimitiveTestAliases(references);
         var runtimeTypes = new HashSet<string> { ContinuationFqn, ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {

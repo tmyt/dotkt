@@ -3691,7 +3691,8 @@ data class BirInlineCapture(
     val value: BirExpression? = null,
     val sharedCellType: TypeNode? = null,
     val sharedCellTypeParams: List<TypeParameterDeclaration>? = null,
-    val sharedCellStorageId: String? = null
+    val sharedCellStorageId: String? = null,
+    val sharedCellConstructorId: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3723,6 +3724,10 @@ data class BirInlineCapture(
         }
         sharedCellStorageId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"sharedCellStorageId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        sharedCellConstructorId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"sharedCellConstructorId\":")
             TypeNodeJson.writeString(value, output)
         }
         output.append('}')

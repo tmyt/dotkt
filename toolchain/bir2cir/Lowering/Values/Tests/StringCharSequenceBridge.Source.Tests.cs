@@ -170,7 +170,7 @@ static partial class StringCharSequenceBridge
             var opaqueBody = new IBirStatement[] { Statement(Call(Text("opaque"), T(CharSeq))) };
             BirGraphValue payload = new BirInlinePayload { Body = opaqueBody };
             WalkSourceBridge(new BirGraphSlot(() => payload, value => payload = value),
-                new SourceBridgeEnv(new("<file>", null, null)), new());
+                new SourceBridgeEnv(new("<file>", null, null), refs), new());
             Require(ReferenceEquals(((BirInlinePayload)payload).Body.Value, opaqueBody)
                 && ((BirCallStatic)((BirExpressionStatement)opaqueBody[0]).Expr.Value).Args.Value[0] is BirConstant,
                 "executable carrier must remain opaque");

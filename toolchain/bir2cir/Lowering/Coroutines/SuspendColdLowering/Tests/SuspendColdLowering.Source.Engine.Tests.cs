@@ -12,13 +12,37 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
+        // The stdlib's continuation bases with their selected constructor rows,
+        // for fixtures that compile as the stdlib which owns them.
+        internal static IBirTypeDeclaration[] TestContinuationBases()
+        {
+            var completion = new BirParameter {
+                Name = "completion", Type = new TypeNode.Nullable(new TypeNode.Fqn(ContinuationFqn, [AnyTn])),
+            };
+            BirConstructor Row(string owner, string role, bool primary, params BirParameter[] parameters) => new() {
+                DeclarationId = owner + ":" + role, Primary = primary, Params = parameters };
+            BirClassDefinition Lambda(string name) => new() { Kind = "class", Name = name, Ctors = new[] {
+                Row(name, "arity", true, new BirParameter { Name = "arity", Type = IntTn }, completion) } };
+            return new IBirTypeDeclaration[] {
+                new BirClassDefinition { Kind = "class", Name = BaseContinuationImplFqn,
+                    Ctors = new[] { Row(BaseContinuationImplFqn, "completion", true, completion) } },
+                new BirClassDefinition { Kind = "class", Name = ContinuationImplFqn,
+                    Ctors = new[] { Row(ContinuationImplFqn, "completion", false, completion) } },
+                Lambda(SuspendLambdaFqn), Lambda(RestrictedSuspendLambdaFqn),
+            };
+        }
+
         internal static void EngineSelfTest()
         {
             static void Check(bool condition, string reason)
             { if (!condition) throw new InvalidOperationException("Typed suspend engine: " + reason); }
+            // A stdlib build owns the continuation bases: machines delegate to
+            // their selected constructor rows and override them as local slots.
             using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
+            var continuationTypes = TestContinuationBases().Append(TestContinuationDeclaration()).ToArray();
+            references.SetLocalEmittedTypes(continuationTypes.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal));
             references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
-                Types = new IBirTypeDeclaration[] { TestContinuationDeclaration() },
+                Types = continuationTypes,
             }]);
             using var callSignatures = new ReferencedCallSignatures();
             var method = new BirFunctionDeclaration { Name = "core", Mods = new BirModifiers { Suspend = true },
@@ -116,7 +140,7 @@ static partial class SuspendColdLowering
                 var parameters = Enumerable.Range(0, arity).Select(index => new BirLambdaParameter { Name = "p" + index, Type = IntTn }).ToArray();
                 var lambda = new BirNewSuspendLambda { Arity = arity, Params = parameters, Captures = Array.Empty<BirCaptureDescriptor>(),
                     SuspendRet = IntTn, Body = new IBirStatement[] { result } };
-                var input = new SourceFunctionInput.Lambda(file, null, lambda, "EngineLambda" + arity, [], 0, false, false);
+                var input = new SourceFunctionInput.Lambda(file, null, lambda, "EngineLambda" + arity, [], 0, context.ContinuationBaseIsLocal, false);
                 var built = new SourceFunGen(context, input).Build();
                 var machine = (BirClassDefinition)built.Types.Single();
                 var invoke = machine.Methods.Value.Single(candidate => candidate.Name.Value == "invokeSuspend");
@@ -131,9 +155,12 @@ static partial class SuspendColdLowering
                     && machine.Fields.Value.Select(field => field.Name.Value).SequenceEqual(
                         new[] { StateLabelField }.Concat(parameters.Select(parameter => parameter.Name.Value)))
                     && create.Params.Value.Length == (arity == 0 ? 1 : 2)
-                    && create.PendingOverrideReturn.HasValue && machine.Ctors.Value[0].ThisArgs.IsPresent
+                    // A local continuation base is overridden as a local slot; only an
+                    // imported base pends a selected CLR slot.
+                    && !create.PendingOverrideReturn.IsPresent && !create.PendingOverrideNativeKey.IsPresent
+                    && machine.Ctors.Value[0].ThisArgs.IsPresent
                     && !machine.Ctors.Value[0].ThisArgs.HasValue,
-                    "lambda body move, field order, create arity, pending physical slot or explicit null changed");
+                    "lambda body move, field order, create arity, local base slot or explicit null changed");
                 if (arity > 0)
                 {
                     var stores = create.Body.Value.OfType<BirSetField>().ToArray();

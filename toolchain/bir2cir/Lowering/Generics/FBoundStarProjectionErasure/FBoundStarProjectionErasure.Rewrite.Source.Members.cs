@@ -105,7 +105,7 @@ static partial class FBoundStarProjectionErasure
             return semantic != null && ContainsExplicitExistential(semantic)
                 && IsExistentialPhysicalCarrier(physical, state.Owners, refs)
                 ? state.AlignExistential((IBirExpression)node, physical, semantic)
-                : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, protectExactCast: true);
+                : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, refs, protectExactCast: true);
         }
         if (fieldProjection is { } field)
         {
@@ -130,7 +130,7 @@ static partial class FBoundStarProjectionErasure
             }
             return (BirGraphValue)BindReferenceContractSource((IBirExpression)node, contract,
                 state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor,
-                RetainSelection);
+                refs, RetainSelection);
         }
         if (start is { Needed: true } && FindDeclaringSourceOwner(start, sourceMember, accessor, count, arity,
             authored, call.Identity, node.LocalMethodDefinition, context, state.Declarations, call.NativeIdentity) is { } selected)

@@ -43,12 +43,15 @@ static partial class KotlinRuntimeTypeWitness
         return read;
     }
 
-    internal static BirNew CreateValue(IBirExpression flags, IBirExpression classifier, IBirExpression predicate, IBirExpression reflected = null) => new() {
+    internal static BirNew CreateValue(ReferenceMetadataIndex refs, IBirExpression flags, IBirExpression classifier, IBirExpression predicate,
+        IBirExpression reflected = null) => new() {
         Type = Type, Args = new[] { flags, classifier, predicate, reflected ?? new BirConstant { Type = new TypeNode.Fqn("System.Object"), Value = new BirLiteral.NullLiteral() } },
         ArgTypes = ((TypeNode.Fqn)Type).Args,
+        ConstructorNativeKey = refs.CompilerValueTupleConstructorKey(((TypeNode.Fqn)Type).Args.Length),
     };
 
-    internal static IBirExpression KnownValue(TypeNode type, ValueRepresentationLowering values, IBirExpression reflected = null) => CreateValue(
+    internal static IBirExpression KnownValue(TypeNode type, ValueRepresentationLowering values, ReferenceMetadataIndex refs,
+        IBirExpression reflected = null) => CreateValue(refs,
         KotlinTypeWitness.ConstantValue(KotlinTypeWitness.Flags(type)),
         new BirClassReference { Type = BirGraphValue.CopyType(values?.ClassifierType(type) ?? type), KotlinClassifierRef = true },
         values?.PredicateValue(type) ?? new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() },
@@ -60,7 +63,7 @@ static partial class KotlinRuntimeTypeWitness
         // evaluating the entire reflection descriptor once for every tuple field.
         var items = (witness as BirNew)?.Args.OrDefault();
         var shape = items?[3] ?? ReflectedValue(witness, refs);
-        return CreateValue(KotlinTypeWitness.BinaryValue("|", items?[0] ?? FlagsValue(witness, refs), KotlinTypeWitness.ConstantValue(1)),
+        return CreateValue(refs, KotlinTypeWitness.BinaryValue("|", items?[0] ?? FlagsValue(witness, refs), KotlinTypeWitness.ConstantValue(1)),
             items?[1] ?? ClassifierValue(witness, refs), items?[2] ?? PredicateValue(witness, refs),
             reflected == null ? shape : ReflectedKotlinType.MarkNullable(shape, true, reflected));
     }

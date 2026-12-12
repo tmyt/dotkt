@@ -50,6 +50,7 @@ static partial class SharedSyntheticSynthesis
             RefTypes = new[] { registry, hint },
         };
         var storage = new List<CellStorage>();
+        SelectCellConstructions(file);
         Apply(file, refs, storage);
         var read = new BirCallInstance { OwnerType = new TypeNode.Fqn(CharSeq), Method = "non-authoritative-spelling",
             DeclarationId = CharSequenceSlotId("get") };
@@ -75,11 +76,29 @@ static partial class SharedSyntheticSynthesis
             && cell.Ctors.Value[0].Body.Value[0] is BirSetField { OwnerType.Value: TypeNode.Fqn {
                 Args: [TypeNode.Tv { Scope: "type", I: 0 }, TypeNode.Tv { Scope: "type", I: 1 }],
             } }
-            && construction.LocalCtorIndex is { HasValue: true, Value: 0 } && !construction.MemberSignature.IsPresent
+            && construction.ConstructorDeclarationId.OrDefault() == CellConstructorId("ErasedCell")
+            && cell.Ctors.Value[0].DeclarationId.OrDefault() == CellConstructorId("ErasedCell")
+            && !construction.LocalCtorIndex.IsPresent && !construction.MemberSignature.IsPresent
+            && !referenced.ConstructorDeclarationId.IsPresent
             && !referenced.LocalCtorIndex.IsPresent && !referenced.MemberSignature.IsPresent
             && construction.Type.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Int" }, TypeNode.Nullable] }
             && storage.SequenceEqual(new[] { new CellStorage("ErasedCell", "v", 0) }),
             "selected native location/constructor/storage was lost or applied to a referenced namesake");
+        // A deferred inline capture records the same constructor selection, so a
+        // consumer that allocates the producer's cell never derives it from a name.
+        var deferred = new BirInlineCapture { Name = "count", Type = integer, SharedCellType = new TypeNode.Fqn("DeferredCell") };
+        var foreignDeferred = new BirInlineCapture { Name = "other", Type = integer,
+            SharedCellType = new TypeNode.Fqn("DeferredCell") with { KotlinAssembly = "Other" } };
+        var captureFile = new BirFileDeclaration {
+            RefTypes = new[] { new BirRefTypeDeclaration { Name = "DeferredCell", Elem = integer, TypeParams = Array.Empty<BirTypeParameter>() } },
+            Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] { new BirExpressionStatement {
+                Expr = new BirInlineLambda { Captures = new[] { deferred, foreignDeferred,
+                    new BirInlineCapture { Name = "plain", Type = integer } } } } } } },
+        };
+        SelectCellConstructions(captureFile);
+        Require(deferred.SharedCellConstructorId.OrDefault() == CellConstructorId("DeferredCell")
+            && !foreignDeferred.SharedCellConstructorId.IsPresent,
+            "a deferred inline capture lost its cell constructor or selected a referenced namesake");
         Require(registry.TypeParams.Value[0].Name.Value == "SourceT" && !parameter.SharedCellType.IsPresent
             && !method._syntheticTypeArgs.IsPresent,
             "synthesis mutated registry descriptors or retained transient shared-frame facts");

@@ -15,7 +15,9 @@ static partial class EnumValueLowering
             }, RichEnum = new BirRichEnumDeclaration {
                 Entries = Array.Empty<BirRichEnumEntry>(), Name = "display", Ordinal = "rank", Values = "all", ValueOf = "parse" } } } };
         var fields = CollectRichInstanceFields(new[] { new BirFileDeclaration(), declaration });
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        // A failed parse constructs the stdlib's Kotlin failure through its own
+        // selected constructor row.
+        var refs = ClrMemberResolution.RuntimeFailureFixture(Array.Empty<string>(), "kotlin.IllegalArgumentException");
         var none = new Dictionary<string, BasicEnumMetadata>();
         foreach (var propertyCall in new[] { false, true })
             foreach (var (property, field, result) in new[] { ("name", "display", "kotlin.String"), ("ordinal", "rank", "kotlin.Int") })
@@ -88,7 +90,8 @@ static partial class EnumValueLowering
                 throw new InvalidOperationException("Typed enum parse changed the exact name comparison/declaration order");
             current = branch.Else.Value;
         }
-        if (current is not BirThrowExpression { Value.Value: BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.IllegalArgumentException" } } }
+        if (current is not BirThrowExpression { Value.Value: BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.IllegalArgumentException" },
+                ConstructorDeclarationId.Value: "kotlin.IllegalArgumentException:<init>(message)" } }
             || ((BirExpressionStatement)statements[4]).Expr.Value is not BirCast { E.Value: BirCallStatic {
                 RuntimeStaticSlot: { Name: "kotlinEnumValueOf",
                     Parameters: [TypeNode.Fqn { Name: "System.Object" }, TypeNode.Fqn { Name: "System.String" }],

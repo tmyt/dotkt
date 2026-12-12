@@ -300,6 +300,9 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
             ("Probe.RawComparable", "System.IComparable", "interface"),
+            // Bound operations select on the CLR types the stdlib aliases name.
+            ("kotlin.Int", "System.Int32", "struct"), ("kotlin.Double", "System.Double", "struct"),
+            ("kotlin.Boolean", "System.Boolean", "struct"), ("kotlin.String", "System.String", "class"),
         }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
         index._ownerArity["Probe.Collection"] = 1;
         index._membersByOwner["Probe.Collection"] = new() {

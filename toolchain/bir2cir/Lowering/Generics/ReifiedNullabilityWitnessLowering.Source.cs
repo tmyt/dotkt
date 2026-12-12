@@ -278,7 +278,7 @@ static partial class ReifiedNullabilityWitnessLowering
         TypeNode.Tv { Scope: "method" } variable when witnesses?.Method != null && witnesses.Method.TryGetValue(variable.I, out var value) => SourceCopy(value),
         TypeNode.Tv { Scope: "type" } variable when witnesses?.Type != null && witnesses.Type.TryGetValue(variable.I, out var value) => SourceCopy(value),
         TypeNode.Tv variable => throw new InvalidOperationException($"bir2cir: nullable-witness demand reached unbound {variable.Scope} type parameter {variable.I} (method {witnesses?.Parameters?.Method?.Identity}, owner {witnesses?.Parameters?.Type?.Owner}, reflected={reflection != null})"),
-        _ => KotlinRuntimeTypeWitness.KnownValue(type, values, reflection == null ? null : Reflect(type, witnesses, values, refs, reflection)),
+        _ => KotlinRuntimeTypeWitness.KnownValue(type, values, refs, reflection == null ? null : Reflect(type, witnesses, values, refs, reflection)),
     };
 
     static IBirExpression SourceDeclaredWitness(TypeNode.Tv tv, SourceWitnessFrame frame, ValueRepresentationLowering values,
@@ -287,9 +287,9 @@ static partial class ReifiedNullabilityWitnessLowering
         var reflected = Reflect(tv, frame, values, refs, helpers);
         var slots = tv.Scope == "method" ? frame.Method : frame.Type;
         return slots != null && slots.TryGetValue(tv.I, out var witness)
-            ? KotlinRuntimeTypeWitness.CreateValue(KotlinRuntimeTypeWitness.FlagsValue(witness, refs),
+            ? KotlinRuntimeTypeWitness.CreateValue(refs, KotlinRuntimeTypeWitness.FlagsValue(witness, refs),
                 KotlinRuntimeTypeWitness.ClassifierValue(witness, refs), KotlinRuntimeTypeWitness.PredicateValue(witness, refs), reflected)
-            : KotlinRuntimeTypeWitness.KnownValue(tv, values, reflected);
+            : KotlinRuntimeTypeWitness.KnownValue(tv, values, refs, reflected);
     }
 
     static OptionalField<IBirExpression[]> SourcePending(BirGraphValue node) => node switch {
@@ -312,9 +312,9 @@ static partial class ReifiedNullabilityWitnessLowering
             var shape = shapes[position];
             if (KotlinTypeWitness.Variable(type) is not { } variable ||
                 (variable.Scope == "method" ? witnesses?.Method : witnesses?.Type)?.ContainsKey(variable.I) != true)
-                return KotlinRuntimeTypeWitness.KnownValue(type, values, shape);
+                return KotlinRuntimeTypeWitness.KnownValue(type, values, refs, shape);
             var scalar = SourceWitnessFor(type, witnesses, values, refs);
-            return KotlinRuntimeTypeWitness.CreateValue(KotlinRuntimeTypeWitness.FlagsValue(scalar, refs),
+            return KotlinRuntimeTypeWitness.CreateValue(refs, KotlinRuntimeTypeWitness.FlagsValue(scalar, refs),
                 KotlinRuntimeTypeWitness.ClassifierValue(scalar, refs), KotlinRuntimeTypeWitness.PredicateValue(scalar, refs), shape);
         }).ToArray();
         switch (call)

@@ -13,8 +13,8 @@ static partial class SuspendColdLowering
 
     // A cold success has CLR type object on both completion paths. Materialize the
     // selected destination view only after checking for suspension and failure.
-    static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target) =>
-        IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target)
+    static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target, ReferenceMetadataIndex refs) =>
+        IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target, refs)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
     static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, string tcsBcl, TypeNode projectedResult)
@@ -35,8 +35,9 @@ static partial class SuspendColdLowering
         BirFieldGet Sink() => LocalFieldDefinitions.Select(new BirFieldGet {
             OwnerType = root, Recv = new BirThis(), Name = fieldName,
         }, sink);
-        BirNativeInstance SinkCall(string method, TypeNode[] parameters, params IBirExpression[] arguments) => new() {
-            Type = tcs, Method = method, Recv = Sink(), ArgTypes = parameters, Args = arguments, Ret = BoolTn };
+        BirNativeInstance SinkCall(string method, TypeNode[] parameters, params IBirExpression[] arguments) =>
+            ClrMemberResolution.Authored(module.References, new BirNativeInstance {
+                Type = tcs, Method = method, Recv = Sink(), ArgTypes = parameters, Args = arguments, Ret = BoolTn });
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         BirBranchIf Branch(IBirExpression condition, int label) => new() {
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };
@@ -54,7 +55,7 @@ static partial class SuspendColdLowering
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
                     new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
                         Method = "value", Prop = "get", DeclarationId = resultValue.Identity,
-                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable))),
+                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable, module.References))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
                 Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, new BirPropertyGet {

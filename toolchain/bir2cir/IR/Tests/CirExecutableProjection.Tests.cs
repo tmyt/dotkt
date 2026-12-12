@@ -204,11 +204,16 @@ static partial class CirDeclarationProjection
         using var vectorPe = new PEReader(System.IO.File.OpenRead(vector.Assembly.Location));
         var componentKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.FieldKey(vectorPe.GetMetadataReader(),
             (FieldDefinitionHandle)MetadataTokens.Handle(component.MetadataToken));
+        var createInstance = typeof(Activator).GetMethods().Single(candidate => candidate.Name == "CreateInstance"
+            && candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 0);
+        using var activatorPe = new PEReader(System.IO.File.OpenRead(typeof(Activator).Assembly.Location));
+        var createKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(activatorPe.GetMetadataReader(),
+            (MethodDefinitionHandle)MetadataTokens.Handle(createInstance.MetadataToken));
         foreach (var result in new[] { "System.Text.StringBuilder", "System.Single" })
         {
             var generic = result == "System.Text.StringBuilder";
             IBirExpression expression = generic ? new BirCallStatic {
-                OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance",
+                OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance", NativeMethodKey = createKey,
                 Ret = new TypeNode.Fqn(result), TypeArgs = new TypeNode[] { new TypeNode.Fqn(result) },
                 Args = Array.Empty<IBirExpression>(),
             } : new BirFieldGet {

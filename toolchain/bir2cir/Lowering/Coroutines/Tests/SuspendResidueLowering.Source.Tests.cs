@@ -40,7 +40,9 @@ static partial class SuspendResidueLowering
             Types = new IBirTypeDeclaration[] { owner } };
         var files = new[] { file }; var roots = file.Types.Value;
         var retired = new List<BirGraphValue>(); var seen = new List<BirGraphValue>();
-        ApplyAll(files, appBuild: false, discarded => {
+        var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        ReferenceMetadataIndex.AddPrimitiveTestAliases(references);
+        ApplyAll(files, references, appBuild: false, discarded => {
             Check(ReferenceEquals(top.Body.Value, oldBody)
                 || ReferenceEquals(discarded, memberStatement), "a discarded forest was reported after detachment");
             if (ReferenceEquals(discarded, memberStatement))
@@ -72,7 +74,7 @@ static partial class SuspendResidueLowering
         var app = Method("appAbstract"); app.Abstract = true;
         var appRoot = new BirFileDeclaration { FileClass = "AppOwner", Methods = new[] { app, Method("later") } };
         var appRetired = false; var appRejected = false;
-        try { ApplyAll(new[] { appRoot }, true, _ => appRetired = true); }
+        try { ApplyAll(new[] { appRoot }, references, true, _ => appRetired = true); }
         catch (NotSupportedException error) { appRejected = error.Message.Contains("'AppOwner.appAbstract'", StringComparison.Ordinal); }
         Check(appRejected && !appRetired && !app.Body.IsPresent && !app.BodyTerminates.IsPresent,
             "app miss was deferred past abstract/body checks or mutated the rejected declaration");
