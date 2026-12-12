@@ -33,7 +33,7 @@ static partial class MemberCallSubstitution
             var binding = representations.BindingAlias(owner);
             opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)
                 && receiver is TypeNode.Fqn named
-                && AliasVarianceRepresentation.RequiresErasure(named, refs, binding: binding, sourceFrame: frame);
+                && AliasVarianceRepresentation.RequiresErasure(named, refs, sourceFrame: frame);
         }
         foreach (var parameter in declarationSignature ?? Array.Empty<TypeNode>())
             signature.Add(AliasHelperHoist.RebindRule3Type(parameter, arity));

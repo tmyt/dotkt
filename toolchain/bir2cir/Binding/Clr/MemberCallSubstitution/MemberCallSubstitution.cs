@@ -641,22 +641,23 @@ static partial class MemberCallSubstitution
     // element args (clrg:<bcl>[<args>], or [object x arity] when the token erased them). Null if not CLR-bound.
     internal static TypeNode ClrOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn)
     {
-        if (!refs.TryResolveClrOwner(ownerFqn, out var bcl, out _)) return null;
+        if (!refs.TryResolveClrOwner(ownerFqn, out _, out _)) return null;
+        var binding = refs.DeclaredClrAlias(ownerFqn)
+            ?? throw new InvalidOperationException($"bir2cir: aliased owner '{ownerFqn.Name}' has no declared CLR alias binding");
         if (ownerFqn.KotlinAssembly != null)
         {
-            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)) return ownerFqn;
-            return ProjectAliasApplication(refs, ownerFqn, bcl);
+            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name)) return ownerFqn;
+            return ProjectAliasApplication(refs, ownerFqn);
         }
         // A collapsing generic alias must keep its source identity until PhysicalHead selects the final classifier;
         // authoring its non-generic BCL head with source arguments would manufacture a nonexistent CLR construction.
-        var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)
+        var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name)
             ? ownerFqn.Name
-            : bcl;
-        var binding = refs.DeclaredClrAlias(ownerFqn);
+            : binding.Name;
         TypeNode.Fqn PhysicalHead(TypeNode[] args)
         {
             var face = new TypeNode.Fqn(head, args);
-            return head != ownerFqn.Name && binding?.Assembly != null ? refs.BindAliasTarget(face, binding) : face;
+            return head != ownerFqn.Name && binding.Assembly != null ? refs.BindAliasTarget(face, binding) : face;
         }
         var arity = refs.OwnerArity(ownerFqn);
         if (ownerFqn.Args != null || arity > 0)
@@ -679,13 +680,14 @@ static partial class MemberCallSubstitution
     }
 
     // The aliased CLR TypeDef has the ordinary application, not the Kotlin
-    // implementation's nullable/storage companions.
-    internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string target)
+    // implementation's nullable/storage companions. The owner's alias declaration selects it.
+    internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner)
     {
+        var binding = refs.DeclaredClrAlias(owner)
+            ?? throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no declared CLR alias binding");
         var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
             : refs.Vocabulary.NullableFrames.GetOwnerOrDefault(OwnerFactViews.BareSpelling(owner));
-        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame),
-            refs.DeclaredClrAlias(owner));
+        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, binding.Name, owner.Args, selectedFrame: frame), binding);
     }
 
     static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch

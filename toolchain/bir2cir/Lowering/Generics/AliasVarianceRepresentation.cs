@@ -13,35 +13,36 @@ using DotKt.Bir;
 static class AliasVarianceRepresentation
 {
     internal static bool RequiresErasure(TypeNode.Fqn application, ReferenceMetadataIndex refs,
-        JsonArray sourceParameters = null, string binding = null, NullableRepresentationFrame sourceFrame = null)
-        => RequiresErasureFromSource(application, refs, Variances(sourceParameters), binding, sourceFrame);
+        JsonArray sourceParameters = null, NullableRepresentationFrame sourceFrame = null, ClrAliasBinding declared = null)
+        => RequiresErasureFromSource(application, refs, Variances(sourceParameters), sourceFrame, declared);
 
+    // `declared` is the application's alias declaration when the caller already holds it; otherwise the
+    // declaration the application names supplies it. Either way it is the one authority for the CLR target and its
+    // provider: a caller's alias spelling is never selected on its own.
     internal static bool RequiresErasureFromSource(TypeNode.Fqn application, ReferenceMetadataIndex refs,
-        IReadOnlyList<string> sourceVariances, string binding = null, NullableRepresentationFrame sourceFrame = null)
+        IReadOnlyList<string> sourceVariances, NullableRepresentationFrame sourceFrame = null, ClrAliasBinding declared = null)
     {
         if (application.Args is not { Length: > 0 } arguments || application.Assembly != null) return false;
         if (application.KotlinAssembly != null)
         {
             // A bound reference owns the alias and its parameter frame. Local
             // facts supplied by a caller belong only to an unscoped source use.
-            binding = refs.DescribeSelectedType(application).ClrAlias;
             sourceVariances = null;
             sourceFrame = null;
         }
-        else if (refs.TryGetLocalTypeAlias(application, out var local, out _)) binding = local;
-        else if (binding == null) refs.TryResolveClrOwner(application, out binding, out _);
-        if (binding == null) return false;
+        declared ??= refs.DeclaredClrAlias(application);
+        if (declared == null) return false;
         // Ordinary values must admit every Kotlin-variant view of the generic declaration.
         // A collapsed native head does not make those values implement its non-generic face.
         sourceVariances = ResolveSourceVariances(application, refs, sourceVariances, ref sourceFrame);
         if (!HasApplicationArity(arguments.Length, sourceVariances, sourceFrame)) return false;
         var ordinary = OrdinaryParameters(sourceVariances, sourceFrame);
-        var physical = refs.ResolveDeclaredAliasTarget(binding, ordinary.Count, refs.DeclaredClrAlias(application));
-        if (physical == null || !physical.IsGenericType || physical.IsValueType) return false;
+        var physical = refs.DeclaredAliasDefinition(application.Name, declared, ordinary.Count);
+        if (!physical.IsGenericType || physical.IsValueType) return false;
         // A Kotlin List alias admits multiple backing constructions for its
         // ordinary value. A genuine CLR List<T> has no Kotlin alias here.
         return NeedsOpaqueValue(application, ordinary, physical)
-            || GenericRepresentationPolicy.IsMutableListStorage(binding);
+            || GenericRepresentationPolicy.IsMutableListStorage(declared.Name);
     }
 
     static bool NeedsOpaqueValue(TypeNode.Fqn application, IReadOnlyList<string> parameters, Type physical) =>
@@ -178,13 +179,14 @@ static class AliasVarianceRepresentation
             throw new InvalidOperationException("Alias variance accepted a declaration outside its exact physical frame");
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var alias = new TypeNode.Fqn("external.Alias", new TypeNode[] { new TypeNode.Fqn("kotlin.String") });
-        const string list = "System.Collections.Generic.IList";
-        if (!RequiresErasureFromSource(alias, references, covariant, list)
-            || !RequiresErasure(alias, references, JsonNode.Parse("""[{"name":"T","variance":"out"}]""").AsArray(), list)
-            || RequiresErasureFromSource(alias, references, invariant, list)
-            || RequiresErasureFromSource(alias, references, Array.Empty<string>(), list)
-            || RequiresErasureFromSource(alias, references, covariant, "System.Nullable")
-            || RequiresErasureFromSource(alias, references, covariant, "System.String"))
+        var list = new ClrAliasBinding("System.Collections.Generic.IList");
+        if (!RequiresErasureFromSource(alias, references, covariant, declared: list)
+            || !RequiresErasure(alias, references, JsonNode.Parse("""[{"name":"T","variance":"out"}]""").AsArray(), declared: list)
+            || RequiresErasureFromSource(alias, references, invariant, declared: list)
+            || RequiresErasureFromSource(alias, references, Array.Empty<string>(), declared: list)
+            || RequiresErasureFromSource(alias, references, covariant, declared: new("System.Nullable"))
+            || RequiresErasureFromSource(alias, references, covariant, declared: new("System.Object"))
+            || RequiresErasureFromSource(alias, references, covariant))
             throw new InvalidOperationException("Alias variance source and metadata readers disagreed on native invariant/value/non-generic contracts");
         Console.WriteLine("[alias variance] self-test OK (value-type variance, invariant storage, declaration frames)");
     }

@@ -25,11 +25,30 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         "KotlinMutableCollectionAddSlot", "KotlinMutableListSetSlot", "KotlinMutableListRemoveAtSlot"]);
     var expectedRuntimeContracts = new HashSet<string>(runtimeContracts);
     var wideDelegateSeen = false;
+    // ScopeShadow declares a public namesake of each of these @ClrTypeAlias targets. Every use must name the TypeDef
+    // in the alias declaration's provider, or in the target core library when the declaration names none.
+    var aliasTargetScopes = new Dictionary<(string Namespace, string Name), string>
+    {
+        [("System", "Exception")] = "System.Runtime",
+        [("System", "IDisposable")] = "System.Runtime",
+        [("System", "IComparable`1")] = "System.Runtime",
+        [("System.Collections.Generic", "IReadOnlyList`1")] = "System.Runtime",
+        [("System.Collections.Generic", "HashSet`1")] = "System.Collections",
+    };
+    var unseenAliasTargets = new HashSet<(string Namespace, string Name)>(aliasTargetScopes.Keys);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
         var ns = metadata.GetString(type.Namespace);
         var typeName = metadata.GetString(type.Name);
+        if (aliasTargetScopes.TryGetValue((ns, typeName), out var aliasProvider))
+        {
+            var scope = type.ResolutionScope.Kind == HandleKind.AssemblyReference
+                ? metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) : null;
+            if (scope != aliasProvider)
+                throw new InvalidOperationException($"CLR alias target {ns}.{typeName} was selected in {scope ?? "a non-assembly scope"}, not {aliasProvider}");
+            unseenAliasTargets.Remove((ns, typeName));
+        }
         if (ns == "DotKt.Runtime.CompilerServices"
             && (runtimeContracts.Contains(typeName) || typeName == "FunctionDelegate"))
         {
@@ -90,6 +109,8 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         throw new InvalidOperationException("All three selected delegate TypeRefs must be emitted");
     if (expectedRuntimeContracts.Count != 0)
         throw new InvalidOperationException($"Missing runtime contract TypeRefs: {string.Join(", ", expectedRuntimeContracts)}");
+    if (unseenAliasTargets.Count != 0)
+        throw new InvalidOperationException($"Missing CLR alias target TypeRefs: {string.Join(", ", unseenAliasTargets)}");
 
     var expectedCollectionSlots = new HashSet<(string Owner, string Member)>([
         ("KotlinFunctionSource", "dotktCreateFunctionView"),
@@ -135,6 +156,12 @@ if (collection is not ICollection<string> selected || selected.Count != 2 || !se
     || !selected.Contains("framework") || !selected.SequenceEqual(["selected", "framework"])
     || !((System.Collections.IEnumerable)selected).Cast<string>().SequenceEqual(["selected", "framework"]))
     throw new InvalidOperationException("The generated collection slots must dispatch through the framework");
+consumer.GetType("scope.consumer.AliasTargetsKt", throwOnError: true)!.GetMethod("checkAliasTargets")!.Invoke(null, null);
+var aliasVersion = consumer.GetType("scope.consumer.AliasTargetVersion", throwOnError: true)!;
+if (consumer.GetType("scope.consumer.AliasTargetFailure", throwOnError: true)!.BaseType != typeof(Exception)
+    || !aliasVersion.GetInterfaces().Contains(typeof(IComparable<>).MakeGenericType(aliasVersion))
+    || !consumer.GetType("scope.consumer.AliasTargetResource", throwOnError: true)!.GetInterfaces().Contains(typeof(IDisposable)))
+    throw new InvalidOperationException("A CLR alias supertype linked a namesake instead of its declared provider's TypeDef");
 var localContract = consumer.GetType("scope.consumer.LocalTextSink", throwOnError: true)!;
 var localBody = consumer.GetType("scope.consumer.LocalInheritedSink", throwOnError: true)!;
 var load = localContract.GetMethod("load", [typeof(string)])!;
