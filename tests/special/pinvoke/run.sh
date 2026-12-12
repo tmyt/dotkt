@@ -73,7 +73,8 @@ grep -Fx "$CSHARP_PRODUCER_REF" "$CSHARP_KLIB_RSP" >/dev/null ||
 # A same-named custom attribute in an unrelated reference must neither change the
 # platform annotation reconstructed from ImplMap nor make a cold projection fail.
 need_dotnet_reference_sets
-dotnet build "$ROOT/tests/special/pinvoke/attribute-namesake/AttributeNamesake.csproj" +	-c Release -o "$OUT/namesake" -v:q --nologo
+dotnet build "$ROOT/tests/special/pinvoke/attribute-namesake/AttributeNamesake.csproj" \
+	-c Release -o "$OUT/namesake" -v:q --nologo
 printf '%s\n' "$DOTNET_REFPACK_DIR/System.Runtime.dll" "$DOTNET_REFPACK_DIR/System.Runtime.InteropServices.dll" \
 	"$CSHARP_PRODUCER_REF" > "$OUT/identity-references.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$OUT/identity-warm" @"$OUT/identity-references.rsp"
