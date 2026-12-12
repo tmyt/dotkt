@@ -251,9 +251,12 @@ static partial class KotlinOverrideSlotBridge
         TypeNode ApplicationKey(TypeNode type) =>
             ClrMemberResolution.SelectedPhysicalSlotKey(physicalSlotType?.Invoke(type) ?? BirTypeLowering.LowerPhysicalType(
                 type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false), refs);
+        bool SameSourceVocabulary(TypeNode.Fqn left, TypeNode.Fqn right) =>
+            left.KotlinAssembly != null && refs.IsSelectedStdlibVocabulary(right, left)
+            || right.KotlinAssembly != null && refs.IsSelectedStdlibVocabulary(left, right);
         bool SameSlotDeclaration(TypeNode.Fqn left, TypeNode.Fqn right) =>
             left.DeclarationAssembly != null || right.DeclarationAssembly != null
-                ? refs.SameNominalTypeDefinition(left, right)
+                ? refs.SameNominalTypeDefinition(left, right) || SameSourceVocabulary(left, right)
                 : SupertypeGraph.SameDeclaration(left, right, refs.Unscoped.PhysicalTypeNames);
         TypeNode.Fqn[] reachedApplications = null;
         TypeNode.Fqn DescriptorApplication(TypeNode.Fqn marker, bool sameNativeDeclaration)
@@ -377,22 +380,18 @@ static partial class KotlinOverrideSlotBridge
                 if (markerApplication.DeclarationAssembly == null
                     && refs.SelectedReferenceMemberOwner(o.PhysicalDeclarationId ?? o.DeclarationId) is { } selectedDeclarer)
                     markerApplication = selectedDeclarer with { Args = markerApplication.Args };
-                if (accessorKind == null && !SupertypeGraph.ReachesDeclaration(spec, markerApplication, defs, refs))
+                if (accessorKind == null && !SameSourceVocabulary(spec, markerApplication)
+                    && !SupertypeGraph.ReachesDeclaration(spec, markerApplication, defs, refs))
                 {
                     // A referenced interface records its physical native parents, while the frontend's override
                     // still names the exact Kotlin alias declaration. That explicit representation binding proves
                     // this native obligation only when both resolve to the same CLR TypeDef. Read the selected
                     // declaration in its own argument frame; do not turn aliases into general source identities.
-                    if (!nativeAliases || !supIsInterface
-                        || !refs.Unscoped.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))) continue;
-                    var nativeDeclaration = BirTypeLowering.LowerPhysicalType((TypeNode.Fqn)sourceMapping.Slot(owner),
-                        new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
-                        typeArg: false) as TypeNode.Fqn;
-                    var reached = refs.ResolveNetType(spec);
-                    if (nativeDeclaration == null || reached == null
-                        || reached != refs.ResolveNetType(nativeDeclaration))
+                    if (!nativeAliases || !supIsInterface || refs.DeclaredClrAlias(markerApplication) == null
+                        || refs.ResolveForeignProjectionType(markerApplication) is not { IsInterface: true } target
+                        || refs.ResolveForeignProjectionType(spec) != target)
                         continue;
-                    selectedSlotSpec = owner;
+                    selectedSlotSpec = markerApplication;
                     sameNativeDeclaration = true;
                 }
                 var selectedSlotArgs = selectedSlotSpec.Args ?? Array.Empty<TypeNode>();

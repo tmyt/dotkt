@@ -126,6 +126,13 @@ static partial class KotlinOverrideSlotBridge
                     [integer], out var extensionMethod)
                 && extensionMethod.DeclaringType.FullName == typeof(IList<>).FullName,
                 "intrinsic extension matching must use the selected alias TypeDef, not its source namesake");
+            var collectionFace = ReferenceMetadataIndex.ClrDefinitionType(typeof(ICollection<>)) with { Args = [integer] };
+            var faces = new SupertypeGraph.Def { Interfaces = [alias] };
+            var definitions = new Dictionary<string, SupertypeGraph.Def>();
+            Require(ReachesFromDeclaredPhysicalInterface(faces, collectionFace, definitions, index, _ => false, null)
+                && !ReachesFromDeclaredPhysicalInterface(faces, collectionFace with { Args = [text] },
+                    definitions, index, _ => false, null),
+                "transitive reachability must preserve the selected CLR alias and its constructed arguments");
             List<SelectedSlot> Select(TypeNode.Fqn spec)
             {
                 var slots = new List<SelectedSlot>();
