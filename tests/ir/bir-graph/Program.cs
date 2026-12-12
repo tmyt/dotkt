@@ -299,7 +299,9 @@ foreach (var expression in new BirGraphNode[] {
         Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)expression) } },
     } } };
     Same(Encoding.UTF8.GetString(Write(file)), BirFileCodec.Decode(BirFileCodec.Encode(file)), "deferred frame codec");
-    EscapingFinallyLowering.Apply(new[] { source }, TypeNode.Write(new TypeNode.Fqn("System.Int32")), null!, false);
+    // The generated dispatch-info calls select their CoreLib declarations at creation.
+    EscapingFinallyLowering.Apply(new[] { source }, TypeNode.Write(new TypeNode.Fqn("System.Int32")),
+        ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }), false);
     var after = FindConstruction(source, expression.Tag);
     var actualBody = expression is BirNewClosure ? after["synthClass"]!["body"] : after["body"];
     if (!JsonNode.DeepEquals(body, actualBody))

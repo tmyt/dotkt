@@ -71,7 +71,7 @@ static partial class RefBodySquash
         var pre = constructor.PreStmts.Value; var baseArgs = constructor.BaseArgs.Value; var ctorParams = constructor.Params.Value;
         var methods = owner.Methods.Value; var constructors = owner.Ctors.Value;
         var retired = new List<BirGraphValue>();
-        Squash(file, actual => {
+        Squash(file, references, actual => {
             Check(ReferenceEquals(actual, topStatement) && ReferenceEquals(top.Body.Value[0], topStatement)
                 || (ReferenceEquals(actual, first) || ReferenceEquals(actual, second)) && ReferenceEquals(method.Body.Value, originalBody)
                 || ReferenceEquals(actual, constructorStatement) && ReferenceEquals(constructor.Body.Value[0], constructorStatement),

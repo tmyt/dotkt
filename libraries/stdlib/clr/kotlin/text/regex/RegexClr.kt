@@ -56,7 +56,7 @@ public actual data class MatchGroup(public actual val value: String, public val 
  * Provides functions to match strings in text with a pattern, replace the found occurrences and split text around matches.
  */
 @Suppress("NO_ACTUAL_CLASS_MEMBER_FOR_EXPECTED_CLASS") // Counterpart for @Suppress("ACTUAL_FUNCTION_WITH_DEFAULT_ARGUMENTS")
-@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.Regex")
+@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.Regex", "System.Text.RegularExpressions")
 public actual class Regex {
 
     /** Creates a regular expression from the specified [pattern] string and the default options.  */
@@ -438,7 +438,7 @@ public actual class Regex {
 /** System...RegexOptions binding vocabulary. Explicit values keep the Kotlin-to-CLR option mapping in the stdlib
  *  declaration while [kotlin.clr.ClrTypeAlias] makes each value inhabit the BCL enum slot directly. Values read from
  *  CLR may carry additional RegexOptions bits; Kotlin code must keep those values opaque and forward them unchanged. */
-@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.RegexOptions")
+@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.RegexOptions", "System.Text.RegularExpressions")
 @kotlin.clr.ClrEnum
 internal enum class ClrRegexOptions(value: Int) {
     NONE(0),
@@ -470,7 +470,7 @@ private class ReplacementPart(private val literal: String?, private val group: I
 }
 
 /** Binds System.Text.RegularExpressions.Capture/Group members used by a captured group. */
-@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.Group")
+@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.Group", "System.Text.RegularExpressions")
 internal class ClrGroup {
     @kotlin.clr.ClrIntrinsic("Success")
     val success: Boolean get() = TODO("clr binding should be implemented")
@@ -483,7 +483,7 @@ internal class ClrGroup {
 }
 
 /** Binds System.Text.RegularExpressions.GroupCollection membership, count and indexers. */
-@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.GroupCollection")
+@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.GroupCollection", "System.Text.RegularExpressions")
 internal class ClrGroupCollection {
     @kotlin.clr.ClrIntrinsic("ContainsKey")
     fun containsKey(name: String): Boolean = TODO("clr binding should be implemented")
@@ -496,7 +496,7 @@ internal class ClrGroupCollection {
 }
 
 /** Binds System.Text.RegularExpressions.Match (inherits Value/Index/Length/Success; adds Groups + NextMatch). */
-@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.Match")
+@kotlin.clr.ClrTypeAlias("System.Text.RegularExpressions.Match", "System.Text.RegularExpressions")
 internal class ClrMatch {
     @kotlin.clr.ClrIntrinsic("Success")
     val success: Boolean get() = TODO("clr binding should be implemented")

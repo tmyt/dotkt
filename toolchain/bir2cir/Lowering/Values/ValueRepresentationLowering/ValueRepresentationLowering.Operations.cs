@@ -184,8 +184,8 @@ sealed partial class ValueRepresentationLowering
                 new TypeNode[] { any, new TypeNode.Fqn("kotlin.String") }, boolean),
             Then = new BirIsInstance { Type = physical, E = Local() }, Else = Bool(false) } };
         BirIf ThrowWhen(IBirExpression test, string exception) => new() { Branches = new[] { new BirBranch {
-            Cond = Value(test), Body = new IBirStatement[] { new BirThrow { Value = new BirNew {
-                Type = new TypeNode.Fqn(exception), Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() } } } } } };
+            Cond = Value(test), Body = new IBirStatement[] { new BirThrow { Value = ClrMemberResolution.RuntimeConstruction(refs,
+                exception, Array.Empty<TypeNode>(), Array.Empty<IBirExpression>()) } } } } };
         var statements = new List<IBirStatement> { new BirVariable { Name = temp, Type = any,
             Init = Value(preserveOwnership ? operand : CloneValue(operand)) } };
         IBirExpression result;

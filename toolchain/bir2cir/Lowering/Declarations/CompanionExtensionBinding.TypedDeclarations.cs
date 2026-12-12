@@ -158,13 +158,13 @@ static partial class CompanionExtensionBinding
         RemoveCompanionFacts(accessor); implementations.Add(accessor);
     }
 
-    static BirFunctionDeclaration Signature(BirFunctionDeclaration source, string name, string markerName, bool specialName)
+    static BirFunctionDeclaration Signature(ReferenceMetadataIndex refs, BirFunctionDeclaration source, string name, string markerName, bool specialName)
     {
         var signature = (BirFunctionDeclaration)source.DeepClone();
         signature.Name = name; SetPhysicalOnlyIdentity(signature, source, "signature");
         signature.Static = true; signature.Override = false; signature.Virtual = false; signature.Abstract = false;
         signature.SpecialName = specialName; signature.BodyTerminates = true; signature.Mods = new BirModifiers();
-        signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody();
+        signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody(refs);
         signature.RoundtripCallableVisibility = default;
         signature.RoundtripMemberOrigin = default;
         signature.RoundtripPropertyPlacement = default;
@@ -189,8 +189,9 @@ static partial class CompanionExtensionBinding
     {
         if (source.DeclarationId.HasValue) target.DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(source.DeclarationId.Value, role);
     }
-    static IBirStatement[] ThrowStubBody() => new IBirStatement[] { new BirThrow {
-        Value = new BirNewClr { Type = new TypeNode.Fqn("System.NotSupportedException"), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
+    static IBirStatement[] ThrowStubBody(ReferenceMetadataIndex refs) => new IBirStatement[] { new BirThrow {
+        Value = ClrMemberResolution.Authored(refs, new BirNewClr { Type = ClrMemberResolution.CoreOwner(refs, "System.NotSupportedException"),
+            ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }),
     } };
     static BirAttribute ExtensionAttribute() => Attribute("System.Runtime.CompilerServices.ExtensionAttribute");
     static BirAttribute ExtensionMarker(string name) => Attribute("System.Runtime.CompilerServices.ExtensionMarkerAttribute", new BirAttributeLiteral {

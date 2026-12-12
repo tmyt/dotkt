@@ -64,7 +64,7 @@ static class ComparableRepresentationLowering
             }
             var rewritten = (BirFileDeclaration)Rewrite(input);
             if (used && inserted.Add(owner)) rewritten = rewritten with {
-                Methods = rewritten.Methods.Value.Append(Helper(helperName, identity, selectEnumSlot())).ToArray(),
+                Methods = rewritten.Methods.Value.Append(Helper(references, helperName, identity, selectEnumSlot())).ToArray(),
             };
             return referenceBuild ? rewritten : (BirFileDeclaration)EraseBounds(rewritten);
         }).ToArray();
@@ -97,10 +97,11 @@ static class ComparableRepresentationLowering
             .SingleOrDefault();
     }
 
-    static BirFunctionDeclaration Helper(string name, string identity, ReferenceMetadataIndex.RuntimeInstanceSlot enumSlot)
+    static BirFunctionDeclaration Helper(ReferenceMetadataIndex references, string name, string identity,
+        ReferenceMetadataIndex.RuntimeInstanceSlot enumSlot)
     {
         var enumFace = enumSlot.Owner;
-        var generic = new TypeNode.Fqn("System.IComparable`1", new[] { Parameter });
+        var generic = ClrMemberResolution.CoreOwner(references, "System.IComparable`1", new[] { Parameter });
         BirLocal Read(string local) => new() { Name = local };
         BirCast Convert(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
         BirIsInstance Is(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
@@ -108,10 +109,10 @@ static class ComparableRepresentationLowering
             Type = Result, Cond = OptionalField<IBirExpression>.Of(condition),
             Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no),
         };
-        BirNativeInstance Compare(TypeNode owner, TypeNode argument) => new() {
+        BirNativeInstance Compare(TypeNode owner, TypeNode argument) => ClrMemberResolution.Authored(references, new BirNativeInstance {
             Type = owner, Method = "CompareTo", Recv = Convert(owner, Read("receiver")),
             ArgTypes = new[] { argument }, Args = new IBirExpression[] { Convert(argument, Read("other")) }, Ret = Result,
-        };
+        });
         BirCallStatic CompareNativeEnum() => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt",
             "kotlinEnumCompareTo", NativeEnumComparison, NativeResult, [NativeObject, NativeObject],
             Convert(Object, Read("receiver")), Convert(Object, Read("other")));
@@ -165,8 +166,11 @@ static class ComparableRepresentationLowering
     // Authored sparse self-test inputs cross the same typed consumer boundary.
     static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot() =>
         new(new TypeNode.Fqn(RichEnumComparisonSynthesis.Face), "fixture-enum-comparison");
+    // The dispatch helper's native comparison is selected from the core library.
+    static readonly Lazy<ReferenceMetadataIndex> FixtureReferences =
+        new(() => ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
     internal static BirFileDeclaration[] ApplySelfTest(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild) =>
-        Apply(roots, referenceBuild, null, FixtureComparisonSlot);
+        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureComparisonSlot);
 
     internal static JsonObject[] ApplyFixtures(IEnumerable<JsonNode> roots, bool referenceBuild)
     {
@@ -219,7 +223,8 @@ static class ComparableRepresentationLowering
                 || !JsonNode.DeepEquals(before, declaration.ToDom()))
                 throw new InvalidOperationException("Source bound carrier/ownership changed for " + declaration.GetType().Name);
         }
-        var typedHelper = Helper("typedComparison", "typed-comparison", FixtureComparisonSlot());
+        var typedHelper = Helper(FixtureReferences.Value,
+            "typedComparison", "typed-comparison", FixtureComparisonSlot());
         var selectedHelpers = new List<BirCallStatic>();
         BirCallInstance enumCall = null;
         typedHelper.Visit(node => {

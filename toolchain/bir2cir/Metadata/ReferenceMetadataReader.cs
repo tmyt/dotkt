@@ -303,7 +303,7 @@ static class ReferenceMetadataReader
                 }
             }
 
-            var representationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            var representationAliases = new Dictionary<string, ClrAliasBinding>(StringComparer.Ordinal);
             foreach (var type in types)
             {
                 try
@@ -1012,6 +1012,8 @@ static class ReferenceMetadataReader
                 ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,
             InvocationPlan = pair.Value.InvocationPlan is MemberInvocationPlan.Method method
                 ? method.RewriteBoundTypes(BindProducer) : pair.Value.InvocationPlan,
+            CompanionExtension = pair.Value.CompanionExtension is { } extension
+                ? extension with { Receiver = (TypeNode.Fqn)BindProducer(extension.Receiver) } : null,
         });
         return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
@@ -1577,11 +1579,15 @@ static class ReferenceMetadataReader
     }
 
     // The class-level CLR binding: @ClrTypeAlias (the type-identity binding); a class-level @ClrIntrinsic is also
-    // accepted for any not-yet-renamed bound class. Returns the single ctor-arg (the .NET FQN), or null if not CLR-bound.
-    static string ClrAliasOf(IList<CustomAttributeData> attrs)
+    // accepted for any not-yet-renamed bound class. Preserve the declaration's
+    // target authority alongside the CLR spelling used for representation.
+    static ClrAliasBinding ClrAliasOf(IList<CustomAttributeData> attrs)
     {
         var a = attrs.FirstOrDefault(x => x.AttributeType.FullName is "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic");
-        return a != null && a.ConstructorArguments.Count > 0 ? a.ConstructorArguments[0].Value as string : null;
+        if (a == null || a.ConstructorArguments.Count == 0 || a.ConstructorArguments[0].Value is not string name)
+            return null;
+        var assembly = a.ConstructorArguments.Count > 1 ? a.ConstructorArguments[1].Value as string : null;
+        return new(name, string.IsNullOrEmpty(assembly) ? null : assembly);
     }
 
     // The member-level CLR binding: @ClrIntrinsic("Name"). Returns the BCL member name (the call is
@@ -1662,6 +1668,18 @@ static class ReferenceMetadataReader
             (map ??= new Dictionary<int, IBirExpression>())[p.Position] = bir;
         }
         return map;
+    }
+
+    // A materialized constant names the one public constructor of its own
+    // value type with exactly these parameters; record that declaration.
+    static string ConstantConstructorKey(Type type, params string[] parameters)
+    {
+        var selected = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+            .Single(constructor => constructor.GetParameters().Select(parameter => parameter.ParameterType.FullName)
+                .SequenceEqual(parameters));
+        using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(selected.Module.Assembly.Location));
+        return DotKt.Toolchain.RawSignatureTypeProvider<object>.ConstructorKey(pe.GetMetadataReader(),
+            (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(selected.MetadataToken));
     }
 
     static IBirExpression ConstantDefaultBir(ParameterInfo parameter, Func<string, Type> coreType)
@@ -1772,6 +1790,8 @@ static class ReferenceMetadataReader
             return new BirNew
             {
                 Type = declaredType,
+                ConstructorNativeKey = ConstantConstructorKey(type, "System.Int32", "System.Int32", "System.Int32",
+                    "System.Boolean", "System.Byte"),
                 ArgTypes = new TypeNode[]
                 {
                     new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.Int32"),
@@ -1795,6 +1815,7 @@ static class ReferenceMetadataReader
             return new BirNew
             {
                 Type = declaredType,
+                ConstructorNativeKey = ConstantConstructorKey(type, "System.Int64"),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Int64") },
                 Args = new IBirExpression[] { MetadataConst("System.Int64", dateTimeValue.Ticks) },
             };

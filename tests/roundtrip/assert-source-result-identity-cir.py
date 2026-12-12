@@ -120,7 +120,8 @@ declaration = next(item for item in iterable_producer["types"] if any(
     fact.get("id") == selected_identity for ctor in item.get("ctors", [])
     for fact in facts(ctor, "KotlinDeclarationIdentity")))
 assert declaration["base"]["name"] == "roundtrip.iterableidentity.ReadOnlyIterable"
-assert {"t": "fqn", "name": "DotKt.Runtime.CompilerServices.KotlinIterableClassifier"} in declaration["interfaces"]
+assert {"t": "fqn", "name": "DotKt.Runtime.CompilerServices.KotlinIterableClassifier",
+        "assembly": "DotKt.Stdlib"} in declaration["interfaces"]
 assert not any(edge["name"] == "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier"
                for edge in declaration["interfaces"])
 # Anonymous object synthesis is producer-owned: splicing constructs that selected class directly, not a fresh

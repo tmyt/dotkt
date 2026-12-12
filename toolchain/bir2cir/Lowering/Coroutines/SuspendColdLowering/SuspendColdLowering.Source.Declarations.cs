@@ -49,7 +49,7 @@ static partial class SuspendColdLowering
         {
             var method = new BirFunctionDeclaration {
                 Name = _coldName, Static = !_isMember, Override = _memberOverride, Virtual = _memberVirtual,
-                Abstract = false, ObjectOverride = false,
+                Abstract = false,
                 Vis = _physicalSlotBridge ? _physicalSlotVisibility ?? "private" : "public",
                 Params = CloneNamedParameters().Append(new BirParameter { Name = CompletionParameter, Type = ContAny() }).ToArray(),
                 Ret = AnyTn, Body = body, Attrs = Array.Empty<BirAttribute>(), Generated = true,
@@ -81,9 +81,10 @@ static partial class SuspendColdLowering
             $"{(_ownerClass ?? _fileClass)}.{_name}: {reason} — this suspend fun is not supported by bir2cir's cold-lowering."));
 
         IBirStatement[] UnsupportedThrowBody(string message) => new IBirStatement[] {
-            new BirThrow { Value = new BirNewClr { Type = new TypeNode.Fqn("System.NotSupportedException"),
+            new BirThrow { Value = ClrMemberResolution.Authored(_refs, new BirNewClr {
+                Type = ClrMemberResolution.CoreOwner(_refs, "System.NotSupportedException"),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.String") },
-                Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = new BirLiteral.TextLiteral(message) } } } },
+                Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = new BirLiteral.TextLiteral(message) } } }) },
         };
 
         void FinishColdDeclaration(BirFunctionDeclaration method)

@@ -339,8 +339,7 @@ internal fun BirEmitter.constructedInnerOuterSlot(innerClass: IrClass, result: I
 	val outerCount = innerEnclosingTypeParams(innerClass).size
 	if (arguments.size != ownCount + outerCount) return null
 	val outerArguments = arguments.drop(ownCount)
-	val head = importedTypeHead(outerClass) ?: TypeNode.Fqn(typeName(outerClass))
-	return head.copy(args = outerArguments.takeIf { it.isNotEmpty() })
+	return classifierApplication(outerClass, outerArguments.takeIf { it.isNotEmpty() })
 }
 
 // Casts are pure type assertions: checking their shared input once before a chain preserves exception order and
@@ -462,7 +461,12 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		val clr = ownerClass?.let { clrName(it) }
 		val recvJson = node.receiver?.let { expr(it) } ?: kotc.bir.BirThis()
 		val fldName = node.symbol.owner.name.asString()
-		val copyDefault = true.takeIf { activeDataClassCopyDefault }
+		val property = node.symbol.owner.correspondingPropertySymbol?.owner
+		val copyGetter = property?.getter?.takeIf {
+			activeDataClassCopyDefault && property.backingField === node.symbol.owner
+				&& hasDefaultGetter(property) && !isClrField(property)
+		}
+		val copyGetterId = copyGetter?.let(::declarationIdForPhysicalAllocation)
 		val generatedEquals = true.takeIf { activeGeneratedEqualsFieldRead }
 		// #89: a STATIC backing field (top-level property -> file class; companion property -> enclosing class) ->
 		// a `staticField` load with NO receiver. Reached from the property's OWN custom accessor body reading
@@ -473,18 +477,28 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 				kotc.bir.BirLateinitGet(ownerType = TypeNode.Fqn(staticOwner), static = true, name = fldName)
 			else kotc.bir.BirStaticFieldGet(ownerType = TypeNode.Fqn(staticOwner), name = fldName)
 		}
-		// `Throwable.message`/`.cause` are PLAIN Kotlin properties: an app read is an IrCall(get_message) routed by
-		// bir2cir to clrPropGet System.Exception.Message off the @ClrProperty binding (layer purity — no BCL member name
-		// in kotc). A direct backing-FIELD read reaching here is only kotlin.Throwable's own generated getter body in the
-		// stdlib ref build, where `message` is a real field — the plain `field` path below serves it.
-		else if (clr != null)
-			kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(clr), recv = recvJson, name = fldName)
+		// A backing-field read on a projected owner names the selected FieldDef through its projected field key, on the
+		// scoped owner that published it. Without that key there is no selected storage to read.
+		else if (clr != null) {
+			val key = node.symbol.owner.correspondingPropertySymbol?.owner?.let { nativeDeclarationKey(it, "fieldKey") }
+				?: return invariantBroken(node, "a projected backing-field read has no selected FieldDef")
+			kotc.bir.BirFieldGet(ownerType = importedTypeHead(ownerClass)!!, recv = recvJson, name = fldName, nativeFieldKey = key)
+		}
 		// A `lateinit var` backing-field read -> throw if still uninitialized (null) — proper lateinit semantics.
 		else if (node.symbol.owner.correspondingPropertySymbol?.owner?.let { isLateinitProperty(it) } == true)
 			kotc.bir.BirLateinitGet(ownerType = ownerSpec(ownerClass, node.receiver?.type), recv = recvJson, name = fldName)
+		// The default getter is exactly the primary-constructor property's
+		// storage read. Preserve that accessor on the frozen copy expression;
+		// the consumer need not discover a getter for the field's name.
+		else if (copyGetter != null && copyGetterId != null)
+			memberVisibilityStamped(copyGetter, kotc.bir.BirCallInstance(ownerType = ownerSpec(ownerClass, node.receiver?.type),
+				recv = recvJson, method = property.name.asString(), prop = "get", declarationId = copyGetterId,
+				args = emptyList(), sig = emptyList(), virtual = false,
+				ret = inMemberDeclarationFrame(copyGetter) { birType(copyGetter.returnType) },
+				dynRet = birType(node.type), sty = birType(node.type)))
 		else
 			BirFieldGet(ownerType = ownerSpec(ownerClass, node.receiver?.type), recv = recvJson, name = fldName,
-				dataClassCopyDefault = copyDefault, generatedEqualsFieldRead = generatedEquals)
+				generatedEqualsFieldRead = generatedEquals)
 	}
 	is IrConstructorCall -> run {
 		val klass = node.symbol.owner.parent as? IrClass

@@ -295,7 +295,6 @@ public static class CirMessagePack
         OptionalField<CirModifiers> field_mods = default!;
         OptionalField<CirSourcePosition> field_pos = default!;
         OptionalField<bool> field_generated = default!;
-        OptionalField<bool> field_objectOverride = default!;
         OptionalField<bool> field_clrFinal = default!;
         OptionalField<bool> field_specialName = default!;
         OptionalField<bool> field_suspendBridge = default!;
@@ -382,96 +381,92 @@ public static class CirMessagePack
                     Seen(ref seen, 16384UL);
                     field_generated = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
-                case "objectOverride":
-                    Seen(ref seen, 32768UL);
-                    field_objectOverride = OptionalField<bool>.Of(Read_value18(ref reader));
-                    break;
                 case "clrFinal":
-                    Seen(ref seen, 65536UL);
+                    Seen(ref seen, 32768UL);
                     field_clrFinal = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "specialName":
-                    Seen(ref seen, 131072UL);
+                    Seen(ref seen, 65536UL);
                     field_specialName = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "suspendBridge":
-                    Seen(ref seen, 262144UL);
+                    Seen(ref seen, 131072UL);
                     field_suspendBridge = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "clrInterfaceSlotBridge":
-                    Seen(ref seen, 524288UL);
+                    Seen(ref seen, 262144UL);
                     field_clrInterfaceSlotBridge = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "requiresClrOverride":
-                    Seen(ref seen, 1048576UL);
+                    Seen(ref seen, 524288UL);
                     field_requiresClrOverride = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "clrOverrideRef":
-                    Seen(ref seen, 2097152UL);
+                    Seen(ref seen, 1048576UL);
                     field_clrOverrideRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
                 case "clrInterfaceImpls":
-                    Seen(ref seen, 4194304UL);
+                    Seen(ref seen, 2097152UL);
                     field_clrInterfaceImpls = OptionalField<CirMethodImpl[]>.Of(Read_value24(ref reader));
                     break;
                 case "clrBaseImpls":
-                    Seen(ref seen, 8388608UL);
+                    Seen(ref seen, 4194304UL);
                     field_clrBaseImpls = OptionalField<CirMethodImpl[]>.Of(Read_value24(ref reader));
                     break;
                 case "extern":
-                    Seen(ref seen, 16777216UL);
+                    Seen(ref seen, 8388608UL);
                     field_extern = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "pinvoke":
-                    Seen(ref seen, 33554432UL);
+                    Seen(ref seen, 16777216UL);
                     field_pinvoke = OptionalField<CirPInvoke>.Of(Read_pinvoke(ref reader));
                     break;
                 case "bodyTerminates":
-                    Seen(ref seen, 67108864UL);
+                    Seen(ref seen, 33554432UL);
                     field_bodyTerminates = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "independentAliasSlot":
-                    Seen(ref seen, 134217728UL);
+                    Seen(ref seen, 67108864UL);
                     field_independentAliasSlot = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "physicalSlotBridge":
-                    Seen(ref seen, 268435456UL);
+                    Seen(ref seen, 134217728UL);
                     field_physicalSlotBridge = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "inlineBir":
-                    Seen(ref seen, 536870912UL);
+                    Seen(ref seen, 268435456UL);
                     field_inlineBir = OptionalField<byte[]>.Of(Read_value26(ref reader));
                     break;
                 case "retNothing":
-                    Seen(ref seen, 1073741824UL);
+                    Seen(ref seen, 536870912UL);
                     field_retNothing = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 case "retNullableFlags":
-                    Seen(ref seen, 2147483648UL);
+                    Seen(ref seen, 1073741824UL);
                     field_retNullableFlags = OptionalField<int[]>.Of(Read_value27(ref reader));
                     break;
                 case "retSuspendFnType":
-                    Seen(ref seen, 4294967296UL);
+                    Seen(ref seen, 2147483648UL);
                     field_retSuspendFnType = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "suspendRet":
-                    Seen(ref seen, 8589934592UL);
+                    Seen(ref seen, 4294967296UL);
                     field_suspendRet = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "retCtxFnType":
-                    Seen(ref seen, 17179869184UL);
+                    Seen(ref seen, 8589934592UL);
                     field_retCtxFnType = OptionalField<int>.Of(Read_value28(ref reader));
                     break;
                 case "entryPoint":
-                    Seen(ref seen, 34359738368UL);
+                    Seen(ref seen, 17179869184UL);
                     field_entryPoint = OptionalField<bool>.Of(Read_value29(ref reader));
                     break;
                 case "entryPointAttrs":
-                    Seen(ref seen, 68719476736UL);
+                    Seen(ref seen, 34359738368UL);
                     field_entryPointAttrs = OptionalField<AttributeApplication[]>.Of(Read_value6(ref reader));
                     break;
                 case "localMethodDefinitionSlot":
-                    Seen(ref seen, 137438953472UL);
+                    Seen(ref seen, 68719476736UL);
                     field_localMethodDefinitionSlot = OptionalField<int>.Of(Read_value28(ref reader));
                     break;
                 default: throw new FormatException();
@@ -479,14 +474,14 @@ public static class CirMessagePack
         }
         if ((seen & 207UL) != 207UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirMethod { Name = field_name, Static = field_static, Override = field_override, Virtual = field_virtual, Abstract = field_abstract, Vis = field_vis, Params = field_params, Ret = field_ret, Body = field_body, TypeParams = field_typeParams, Attrs = field_attrs, RetAttrs = field_retAttrs, Mods = field_mods, Pos = field_pos, Generated = field_generated, ObjectOverride = field_objectOverride, ClrFinal = field_clrFinal, SpecialName = field_specialName, SuspendBridge = field_suspendBridge, ClrInterfaceSlotBridge = field_clrInterfaceSlotBridge, RequiresClrOverride = field_requiresClrOverride, ClrOverrideRef = field_clrOverrideRef, ClrInterfaceImpls = field_clrInterfaceImpls, ClrBaseImpls = field_clrBaseImpls, Extern = field_extern, Pinvoke = field_pinvoke, BodyTerminates = field_bodyTerminates, IndependentAliasSlot = field_independentAliasSlot, PhysicalSlotBridge = field_physicalSlotBridge, InlineBir = field_inlineBir, RetNothing = field_retNothing, RetNullableFlags = field_retNullableFlags, RetSuspendFnType = field_retSuspendFnType, SuspendRet = field_suspendRet, RetCtxFnType = field_retCtxFnType, EntryPoint = field_entryPoint, EntryPointAttrs = field_entryPointAttrs, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot };
+        var value = new CirMethod { Name = field_name, Static = field_static, Override = field_override, Virtual = field_virtual, Abstract = field_abstract, Vis = field_vis, Params = field_params, Ret = field_ret, Body = field_body, TypeParams = field_typeParams, Attrs = field_attrs, RetAttrs = field_retAttrs, Mods = field_mods, Pos = field_pos, Generated = field_generated, ClrFinal = field_clrFinal, SpecialName = field_specialName, SuspendBridge = field_suspendBridge, ClrInterfaceSlotBridge = field_clrInterfaceSlotBridge, RequiresClrOverride = field_requiresClrOverride, ClrOverrideRef = field_clrOverrideRef, ClrInterfaceImpls = field_clrInterfaceImpls, ClrBaseImpls = field_clrBaseImpls, Extern = field_extern, Pinvoke = field_pinvoke, BodyTerminates = field_bodyTerminates, IndependentAliasSlot = field_independentAliasSlot, PhysicalSlotBridge = field_physicalSlotBridge, InlineBir = field_inlineBir, RetNothing = field_retNothing, RetNullableFlags = field_retNullableFlags, RetSuspendFnType = field_retSuspendFnType, SuspendRet = field_suspendRet, RetCtxFnType = field_retCtxFnType, EntryPoint = field_entryPoint, EntryPointAttrs = field_entryPointAttrs, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot };
         return value;
     }
 
     private static void Write_cirMethod(ref MessagePackWriter writer, CirMethod node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6 + (node.Abstract.IsPresent ? 1 : 0) + (node.Vis.IsPresent ? 1 : 0) + (node.Body.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.RetAttrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.ObjectOverride.IsPresent ? 1 : 0) + (node.ClrFinal.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.SuspendBridge.IsPresent ? 1 : 0) + (node.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (node.RequiresClrOverride.IsPresent ? 1 : 0) + (node.ClrOverrideRef.IsPresent ? 1 : 0) + (node.ClrInterfaceImpls.IsPresent ? 1 : 0) + (node.ClrBaseImpls.IsPresent ? 1 : 0) + (node.Extern.IsPresent ? 1 : 0) + (node.Pinvoke.IsPresent ? 1 : 0) + (node.BodyTerminates.IsPresent ? 1 : 0) + (node.IndependentAliasSlot.IsPresent ? 1 : 0) + (node.PhysicalSlotBridge.IsPresent ? 1 : 0) + (node.InlineBir.IsPresent ? 1 : 0) + (node.RetNothing.IsPresent ? 1 : 0) + (node.RetNullableFlags.IsPresent ? 1 : 0) + (node.RetSuspendFnType.IsPresent ? 1 : 0) + (node.SuspendRet.IsPresent ? 1 : 0) + (node.RetCtxFnType.IsPresent ? 1 : 0) + (node.EntryPoint.IsPresent ? 1 : 0) + (node.EntryPointAttrs.IsPresent ? 1 : 0) + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(6 + (node.Abstract.IsPresent ? 1 : 0) + (node.Vis.IsPresent ? 1 : 0) + (node.Body.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.RetAttrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.ClrFinal.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.SuspendBridge.IsPresent ? 1 : 0) + (node.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (node.RequiresClrOverride.IsPresent ? 1 : 0) + (node.ClrOverrideRef.IsPresent ? 1 : 0) + (node.ClrInterfaceImpls.IsPresent ? 1 : 0) + (node.ClrBaseImpls.IsPresent ? 1 : 0) + (node.Extern.IsPresent ? 1 : 0) + (node.Pinvoke.IsPresent ? 1 : 0) + (node.BodyTerminates.IsPresent ? 1 : 0) + (node.IndependentAliasSlot.IsPresent ? 1 : 0) + (node.PhysicalSlotBridge.IsPresent ? 1 : 0) + (node.InlineBir.IsPresent ? 1 : 0) + (node.RetNothing.IsPresent ? 1 : 0) + (node.RetNullableFlags.IsPresent ? 1 : 0) + (node.RetSuspendFnType.IsPresent ? 1 : 0) + (node.SuspendRet.IsPresent ? 1 : 0) + (node.RetCtxFnType.IsPresent ? 1 : 0) + (node.EntryPoint.IsPresent ? 1 : 0) + (node.EntryPointAttrs.IsPresent ? 1 : 0) + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         writer.Write("static");
@@ -543,11 +538,6 @@ public static class CirMessagePack
         {
             writer.Write("generated");
             Write_value18(ref writer, node.Generated.Value, depth + 1);
-        }
-        if (node.ObjectOverride.IsPresent)
-        {
-            writer.Write("objectOverride");
-            Write_value18(ref writer, node.ObjectOverride.Value, depth + 1);
         }
         if (node.ClrFinal.IsPresent)
         {

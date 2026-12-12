@@ -92,7 +92,7 @@ sealed partial class ReferenceMetadataIndex
         const string secondExact = "Physical.Frame`2";
         var first = Publish(new ReferenceDotKtMetadata(), semantic, firstExact, 2);
         first.NullableFrames[firstExact] = new(1, [0], physicalOrder: [1, 0]);
-        first.AliasesByTypeDef[firstExact] = "System.Collections.Generic.List";
+        first.AliasesByTypeDef[firstExact] = new("System.Collections.Generic.List");
         var second = Publish(new ReferenceDotKtMetadata(), semantic, secondExact, 2);
         var argument = new TypeNode.Fqn("System.String");
         var application = new TypeNode.Fqn(semantic, [new TypeNode.Fqn("System.Object"), argument]);

@@ -8,9 +8,12 @@ static partial class SuspendLambdaLowering
     {
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
         // The lambda's generated Task bridge selects the actual owning slot,
-        // even in a source lowering fixture without a referenced stdlib.
+        // even in a source lowering fixture without a referenced stdlib. This
+        // build owns the continuation bases its machines delegate to.
+        var continuationBases = SuspendColdLowering.SourceFunGen.TestContinuationBases();
+        references.SetLocalEmittedTypes(continuationBases.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal));
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
-            Types = new IBirTypeDeclaration[] { SuspendColdLowering.TestContinuationDeclaration() },
+            Types = new IBirTypeDeclaration[] { SuspendColdLowering.TestContinuationDeclaration() }.Concat(continuationBases).ToArray(),
         }]);
         using var callSignatures = new ReferencedCallSignatures();
         var integer = new TypeNode.Fqn("kotlin.Int");

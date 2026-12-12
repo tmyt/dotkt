@@ -7,7 +7,7 @@ static partial class ExactMutableViewDispatch
     // One guard/evaluation plan. The receiver is captured
     // before eligibility and the native test. The owning renderer can then
     // capture ordinary arguments once before the selected branch reads them.
-    static T RenderView<T>(ViewRenderer<T> render, T receiver, TypeNode.Fqn view, int? family, TypeNode result,
+    static T RenderView<T>(ViewRenderer<T> render, ReferenceMetadataIndex refs, T receiver, TypeNode.Fqn view, int? family, TypeNode result,
         Func<T, T> direct, Func<T, T> fallback, TypeNode authoredSlot)
     {
         var name = CallEvalLowering.FreshBindingId();
@@ -15,8 +15,12 @@ static partial class ExactMutableViewDispatch
         T Is(TypeNode type) => render.Is(type, Local());
         var native = Is(view);
         if (family == 4)
-            native = render.Binary("&&", Is(new TypeNode.Fqn("System.Collections.Generic.ICollection`1", view.Args)),
-                render.Binary("||", native, Is(new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier"))));
+        {
+            var collection = refs.CoreType("System.Collections.Generic.ICollection`1")
+                ?? throw new InvalidOperationException("The target framework has no mutable collection contract");
+            native = render.Binary("&&", Is(ReferenceMetadataIndex.ClrDefinitionType(collection) with { Args = view.Args }),
+                render.Binary("||", native, Is(refs.CompilerRuntimePhysicalDeclaration(KotlinCollectionIdentitySynthesis.MutableSetIdentity))));
+        }
         if (authoredSlot != null) native = render.Binary("&&", render.Not(Is(authoredSlot)), native);
         var condition = family is int interfaceFamily ? render.Binary("&&", render.NonNull(Local()),
             render.Binary("&&", render.Eligible(Local(), view, interfaceFamily), native)) : native;
@@ -38,21 +42,21 @@ static partial class ExactMutableViewDispatch
     }
 
 
-    internal static BirValueBlock Wrap(IBirExpression receiver, TypeNode.Fqn view, int family, TypeNode resultType,
+    internal static BirValueBlock Wrap(ReferenceMetadataIndex refs, IBirExpression receiver, TypeNode.Fqn view, int family, TypeNode resultType,
         Func<BirLocal, IBirExpression> direct, Func<BirLocal, IBirExpression> fallback, TypeNode authoredSlot = null)
-        => (BirValueBlock)RenderView(new SourceViewRenderer(), receiver, view, family, resultType,
+        => (BirValueBlock)RenderView(new SourceViewRenderer(), refs, receiver, view, family, resultType,
             value => direct((BirLocal)value), value => fallback((BirLocal)value), authoredSlot);
 
     // Both dispatch branches use the same actual argument initializers. Cache
     // the already-evaluated guard before boxing these ordinary value-ABI slots;
     // moving them before the guard would change failure/evaluation order.
-    internal static BirValueBlock Wrap(IBirExpression receiver, TypeNode.Fqn view, int? family, TypeNode resultType,
+    internal static BirValueBlock Wrap(ReferenceMetadataIndex refs, IBirExpression receiver, TypeNode.Fqn view, int? family, TypeNode resultType,
         IReadOnlyList<IBirExpression> arguments,
         Func<BirLocal, IReadOnlyList<IBirExpression>, IBirExpression> direct,
         Func<BirLocal, IReadOnlyList<IBirExpression>, IBirExpression> fallback, TypeNode authoredSlot = null)
     {
         var renderer = new SourceViewRenderer(arguments);
-        return (BirValueBlock)RenderView(renderer, receiver, view, family, resultType,
+        return (BirValueBlock)RenderView(renderer, refs, receiver, view, family, resultType,
             value => direct((BirLocal)value, renderer.ArgumentReads()),
             value => fallback((BirLocal)value, renderer.ArgumentReads()), authoredSlot);
     }

@@ -23,7 +23,7 @@ static class ReferenceCatalogFixture
             metadata.KotlinAbiTypeDefs.Add(exact);
             if (sourceName != null) metadata.AddTypeSpelling(sourceName, exact, semantic: true);
         }
-        if (alias != null) metadata.AliasesByTypeDef[exact] = alias;
+        if (alias != null) metadata.AliasesByTypeDef[exact] = new(alias);
         if (frame != null) metadata.NullableFrames[exact] = frame;
         if (constructorFrame != null) metadata.KotlinConstructorOwnerFrames[exact] = constructorFrame;
         if (typeParameters != null) metadata.TypeParamDeclarationsByTypeDef[exact] = typeParameters;

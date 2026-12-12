@@ -41,12 +41,10 @@ static class RichEnumComparisonSynthesis
                     Op = "-", Lhs = Ordinal(new BirThis()),
                     Rhs = Ordinal(new BirCast { Type = new TypeNode.Fqn(owner), E = new BirLocal { Name = "other" } }),
                 } } },
-                ClrInterfaceImpls = new[] { new BirMethodImpl {
-                    Owner = face, Member = "compareEnumTo", Arity = 0,
+                ClrInterfaceImpls = new[] { slot.Bind(new BirMethodImpl {
+                    Member = "compareEnumTo", Arity = 0,
                     Params = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Ret = new TypeNode.Fqn("kotlin.Int"),
-                    SelectedReferenceMethod = slot.Reference,
-                    LocalOverrideTarget = slot.Reference == null ? slot.Identity : null,
-                } },
+                }) },
             };
             return declaration with {
                 Base = selectedBase.Owner,

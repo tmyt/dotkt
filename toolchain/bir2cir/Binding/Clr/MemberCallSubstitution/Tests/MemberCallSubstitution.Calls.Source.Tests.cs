@@ -301,6 +301,8 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.String", "System.String", "class"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
             ("Probe.RawComparable", "System.IComparable", "interface"),
+            ("kotlin.Int", "System.Int32", "struct"), ("kotlin.Double", "System.Double", "struct"),
+            ("kotlin.Boolean", "System.Boolean", "struct"), ("kotlin.String", "System.String", "class"),
         }) metadata.Declare(owner, kind: kind, alias: physical);
         metadata.Declare("Probe.Math", kotlin: true, alias: "System.Math");
         var nominalCollection = typeof(SourceCallsBoundCollection<>);
@@ -308,7 +310,7 @@ sealed partial class ReferenceMetadataIndex
         metadata.KotlinAbiTypeDefs.Add(collectionType);
         metadata.AddTypeSpelling("Probe.Collection", collectionType, semantic: true);
         metadata.PhysicalTypeKinds[collectionType] = "interface";
-        metadata.AliasesByTypeDef[collectionType] = "System.Collections.Generic.ICollection`1";
+        metadata.AliasesByTypeDef[collectionType] = new("System.Collections.Generic.ICollection`1");
         MemberBinding[] collectionMembers = {
             new("Probe.Collection", "clear", 0, "Clear", true, false, ParamTypeNodes: Array.Empty<TypeNode>()),
             new("Probe.Collection", "contains", 1, "Contains", true, false, ParamTypeNodes: new TypeNode[] { integer }),

@@ -134,7 +134,7 @@ sealed partial class ProjectedCallableEntries
                         throw new InvalidOperationException("Selected storage interface has no projected MethodDef");
                     var member = selected == null ? null : BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(
                         null, references, selected, "method", selected.DeclaringType, f.Args));
-                    facade.Body = referenceBuild ? RefBodySquash.SourceThrowStubBody(references) : ForwardBody(f, new BirThis(),
+                    facade.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(f, new BirThis(),
                         facade, callee, ExactFacadeArguments(facade, parentEntry.Plan), member);
                     continue;
                 }

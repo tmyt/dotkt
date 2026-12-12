@@ -172,6 +172,11 @@ import System.Runtime.InteropServices.DllImportAttribute
 external fun add(left: Int, right: Int): Int
 ```
 
+"The real CLR `DllImportAttribute`" is the platform declaration selected by the C# well-known-type rule: the core
+library's declaration, otherwise the single declaration among the project's references (reference packs place it in
+`System.Runtime.InteropServices`). A same-named attribute declared anywhere else is an ordinary attribute, so an
+`external fun` carrying only that lookalike is rejected for lacking a `DllImportAttribute` application.
+
 The supported signature subset includes blittable primitives and enums, `IntPtr`/`UIntPtr`, and `ClrRef<T>`
 of those types. A read-only, by-value `String` or `String?` parameter can use the .NET runtime's standard
 null-terminated string marshalling. Use `CharSet.Unicode` for UTF-16 (for example, a Win32 `…W` entry point).

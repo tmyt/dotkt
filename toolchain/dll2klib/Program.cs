@@ -394,7 +394,7 @@ internal static class Program
         var companions = CompanionReferenceCatalog.Discover(metadata.Assemblies);
         var inners = InnerReferenceCatalog.Discover(metadata.Assemblies);
         var publicTypes = PublicTypeCatalog.Discover(metadata.Assemblies);
-        var sourceViews = SourceInterfaceViews.Discover(metadata.Assemblies);
+        var sourceViews = SourceInterfaceViews.Discover(metadata.Assemblies, publicTypes);
         return new BatchCatalogDiscovery(
             inputs,
             inputMetadata,
@@ -1668,7 +1668,12 @@ internal sealed partial class AssemblyScanner : IDisposable
             ApplyNativeKotlinTypeAnnotations(handle, names, result);
         result.Flags |= 1;
         if (_sourceViews.View(_definitionPath, ExactMetadataTypeName(handle)) is { } sourceView)
-            result.Supertype.Add(signatures.NamedType(sourceView));
+        {
+            // The source protocol is a declaration of the binding's own assembly; both the supertype and the view
+            // marker name it by that scope.
+            result.Supertype.Add(signatures.NamedType(sourceView.Name, sourceView.Assembly));
+            binding.Argument.Add(SourceViewArgument(names, sourceView.Name, sourceView.Assembly));
+        }
 
         var typeParameterIds = new Dictionary<GenericParameterHandle, int>();
         var retainedTypeParameters = new Dictionary<GenericParameterHandle, TypeParameter>();
@@ -2214,7 +2219,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 projected.CompileTimeValue = constant;
             }
             if (hasCustomAccessors)
-                ApplyAccessorFlags(projected, custom.Handles);
+                ApplyCustomAccessors(projected, names, name, custom.Handles);
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
@@ -2528,7 +2533,20 @@ internal sealed partial class AssemblyScanner : IDisposable
                     projectedProperty.SetterFlags = Flags.Accessor(
                         MethodAttributes.Public | (inheritedSetter.IsAbstract ? MethodAttributes.Abstract : 0));
             }
-            if (!_attrs.IsDotKtAssembly)
+            // As for inherited methods, the view carries the identity of each inherited accessor: a Kotlin declaration
+            // on a Kotlin-ABI owner by its declaration identity, every other accessor by its MethodDef.
+            var getterIdentity = _attrs.IsDotKtAssembly && pair.Getter is { } kotlinGetter ? InheritedKotlinIdentity(kotlinGetter) : null;
+            var setterIdentity = _attrs.IsDotKtAssembly && pair.Setter is { } kotlinSetter ? InheritedKotlinIdentity(kotlinSetter) : null;
+            if (getterIdentity is not null || setterIdentity is not null)
+            {
+                if ((pair.Getter is not null && getterIdentity is null) || (pair.Setter is not null && setterIdentity is null))
+                    throw new InvalidDataException(
+                        $"inherited property '{propertyName}' of '{MetadataTypeName(handle)}' mixes Kotlin and CLR accessors");
+                projectedProperty.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
+                    names, getterIdentity ?? "", setterIdentity ?? ""));
+                projectedProperty.Flags |= 1;
+            }
+            else
             {
                 if (pair.Getter is { } selectedGetter)
                     AttachAccessorKey(projectedProperty, names, handle, selectedGetter.Reader, selectedGetter.Declaration,
@@ -4177,14 +4195,17 @@ internal sealed partial class AssemblyScanner : IDisposable
     private static NativeIteratorSlot IteratorSlot(MetadataReader reader, TypeNode.Fqn owner, MethodDefinitionHandle handle) =>
         new(owner, reader.GetString(reader.GetMethodDefinition(handle).Name), RawSignatureTypeProvider.MethodKey(reader, handle));
 
-    private bool IsCoreLibraryDefinition(ResolvedTypeDefinition selected)
+    private bool IsCoreLibraryDefinition(ResolvedTypeDefinition selected) =>
+        selected.DefinitionPath is { } path &&
+        _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(selected.Reader), "System.Object") is { } core &&
+        core.DefinitionPath == path && PublicTypeCatalog.IsHierarchyRoot(core);
+
+    // A pseudo-custom attribute projected from ImplMap metadata names well-known platform declarations.
+    private int WellKnownClass(NameTable names, string name)
     {
-        if (selected.DefinitionPath is not { } path ||
-            _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(selected.Reader), "System.Object") is not { } core ||
-            core.DefinitionPath != path)
-            return false;
-        var root = core.Reader.GetTypeDefinition(core.Handle);
-        return root.BaseType.IsNil && (root.Attributes & TypeAttributes.Interface) == 0;
+        var definition = _publicTypeCatalog.ResolvePlatformInteropType(_md, name);
+        var (package, nested) = SignatureDecoderSeeds.DefinitionKotlinPath(definition.Reader, _arityNames, definition.Handle);
+        return names.Class(package, nested, SignatureDecoderSeeds.ClassifierAssembly(definition.Reader));
     }
 
     private bool IsCoreCollectionInterface(ResolvedTypeDefinition selected, string ns, string name)
@@ -5357,7 +5378,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (hasCustomAccessors)
-                ApplyAccessorFlags(projected, custom.Handles);
+                ApplyCustomAccessors(projected, names, name, custom.Handles);
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
@@ -5507,6 +5528,28 @@ internal sealed partial class AssemblyScanner : IDisposable
             property.GetterFlags = CallableVisibility(getter, Flags.Accessor(_md.GetMethodDefinition(getter).Attributes));
         if (!setter.IsNil && IsPublicOrProtected(_md.GetMethodDefinition(setter).Attributes))
             property.SetterFlags = CallableVisibility(setter, Flags.Accessor(_md.GetMethodDefinition(setter).Attributes));
+    }
+
+    // A Kotlin property whose CLR storage shares its name is still one Kotlin property. Its accessors supply both the
+    // accessor flags and the declaration identities that select them.
+    private void ApplyCustomAccessors(Property property, NameTable names, string name,
+        IReadOnlyCollection<MethodDefinitionHandle> accessors)
+    {
+        ApplyAccessorFlags(property, accessors);
+        string? getter = null, setter = null;
+        foreach (var handle in accessors)
+        {
+            var id = KlibCallableIdentity(handle) ?? throw new InvalidDataException(
+                $"Kotlin property '{name}' has a custom accessor without a declaration identity");
+            switch (PropertyAccessorAssociation(handle)?.Kind)
+            {
+                case 1: getter = id; break;
+                case 2: setter = id; break;
+                default: throw new InvalidDataException($"Kotlin property '{name}' has an unassociated custom accessor");
+            }
+        }
+        property.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, getter ?? "", setter ?? ""));
+        property.Flags |= 1;
     }
 
     private void ApplyAccessorFlags(
@@ -6040,18 +6083,19 @@ internal sealed partial class AssemblyScanner : IDisposable
                 StringValue = names.String(ExactMetadataTypeName(owner)),
             },
         });
-        if (_sourceViews.View(_definitionPath, ExactMetadataTypeName(owner)) is { } sourceView)
-            annotation.Argument.Add(new Annotation.Types.Argument
-            {
-                NameId = names.String("sourceView"),
-                Value = new Annotation.Types.Argument.Types.Value
-                {
-                    Type = Annotation.Types.Argument.Types.Value.Types.Type.String,
-                    StringValue = names.String(sourceView),
-                },
-            });
         return annotation;
     }
+
+    private static Annotation.Types.Argument SourceViewArgument(NameTable names, string source, string assembly) =>
+        new()
+        {
+            NameId = names.String("sourceView"),
+            Value = new Annotation.Types.Argument.Types.Value
+            {
+                Type = Annotation.Types.Argument.Types.Value.Types.Type.Class,
+                ClassId = names.Class(source, assembly),
+            },
+        };
 
     private void ApplyPInvokeProjection(MethodDefinition method, Function function, NameTable names)
     {
@@ -6066,8 +6110,10 @@ internal sealed partial class AssemblyScanner : IDisposable
         function.Flags |= (1 << 0) | (1 << 12); // HAS_ANNOTATIONS + IS_EXTERNAL
         var annotation = new Annotation
         {
-            Id = names.Class("System.Runtime.InteropServices.DllImportAttribute"),
+            Id = WellKnownClass(names, "System.Runtime.InteropServices.DllImportAttribute"),
         };
+        var callingConventionClass = WellKnownClass(names, "System.Runtime.InteropServices.CallingConvention");
+        var charSetClass = WellKnownClass(names, "System.Runtime.InteropServices.CharSet");
         AddStringAnnotationArgument(
             annotation,
             names,
@@ -6084,23 +6130,23 @@ internal sealed partial class AssemblyScanner : IDisposable
             case MethodImportAttributes.None: break;
             case MethodImportAttributes.CallingConventionWinApi:
                 AddEnumAnnotationArgument(annotation, names, "CallingConvention",
-                    "System.Runtime.InteropServices.CallingConvention", "Winapi");
+                    callingConventionClass, "Winapi");
                 break;
             case MethodImportAttributes.CallingConventionCDecl:
                 AddEnumAnnotationArgument(annotation, names, "CallingConvention",
-                    "System.Runtime.InteropServices.CallingConvention", "Cdecl");
+                    callingConventionClass, "Cdecl");
                 break;
             case MethodImportAttributes.CallingConventionStdCall:
                 AddEnumAnnotationArgument(annotation, names, "CallingConvention",
-                    "System.Runtime.InteropServices.CallingConvention", "StdCall");
+                    callingConventionClass, "StdCall");
                 break;
             case MethodImportAttributes.CallingConventionThisCall:
                 AddEnumAnnotationArgument(annotation, names, "CallingConvention",
-                    "System.Runtime.InteropServices.CallingConvention", "ThisCall");
+                    callingConventionClass, "ThisCall");
                 break;
             case MethodImportAttributes.CallingConventionFastCall:
                 AddEnumAnnotationArgument(annotation, names, "CallingConvention",
-                    "System.Runtime.InteropServices.CallingConvention", "FastCall");
+                    callingConventionClass, "FastCall");
                 break;
             default:
                 throw new InvalidDataException(
@@ -6112,15 +6158,15 @@ internal sealed partial class AssemblyScanner : IDisposable
             case MethodImportAttributes.None: break;
             case MethodImportAttributes.CharSetAnsi:
                 AddEnumAnnotationArgument(annotation, names, "CharSet",
-                    "System.Runtime.InteropServices.CharSet", "Ansi");
+                    charSetClass, "Ansi");
                 break;
             case MethodImportAttributes.CharSetUnicode:
                 AddEnumAnnotationArgument(annotation, names, "CharSet",
-                    "System.Runtime.InteropServices.CharSet", "Unicode");
+                    charSetClass, "Unicode");
                 break;
             case MethodImportAttributes.CharSetAuto:
                 AddEnumAnnotationArgument(annotation, names, "CharSet",
-                    "System.Runtime.InteropServices.CharSet", "Auto");
+                    charSetClass, "Auto");
                 break;
             default:
                 throw new InvalidDataException($"P/Invoke MethodDef '{methodName}' has an unsupported character set");
@@ -6184,8 +6230,10 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         // Projection may hide physical slots anywhere in a CLR signature,
         // including arguments of a nominal type supplied by another assembly.
-        // Preserve the MethodDef independently of its Kotlin surface.
-        if (!_attrs.OwnsKotlinAbi(owner))
+        // Preserve the MethodDef independently of its Kotlin surface. A Kotlin declaration on a Kotlin-ABI owner is
+        // named by its declaration identity instead; a member there without one (a generated CLR forwarder) is a
+        // physical declaration and keeps its MethodDef key.
+        if (!_attrs.OwnsKotlinAbi(owner) || KlibCallableIdentity(method) is null)
             AddStringAnnotationArgument(ExternalMethodBinding(function, names, owner), names,
                 "methodKey", RawSignatureTypeProvider.MethodKey(_md, method));
     }
@@ -6215,10 +6263,20 @@ internal sealed partial class AssemblyScanner : IDisposable
     private void AttachInheritedMethodKey(Function function, NameTable names, TypeDefinitionHandle owner,
         InheritedDefaultImplementation inherited)
     {
-        if (!_attrs.IsDotKtAssembly)
-            RecordProjectedMethod(ExternalMethodBinding(function, names, owner), names,
-                inherited.Reader, inherited.Declaration, inherited.NativeOwner);
+        // An inherited view denotes the inherited declaration itself. On a Kotlin-ABI owner a Kotlin declaration is
+        // named by its declaration identity; every other declaration by its MethodDef on the selected native owner.
+        if (_attrs.IsDotKtAssembly && InheritedKotlinIdentity(inherited) is { } id)
+        {
+            function.FunctionAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, id, ""));
+            function.Flags |= 1;
+            return;
+        }
+        RecordProjectedMethod(ExternalMethodBinding(function, names, owner), names,
+            inherited.Reader, inherited.Declaration, inherited.NativeOwner);
     }
+
+    private static string? InheritedKotlinIdentity(InheritedDefaultImplementation inherited) =>
+        SignatureDecoderSeeds.Attributes(inherited.Reader).DeclarationIdentity(inherited.Declaration)?.Id;
 
     private static void RecordProjectedMethod(Annotation binding, NameTable names, MetadataReader reader,
         MethodDefinitionHandle method, TypeNode.Fqn? selectedOwner)
@@ -6269,14 +6327,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         });
 
     private static void AddEnumAnnotationArgument(
-        Annotation annotation, NameTable names, string name, string enumClass, string entry) =>
+        Annotation annotation, NameTable names, string name, int enumClass, string entry) =>
         annotation.Argument.Add(new Annotation.Types.Argument
         {
             NameId = names.String(name),
             Value = new Annotation.Types.Argument.Types.Value
             {
                 Type = Annotation.Types.Argument.Types.Value.Types.Type.Enum,
-                ClassId = names.Class(enumClass),
+                ClassId = enumClass,
                 EnumValueId = names.String(entry),
             },
         });
@@ -7851,8 +7909,8 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         PrimitiveTypeCode.UInt32 => Named("kotlin.UInt"),
         PrimitiveTypeCode.Int64 => Named("kotlin.Long"),
         PrimitiveTypeCode.UInt64 => Named("kotlin.ULong"),
-        PrimitiveTypeCode.IntPtr => Named("System.IntPtr"),
-        PrimitiveTypeCode.UIntPtr => Named("System.UIntPtr"),
+        PrimitiveTypeCode.IntPtr => WellKnownNamed("System.IntPtr"),
+        PrimitiveTypeCode.UIntPtr => WellKnownNamed("System.UIntPtr"),
         PrimitiveTypeCode.Single => Named("kotlin.Float"),
         PrimitiveTypeCode.Double => Named("kotlin.Double"),
         PrimitiveTypeCode.String => Platform("kotlin.String"),
@@ -8110,6 +8168,14 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         };
 
     public KType NamedType(string fqName, bool nullable = false) => Named(fqName, nullable);
+    public KType NamedType(string fqName, string assembly) => Named(_names.Class(fqName, assembly));
+
+    // A signature element type without a TypeRef names its well-known platform declaration.
+    internal KType WellKnownNamed(string name)
+    {
+        var definition = _publicTypeCatalog.ResolveCoreSignatureType(_md, name);
+        return Named(DefinitionKotlinClassName(definition.Reader, definition.Handle));
+    }
 
     public bool IsKotlinComparable(KType type) =>
         type.HasClassName && _names.ClassName(type.ClassName) == "kotlin.Comparable";
@@ -8351,7 +8417,14 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
                 : ProjectCarrierMetadataPath(type.Name, assembly);
         if (type.KotlinAssembly is not null)
             return Named(_names.Class(type.Name, declaringAssembly: assembly));
-        if (assembly is null) return ProjectCarrierMetadataPath(NormalizeKotlinName(type.Name));
+        if (assembly is null)
+        {
+            // Only the authoritative Kotlin namespace needs no declaring scope: kotlin.* comes from the frontend KLIB.
+            var kotlinName = NormalizeKotlinName(type.Name);
+            if (kotlinName != "kotlin" && !kotlinName.StartsWith("kotlin.", StringComparison.Ordinal))
+                throw new InvalidDataException($"carrier classifier '{type.Name}' names no declaring assembly");
+            return ProjectCarrierMetadataPath(kotlinName);
+        }
         if (_publicTypeCatalog.ResolveScopedDefinition(assembly, type.Name) is { } definition)
             return Named(DefinitionKotlinClassName(definition.Reader, definition.Handle));
         return ProjectCarrierMetadataPath(type.Name, assembly);

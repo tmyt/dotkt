@@ -24,6 +24,7 @@ static partial class PhysicalValueCoercion
             && IsReferenceSlot(target, isValue)
             && target is not TypeNode.Fqn { Args: null, Name: "object" or "System.Object" }
         || source is TypeNode.Fqn carrier && target is TypeNode.Fqn slot
+            && carrier != slot
             && isExistentialOwner(carrier)
             && (isNativeReference(slot) || isCarrierTarget(slot, carrier))
         || CollectionViewFaces.IsViewSeam(source, target)

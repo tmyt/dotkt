@@ -2,8 +2,11 @@ using DotKt.Bir;
 
 static partial class BirTypeLowering
 {
-    internal readonly record struct SelectedKotlinRepresentation(string MetadataName, string Alias,
-        NullableRepresentationFrame Frame);
+    internal readonly record struct SelectedKotlinRepresentation(string MetadataName, ClrAliasBinding AliasBinding,
+        NullableRepresentationFrame Frame)
+    {
+        internal string Alias => AliasBinding?.Name;
+    }
 
     // The immutable invocation header refers to the existing authoritative maps.
     // Neither the scalar engine nor the actual/shadow projections install ambient

@@ -44,7 +44,7 @@ sealed partial class ValueRepresentationLowering
                     Helper("convert", new TypeNode.Fqn("kotlin.Any")) } };
             var policy = new ValueRepresentationSourcePolicy(new[] { root }, null, reference);
             return (root, alias, child, descendant, abs, placeholder, property,
-                CreateSource(new[] { root }, null, reference, policy, CaptureSource(new[] { root }), null));
+                CreateSource(new[] { root }, FixtureFailures(), reference, policy, CaptureSource(new[] { root }), null));
         }
         void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Source value slots: " + message); }

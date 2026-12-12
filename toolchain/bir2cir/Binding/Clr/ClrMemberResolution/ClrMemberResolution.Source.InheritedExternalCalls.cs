@@ -31,8 +31,11 @@ static partial class ClrMemberResolution
             if ((call.SelectedGenericCallable ?? call.DeclarationId.OrDefault()) is string selected && methods.TryGetValue(owner.Name, out var local)
                 && local.Any(method => method.Identity == selected && method.Name == call.Method.Value
                     && method.Arity == call.TypeArgs.OrEmpty().Length && !method.Static)) return node;
-            var plan = PlanInheritedExternalCall(bindingLocalTypes, owner, call.Method.Value, call.TypeArgs.OrEmpty().Length,
-                call.Sig.Value, definitions, methods, refs);
+            // Only the frontend's native key selects an inherited external
+            // declaration; a Kotlin identity belongs to referenced binding.
+            if (!call.NativeMethodKey.HasValue || call.DeclarationId.HasValue) return node;
+            var plan = PlanInheritedExternalCall(bindingLocalTypes, owner, call.NativeMethodKey.Value, call.TypeArgs.OrEmpty().Length,
+                definitions, refs);
             if (plan == null) return node;
             call.MemberRef = BirMemberReference.FromPhysical(plan.Reference);
             var declared = ResolvedMethodTypeParameters(plan.Declaration, call.TypeArgs.OrEmpty().Length);

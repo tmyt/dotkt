@@ -41,7 +41,7 @@ static partial class ReadOnlyCollectionStorageSynthesis
             && ReferenceEquals(mapFile.Types.Value, vector), "dictionary storage acquired a fabricated read-only Count carrier");
         var mutableList = CoreFace(refs, CollectionViewFaces.IList);
         var mutation = SourceMethod(refs, mutableList, "set_Item", Void,
-            new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource());
+            new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource(refs));
         var slot = mutation.ClrInterfaceImpls.Value.Single();
         var setter = refs.CoreType(CollectionViewFaces.IList + "`1").GetProperty("Item").SetMethod;
         Check(slot.Owner.Value == mutableList && slot.SelectedReferenceMethod == setter

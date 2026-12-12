@@ -148,8 +148,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
         erasedCurrent.ClrInterfaceImpls = new[] {
             SourceDescriptor(new TypeNode.Fqn(ErasedEnumerator), "dotktCurrentValue", rawElement) };
         var reset = SourceMethod("Reset", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
-            new BirThrow { Value = E(new BirNew { Type = new TypeNode.Fqn("System.NotSupportedException"),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) },
+            new BirThrow { Value = E(ClrMemberResolution.CoreConstruction(refs, "System.NotSupportedException",
+                Array.Empty<TypeNode>(), Array.Empty<IBirExpression>())) },
         });
         reset.ClrInterfaceImpls = new[] { Slot(rawFace, "Reset", new TypeNode.Fqn("void")) };
         // A Kotlin iterator need not own a resource. If it does, CLR foreach must be able
@@ -239,7 +239,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     static BirFunctionDeclaration SourceMethod(string name, string visibility, TypeNode result, IBirStatement[] body, bool terminates = true)
     {
         var method = new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = true,
-            Abstract = false, ObjectOverride = false, Vis = visibility, Params = Array.Empty<BirParameter>(),
+            Abstract = false, Vis = visibility, Params = Array.Empty<BirParameter>(),
             Ret = BirGraphValue.CopyType(result), Body = body };
         if (terminates) method.BodyTerminates = true;
         return method;

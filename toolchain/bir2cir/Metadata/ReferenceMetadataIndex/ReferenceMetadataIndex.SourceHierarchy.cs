@@ -140,30 +140,52 @@ sealed partial class ReferenceMetadataIndex
         target = kind = null;
         if (owner.Assembly != null || owner.ProducerRelative == true) return false;
         if (owner.KotlinAssembly is { } scope)
-            return TryReadAlias(ScopedOwnerMetadata(scope), owner, out target, out kind);
+        {
+            var binding = ReadAlias(ScopedOwnerMetadata(scope), owner, out kind);
+            target = binding?.Name;
+            return binding != null;
+        }
         return TryGetLocalTypeAlias(owner, out target, out kind) ? target != null
             : TryResolveClrOwner(owner.Name, out target, out kind);
+    }
+
+    internal ClrAliasBinding DeclaredClrAlias(TypeNode.Fqn owner)
+    {
+        if (owner.Assembly != null || owner.ProducerRelative == true) return null;
+        if (owner.KotlinAssembly is { } scope) return ReadAlias(ScopedOwnerMetadata(scope), owner, out _);
+        if (TryGetLocalAliasBinding(owner, out var local, out _)) return local;
+        // Unscoped compiler vocabulary can name the selected stdlib declaration.
+        // It cannot acquire a binding from a same-named unrelated DLL.
+        return CompileStdlibName is { } stdlib ? ReadAlias(ScopedOwnerMetadata(stdlib), owner, out _) : null;
     }
 
     // True means the owner is local even if the selected declaration has no alias.
     internal bool TryGetLocalTypeAlias(TypeNode.Fqn owner, out string target, out string kind)
     {
-        target = kind = null;
+        var local = TryGetLocalAliasBinding(owner, out var binding, out kind);
+        target = binding?.Name;
+        return local;
+    }
+
+    bool TryGetLocalAliasBinding(TypeNode.Fqn owner, out ClrAliasBinding target, out string kind)
+    {
+        target = null;
+        kind = null;
         if (owner.DeclarationAssembly != null || owner.ProducerRelative == true || !IsLocalEmittedType(owner.Name)) return false;
         if (_compilerSourceAliases?.TryGetValue(owner.Name, out var declared) == true)
             (target, kind) = declared;
         else if (CompilesStdlib && CompileStdlibName is { } scope)
-            TryReadAlias(ScopedOwnerMetadata(scope), owner, out target, out kind);
+            target = ReadAlias(ScopedOwnerMetadata(scope), owner, out kind);
         return true;
     }
 
-    static bool TryReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string target, out string kind)
+    static ClrAliasBinding ReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string kind)
     {
-        target = kind = null;
+        kind = null;
         var definition = KotlinMetadataName(metadata, owner);
-        if (definition == null || !metadata.AliasesByTypeDef.TryGetValue(definition, out target)) return false;
+        if (definition == null || !metadata.AliasesByTypeDef.TryGetValue(definition, out var binding)) return null;
         kind = metadata.PhysicalTypeKinds[definition];
-        return true;
+        return binding;
     }
 
     NullableRepresentationFrame SourceHierarchyFrame(string name) =>

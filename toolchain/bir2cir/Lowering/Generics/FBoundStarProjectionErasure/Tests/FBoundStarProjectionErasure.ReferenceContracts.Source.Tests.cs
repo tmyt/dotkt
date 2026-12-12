@@ -62,7 +62,7 @@ static partial class FBoundStarProjectionErasure
                 NullablePendingWitnesses = pending, NullableWitnessCount = 0, ClrOwnerResolved = true,
             };
             var rewritten = BindReferenceContractSource(invocation, contract,
-                new TypeNode[] { new TypeNode.Tv("type", 0), variable }, false, null, null);
+                new TypeNode[] { new TypeNode.Tv("type", 0), variable }, false, null, null, refs: null);
             method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(rewritten) } };
             Require(rewritten is BirCallStatic replacement && replacement.Owner.Value == contract.Owner
                 && replacement.CalleeOwner.Value == contract.Owner && replacement.Method.Value == "$ref$invoke"

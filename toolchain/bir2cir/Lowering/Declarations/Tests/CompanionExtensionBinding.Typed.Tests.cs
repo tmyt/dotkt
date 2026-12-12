@@ -42,7 +42,8 @@ static partial class CompanionExtensionBinding
                 Kind = "class", Name = receiver.Name, TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             } },
         };
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        // Signature stubs throw a constructed core exception selected from the core library.
+        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         try
         {
             var index = Apply(new[] { root }, refs);

@@ -96,15 +96,15 @@ static class CompanionRepresentationLoweringTests
         ordinary.CalleeOwner = new TypeNode.Fqn(Semantic);
         var unknown = Value("Probe.Unknown.<companion:Named>");
         // An imported physical capture is left untouched in a reference build, except for the transient marker.
-        var imported = new BirNew { Type = new TypeNode.Fqn("Imported.Carrier"), CompanionCaptureOwner = "Imported.Carrier" };
+        var imported = new BirNew { Type = new TypeNode.Fqn("Imported.Carrier"), CompanionCaptureOwner = new TypeNode.Fqn("Imported.Carrier") };
         var descriptor = new BirCaptureDescriptor { Name = "companion", Type = new TypeNode.Nullable(new TypeNode.Fqn(Semantic)),
             KotlinType = new TypeNode.Fqn(Semantic) };
         var capturedValue = new BirLocal { Name = "captured", Sty = new TypeNode.Fqn(Semantic) };
-        var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = Semantic,
+        var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
             Captures = new[] { descriptor }, CapValues = new IBirExpression[] { capturedValue, null } };
-        var markedClass = new BirClassDefinition { Name = "Probe.Synth", CompanionCaptureOwner = Semantic,
+        var markedClass = new BirClassDefinition { Name = "Probe.Synth", CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
             Fields = new[] { new BirFieldDeclaration { Name = "capture", Type = new TypeNode.Fqn(Semantic) } } };
-        var markedNew = new BirNew { Type = new TypeNode.Fqn("Probe.Synth"), CompanionCaptureOwner = Semantic,
+        var markedNew = new BirNew { Type = new TypeNode.Fqn("Probe.Synth"), CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
             ArgTypes = new TypeNode[] { new TypeNode.Fqn(Semantic) }, Args = new IBirExpression[] { Value() } };
         var expressions = new IBirExpression[] { Value(), Value("Probe.Generic.<companion:Named>"), call, get, setExpr,
             late, bound, alreadyPhysical, inherited, ordinary, unknown, imported, suspend, markedNew };
@@ -169,7 +169,7 @@ static class CompanionRepresentationLoweringTests
         var forwarder = new BirClrEventForwarder { OwnerType = new TypeNode.Fqn("Ref.Owner.$Named"), Recv = Value(semantic) };
         var descriptor = new BirCaptureDescriptor { Name = "companion", Type = new TypeNode.Fqn(semantic) };
         var captured = new BirLocal { Name = "captured", Sty = new TypeNode.Fqn(semantic) };
-        var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = "Ref.Owner.$Named",
+        var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = new TypeNode.Fqn("Ref.Owner.$Named"),
             Captures = new[] { descriptor }, CapValues = new IBirExpression[] { captured, Value(semantic), null } };
         var sourceType = new TypeNode.Fqn(semantic, new TypeNode[] { new TypeNode.Fqn("Ref.Argument") });
         var field = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Nullable(sourceType) };
@@ -184,7 +184,7 @@ static class CompanionRepresentationLoweringTests
         var selectedCarrier = new TypeNode.Fqn(physical) { KotlinAssembly = "companion" };
         bool Singleton(IBirExpression expression) => expression is BirStaticFieldGet load
             && load.OwnerType.OrDefault() == selectedCarrier && load.Sty.OrDefault() == selectedCarrier
-            && load.ObjectValue.OrDefault();
+            && load.ObjectValue.OrDefault() && !load.Name.IsPresent;
         if (!ReferenceEquals(accessor.Expr.Value, selectedField) || !selectedField.NativeFieldKey.HasValue
             || call.OwnerType.Value != selectedCarrier
             || !call.CompanionCall.Value || call.DeclarationId.Value != "ref-selected"

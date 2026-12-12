@@ -85,7 +85,7 @@ static partial class FBoundStarProjectionErasure
         }
         if (declarationParameters != null) replacement.CalleeParams = declarationParameters;
         return reference != null ? (BirGraphValue)BindReferenceContractSource(replacement, reference,
-            state.ReferenceArguments(referenceApplication, arguments[0] as BirGraphValue), false, null, null) : replacement;
+            state.ReferenceArguments(referenceApplication, arguments[0] as BirGraphValue), false, null, null, state.References) : replacement;
     }
 
     static bool LocalDeclarationReachesSource(string from, string target, SourceRewriteState state)
@@ -166,7 +166,7 @@ static partial class FBoundStarProjectionErasure
                 {
                     var outer = selectedOuter with { Args = owner.Args[..plan.Captured] };
                     innerCall = (BirGraphValue)BindReferenceContractSource(virtualCall, contract,
-                        state.ReferenceArguments(outer, construction.Args.Value[0] as BirGraphValue), false, null, null);
+                        state.ReferenceArguments(outer, construction.Args.Value[0] as BirGraphValue), false, null, null, state.References);
                 }
                 state.MethodWitnesses.Add(innerCall, methodArgsOnly.Select((type, index) => (type, index)).ToDictionary(row => row.index, row => row.type));
                 return innerCall;

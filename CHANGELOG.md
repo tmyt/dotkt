@@ -5,7 +5,16 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-- Key every bir2cir reference-metadata type and member index by the defining assembly plus exact metadata name, so two references defining the same type name, or `Foo` and `` Foo`1 ``, no longer merge or shadow each other; a lookup that cannot name the assembly now fails instead of picking a row. A local declaration, and each compiler helper a module synthesizes for itself (the String-as-CharSequence adapter, the suspend root continuations), shadows same-named reference types rather than colliding with them, and compiler spellings in `DotKt.Runtime.CompilerServices` name the compile stdlib's runtime (`toolchain/bir2cir/Metadata/ReferenceMetadataIndex/ReferenceMetadataIndex.TypeCatalog.cs`, `docs/dotkt-semantics.md` 8f, #2390).
+- Index reference metadata by declaring assembly and exact TypeDef name, preserving each declaration's facts when DLLs contain namesakes (#2390).
+- Bind every compiler-generated CLR call, construction, delegate and base delegation to the exact declaration selected when it is created, so homonyms, reordered overloads, same-named types in two references and `new`-hidden members can no longer redirect it; an operand that carries no selection now fails compilation instead of being matched by name or applicability (#2390).
+- Construct the producer's own cell for a mutable local captured inside an imported default argument or inline body, so an object literal and a lambda that capture the same local agree on its storage type and the emitted IL verifies; such a cell's constructor and field are selected by published identity instead of by arity (#2390).
+- Bind Kotlin `toString`/`equals`/`hashCode` overrides to their exact `System.Object` slot, selected by the overridden `kotlin.Any` member rather than the method's emitted name, and reject emitter input whose type-argument counts disagree with the selected declaration (#2390).
+- Name `IntPtr`/`UIntPtr`/`TypedReference` signature types, projected `DllImportAttribute` metadata and Kotlin source-interface views by their declaring assembly, and recognize `DllImportAttribute` by its platform identity rather than its spelling. Publish companion-extension receivers with their producer scope (#2390).
+- Keep the selected declaration on CLR slot views and generated forwarders of Kotlin classes in referenced assemblies, including explicitly implemented collection slots, so `CopyTo`, `Count` and `IndexOf` calls no longer abort or bind by name (#2390).
+- Keep the selected declaration on star-projected member references, inherited abstract interface members, projected backing-field reads, and companion values, instead of re-selecting them by name downstream (#2390).
+- Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
+- Preserve the declared CLR provider and generic application of Kotlin stdlib aliases when other references define same-named types (#2390).
+- Fold a referenced constant only from the field the frontend selected, never from a same-named field found on the owner or its base types; a read that reaches constant folding without its selected field now fails (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).
@@ -18,6 +27,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the defining assembly of generic constraints read from selected CLR declarations, including inherited Kotlin methods (#2390).
 - Preserve both selected CLR comparison operators when Kotlin projects a `compareTo` view (#2390).
 - Keep generated closures, coroutines, and rich enums bound to their standard-library declarations even when an application defines a namesake (#2390).
+- Preserve the selected stdlib completion type in coroutine signatures, construction, and generated Task bridges (#2390).
 - Preserve the exact CLR signature of a selected field, including modifier order and array shape (#2390).
 - Preserve ordered CLR custom modifiers in emitted method signatures and references, including generic calls and override slots (#2352).
 - Preserve the CLR generic constraints and interface dispatch of star-projected Kotlin implementations when native type arguments must share a representation (#2340).

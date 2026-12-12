@@ -27,7 +27,8 @@ static partial class TypedEscapingFinally
             Finally = new IBirStatement[] { cleanup, new BirReturn {
                 Value = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(99) } } } };
         var body = new IBirStatement[] { source };
-        ApplyOwned(TypedProtectedRegions.Statements(body), new TypeNode.Fqn("kotlin.Any"), null, physicalMembers: false);
+        // The exception-dispatch capture and rethrow are selected from the core library.
+        ApplyOwned(TypedProtectedRegions.Statements(body), new TypeNode.Fqn("kotlin.Any"), ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }), physicalMembers: false);
         Check(body[0] is BirBlock, "an escaping finally was not routed to a shared cleanup");
         var occurrences = new List<BirGraphValue>();
         void Visit(BirGraphValue value) { occurrences.Add(value); value.VisitChildren(Visit); }

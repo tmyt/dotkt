@@ -18,7 +18,7 @@ sealed partial class ReferenceMetadataIndex
         metadata.KotlinAbiTypeDefs.Add(list.FullName);
         metadata.AddTypeSpelling(aliasName, list.FullName, semantic: true);
         metadata.PhysicalTypeKinds[list.FullName] = "interface";
-        metadata.AliasesByTypeDef[list.FullName] = list.FullName;
+        metadata.AliasesByTypeDef[list.FullName] = new(list.FullName);
         // A name-only requery would reach a different CLR interface. The local source owns "Contains"; a name-only
         // query against this reference view would use the equally-shaped "Remove" instead.
         index.WithFixtureReference("name-only-alias", new ReferenceDotKtMetadata()

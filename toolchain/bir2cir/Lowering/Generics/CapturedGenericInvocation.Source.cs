@@ -748,7 +748,7 @@ static partial class CapturedGenericInvocation
         : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(objectResult ? Cast(Object, (IBirExpression)call) : (IBirExpression)call) } };
     static BirFunctionDeclaration Method(string name, BirTypeParameter[] frame, TypeNode[] parameters, TypeNode result,
         IBirStatement[] body, bool isStatic, string visibility) => new() {
-        Name = name, Vis = visibility, Static = isStatic, Override = false, Virtual = false, Abstract = false, ObjectOverride = false,
+        Name = name, Vis = visibility, Static = isStatic, Override = false, Virtual = false, Abstract = false,
         TypeParams = frame, Ret = result, Params = parameters.Select((type, index) => new BirParameter { Name = "p" + index, Type = type }).ToArray(),
         Attrs = Array.Empty<BirAttribute>(), Body = body,
     };

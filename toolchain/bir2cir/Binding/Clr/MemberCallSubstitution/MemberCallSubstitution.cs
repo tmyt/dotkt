@@ -652,6 +652,12 @@ static partial class MemberCallSubstitution
         var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)
             ? ownerFqn.Name
             : bcl;
+        var binding = refs.DeclaredClrAlias(ownerFqn);
+        TypeNode.Fqn PhysicalHead(TypeNode[] args)
+        {
+            var face = new TypeNode.Fqn(head, args);
+            return head != ownerFqn.Name && binding?.Assembly != null ? refs.BindAliasTarget(face, binding) : face;
+        }
         var arity = refs.OwnerArity(ownerFqn.Name);
         if (ownerFqn.Args != null || arity > 0)
         {
@@ -667,9 +673,9 @@ static partial class MemberCallSubstitution
             var ownerArguments = head != ownerFqn.Name
                 && refs.Unscoped.NullableFrames.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(ownerFqn.Name), out var frame)
                     ? frame.OrdinaryArguments(kept) : kept.ToArray();
-            if (ownerArguments.Length > 0) return new TypeNode.Fqn(head, ownerArguments);
+            if (ownerArguments.Length > 0) return PhysicalHead(ownerArguments);
         }
-        return new TypeNode.Fqn(head);
+        return PhysicalHead(null);
     }
 
     // The aliased CLR TypeDef has the ordinary application, not the Kotlin
@@ -678,7 +684,8 @@ static partial class MemberCallSubstitution
     {
         var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
             : refs.Unscoped.NullableFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name));
-        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame));
+        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame),
+            refs.DeclaredClrAlias(owner));
     }
 
     static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch

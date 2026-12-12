@@ -375,7 +375,7 @@ static partial class CovariantInterfaceReturnBridge
         if (implementation.TypeParams.HasValue)
             call.TypeArgs = Enumerable.Range(0, implementation.TypeParams.Value.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
         var bridge = new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = true,
-            Abstract = false, ObjectOverride = false, Vis = "private", Generated = true, Params = bridgeParameters,
+            Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters,
             Ret = BirGraphValue.CopyType(result), Body = new IBirStatement[] { new BirReturn { Value = call } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
             OverrideAdapterGroup = new KotlinOverrideSlotBridge.OverrideAdapterOrigin(implementation.DeclarationId.OrDefault()),

@@ -378,12 +378,11 @@ static partial class TypedPhysicalValueCoercion
     static IBirExpression CheckedAddressView(IBirExpression value, TypeNode.ByRef from, TypeNode.ByRef to, Index index)
     {
         var refs = index.References;
-        var failure = refs.ResolveRefType("System.InvalidCastException");
         var mismatch = new BirBinaryOperation { Op = "!=", Lhs = new BirClassReference { Type = from.Of },
             Rhs = new BirClassReference { Type = to.Of } };
-        var fail = new BirThrow { Value = new BirNewClr { Type = new TypeNode.Fqn(failure.FullName), Args = Array.Empty<IBirExpression>(),
-            MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs,
-                failure.GetConstructor(System.Type.EmptyTypes), "ctor", failure, null)) } };
+        var fail = new BirThrow { Value = ClrMemberResolution.AuthoredLinked(refs, new BirNewClr {
+            Type = ClrMemberResolution.CoreOwner(refs, "System.InvalidCastException"),
+            ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }, declaredReturn: false) };
         var statements = new List<IBirStatement>();
         if (value is BirByRefOf { Inner.Value: BirLocal local }) value = local;
         if (value is not BirLocal)

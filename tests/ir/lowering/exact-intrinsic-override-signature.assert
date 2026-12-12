@@ -4,21 +4,21 @@
 ?any(.[] | .types[]? | select(.name=="ExactIntrinsicOverrideProbe") | .methods[]?; ir_matches({"name":"Text","static":false,"override":false,"virtual":true,"abstract":false,"vis":"public","params":[{"name":"value","type":{"t":"fqn","name":"System.String"}}]}))
 
 # The declaration implements the selected physical interface rather than a same-name/arity decoy.
-?any(.[] | .types[]? | select(.name=="ExactIntrinsicOverrideProbe") | .interfaces[]?; ir_matches({"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots"}))
+?any(.[] | .types[]? | select(.name=="ExactIntrinsicOverrideProbe") | .interfaces[]?; ir_matches({"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots","assembly":"DotKt.Tests.ExactIntrinsicOverloads"}))
 
 # Selected call nodes carry the declaration ID. Equal value signatures must remain distinct by method generic arity.
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots"},"method":"Numeric"
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots"},"method":"Text"
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots"},"method":"NonGeneric"
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots"},"method":"Generic"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots","assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"Numeric"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots","assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"Text"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots","assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"NonGeneric"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.IntrinsicPhysicalSlots","assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"Generic"
 +"name":"Generic","genericArity":1,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[{"t":"fqn","name":"System.Int32"}]
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"tv","scope":"method","i":0}]},"method":"Value"
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"fqn","name":"System.Int32"}]},"method":"Value"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"tv","scope":"method","i":0}],"assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"Value"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"Value"
 
 # The selected definition is applied in the override edge's constructed owner frame.
 ?any(.[] | .types[]? | select(.name=="ExactConstructedOwnerProbe") | .methods[]?; ir_matches({"name":"Value","static":false,"override":false,"virtual":true,"abstract":false,"vis":"public","params":[{"name":"value","type":{"t":"fqn","name":"System.Int32"}}]}))
-?any(.[] | .types[]? | select(.name=="ExactConstructedOwnerProbe") | .interfaces[]?; ir_matches({"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"fqn","name":"System.Int32"}]}))
+?any(.[] | .types[]? | select(.name=="ExactConstructedOwnerProbe") | .interfaces[]?; ir_matches({"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"DotKt.Tests.ExactIntrinsicOverloads"}))
 
 # Override markers remain semantic identity through nullable-generic physical erasure, while the selected CLR call
 # owner uses that declaration's physical object-erased application.
-+"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"fqn","name":"object"}]},"method":"Value"
++"k":"clrInstance","type":{"t":"fqn","name":"DotKt.Tests.GenericPhysicalSlots\u00601","args":[{"t":"fqn","name":"object"}],"assembly":"DotKt.Tests.ExactIntrinsicOverloads"},"method":"Value"

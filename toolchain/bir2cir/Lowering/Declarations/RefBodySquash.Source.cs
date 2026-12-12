@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class RefBodySquash
 {
-    internal static void Squash(BirFileDeclaration file, Action<BirGraphValue> retireDiscardedSubtree)
+    internal static void Squash(BirFileDeclaration file, ReferenceMetadataIndex references, Action<BirGraphValue> retireDiscardedSubtree)
     {
         ArgumentNullException.ThrowIfNull(retireDiscardedSubtree);
         SquashMethods(file.Methods.OrEmpty());
@@ -15,7 +15,7 @@ static partial class RefBodySquash
                 if (constructor.Body.HasValue)
                 {
                     Retire(constructor.Body.Value);
-                    constructor.Body = SourceThrowStubBody();
+                    constructor.Body = SourceThrowStubBody(references);
                 }
         }
         void SquashMethods(IEnumerable<BirFunctionDeclaration> methods)
@@ -24,7 +24,7 @@ static partial class RefBodySquash
                 if (!method.Abstract.OrDefault() && method.Body.HasValue)
                 {
                     Retire(method.Body.Value);
-                    method.Body = SourceThrowStubBody();
+                    method.Body = SourceThrowStubBody(references);
                 }
         }
         void Retire(IBirStatement[] body)
@@ -34,18 +34,18 @@ static partial class RefBodySquash
             foreach (var statement in body) retireDiscardedSubtree((BirGraphValue)statement);
         }
     }
-    internal static IBirStatement[] SourceThrowStubBody(ReferenceMetadataIndex references = null)
-    {
-        var exception = new BirNewClr { Type = new TypeNode.Fqn("System.NotImplementedException"), Args = Array.Empty<IBirExpression>() };
-        if (references == null) exception.ArgTypes = Array.Empty<TypeNode>();
-        else
-        {
-            // Late physical forwarders are born after constructor resolution.
-            var owner = references.ResolveRefType("System.NotImplementedException");
-            exception.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
-                owner.GetConstructor(Type.EmptyTypes), "ctor", owner, null));
-            exception.ResolvedMemberReturn = new TypeNode.Fqn("void");
-        }
-        return [new BirThrow { Value = exception }];
-    }
+    // The stub selects its core constructor where it is authored; constructor
+    // resolution links it from the recorded key.
+    internal static IBirStatement[] SourceThrowStubBody(ReferenceMetadataIndex references) =>
+        [new BirThrow { Value = ClrMemberResolution.Authored(references, StubException(references)) }];
+
+    // Late physical forwarders are born after constructor resolution, so their
+    // stub is linked to the same selected constructor where it is authored.
+    internal static IBirStatement[] LinkedThrowStubBody(ReferenceMetadataIndex references) =>
+        [new BirThrow { Value = ClrMemberResolution.AuthoredLinked(references, StubException(references)) }];
+
+    static BirNewClr StubException(ReferenceMetadataIndex references) => new() {
+        Type = ClrMemberResolution.CoreOwner(references, "System.NotImplementedException"),
+        ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+    };
 }

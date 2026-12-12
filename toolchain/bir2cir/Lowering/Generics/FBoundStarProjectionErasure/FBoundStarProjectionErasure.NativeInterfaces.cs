@@ -161,7 +161,7 @@ static partial class FBoundStarProjectionErasure
             for (var index = groups.Length - 1; index >= 0; index--)
             {
                 var group = groups[index];
-                var bridge = index == 0 ? body : (BirFunctionDeclaration)body.DeepClone();
+                var bridge = index == 0 ? body : RuntimeMethodDefinitions.CloneForNewDefinitions(body);
                 if (index != 0)
                 {
                     var stem = body.Name.Value + "$projectedSlot";

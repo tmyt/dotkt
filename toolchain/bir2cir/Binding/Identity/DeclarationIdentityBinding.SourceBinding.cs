@@ -19,12 +19,11 @@ static partial class DeclarationIdentityBinding
                 case BirCallStatic call when !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
                     && !call.LocalMethodDefinitionSlot.HasValue:
-                    if ((call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault()) is TypeNode.Fqn staticOwner
-                        && NeedsSelectedDeclaration(staticOwner, call.Prop.HasValue || call.PropertyAccessor.HasValue))
+                    if ((call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault())
+                        is TypeNode.Fqn { DeclarationAssembly: not null } staticOwner)
                         MissingSelection(staticOwner, call.Method.OrDefault());
                     break;
-                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn owner
-                    && NeedsSelectedDeclaration(owner, call.Prop.HasValue || call.PropertyAccessor.HasValue)
+                case BirCallInstance call when call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null } owner
                     && !call.ClrAwaitBridge.OrDefault() && !call.AnySlot.OrDefault() && !call.ClrFlagsOperation.HasValue
                     && !call.ExternalMember.HasValue
                     && !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue && !call.MemberRef.HasValue
@@ -70,11 +69,6 @@ static partial class DeclarationIdentityBinding
             }
             node.VisitChildren(visit);
 
-            // Kotlin properties have their own storage/accessor contract;
-            // a projected CLR property selects one MethodDef per access.
-            static bool NeedsSelectedDeclaration(TypeNode.Fqn owner, bool property) =>
-                owner.DeclarationAssembly != null && (!property || owner.Assembly != null);
-
             void RequireSelectedNativeOwner(TypeNode type, string method)
             {
                 if (type is TypeNode.Fqn { DeclarationAssembly: not null } owner)
@@ -100,8 +94,8 @@ static partial class DeclarationIdentityBinding
         }
     }
 
-    enum ReferencedAction { Skip, StaticIntrinsicDelegate, MarkIntrinsic, MarkFactory, Bind }
-    readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null, string Intrinsic = null);
+    enum ReferencedAction { Skip, MarkIntrinsic, MarkFactory, Bind }
+    readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null);
 
     // Owning calls consume the selected declaration without a signature or
     // overload search at this boundary.
@@ -114,29 +108,19 @@ static partial class DeclarationIdentityBinding
             if (deferUnknown) return new(ReferencedAction.Skip);
             throw new InvalidOperationException($"bir2cir: referenced frontend declaration identity '{id}' has no trusted physical binding");
         }
-        if (intrinsic != null) return new(kind == "newDelegate" ? ReferencedAction.StaticIntrinsicDelegate : ReferencedAction.MarkIntrinsic,
-            name, intrinsic);
+        if (intrinsic != null)
+        {
+            // kotc lifts static intrinsic references through an ordinary call,
+            // which is also where any ABI adaptation belongs.
+            if (kind == "newDelegate")
+                throw new InvalidOperationException($"bir2cir: selected intrinsic declaration '{id}' requires a callable adapter");
+            return new(ReferencedAction.MarkIntrinsic, name);
+        }
         if (refs.TryDeclarationArrayFactory(id, out _, out _) && kind == "callStatic" && (!factoryMarker || deferUnknown))
             return new(ReferencedAction.MarkFactory);
         if (deferUnknown && kind is "callInstance" or "constrainedCall"
             && (refs.TryResolveClrOwner(owner, out _, out _) || AliasHelperHoist.IsNativeArrayOwner(owner))) return new(ReferencedAction.Skip);
         return new(ReferencedAction.Bind, name);
-    }
-
-    static (string Owner, string Name) StaticIntrinsicTarget(string id, string intrinsic)
-    {
-        var dot = intrinsic.LastIndexOf('.');
-        if (dot <= 0 || dot == intrinsic.Length - 1) throw new InvalidOperationException(
-            $"bir2cir: selected intrinsic declaration '{id}' cannot be represented as a static callable reference: '{intrinsic}'");
-        return (intrinsic[..dot], intrinsic[(dot + 1)..]);
-    }
-
-    static TypeNode[] StaticIntrinsicParameters(string id, TypeNode[] signature, TypeNode function)
-    {
-        var selected = signature ?? (function as TypeNode.Fn)?.DelegateParams;
-        if (selected == null) throw new InvalidOperationException(
-            $"bir2cir: selected intrinsic callable reference '{id}' has no semantic parameter signature");
-        return selected.Select(BirGraphValue.CopyType).ToArray();
     }
 
     internal static BirFileDeclaration BindReferenced(BirFileDeclaration root, ReferenceMetadataIndex refs,
@@ -168,8 +152,6 @@ static partial class DeclarationIdentityBinding
             switch (plan.Action)
             {
                 case ReferencedAction.Skip: return node;
-                case ReferencedAction.StaticIntrinsicDelegate:
-                    return BindStaticIntrinsicDelegate((BirNewDelegate)node, id, plan.Intrinsic);
                 case ReferencedAction.MarkIntrinsic:
                     switch (node) {
                         case BirCallStatic call: call.DeclarationReferencedIntrinsic = true; break;
@@ -216,14 +198,4 @@ static partial class DeclarationIdentityBinding
         return root;
     }
 
-    static BirClrStaticDelegate BindStaticIntrinsicDelegate(BirNewDelegate source, string id, string intrinsic)
-    {
-        var target = StaticIntrinsicTarget(id, intrinsic);
-        return new BirClrStaticDelegate { ClrType = new TypeNode.Fqn(target.Owner), Method = target.Name,
-            ArgTypes = StaticIntrinsicParameters(id, source.Sig.OrDefault(), source.FuncType.OrDefault()),
-            FuncType = source.FuncType, TypeArgs = source.TypeArgs, DotktDelegateSlot = source.DotktDelegateSlot,
-            _resolvedMethodTypeParams = source._resolvedMethodTypeParams,
-            DelegateCtorRef = source.DelegateCtorRef, MemberRef = source.MemberRef, CalleeParams = source.CalleeParams,
-            ResolvedMemberParams = source.ResolvedMemberParams, ResolvedMemberReturn = source.ResolvedMemberReturn };
-    }
 }

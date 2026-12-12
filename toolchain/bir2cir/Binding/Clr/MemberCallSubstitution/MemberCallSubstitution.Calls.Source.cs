@@ -63,7 +63,7 @@ static partial class MemberCallSubstitution
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
         var frame = representation.Frame;
-        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0)
+        if (refs.ResolveDeclaredAliasTarget(representation.Alias, frame?.SourceArity ?? owner.Args?.Length ?? 0, representation.AliasBinding)
                 is not { IsInterface: true }) return null;
         ExactClrMemberBinding selected = null;
         (string Declaration, TypeNode.Fqn Owner) selectedSlot = default;
@@ -84,7 +84,7 @@ static partial class MemberCallSubstitution
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
             BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
-                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null));
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null), representation.AliasBinding);
         return (receiver, selected);
     }
 
@@ -237,17 +237,23 @@ static partial class MemberCallSubstitution
         {
             var signature = node.Sig.OrDefault() ?? node.ArgTypes.OrDefault();
             if (signature != null && (signature.Length != companionArguments.Length || signature.Any(type => type == null))) signature = null;
-            if (TryResolveLocalPropertyAccessor(_localPropertyAccessors, ReferenceMetadataIndex.BareOwnerFqn(ownerToken),
+            if (owner.DeclarationAssembly == null && TryResolveLocalPropertyAccessor(_localPropertyAccessors, ReferenceMetadataIndex.BareOwnerFqn(ownerToken),
                 localProperty, localKind, methodArity, companionArguments.Length, signature,
-                owner.Args ?? Array.Empty<TypeNode>(), out var accessor)) return null;
-            if (refs.TryKotlinPropertyAccessor(ReferenceMetadataIndex.BareOwnerFqn(ownerToken), localProperty, localKind,
-                companionArguments.Length, methodArity, signature, owner.Args ?? Array.Empty<TypeNode>(), out accessor, out var virtualAccessor))
+                owner.Args ?? Array.Empty<TypeNode>(), out _)) return null;
+            if (selectedId == null && owner.KotlinAssembly != null && !node.Instance.NativeMethodKey.HasValue
+                && !node.Instance.MemberRef.HasValue && node.Instance.LocalMethodDefinition == null)
             {
-                node.PreserveIdentity(localProperty, localKind);
-                node.Prop = default;
-                node.Method = accessor;
-                if (virtualAccessor) node.Virtual = true;
-                return null;
+                // An inherited view can own a physical MethodDef without
+                // owning a Kotlin declaration. Bind the projection published
+                // on this exact TypeDef for the selected source lineage.
+                var role = localKind == "get" ? "getter" : "setter";
+                var selectedSlots = node.Overrides.Where(edge => edge.Kind.OrDefault() == role)
+                    .Select(edge => edge.DeclarationId.OrDefault()).OfType<string>().ToArray();
+                if (refs.PublishedInheritedProjection(owner, selectedSlots) is { } entry)
+                {
+                    node.DeclarationId = entry;
+                    return null;
+                }
             }
         }
         {
@@ -364,9 +370,9 @@ static partial class MemberCallSubstitution
         if (instance && name == "compareTo" && arguments.Length == 1
             && (CompareToBclTarget(ownerName) ?? (context?.Receiver(node.Receiver.OrDefault(), true) is TypeNode.Fqn receiver
                 ? CompareToBclTarget(receiver.Name) : null)) is string primitive)
-            return new BirNativeInstance { Type = new TypeNode.Fqn(primitive), Method = "CompareTo",
+            return ClrMemberResolution.Authored(refs, new BirNativeInstance { Type = new TypeNode.Fqn(primitive), Method = "CompareTo",
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn(primitive) }, Ret = new TypeNode.Fqn("System.Int32"),
-                Recv = CopyCallExpression(node.Receiver.OrDefault()), Args = CloneCallExpressions(arguments) };
+                Recv = CopyCallExpression(node.Receiver.OrDefault()), Args = CloneCallExpressions(arguments) });
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
@@ -472,6 +478,8 @@ static partial class MemberCallSubstitution
             Method = call.Method, Recv = CopyCallExpression(call.Recv.OrDefault()), Args = CloneCallExpressions(call.Args.OrEmpty()),
             ArgTypes = call.ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(call.ArgTypes.Value.Select(CopyCallType).ToArray()) : call.ArgTypes,
             Ret = CopyCallType(call.Ret),
+            // The interface method the intrinsic selected is the constrained target.
+            NativeMethodKey = call.NativeMethodKey,
         };
     }
 
@@ -566,7 +574,7 @@ static partial class MemberCallSubstitution
         if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
         var selected = refs.SelectedKotlinType(owner);
         return selected.Alias == null ? null : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame));
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame), selected.AliasBinding);
     }
 
     static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,
@@ -616,12 +624,14 @@ static partial class MemberCallSubstitution
             var frame = refs.NullableMethodFrame(node.DeclarationId.OrDefault());
             typeArguments = (frame?.OrdinaryArguments(node.TypeArgs.Value) ?? node.TypeArgs.Value).Select(CopyCallType).ToArray();
         }
+        // The binding names the CLR member; its declared Kotlin parameters select
+        // the overload here, once, where the binding is applied.
         return instance
-            ? new BirNativeInstance { Type = CopyCallType(owner), Method = intrinsic, ArgTypes = types,
+            ? ClrMemberResolution.Bound(refs, new BirNativeInstance { Type = CopyCallType(owner), Method = intrinsic, ArgTypes = types,
                 Ret = ret, Sty = CopyCallType(node.Sty), Recv = CopyCallExpression(node.Receiver.OrDefault()),
-                Args = values, Super = node.Super, TypeArgs = typeArguments }
-            : new BirNativeStatic { Type = CopyCallType(owner), Method = intrinsic, ArgTypes = types,
-                Ret = ret, Sty = CopyCallType(node.Sty), Args = values, TypeArgs = typeArguments };
+                Args = values, Super = node.Super, TypeArgs = typeArguments })
+            : ClrMemberResolution.Bound(refs, new BirNativeStatic { Type = CopyCallType(owner), Method = intrinsic, ArgTypes = types,
+                Ret = ret, Sty = CopyCallType(node.Sty), Args = values, TypeArgs = typeArguments });
     }
 
     static void CoerceCharSeqArgsToString(TypeNode[] types, IBirExpression[] values)
@@ -655,10 +665,11 @@ static partial class MemberCallSubstitution
         if (RetToken(node) is { } result) call.Ret = result;
         if (refs.DeclarationSourceParameters(node.DeclarationId.OrDefault()) is { Length: > 0 } source
             && source[0] is TypeNode.Fqn { Args.Length: > 0 } sourceReceiver
-            && refs.Unscoped.Aliases.TryGetValue(sourceReceiver.Name, out var sourceClrOwner)
+            && refs.DeclaredClrAlias(sourceReceiver) is { } sourceAlias
             && SubstMethodTv(first, node.TypeArgs.OrDefault()) is TypeNode.Fqn declaredReceiver
             && ClrOwnerType(refs, declaredReceiver) is TypeNode.Fqn physicalReceiver
-            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs, new TypeNode.Fqn(sourceClrOwner, sourceReceiver.Args),
+            && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(refs,
+                refs.BindAliasTarget(new TypeNode.Fqn(sourceAlias.Name, sourceReceiver.Args), sourceAlias),
                 intrinsic, source.Skip(1).ToArray(), out var target))
         {
             var openOwner = ClrMemberResolution.ResolveOwnerType(physicalReceiver, refs);
@@ -668,9 +679,10 @@ static partial class MemberCallSubstitution
             var parameters = target.GetParameters().Select(parameter => Close(ClrDeclarationMatching.MemberSigOf(refs, parameter.ParameterType))).ToArray();
             call.Type = CopyCallType(physicalReceiver);
             call.ArgTypes = signature.Skip(1).Select(type => SubstMethodTv(type, node.TypeArgs.OrDefault())).ToArray();
+            call.NativeMethodKey = refs.NativeMethodKeyOf(target);
             return (BirGraphValue)IntrinsicExtensionRepresentation.Adapt(call, parameters, Close(ClrDeclarationMatching.MemberSigOf(refs, target.ReturnType)));
         }
-        return call;
+        return ClrMemberResolution.Bound(refs, call);
     }
 
     static BirGraphValue ExactIntrinsicCall(SourceCall node, TypeNode owner, string member, IBirExpression[] arguments,

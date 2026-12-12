@@ -287,6 +287,8 @@ sealed partial class Emitter
                 _curMethodParams = _methodTypeParams.TryGetValue(bridge, out var bridgeTps) ? bridgeTps : null;
                 foreach (var impl in m.ClrBaseImpls.Value)
                 {
+                    if (DeclaredMethodArity(m) != impl.Arity)
+                        throw new InvalidOperationException($"ilemit: base MethodImpl descriptor arity does not match its body '{bridge.Name}'");
                     var ownerFqn = impl.Owner as DotKt.Bir.TypeNode.Fqn
                         ?? throw new InvalidOperationException("Base MethodImpl owner must be an FQN");
                     if (impl.MemberRef.HasValue)
@@ -638,12 +640,13 @@ sealed partial class Emitter
         var attrs = AccessOf(m.Vis);
         // A method's own `static` flag (companion methods are static members of a user class).
         isStatic = isStatic || m.Static;
-        var objOverride = m.ObjectOverride.OrDefault();
-        // Overriding a .NET base virtual (e.g. `override val Message`) reuses the base slot, like an object-method.
+        // Overriding a .NET base virtual (`override val Message`, or a System.Object slot) reuses the base slot.
         // `requiresClrOverride` is the one-to-one CIR instruction to emit a MethodImpl; `clrOverrideRef` is its
         // already-selected operand. Keeping the trigger separate from the operand makes either missing half a
         // malformed document instead of silently changing virtual dispatch.
         var hasClrOverride = m.RequiresClrOverride.OrDefault();
+        if (m.ClrOverrideRef.HasValue && !hasClrOverride)
+            throw new InvalidOperationException($"ilemit: override '{m.Name}' has a selected reference without requiresClrOverride");
         // The frontend-stated abstract modality decides whether an interface member is a CLR abstract slot. A concrete
         // Kotlin DIM may have an empty Unit body, so body length is not a declaration-semantics oracle.
         // A compiler-authored static interface helper takes no slot, so it must NOT be marked Virtual/NewSlot/Abstract
@@ -662,8 +665,8 @@ sealed partial class Emitter
         else if (isStatic) attrs |= MethodAttributes.Static;
         if (m.Extern.OrDefault())
             attrs |= MethodAttributes.HideBySig;
-        // `ToString`/`Equals`/`GetHashCode` and .NET base overrides reuse the base slot (Virtual, no NewSlot).
-        else if (objOverride || hasClrOverride) attrs |= MethodAttributes.Virtual | MethodAttributes.HideBySig;
+        // .NET base overrides, System.Object slots included, reuse the base slot (Virtual, no NewSlot).
+        else if (hasClrOverride) attrs |= MethodAttributes.Virtual | MethodAttributes.HideBySig;
         else if (m.Override) attrs |= MethodAttributes.Virtual;
         else if (m.Virtual) attrs |= MethodAttributes.Virtual | MethodAttributes.NewSlot;
         // An `abstract fun` (no body) -> a CLR abstract method: Virtual|Abstract, no IL body (subclasses override).
@@ -719,17 +722,6 @@ sealed partial class Emitter
         _mparams[mb] = ps;   // MethodBuilder.GetParameters() throws pre-bake; record param types for call-site boxing
         DefineParamNames(mb, m);
         if (m.Pinvoke.HasValue) ApplyPInvokeDescriptor(mb, m.Pinvoke.Value);
-        if (objOverride)
-        {
-            var objM = name switch
-            {
-                "ToString" => WellKnown<MethodInfo>("Object.ToString"),
-                "GetHashCode" => WellKnown<MethodInfo>("Object.GetHashCode"),
-                "Equals" => WellKnown<MethodInfo>("Object.Equals"),
-                _ => null,
-            };
-            if (objM != null) WireMethodOverride(ti.TB, mb, objM);
-        }
         if (hasClrOverride)
         {
             // Link the override to the EXACT .NET base virtual so virtual dispatch through the base type reaches
@@ -837,16 +829,32 @@ sealed partial class Emitter
         }
     }
 
+    static void RequireLocalTypeArity(DotKt.Bir.TypeNode.Fqn owner, TypeInfo definition, string operation)
+    {
+        var arity = definition.TypeParams.Count;
+        var supplied = owner.Args?.Length ?? 0;
+        if (supplied != arity)
+            throw new InvalidOperationException(
+                $"ilemit: {operation} carries {supplied} type argument(s), but its emitted TypeDef declares {arity}");
+    }
+
     // A structured owner Fqn -> (open name, constructed .NET type or null for a non-generic). An emitted open type
     // (`_types`) is MakeGenericType'd; a referenced generic is arity-suffixed by reflection.
     (string open, Type constructed) ParseOwnerT(DotKt.Bir.TypeNode.Fqn f)
     {
         if (f.Assembly != null && SelfScopedDefinition(f) is { } self)
+        {
+            RequireLocalTypeArity(f, self, $"owner '{f.Name}'");
             return (self.TypeDeclaration?.Name ?? self.TB.FullName, f.Args is { Length: > 0 } ? MapType(f) : null);
+        }
         if (f.DeclarationAssembly != null) return (f.Name, MapType(f));
+        // Every caller links a member through its selected local definition slot, so an unscoped owner here is that
+        // local declaration's application and must state exactly its arity.
+        var local = _types.GetValueOrDefault(f.Name);
+        if (local != null) RequireLocalTypeArity(f, local, $"owner '{f.Name}'");
         if (f.Args == null) return (f.Name, null);
         var args = f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray();
-        if (_types.TryGetValue(f.Name, out var ti)) return (f.Name, ConstructedType(ti.TB, args));
+        if (local != null) return (f.Name, ConstructedType(local.TB, args));
         // bir2cir may carry an exact nested generic TypeDef token whose outer segment already owns the CLR arity
         // (`Outer`1+Nested`). Appending another suffix would name a different, absent TypeDef.
         var reflectedName = f.Name.Contains('`') ? f.Name : f.Name + "`" + args.Length;

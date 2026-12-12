@@ -247,13 +247,16 @@ static partial class ContinuationErasure
         switch (t)
         {
             case TypeNode.Fqn f:
-                if (_continuationTypeNames.Contains(f.Name)) return new TypeNode.Fqn(f.Name, AnyArg);
+                var compilerType = f.DeclarationAssembly == null
+                    || DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(f.DeclarationAssembly)
+                        == DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false);
+                if (compilerType && _continuationTypeNames.Contains(f.Name)) return f with { Args = AnyArg };
                 // A trusted inline/default payload can already carry the referenced TypeDef's exact metadata name
                 // (`kotlin.Result`1`) while source-authored slots still use `kotlin.Result`. Both identities come from
                 // the explicit reference index; recognizing the physical twin here avoids splitting one monomorphic
                 // Result value between Result<object> and Result<T> locals without reconstructing a name convention.
-                if (_resultTypeNames.Contains(f.Name) && f.Args != null)
-                    return new TypeNode.Fqn(f.Name, AnyArg);
+                if (compilerType && _resultTypeNames.Contains(f.Name) && f.Args != null)
+                    return f with { Args = AnyArg };
                 return f.Args == null ? f : f with { Args = f.Args.Select(EraseType).ToArray() };
             case TypeNode.Nullable n: return new TypeNode.Nullable(EraseType(n.Of));
             case TypeNode.Array a: return new TypeNode.Array(EraseType(a.Elem));

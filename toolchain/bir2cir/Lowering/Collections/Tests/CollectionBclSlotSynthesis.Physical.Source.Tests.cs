@@ -42,7 +42,7 @@ static partial class CollectionBclSlotSynthesis
         var copy = publications[1];
         var descriptor = copy.ClrInterfaceImpls.Value.Single();
         Require(copy.Vis.Value == "private" && copy.ClrFinal.Value && copy.Virtual.Value && !copy.Static.Value
-            && !copy.Override.Value && !copy.Abstract.Value && !copy.ObjectOverride.Value && !copy.DeclarationId.IsPresent
+            && !copy.Override.Value && !copy.Abstract.Value && !copy.DeclarationId.IsPresent
             && descriptor.Owner.Value is TypeNode.Fqn { Name: ICollection, Args: [TypeNode.Fqn { Name: "System.String" }] }
             && descriptor.Member.Value == "CopyTo" && descriptor.Arity.Value == 0
             && descriptor.Params.Value is [TypeNode.Array { Elem: TypeNode.Fqn { Name: "System.String" } }, TypeNode.Fqn { Name: "System.Int32" }]

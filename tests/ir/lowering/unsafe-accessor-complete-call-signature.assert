@@ -3,7 +3,7 @@
 # precedence and retain the complete call vector, not truncate it back to the semantic declaration arity.
 -"shapeTypes":
 +"static":true,"override":false,"virtual":false
-+"generated":true,"objectOverride":false,"extern":true
++"generated":true,"extern":true
 ?any(.[] | .methods[]?; ir_matches({"generated":true,"extern":true,"params":[{"name":"target","type":{"t":"fqn","name":"UnsafeAccessorCompleteCallSignatureTarget"}},{"name":"arg0","type":{"t":"fqn","name":"object"}},{"name":"arg1","type":{"t":"fqn","name":"System.Boolean"}}]}))
 +"sig":[{"t":"fqn","name":"UnsafeAccessorCompleteCallSignatureTarget"},{"t":"fqn","name":"object"},{"t":"fqn","name":"System.Boolean"}]
 +"typeArgs":[{"t":"fqn","name":"System.String"},{"t":"fqn","name":"System.String"}]

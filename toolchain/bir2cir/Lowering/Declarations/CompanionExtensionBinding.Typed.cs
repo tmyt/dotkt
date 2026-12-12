@@ -132,7 +132,7 @@ static partial class CompanionExtensionBinding
                 ?? throw new InvalidOperationException("companion extension declaration has no source name");
             var coreName = arity == 0 ? name : CoreName("function", name);
             AddBinding(bindings, Key(semanticOwner, receiver, "function", name), new Binding(coreName, containerName), semanticOwner, name);
-            var signature = Signature(declaration, name, markerSimple, specialName: false);
+            var signature = Signature(refs, declaration, name, markerSimple, specialName: false);
             signatures.Add(signature);
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
@@ -183,9 +183,9 @@ static partial class CompanionExtensionBinding
                     new Binding(setCore, containerName, valueType, parts.Setter.DeclarationId.OrDefault()), semanticOwner, parts.SourceName);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
                 if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
-                setterSignature = Signature(parts.Setter, setterName, markerSimple, specialName: true);
+                setterSignature = Signature(refs, parts.Setter, setterName, markerSimple, specialName: true);
             }
-            var getterSignature = Signature(parts.Getter, getterName, markerSimple, specialName: true);
+            var getterSignature = Signature(refs, parts.Getter, getterName, markerSimple, specialName: true);
             // The marker group's PropertyDef must follow the allocated signature
             // MethodDefs, not the tentative C# extension spellings above.
             var association = parts.Getter.PropertyAssociation.OrDefault() ?? parts.SourceName;

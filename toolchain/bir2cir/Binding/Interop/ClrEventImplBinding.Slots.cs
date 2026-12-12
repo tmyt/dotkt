@@ -139,9 +139,8 @@ static partial class ClrEventImplBinding
             BirConstant Int(int n) => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(n) };
             prelude.Add(new BirIf { Branches = new[] { new BirBranch {
                 Cond = new BirBinaryOperation { Op = "!=", Lhs = new BirArrayLength { Array = Read() }, Rhs = Int(expected) },
-                Body = new IBirStatement[] { new BirThrow { Value = new BirNew {
-                    Type = new TypeNode.Fqn("System.ArgumentException"), Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
-                } } },
+                Body = new IBirStatement[] { new BirThrow { Value = ClrMemberResolution.CoreConstruction(refs, "System.ArgumentException",
+                    Array.Empty<TypeNode>(), Array.Empty<IBirExpression>()) } },
             } } });
             return Enumerable.Range(0, expected).Select(i => (IBirExpression)new BirArrayGet {
                 Array = Read(), Index = Int(i), Elem = element,

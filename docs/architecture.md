@@ -108,16 +108,20 @@ TypeRef from the same trusted definition metadata; it never recovers source iden
     stated — and no selection: no name-and-arity candidate set, no most-derived rule, no assignability, no
     reflection-order first-wins. A node that names no member is an earlier-layer drop and fails loudly.
 
-    Three things reflect on a member by name and are NOT that, because none of them can name a different member:
+    A member of the assembly under construction has no assembly identity to reference, so CIR names it by its exact
+    local definition slot instead (`localMethodDefinitionSlot`, `localFieldDefinitionSlot`, the property and event
+    accessor slots, and the local slot of a MethodImpl descriptor); ilemit links that slot and checks it against the
+    stated owner application, the same way it links an external reference. An override of an external base virtual,
+    System.Object's slots included, carries its exact `clrOverrideRef`. Every operand's owner and method type-argument
+    counts equal the selected definition's generic arity; a disagreement fails at emit.
+
+    Two things reflect on a member by name and are NOT that, because neither can name a different member:
 
     - **Delegate mechanics.** ECMA-335 II.14.6 defines a delegate as a class with exactly one `Invoke` and exactly
       one `.ctor(object, native int)`. Fetching either on a delegate type has no candidate set to choose from; it is
       the same kind of act as knowing `newobj` needs a constructor token. This also covers the per-arity
       `Func`/`Action` adapters the emitter synthesizes for instantiations over a type still being built, which
       belong to no CIR node and so have no reference to carry.
-    - **The local axis.** A member of the assembly under construction has no assembly identity to reference yet, so
-      wiring an override, a MethodImpl or an accessor onto a type being built still resolves structurally. Closing
-      that is [#395](https://github.com/tmyt/dotkt/issues/395), not this rule.
     - **Assembly boilerplate.** `typeof` (`GetTypeFromHandle`) and the attribute/metadata stamping the output format
       obliges, which describe the emitted assembly rather than anything a Kotlin program said.
     The test is whether an EXTERNAL member reaches a CIL operand, NOT whether the Kotlin source wrote the call.

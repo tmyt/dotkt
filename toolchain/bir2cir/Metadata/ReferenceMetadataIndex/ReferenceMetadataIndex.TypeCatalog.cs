@@ -99,7 +99,9 @@ sealed partial class ReferenceMetadataIndex
 
     // The exact CLR TypeDef a @ClrTypeAlias declaration binds, or null for a TypeDef without one.
     internal ReferenceTypeKey? AliasTypeKey(ReferenceTypeKey key) =>
-        ClrAliasOf(key) is { } alias ? TypeKeyOf(ResolveNetType(alias, TypeArity(key))) : null;
+        DeclaredAliasOf(key) is { } binding
+            ? TypeKeyOf(ResolveDeclaredAliasTarget(binding.Name, NullableFrameOf(key)?.SourceArity ?? TypeArity(key), binding))
+            : null;
 
     // ---- Exact facts. Each takes the declaration's identity; none accepts a spelling. ----
 
@@ -124,7 +126,9 @@ sealed partial class ReferenceMetadataIndex
     internal NullableRepresentationFrame ConstructorFrameOf(ReferenceTypeKey key) =>
         Catalog(key).KotlinConstructorOwnerFrames.GetValueOrDefault(key.MetadataName);
 
-    internal string ClrAliasOf(ReferenceTypeKey key) => Catalog(key).AliasesByTypeDef.GetValueOrDefault(key.MetadataName);
+    ClrAliasBinding DeclaredAliasOf(ReferenceTypeKey key) => Catalog(key).AliasesByTypeDef.GetValueOrDefault(key.MetadataName);
+
+    internal string ClrAliasOf(ReferenceTypeKey key) => DeclaredAliasOf(key)?.Name;
 
     internal bool IsKotlinAbiType(ReferenceTypeKey key) => Catalog(key).KotlinAbiTypeDefs.Contains(key.MetadataName);
 
@@ -272,7 +276,9 @@ sealed partial class ReferenceMetadataIndex
 
         // Spelling -> the @ClrTypeAlias CLR target of the TypeDef it names.
         internal IReadOnlyDictionary<string, string> Aliases => aliases ??= View(
-            metadata => metadata.AliasesByTypeDef.Keys, (metadata, exact) => Row(metadata.AliasesByTypeDef, exact));
+            metadata => metadata.AliasesByTypeDef.Keys,
+            (metadata, exact) => metadata.AliasesByTypeDef.TryGetValue(exact, out var binding)
+                ? (true, binding.Name) : (false, null));
 
         // Spelling -> the Kotlin representation frame of the TypeDef it names.
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames => nullableFrames ??= View(

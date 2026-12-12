@@ -85,7 +85,7 @@ static partial class FBoundStarProjectionErasure
                 && method.Override.HasValue && !method.Override.Value
                 && method.Virtual.HasValue && !method.Virtual.Value
                 && method.Abstract.HasValue && !method.Abstract.Value
-                && method.ObjectOverride.HasValue && !method.ObjectOverride.Value
+                && !method.ObjectOverride.IsPresent
                 && method.Generated.HasValue && method.Generated.Value && method.Vis.Value == "private"
                 && method.PhysicalSlotBridge.Value && method.Attrs.HasValue && method.Attrs.Value.Length == 0
                 && !method.KotlinPropertyAccessorCarrier.IsPresent && !method.MethodTypeParameterBoundsPre.IsPresent

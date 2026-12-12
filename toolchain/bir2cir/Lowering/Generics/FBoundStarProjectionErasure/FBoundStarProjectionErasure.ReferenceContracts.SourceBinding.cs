@@ -6,7 +6,7 @@ static partial class FBoundStarProjectionErasure
 {
     internal static IBirExpression BindReferenceContractSource(IBirExpression call, SourceReferenceContract contract,
         IReadOnlyList<TypeNode> arguments, bool propertyCall, string sourcePropertyName, string accessorKind,
-        Action<BirGraphValue> retainMethodSelection = null)
+        ReferenceMetadataIndex refs, Action<BirGraphValue> retainMethodSelection = null)
     {
         if (arguments == null) throw new InvalidOperationException("Managed-reference call has no selected owner frame");
         var owner = (TypeNode.Fqn)SubstituteDeclarationTypeArguments(
@@ -36,7 +36,7 @@ static partial class FBoundStarProjectionErasure
             replacement.CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray();
             retainMethodSelection?.Invoke(replacement);
             return AlignCallResultSource(replacement, SubstituteMethodTypeArguments(contract.Slot.Ret.OrDefault(),
-                replacement.TypeArgs.OrEmpty()), protectExactCast: true);
+                replacement.TypeArgs.OrEmpty()), refs, protectExactCast: true);
         }
         if (call is BirNewBoundDelegate bound)
         {

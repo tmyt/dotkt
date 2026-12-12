@@ -119,7 +119,7 @@ static class LateinitInitializationLowering
         var read = RawRead(storage, new TypeNode.Fqn(storage.Owner, arguments.Length == 0 ? null : arguments), OptionalField<IBirExpression>.Of(new BirThis()));
         var helper = new BirFunctionDeclaration {
             Name = name, Static = storage.Static, Vis = "private", Generated = true,
-            Override = false, Virtual = false, Abstract = false, ObjectOverride = false,
+            Override = false, Virtual = false, Abstract = false,
             Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Boolean"),
             Body = new IBirStatement[] { new BirReturn { Value = new BirBinaryOperation {
                 Op = "!=", Lhs = new BirCast { Type = new TypeNode.Fqn("object"), E = OptionalField<IBirExpression>.Of(read) },

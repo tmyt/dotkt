@@ -52,6 +52,15 @@ for codec in json msgpack; do
             -P "plugin:dotkt:bir-format=$codec" -d "$run/$view/consumer-bir"
         dotnet "$BIR2CIR_DLL" "$run/$view/consumer-cir" --cir-format="$codec" \
             --compile-refs "$(refset_join "$lowering_refs" "$producer")" "$run/$view/consumer-bir/consumer.bir.$codec"
+        if [[ "$codec" == json && "$view" == ref ]]; then
+            python3 "$HERE/drop-selected-accessor.py" "$run/$view/consumer-bir/consumer.bir.json" "$run/$view/keyless.bir.json"
+            if dotnet "$BIR2CIR_DLL" "$run/$view/keyless-cir" --compile-refs "$(refset_join "$lowering_refs" "$producer")" \
+                "$run/$view/keyless.bir.json" > "$run/$view/keyless.log" 2>&1; then
+                die "a sibling accessor was selected after removing the getter identity"
+            fi
+            grep -Eq 'imported call .* has no selected declaration' "$run/$view/keyless.log" \
+                || { tail -n 20 "$run/$view/keyless.log"; die "missing selected-accessor diagnostic"; }
+        fi
         dotnet "$ILEMIT_DLL" "$run/$view/consumer-il" DataIdentityConsumer \
             --compile-refs "$(refset_join "$emission_refs" "$producer")" \
             --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$run/il/DataIdentity.dll")" \

@@ -210,20 +210,20 @@ static partial class ClrMemberResolution
                 "a local namesake must not shadow an already scoped event accessor");
             localTypes.Clear();
 
+            // An override names the base slot its producer selected; a bare
+            // owner/member/return descriptor is not searched for one.
             var implementation = new BirFunctionDeclaration { Name = "implementationName", PendingOverrideOwner = Type("System.Exception"),
                 PendingOverrideMember = "get_Message", PendingOverrideReturn = text, Params = Array.Empty<BirParameter>() };
-            Resolve(implementation);
-            Need(implementation.RequiresClrOverride.Value && implementation.ClrOverrideRef.Value.Name.Value == "get_Message"
-                && implementation.ClrOverrideRef.Value.ReturnType.Value == text && !implementation.PendingOverrideOwner.IsPresent
-                && !implementation.PendingOverrideMember.IsPresent && !implementation.PendingOverrideReturn.IsPresent
-                && implementation.Name.Value == "implementationName", "override selected base slot or descriptor consumption changed");
+            Reject(() => Resolve(implementation));
+            Need(!implementation.RequiresClrOverride.IsPresent && !implementation.ClrOverrideRef.IsPresent,
+                "a descriptor-only override was bound by searching its owner");
             var message = typeof(Exception).GetProperty(nameof(Exception.Message))!.GetMethod!;
             var keyed = new BirFunctionDeclaration { Name = "implementationName",
                 PendingOverrideOwner = ReferenceMetadataIndex.ClrDefinitionType(typeof(Exception)),
                 PendingOverrideNativeKey = Key(pe, message), Params = Array.Empty<BirParameter>() };
             Resolve(keyed);
-            Need(keyed.RequiresClrOverride.Value
-                && keyed.ClrOverrideRef.Value.StructurallyEquals(implementation.ClrOverrideRef.Value)
+            Need(keyed.RequiresClrOverride.Value && keyed.ClrOverrideRef.Value.Name.Value == "get_Message"
+                && keyed.ClrOverrideRef.Value.ReturnType.Value == text && keyed.Name.Value == "implementationName"
                 && !keyed.PendingOverrideOwner.IsPresent && !keyed.PendingOverrideNativeKey.IsPresent,
                 "a selected base MethodDef must bind without reselecting a method by descriptor");
             var untouched = new BirFunctionDeclaration { PendingOverrideOwner = OptionalField<TypeNode>.Null };
@@ -289,7 +289,9 @@ static partial class ClrMemberResolution
             var readField = new BirFieldGet { OwnerType = valueOwner, Name = "Stored", NativeFieldKey = storedKey };
             var readMethod = new BirNativeInstance { Type = valueOwner, Method = "Read",
                 Recv = new BirLocal { Name = "owner", Sty = valueOwner }, Ret = text,
-                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() };
+                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
+                NativeMethodKey = RawSignatureTypeProvider<object>.MethodKey(eventPe.GetMetadataReader(), (MethodDefinitionHandle)MetadataTokens.Handle(
+                    typeof(NativeStorageValueOwner).GetMethod(nameof(NativeStorageValueOwner.Read))!.MetadataToken)) };
             Apply(readValue, eventRefs, localTypes);
             NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = readField }), eventRefs);
             Apply(readField, eventRefs, localTypes);

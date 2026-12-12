@@ -11,14 +11,12 @@ package kotlin.clr
 // CLR owner provenance attached by dll2klib to a projected CLR class or top-level declaration. bir2cir remains the
 // sole layer that interprets this owner and chooses a physical call/property/field/operator shape. Exact Kotlin
 // declaration identity is a separate compiler fact carried by KotlinDeclarationIdentity below.
-// sourceView names a Kotlin protocol view for assignability, not extra native members or implementation obligations.
-// The frontend consumes only that source identity; physicalOwner remains a representation fact for bir2cir.
+// physicalOwner is a representation fact for bir2cir.
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY, AnnotationTarget.CONSTRUCTOR)
 @Retention(AnnotationRetention.BINARY)
 public annotation class ClrExternal(
     val owner: String,
     val physicalOwner: String,
-    val sourceView: String = "",
     // An additional source view may name an already-selected constructed CLR
     // declaration. Its owner uses the declaring class's type-parameter frame;
     // kotc forwards this compiler fact, and bir2cir alone applies that frame.
@@ -46,6 +44,8 @@ public annotation class ClrExternal(
     val iteratorProtocol: String = "",
     // Exact open FieldDef of a projected CLR field, independent of its Kotlin property view.
     val fieldKey: String = "",
+    // An explicitly projected Kotlin protocol view, scoped to its declaring assembly.
+    val sourceView: kotlin.reflect.KClass<*> = Any::class,
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib

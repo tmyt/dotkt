@@ -444,6 +444,11 @@ static partial class ErasedElementValues
             NullableWitnessCount = call.NullableWitnessCount, ResolvedMemberParams = call.ResolvedMemberParams,
             Sty = call.Sty, SuspendCall = call.SuspendCall, _capturedGenericArgument = call._capturedGenericArgument,
             _capturedGenericResult = call._capturedGenericResult, ResolvedMemberReturn = call.ResolvedMemberReturn,
+            // The selected target moves with the call; only its receiver view changes.
+            LocalMethodDefinition = call.LocalMethodDefinition, NativeMethodKey = call.NativeMethodKey,
+            SelectedGenericCallable = call.SelectedGenericCallable, ProjectedMethodWitnesses = call.ProjectedMethodWitnesses,
+            ReflectedArguments = call.ReflectedArguments, ProjectedAddressOperands = call.ProjectedAddressOperands,
+            _resolvedMethodTypeParams = call._resolvedMethodTypeParams,
         };
     }
 }

@@ -55,6 +55,8 @@ class EnumRenderingTests {
     @TestAttribute
     fun inheritedNamesSurviveOverloadsCompanionsAndEntryOverrides() {
         assertEquals("FIRST", EnumDefaultRendered.FIRST.toString())
+        val synthesized: Any = EnumDefaultRendered.FIRST
+        assertEquals("FIRST", synthesized.toString())
         assertEquals("SECOND", EnumDefaultRendered.SECOND.toString())
         assertEquals("prefix:2", EnumDefaultRendered.SECOND.toString("prefix"))
         assertEquals("companion", EnumDefaultRendered.Companion.toString())

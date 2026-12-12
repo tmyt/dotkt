@@ -12,6 +12,10 @@ static partial class ClrMemberResolution
             var variable = new TypeNode.Tv("type", 0);
             var callerVariable = new TypeNode.Tv("type", 1);
             BirConstant Null(TypeNode type) => new() { Type = type, Value = new BirLiteral.NullLiteral() };
+            // Each delegation carries the constructor its producer selected.
+            string Key(Type owner, params Type[] parameters) => refs.NativeConstructorKeyOf(owner.GetConstructor(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance,
+                parameters));
             BirClassDefinition Derived(string name, TypeNode owner, BirConstructor constructor) => new() {
                 Name = name, Kind = "class", Base = owner, Ctors = new[] { constructor },
                 TypeParams = new[] { new BirTypeParameter { Name = "First" }, new BirTypeParameter { Name = "Second" } },
@@ -20,18 +24,23 @@ static partial class ClrMemberResolution
             var body = new IBirStatement[] { new BirExpressionStatement { Expr = Null(text) } };
             var arguments = new IBirExpression[] { Null(text) };
             var exception = new BirConstructor { BaseArgs = arguments, ThisArgs = OptionalField<IBirExpression[]>.Null,
-                DelegationSig = new TypeNode[] { text }, BaseCtorRef = previous, Body = body };
+                DelegationSig = new TypeNode[] { text }, BaseCtorRef = previous, Body = body,
+                DelegationNativeKey = Key(typeof(Exception), typeof(string)) };
             var list = new BirConstructor { BaseArgs = new IBirExpression[] { Null(new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { callerVariable })) },
-                DelegationSig = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { variable }) } };
+                DelegationSig = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { variable }) },
+                DelegationNativeKey = Key(typeof(List<>), typeof(IEnumerable<>).MakeGenericType(typeof(List<>).GetGenericArguments()[0])) };
             var natural = new TypeNode.Fn(false, new TypeNode.Fqn("void"), []);
             var delegateConstructor = new BirMemberReference { Name = ".ctor", DeclaringType = new TypeNode.Fqn("System.Action") };
             var closure = new BirNewDelegate { FuncType = natural, DotktDelegateSlot = new TypeNode.Fqn("System.Threading.ThreadStart"),
                 DelegateCtorRef = delegateConstructor };
             var task = new BirConstructor { BaseArgs = new IBirExpression[] { closure },
-                DelegationSig = new TypeNode[] { new TypeNode.Fqn("System.Action") } };
+                DelegationSig = new TypeNode[] { new TypeNode.Fqn("System.Action") },
+                DelegationNativeKey = Key(typeof(System.Threading.Tasks.Task), typeof(Action)) };
             var genericClosure = new BirNewDelegate { FuncType = new TypeNode.Fn(false, callerVariable, []) };
             var genericTask = new BirConstructor { BaseArgs = new IBirExpression[] { genericClosure },
-                DelegationSig = new TypeNode[] { new TypeNode.Fqn("System.Func", new TypeNode[] { variable }) } };
+                DelegationSig = new TypeNode[] { new TypeNode.Fqn("System.Func", new TypeNode[] { variable }) },
+                DelegationNativeKey = Key(typeof(System.Threading.Tasks.Task<>),
+                    typeof(Func<>).MakeGenericType(typeof(System.Threading.Tasks.Task<>).GetGenericArguments()[0])) };
             var thisDelegation = new BirConstructor { ThisArgs = Array.Empty<IBirExpression>(),
                 BaseArgs = arguments, DelegationSig = new TypeNode[] { text }, BaseCtorRef = previous,
                 DelegationDeclarationId = "this-delegation" };
@@ -54,7 +63,8 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(exception.BaseArgs.Value, arguments) && ReferenceEquals(exception.Body.Value, body)
                 && !ReferenceEquals(reference, previous) && reference.Kind.Value == MemberRefNode.Kinds.Ctor
                 && reference.Name.Value == ".ctor" && reference.CallingConvention.Value == MemberRefNode.Instance
-                && reference.ParameterTypes.Value.Single() == text && !exception.DelegationDeclarationId.IsPresent,
+                && reference.ParameterTypes.Value.Single() == text && !exception.DelegationDeclarationId.IsPresent
+                && !exception.DelegationNativeKey.IsPresent,
                 "base delegation must retain its owning declaration/arguments and replace the exact selected reference");
             var listReference = list.BaseCtorRef.Value;
             Check(((TypeNode.Fqn)listReference.DeclaringType.Value).Args.Single() == callerVariable
@@ -72,12 +82,28 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(absent.BaseCtorRef.Value, previous),
                 "this delegation, local bases and absent base arguments must stay on their existing paths");
             // A later resolution replaces only the selected operand, not its owning records.
+            // The rewrite that changes the base records the constructor it selected.
             definitions[0].Base = new TypeNode.Fqn("System.InvalidOperationException");
-            ResolveBaseConstructors(file, refs, new HashSet<string>(StringComparer.Ordinal) { "LocalBase" });
+            exception.DelegationNativeKey = Key(typeof(InvalidOperationException), typeof(string));
+            ResolveBaseConstructors(new BirFileDeclaration { Types = new[] { definitions[0] } }, refs,
+                new HashSet<string>(StringComparer.Ordinal) { "LocalBase" });
             Check(exception.BaseCtorRef.Value.ParameterTypes.Value.Single() == text
                 && ((TypeNode.Fqn)exception.BaseCtorRef.Value.DeclaringType.Value).Name == "System.InvalidOperationException"
                 && ReferenceEquals(exception.BaseArgs.Value, arguments),
                 "last selected constructor must replace the previous reference without replacing arguments");
+        }
+        {
+            var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+            var text = new TypeNode.Fqn("System.String");
+            var keyless = new BirConstructor { BaseArgs = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.NullLiteral() } },
+                DelegationSig = new TypeNode[] { text } };
+            var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+                Name = "KeylessException", Kind = "class", Base = new TypeNode.Fqn("System.Exception"), Ctors = new[] { keyless } } } };
+            var failed = false;
+            try { ResolveBaseConstructors(file, refs, new HashSet<string>(StringComparer.Ordinal)); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("carries no selected constructor")) { failed = true; }
+            Check(failed && !keyless.BaseCtorRef.IsPresent,
+                "a delegation without a selected constructor must fail instead of searching the base's constructors");
         }
         Console.WriteLine("[typed base constructors] self-test OK (exact open signatures, closed targets, continuing declarations, exclusions)");
     }

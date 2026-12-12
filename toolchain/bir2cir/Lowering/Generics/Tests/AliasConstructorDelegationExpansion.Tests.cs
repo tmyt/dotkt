@@ -89,7 +89,9 @@ sealed partial class AliasConstructorDelegationExpansion
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         foreach (var metadata in new[] { false, true })
         {
-            var owner = new TypeNode.Fqn("Probe.MetadataAlias");
+            // The alias's terminal is a real CLR class: materialization selects
+            // its constructor once the Kotlin row is consumed.
+            var owner = new TypeNode.Fqn("System.Exception");
             const string identity = "selected-alias-constructor";
             var alias = new BirClassDefinition { Name = owner.Name, Kind = "class",
                 Ctors = new[] { new BirConstructor { DeclarationId = identity } },
@@ -119,7 +121,8 @@ sealed partial class AliasConstructorDelegationExpansion
                 throw new InvalidOperationException("Alias collection discarded a selected constructor before expansion");
             if (!metadata) expansion.Apply(file);
             if (uses.Any(use => use.ConstructorDeclarationId.HasValue != metadata)
-                || delegation.DelegationDeclarationId.HasValue != metadata || !ReferenceEquals(method.InlineBir.Value, opaque))
+                || delegation.DelegationDeclarationId.HasValue != metadata || delegation.DelegationNativeKey.HasValue == metadata
+                || !ReferenceEquals(method.InlineBir.Value, opaque))
                 throw new InvalidOperationException("Only alias materialization may consume the selected source identity");
         }
     }
@@ -260,8 +263,10 @@ sealed partial class AliasConstructorDelegationExpansion
     static void SelfTestAliasDefinitionOwnership()
     {
         var text = new TypeNode.Fqn("System.String");
-        var terminal = new TypeNode[] { text, new TypeNode.Fqn("System.Object") };
-        var baseType = new TypeNode.Fqn("Probe.BaseAlias");
+        var terminal = new TypeNode[] { text, new TypeNode.Fqn("System.Exception") };
+        // The base stands for an alias whose terminal CLR declaration is real,
+        // so the consumer's delegation selects an exact constructor.
+        var baseType = new TypeNode.Fqn("System.Exception");
         BirConstructor Constructor() => new() {
             Params = new[] { new BirParameter { Name = "p0", Type = text } },
             BaseArgs = new IBirExpression[] { Read("p0") }, DelegationSig = new TypeNode[] { text },
@@ -275,7 +280,7 @@ sealed partial class AliasConstructorDelegationExpansion
         var expansion = new AliasConstructorDelegationExpansion(new Dictionary<string, BirClassDefinition> {
             ["Probe.DefinedAlias"] = (BirClassDefinition)alias.DeepClone(),
             [baseType.Name] = new() { Name = baseType.Name, Kind = "class", Ctors = new[] { Constructor() } },
-        }, null);
+        }, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
         expansion.memo[(baseType.Name, 0)] = Payload(new[] { "p0" }, new TypeNode[] { text }, Array.Empty<IBirStatement>(),
             new IBirExpression[] { Read("p0"), Constant(null) }, terminal);
         expansion.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { alias, derived } });
@@ -284,7 +289,8 @@ sealed partial class AliasConstructorDelegationExpansion
         if (definition.PreStmts.IsPresent || definition.BaseArgs.Value.Length != 1
             || !definition.DelegationSig.Value.SequenceEqual(new TypeNode[] { text })
             || consumer.PreStmts.OrEmpty().Length != 1 || consumer.BaseArgs.Value.Length != 2
-            || !consumer.DelegationSig.Value.SequenceEqual(terminal)
+            || !consumer.DelegationSig.Value.SequenceEqual(terminal) || !consumer.DelegationNativeKey.HasValue
+            || definition.DelegationNativeKey.HasValue
             || expansion.aliases["Probe.DefinedAlias"].Ctors.Value[0].PreStmts.IsPresent)
             throw new InvalidOperationException("Alias adapter definitions were materialized as runtime constructor consumers");
     }
@@ -292,7 +298,10 @@ sealed partial class AliasConstructorDelegationExpansion
     static void SelfTestNestedConstructions()
     {
         var text = new TypeNode.Fqn("System.String");
-        var value = new TypeNode.Fqn("System.Object");
+        var value = new TypeNode.Fqn("System.Exception");
+        // The outer alias's terminal is a real CLR declaration so a base
+        // delegation to it selects an exact constructor.
+        const string outer = "System.Exception";
         var inner = new TypeNode.Fqn("Probe.InnerAlias");
         var outerSignature = new TypeNode[] { text, inner };
         var terminal = new TypeNode[] { text, value };
@@ -304,25 +313,25 @@ sealed partial class AliasConstructorDelegationExpansion
             var adapterLocal = $"cir$alias${localCounter + (baseDelegation ? 1 : 2)}";
             var expansion = new AliasConstructorDelegationExpansion(new Dictionary<string, BirClassDefinition> {
                 [inner.Name] = new() { Name = inner.Name, Kind = "class", Ctors = new[] { Constructor(new[] { text }), Constructor(terminal) } },
-                ["Probe.OuterAlias"] = new() { Name = "Probe.OuterAlias", Kind = "class", Ctors = new[] { Constructor(outerSignature) } },
-            }, null);
+                [outer] = new() { Name = outer, Kind = "class", Ctors = new[] { Constructor(outerSignature) } },
+            }, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
             IBirStatement[] Prefix() => new IBirStatement[] { new BirVariable { Name = adapterLocal, Type = text, Init = Read("p0") } };
             expansion.memo[(inner.Name, 0)] = Payload(new[] { "p0" }, new[] { text }, baseDelegation ? Prefix() : Array.Empty<IBirStatement>(),
                 new IBirExpression[] { Read(baseDelegation ? adapterLocal : "p0"), Constant(null) }, terminal);
             expansion.memo[(inner.Name, 1)] = Payload(new[] { "p0", "p1" }, terminal, baseDelegation ? Array.Empty<IBirStatement>() : Prefix(),
                 new IBirExpression[] { Read(baseDelegation ? "p0" : adapterLocal), Read("p1") }, terminal);
-            expansion.memo[("Probe.OuterAlias", 0)] = Payload(new[] { "p0", "p1" }, outerSignature, Array.Empty<IBirStatement>(),
+            expansion.memo[(outer, 0)] = Payload(new[] { "p0", "p1" }, outerSignature, Array.Empty<IBirStatement>(),
                 new IBirExpression[] { Read("p0"), Read("p1") }, terminal);
             var arguments = new IBirExpression[] { Constant("outer"), Inner() };
             var root = new BirFileDeclaration {
                 Types = baseDelegation ? new IBirTypeDeclaration[] { new BirClassDefinition {
-                    Name = "Probe.Consumer", Kind = "class", Base = new TypeNode.Fqn("Probe.OuterAlias"),
+                    Name = "Probe.Consumer", Kind = "class", Base = new TypeNode.Fqn(outer),
                     Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), BaseArgs = arguments, DelegationSig = outerSignature } },
                 } } : Array.Empty<IBirTypeDeclaration>(),
                 Methods = baseDelegation ? Array.Empty<BirFunctionDeclaration>() : new[] { new BirFunctionDeclaration {
                     Name = "test", Static = true, Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
                     Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirNew {
-                        Type = new TypeNode.Fqn("Probe.OuterAlias"), Args = arguments, ArgTypes = outerSignature,
+                        Type = new TypeNode.Fqn(outer), Args = arguments, ArgTypes = outerSignature,
                     } } },
                 } },
             };

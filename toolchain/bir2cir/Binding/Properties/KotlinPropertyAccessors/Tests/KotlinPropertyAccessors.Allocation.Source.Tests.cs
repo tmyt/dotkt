@@ -23,10 +23,12 @@ static partial class KotlinPropertyAccessors
             Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text } };
         var ordinaryStatic = new BirCallStatic { Method = "value", Prop = "get", Owner = new TypeNode.Fqn("Own"),
             Args = new IBirExpression[] { new BirLocal { Name = "static" } }, Sig = new TypeNode[] { text } };
-        var referenced = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Property.Ref"),
-            Args = Array.Empty<IBirExpression>(), Super = false };
-        var super = new BirConstrainedCall { Method = "value", Prop = "get", Iface = new TypeNode.Fqn("Property.Ref"),
-            Args = Array.Empty<IBirExpression>(), Super = true };
+        var foreignOwner = new TypeNode.Fqn("Property.Ref") { KotlinAssembly = "External" };
+        var selectedAccessor = new BirMemberReference { Name = "linked-get" };
+        var referenced = new BirCallInstance { Method = "local", Prop = "get", OwnerType = foreignOwner,
+            Args = Array.Empty<IBirExpression>(), Virtual = true, MemberRef = selectedAccessor };
+        var super = new BirConstrainedCall { Method = "local", Prop = "get", Iface = foreignOwner,
+            Args = Array.Empty<IBirExpression>(), Super = true, MemberRef = selectedAccessor };
         var localBeforeRef = new BirCallInstance { Method = "local", Prop = "get", OwnerType = new TypeNode.Fqn("Property.Ref"),
             Args = Array.Empty<IBirExpression>() };
         var getter = new BirFunctionDeclaration { Name = "item", PropertyName = "item", PropertyAccessor = "get",
@@ -57,9 +59,8 @@ static partial class KotlinPropertyAccessors
                 new MemberCallSubstitution.LocalPropertyAccessor("local-first", Array.Empty<TypeNode>()),
             },
         };
-        var refs = ReferenceMetadataIndex.PropertyAllocationSourceTestIndex();
         var retired = new List<BirPropertyDeclaration>();
-        AllocateAll(root, refs, locals, (actualOwner, properties) => {
+        AllocateAll(root, locals, (actualOwner, properties) => {
             var vector = actualOwner is BirFileDeclaration file ? file.Properties.Value : ((IBirTypeDeclaration)actualOwner).Properties.Value;
             Need(properties.Count == 1 && vector.Count(row => ReferenceEquals(row, properties[0])) == 1,
                 "retirement did not identify a unique still-attached actual row");
@@ -74,10 +75,10 @@ static partial class KotlinPropertyAccessors
             "incomplete signature ambiguity or constructed-owner substitution changed");
         Need(ordinaryStatic.Method.Value == PhysicalName("value", "get") && ordinaryStatic.PropertyName.Value == "value",
             "static calls incorrectly used instance/reference allocation");
-        Need(referenced.Method.Value == "referenced-get" && referenced.Virtual.Value
-            && super.Method.Value == "referenced-get" && !super.Virtual.IsPresent
+        Need(referenced.Method.Value == "linked-get" && referenced.Virtual.Value
+            && super.Method.Value == "linked-get" && !super.Virtual.IsPresent
             && localBeforeRef.Method.Value == "local-first" && !localBeforeRef.Virtual.IsPresent,
-            "reference allocation, super dispatch or local-before-reference precedence changed");
+            "local namesake displaced the linked accessor or changed dispatch");
         Need(!selected.Prop.IsPresent && !ambiguous.Prop.IsPresent && !constrained.Prop.IsPresent
             && !ordinaryStatic.Prop.IsPresent && !referenced.Prop.IsPresent && !super.Prop.IsPresent,
             "consumed property-call roles survived allocation");
@@ -92,7 +93,7 @@ static partial class KotlinPropertyAccessors
             && fileProperty.PropertyAssociation.Value == "file-association" && fileProperty.KotlinAccessors.Value.Single() == "get",
             "unrepresentable generic accessor metadata or explicit absent accessor state was lost");
         var keptVector = root.Properties.Value;
-        AllocateAll(root, refs, locals, (_, _) => throw new InvalidOperationException("Repeated retirement"));
+        AllocateAll(root, locals, (_, _) => throw new InvalidOperationException("Repeated retirement"));
         Need(ReferenceEquals(root.Properties.Value, keptVector) && selected.Method.Value == "selected-string",
             "allocation changed an already-consumed call or rewrote an unchanged owner vector");
         Console.WriteLine("[owning property allocation] self-test OK (exact call selection, dispatch, association, callback-before-detach and identity)");
@@ -101,23 +102,5 @@ static partial class KotlinPropertyAccessors
             new BirFunctionDeclaration { Name = name, PropertyName = name, PropertyAccessor = "get", PropertyAssociation = name + "-association",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ret = new TypeNode.Tv("method", 0), Params = Array.Empty<BirParameter>() },
             new BirPropertyDeclaration { Name = name, Type = new TypeNode.Tv("method", 0), PropertyAssociation = name + "-association", KotlinAccessors = new[] { "get" } });
-    }
-}
-
-sealed partial class ReferenceMetadataIndex
-{
-    // Test-only declared metadata rows through the same catalog constructor as
-    // scanned compiler metadata. This is not an actual PE/KLIB roundtrip proof.
-    internal static ReferenceMetadataIndex PropertyAllocationSourceTestIndex()
-    {
-        var metadata = new ReferenceDotKtMetadata();
-        metadata.Declare("Property.Ref", kotlin: true);
-        foreach (var name in new[] { "value", "local" })
-            metadata.Member("Property.Ref", new MemberBinding("Property.Ref", "referenced-get", 0, null, false, false,
-                ParamTypeNodes: Array.Empty<TypeNode>(), IsVirtual: true, ReturnTypeNode: new TypeNode.Fqn("kotlin.String"),
-                SourcePropertyName: name, AccessorKind: "get"));
-        return new ReferenceMetadataIndex(new List<ReferenceAssembly> {
-            new("property-allocation-test", "property-allocation-test", "1", metadata),
-        }, Build(Array.Empty<string>())._compileRefs);
     }
 }

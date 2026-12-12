@@ -119,6 +119,7 @@ static class Bir2Cir
                 ClrMemberResolution.SourceInheritedExternalCallsSelfTest();
                 ClrMemberResolution.NativeCallsSourceSelfTest();
                 ClrMemberResolution.NativeStorageSourceSelfTest();
+                ClrMemberResolution.ObjectOverrideRoleSourceSelfTest();
                 ClrMemberResolution.NativeTemplatesSourceSelfTest();
                 ClrMemberResolution.TypedGenericParameterFactsSelfTest();
                 BirGraphNameFieldsTests.SelfTest();
@@ -379,6 +380,7 @@ sealed class Pipeline
             var inputSource = BirFileCodec.Read(path);
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
             DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
+            SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())
@@ -442,9 +444,11 @@ sealed class Pipeline
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
         var sourceIndex = new SourceModuleIndex(captured, refs.Unscoped.Aliases, captureDeclarations: !appBuild);
-        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => appBuild
-            ? sourceIndex.DeclarationIds.Contains(id) ? null : refs.SelectedStdlibDeclaration(id)
-            : sourceIndex.SelectedDeclaration(id);
+        // The selected ID establishes where to read the declaration. Runtime
+        // metadata emission also works on modules referencing the stdlib.
+        SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
+            ? sourceIndex.SelectedDeclaration(id)
+            : refs.SelectedStdlibDeclaration(id);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
@@ -769,7 +773,7 @@ sealed class Pipeline
             // Collapse only pure apps, while property identity is still explicit.
             CharSeqStringLowering.CharSeqRetLambdas charSeqReturns = null;
             if (charSeqResults != null)
-                CharSeqStringLowering.Apply(source, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
+                CharSeqStringLowering.Apply(source, refs, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
@@ -801,7 +805,7 @@ sealed class Pipeline
             {
                 // Preserve real CharSequence implementations in both runtime
                 // and application builds; a sealed String needs an adapter.
-                var bridge = StringCharSequenceBridge.Apply(source, charSequenceCtorSlots, charSeqReturnViews[index], charSeqResults);
+                var bridge = StringCharSequenceBridge.Apply(source, refs, charSequenceCtorSlots, charSeqReturnViews[index], charSeqResults);
                 var callbacks = ClosureSynthesis.ApplyMaterialized(
                     source, bridge.DelegateAdapters, refs, scalarSlots.ProjectMethod);
                 // Both producers report their actual append order. Neither is
@@ -901,7 +905,7 @@ sealed class Pipeline
             genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
                 AdmitBridgeMethods(owner, new[] { method });
                 if (referenceBuild) return;
-                var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method);
+                var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method, refs);
                 foreach (var type in appended)
                 {
                     currentDeclarations.GetSource(type);
@@ -947,7 +951,7 @@ sealed class Pipeline
         // body; app declarations must already have their cold/Task shapes.
         // Retire discarded executable forests while their actual owners are live.
         if (!referenceBuild)
-            SuspendResidueLowering.ApplyAll(captured, appBuild, suspendTransitions.RetireDiscardedSubtree);
+            SuspendResidueLowering.ApplyAll(captured, refs, appBuild, suspendTransitions.RetireDiscardedSubtree);
         RoundtripMetadata.RequireSuspendResults(captured);
 
         // Compare completed suspend signatures against the existing carrier ABI.
@@ -962,7 +966,7 @@ sealed class Pipeline
             referenceBuild, genericRepresentations, sourceCovariantSlots, localExistentialOwners,
             valuePolicy.HasClassifier, (file, owner, method, descriptor) => {
                 if (method != null) suspendTransitions.PublishMethods(file, owner, new[] { method });
-                if (method != null && !referenceBuild && StringCharSequenceBridge.EmitPendingAdapter(file) is { Count: > 0 } appended)
+                if (method != null && !referenceBuild && StringCharSequenceBridge.EmitPendingAdapter(file, refs) is { Count: > 0 } appended)
                     suspendTransitions.PublishTypes(file, appended);
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
@@ -1079,7 +1083,7 @@ sealed class Pipeline
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);
             // Body retirement must precede projection while actual registered
             // owners remain attached. Signatures and opaque metadata survive.
-            if (referenceBuild) RefBodySquash.Squash(source, suspendTransitions.RetireDiscardedSubtree);
+            if (referenceBuild) RefBodySquash.Squash(source, refs, suspendTransitions.RetireDiscardedSubtree);
 
             // Finish exact referenced selection while Kotlin descriptors still
             // distinguish declarations with the same physical erasure. Hidden
@@ -1111,6 +1115,19 @@ sealed class Pipeline
 
         // Finish every file's semantic signatures before physically rewriting
         // any declaration: the shared selectors retain module-wide records.
+        // An alias's nullable companions belong to its logical declaration,
+        // including after hoisting has replaced it with a companion host.
+        var physicalTypeFrames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
+        var logicalHeaders = captured.SelectMany(source => source.Types.OrEmpty()).Select(aliasTransitions.ReadSelectedLogicalHeader)
+            .Concat(aliasTransitions.RetiredLogicalHeaders);
+        foreach (var owner in logicalHeaders)
+        {
+            if (owner.Name.OrDefault() is not { } name) continue;
+            if (owner.KotlinSupertypesPre.OrDefault()?.NullableFrame is { } frame)
+                physicalTypeFrames[name] = frame;
+            else
+                physicalTypeFrames.Remove(name);
+        }
         for (var sourcePosition = 0; sourcePosition < captured.Length; sourcePosition++)
         {
             var source = captured[sourcePosition];
@@ -1119,7 +1136,7 @@ sealed class Pipeline
             catch (IrSanityException ex)
             { throw new InvalidOperationException($"{outputName}: {ex.Decl}: sanity: {ex.Message}"); }
             KotlinHashStorageLowering.Complete(source);
-            KotlinPropertyAccessors.AllocateAll(source, refs, physicalPreparation.PropertyAccessors,
+            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors,
                 (owner, removed) => {
                     currentDeclarations.RetireSourceProperties(owner, removed);
                     foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
@@ -1133,16 +1150,18 @@ sealed class Pipeline
                 aliases: physicalPreparation.Declarations.CollisionAliases,
                 isValue: isValueFqn,
                 localTypes: physicalPreparation.EmittedLocalTypes,
+                nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
-                file: outputName));
+                file: outputName), SelectedStdlibDeclaration);
             FunctionSignatureIdentity.Complete(collisionSource);
             declarationCollisionSources.Add(collisionSource);
             BirTypeLowering.Apply(source, new BirTypeLowering.PhysicalTypeContext(refs,
                 refBuild: referenceBuild,
                 isValue: isValueFqn,
                 localTypes: physicalPreparation.EmittedLocalTypes,
+                nullableFrames: physicalTypeFrames,
                 interfaceMarkers: valueRepresentations.InterfaceMarkers,
-                file: outputName));
+                file: outputName), SelectedStdlibDeclaration);
         }
 
         // Allocate one module-wide signature/name plan from the isolated runtime
@@ -1193,7 +1212,7 @@ sealed class Pipeline
         }
         if (referenceBuild)
             physicalPreparation.EmittedLocalTypes.Add(KotlinMapStorageSynthesis.EmitReferenceSurface(
-                captured, suspendTransitions.PublishTypes));
+                captured, refs, suspendTransitions.PublishTypes));
         else
         {
             var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,

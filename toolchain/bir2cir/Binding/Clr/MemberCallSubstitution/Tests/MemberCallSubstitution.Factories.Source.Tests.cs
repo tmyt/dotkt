@@ -19,6 +19,9 @@ static partial class MemberCallSubstitution
                 ArrayFactoryKind: "vararg"));
         // The aliased stdlib classifiers live in another reference than the producer selected below.
         var aliases = new ReferenceDotKtMetadata()
+            .Declare("kotlin.Int", kind: "struct", kotlin: true, alias: "System.Int32")
+            .Declare("kotlin.Float", kind: "struct", kotlin: true, alias: "System.Single")
+            .Declare("kotlin.String", kotlin: true, alias: "System.String")
             .Declare("kotlin.collections.HashSet`1", arity: 1, kotlin: true,
                 sourceName: "kotlin.collections.HashSet", alias: "System.Collections.Generic.HashSet")
             .Declare("kotlin.text.StringBuilder", kotlin: true, alias: "System.Text.StringBuilder")
@@ -39,7 +42,7 @@ static partial class MemberCallSubstitution
             };
             var context = new CollectionHelperBinding.CollectionSourceContext();
             var copy = new BirNew { Type = new TypeNode.Fqn("kotlin.collections.ArrayList", new TypeNode[] { integer }),
-                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { integer }) },
+                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IReadOnlyCollection", new TypeNode[] { integer }) },
                 Args = new IBirExpression[] { new BirLocal { Name = "source" } } };
             Require(TransformNew(copy, refs) is BirNewClr { KotlinCollectionCopy.HasValue: true, KotlinCollectionCopy.Value: true },
                 "selected Kotlin collection-copy custody was lost at alias substitution");
@@ -142,7 +145,7 @@ static partial class MemberCallSubstitution
             metadata.AddTypeSpelling(namesake, selectedTypeDef, semantic: true);
             metadata.PhysicalTypeKinds[selectedTypeDef] = "class";
             Require(TransformNew(imported, refs) == null, "a scoped TypeDef without an alias used the global alias table");
-            metadata.AliasesByTypeDef[selectedTypeDef] = "System.Text.StringBuilder";
+            metadata.AliasesByTypeDef[selectedTypeDef] = new("System.Text.StringBuilder");
             Require(TransformNew(imported, refs) is BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } physicalOwner }
                 && physicalOwner.Assembly == builderAssembly.GetName().Name,
                 "the explicitly selected alias was lost in the presence of a local namesake");

@@ -20,7 +20,9 @@ static partial class BirTypeLowering
         };
         var markers = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>> { ["Marker"] = new[] { Named("First"), Named("Second") } };
         var app = new PhysicalTypeContext(null, aliases: aliases, interfaceMarkers: markers);
-        var reference = new PhysicalTypeContext(null, true, aliases, interfaceMarkers: markers);
+        // An annotation's CLR base constructor is selected from the reference universe.
+        using var core = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var reference = new PhysicalTypeContext(core, true, aliases, interfaceMarkers: markers);
         var shadow = new PhysicalTypeContext(null, aliases: new Dictionary<string, string>(aliases) {
             ["kotlin.collections.List"] = "System.Collections.Generic.IList",
         });
@@ -119,8 +121,9 @@ static partial class BirTypeLowering
             && assemblyOnly.ArgTypes.Value[0] == integer && plainParameter.Type.Value == integer
             && annotationParameter.Type.Value == Named("int"),
             "attrs/attribute-class force leaked to a sibling or assemblyAttrs");
-        Require(annotation.Base.Value == Named("System.Attribute") && !annotation.Mods.Value.Annotation.IsPresent
+        Require(annotation.Base.Value is TypeNode.Fqn { Name: "System.Attribute", Args: null } && !annotation.Mods.Value.Annotation.IsPresent
             && implicitCtor.BaseArgs.HasValue && implicitCtor.BaseArgs.Value.Length == 0
+            && implicitCtor.DelegationNativeKey.HasValue && !thisCtor.DelegationNativeKey.IsPresent
             && !thisCtor.BaseArgs.IsPresent && thisCtor.ThisArgs.HasValue
             && annotation.Interfaces.Value.SequenceEqual(new TypeNode[] { Named("First"), Named("Second") }),
             "annotation base/delegation presence or stable interface expansion changed");

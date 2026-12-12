@@ -19,7 +19,7 @@ static partial class SuspendColdLowering
             var method = new BirFunctionDeclaration {
                 Name = _name, Static = _memberAbstract ? false : !_isMember,
                 Override = _memberOverride, Virtual = _memberAbstract || _memberVirtual,
-                Abstract = _memberAbstract, ObjectOverride = false,
+                Abstract = _memberAbstract,
                 SuspendBridge = true, SuspendResult = BirGraphValue.CopyType(_logicalSuspendResult),
                 Vis = _physicalSlotBridge ? _physicalSlotVisibility ?? "private" : "public",
                 Params = CloneNamedParameters(), Ret = taskReturn, Body = Array.Empty<IBirStatement>(),
@@ -46,7 +46,7 @@ static partial class SuspendColdLowering
                 });
                 var skip = NextLabel();
                 body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, true, skip));
-                IBirExpression value = ProjectColdResult(Local(BridgeResultLocal), resultSlot);
+                IBirExpression value = ProjectColdResult(Local(BridgeResultLocal), resultSlot, _refs);
                 body.Add(new BirExpressionStatement { Expr = TcsCall(tcs, "TrySetResult", resultSlot, value) });
                 body.Add(Label(skip));
                 IBirExpression task = new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
@@ -113,7 +113,8 @@ static partial class SuspendColdLowering
 
         List<IBirStatement> BridgePrelude(TypeNode tcs, TypeNode.Fqn root) => new() {
             new BirVariable { Name = TaskCompletionSourceLocal, Type = tcs,
-                Init = new BirNewClr { Type = tcs, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() } },
+                Init = ClrMemberResolution.Authored(_refs, new BirNewClr { Type = tcs, ArgTypes = Array.Empty<TypeNode>(),
+                    Args = Array.Empty<IBirExpression>() }) },
             new BirVariable { Name = RootContinuationLocal, Type = root,
                 Init = new BirNew { Type = root, ConstructorDeclarationId = RootConstructorIdentity(root),
                     ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
@@ -202,10 +203,11 @@ static partial class SuspendColdLowering
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Throwable") }, new IBirExpression[] { Local(BridgeExceptionLocal) },
                 ResumeResult()));
 
-        BirNativeInstance TcsCall(TypeNode owner, string method, TypeNode argumentType, IBirExpression argument) => new() {
-            Type = owner, Method = method, Recv = Local(TaskCompletionSourceLocal),
-            ArgTypes = new[] { argumentType }, Args = new[] { argument }, Ret = BoolTn,
-        };
+        BirNativeInstance TcsCall(TypeNode owner, string method, TypeNode argumentType, IBirExpression argument) =>
+            ClrMemberResolution.Authored(_refs, new BirNativeInstance {
+                Type = owner, Method = method, Recv = Local(TaskCompletionSourceLocal),
+                ArgTypes = new[] { argumentType }, Args = new[] { argument }, Ret = BoolTn,
+            });
 
         BirFunctionDeclaration DrainMain(BirFunctionDeclaration cold)
         {
@@ -223,12 +225,13 @@ static partial class SuspendColdLowering
                 Recv = Local(TaskCompletionSourceLocal), Ret = task };
             var getAwaiter = BuildGetAwaiter(plan, task, awaiter, taskValue, captureValue: null,
                 resultTok: UnitTn, methodTypeArgs: Array.Empty<TypeNode>());
-            body.Add(new BirExpressionStatement { Expr = new BirNativeInstance { Type = awaiter, Method = "GetResult",
-                Recv = OptionalField<IBirExpression>.Of(getAwaiter), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = UnitTn } });
+            body.Add(new BirExpressionStatement { Expr = ClrMemberResolution.Authored(_refs, new BirNativeInstance { Type = awaiter,
+                Method = "GetResult", Recv = OptionalField<IBirExpression>.Of(getAwaiter), ArgTypes = Array.Empty<TypeNode>(),
+                Args = Array.Empty<IBirExpression>(), Ret = UnitTn }) });
             body.Add(Label(skip));
             return new BirFunctionDeclaration { Name = _name, EntryPoint = true, Static = true, Override = false, Virtual = false,
                 DeclarationId = _m.DeclarationId, DeclarationSourceName = _m.DeclarationSourceName, ExplicitClrName = _m.ExplicitClrName,
-                Abstract = false, ObjectOverride = false, Vis = "public", Params = CloneNamedParameters(),
+                Abstract = false, Vis = "public", Params = CloneNamedParameters(),
                 Ret = UnitTn, Body = body.ToArray(),
                 Attrs = EntryPointApartment.ForDrain(_m, _refs) };
         }

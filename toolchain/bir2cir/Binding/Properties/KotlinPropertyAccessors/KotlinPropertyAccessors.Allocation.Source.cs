@@ -6,7 +6,7 @@ static partial class KotlinPropertyAccessors
 {
     // The callback reports exact live Property rows before their owning edge is
     // removed. The pipeline, not this allocator, owns declaration retirement.
-    internal static void AllocateAll(BirFileDeclaration file, ReferenceMetadataIndex refs,
+    internal static void AllocateAll(BirFileDeclaration file,
         IReadOnlyDictionary<MemberCallSubstitution.LocalPropertyAccessorKey,
             IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> localAccessors,
         Action<BirGraphValue, IReadOnlyList<BirPropertyDeclaration>> retireProperties)
@@ -22,19 +22,17 @@ static partial class KotlinPropertyAccessors
                     // consumed. Remaining static properties use the same
                     // forward spelling as their actual declarations.
                     PreserveCallIdentity(call, call.Method.Value, call.Prop.Value);
-                    call.Method = PhysicalName(call.Method.Value, call.Prop.Value);
+                    call.Method = call.MemberRef.OrDefault()?.Name.OrDefault()
+                        ?? PhysicalName(call.Method.Value, call.Prop.Value);
                     call.Prop = default;
                     break;
                 case BirCallInstance call when call.Prop.OrDefault() is "get" or "set" && call.Method.HasValue:
                 {
                     PreserveCallIdentity(call, call.Method.Value, call.Prop.Value);
-                    var plan = AllocateCallName(call.Method.Value, call.Prop.Value, call.OwnerType.OrDefault(),
+                    call.Method = call.MemberRef.OrDefault()?.Name.OrDefault()
+                        ?? AllocateCallName(call.Method.Value, call.Prop.Value, call.OwnerType.OrDefault(),
                         call.Args.OrEmpty().Length, call.Sig.OrDefault() ?? call.ArgTypes.OrDefault(),
-                        call.TypeArgs.OrEmpty().Length, call.Super.OrDefault(), refs, localAccessors);
-                    call.Method = plan.Name;
-                    // Add a reference-proved virtual fact without erasing a
-                    // prior hierarchy fact. Explicit super never adds one.
-                    if (plan.Virtual) call.Virtual = true;
+                        call.TypeArgs.OrEmpty().Length, localAccessors);
                     call.Prop = default;
                     break;
                 }
@@ -42,11 +40,10 @@ static partial class KotlinPropertyAccessors
                 {
                     ValidateCallIdentity(call.Method.Value, call.Prop.Value);
                     call.PropertyName = call.Method.Value; call.PropertyAccessor = call.Prop.Value;
-                    var plan = AllocateCallName(call.Method.Value, call.Prop.Value, call.Iface.OrDefault(),
+                    call.Method = call.MemberRef.OrDefault()?.Name.OrDefault()
+                        ?? AllocateCallName(call.Method.Value, call.Prop.Value, call.Iface.OrDefault(),
                         call.Args.OrEmpty().Length, call.Sig.OrDefault() ?? call.ArgTypes.OrDefault(),
-                        call.TypeArgs.OrEmpty().Length, call.Super.OrDefault(), refs, localAccessors);
-                    call.Method = plan.Name;
-                    if (plan.Virtual) call.Virtual = true;
+                        call.TypeArgs.OrEmpty().Length, localAccessors);
                     call.Prop = default;
                     break;
                 }
@@ -77,22 +74,19 @@ static partial class KotlinPropertyAccessors
         Walk(file);
     }
 
-    // Exact local-before-reference selection uses the existing authorities. A
-    // malformed/incomplete signature is deliberately an unknown signature.
-    static (string Name, bool Virtual) AllocateCallName(string name, string kind, TypeNode ownerSlot,
-        int count, TypeNode[] signature, int arity, bool super, ReferenceMetadataIndex refs,
+    // Reference calls already carry a selected MethodDef. This allocator only
+    // changes the display spelling of local accessors and remaining uses.
+    static string AllocateCallName(string name, string kind, TypeNode ownerSlot,
+        int count, TypeNode[] signature, int arity,
         IReadOnlyDictionary<MemberCallSubstitution.LocalPropertyAccessorKey,
             IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> locals)
     {
         var physical = PhysicalName(name, kind);
-        if (ownerSlot is not TypeNode.Fqn ownerType) return (physical, false);
+        if (ownerSlot is not TypeNode.Fqn { DeclarationAssembly: null } ownerType || locals == null) return physical;
         var owner = ReferenceMetadataIndex.BareOwnerFqn(ownerType.Name);
         if (signature != null && (signature.Length != count || signature.Any(type => type == null))) signature = null;
         var ownerArgs = ownerType.Args ?? Array.Empty<TypeNode>();
-        if (locals != null && MemberCallSubstitution.TryResolveLocalPropertyAccessor(locals,
-            owner, name, kind, arity, count, signature, ownerArgs, out var local)) return (local, false);
-        if (refs != null && refs.TryKotlinPropertyAccessor(owner, name, kind, count, arity,
-            signature, ownerArgs, out var referenced, out var isVirtual)) return (referenced, isVirtual && !super);
-        return (physical, false);
+        return MemberCallSubstitution.TryResolveLocalPropertyAccessor(locals,
+            owner, name, kind, arity, count, signature, ownerArgs, out var local) ? local : physical;
     }
 }

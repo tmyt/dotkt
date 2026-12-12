@@ -57,7 +57,7 @@ static partial class ComparableBridgeSynthesis
             && ReferenceEquals(owner.Methods.Value[0], unrelated) && ReferenceEquals(owner.Methods.Value[1], target)
             && owner.Interfaces.Value.Take(originalInterfaces.Length).SequenceEqual(originalInterfaces)
             && generated.Name.Value == "CompareTo" && generated.Static.Value == false && generated.Virtual.Value
-            && !generated.Override.Value && !generated.Abstract.Value && !generated.ObjectOverride.Value
+            && !generated.Override.Value && !generated.Abstract.Value
             && generated.Vis.Value == "public" && !generated.DeclarationId.IsPresent
             && generated.Ret.Value.Equals(new TypeNode.Fqn("kotlin.Int"))
             && generated.Params.Value.Single().Type.Value.Equals(new TypeNode.Fqn("kotlin.Any")),

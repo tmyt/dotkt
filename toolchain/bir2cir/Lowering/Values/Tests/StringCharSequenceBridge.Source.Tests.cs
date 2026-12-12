@@ -6,6 +6,7 @@ static partial class StringCharSequenceBridge
 {
     internal static void SelfTestSource()
     {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var saved = (_adapterEmitted, _fired, _retLambdas, _counter, _delegateAdapterCounter);
         try { Run(); }
         finally { (_adapterEmitted, _fired, _retLambdas, _counter, _delegateAdapterCounter) = saved; }
@@ -60,7 +61,7 @@ static partial class StringCharSequenceBridge
                 Statement(physical), Statement(source), store, Statement(restore), Statement(arrayCast),
             } };
             var root = new BirFileDeclaration { Methods = new[] { method }, Types = Array.Empty<IBirTypeDeclaration>() };
-            var result = Apply(root, null, null);
+            var result = Apply(root, refs, null, null);
             Require(ReferenceEquals(root.Methods.Value[0], method) && ReferenceEquals(method.Params.Value, parameters)
                 && ReferenceEquals(method.Body.Value[0], first) && ReferenceEquals(first.Init.Value, original), "declaration/parameter/local identity changed");
             Require(Adapted(after.Args.Value[0]) && before.Args.Value[0] is BirLocal,
@@ -93,6 +94,13 @@ static partial class StringCharSequenceBridge
                 && adapter.Methods.Value[0].Mods.Value.Operator.Value && !adapter.Methods.Value[2].Attrs.IsPresent,
                 "single adapter declaration shape/order/presence");
             var actualAdapter = result.AppendedTypes.Single();
+            var objectOverride = actualAdapter.Methods.Value.Single(method => method.Name.Value == nameof(object.ToString));
+            var coreObject = refs.CoreType("System.Object");
+            Require(!objectOverride.ObjectOverride.IsPresent && !objectOverride.Overrides.IsPresent
+                && objectOverride.PendingOverrideOwner.Value == ReferenceMetadataIndex.ClrDefinitionType(coreObject)
+                && ClrDeclarationMatching.OverrideForNativeKey(refs, coreObject,
+                    objectOverride.PendingOverrideNativeKey.Value, declaredOnly: true).Name == nameof(object.ToString),
+                "the generated adapter must select its CLR slot without a fabricated Kotlin edge");
             Require(actualAdapter.Methods.Value[0].Body.Value[0] is BirReturn { Value.Value: BirNativeInstance {
                     Type.Value: TypeNode.Fqn { Name: "System.String" }, Method.Value: "get_Chars",
                     Ret.Value: TypeNode.Fqn { Name: "System.Char" }, Args.Value: [BirLocal { Name.Value: "index" }] } }
@@ -102,7 +110,7 @@ static partial class StringCharSequenceBridge
                     Args.Value: [BirNativeInstance { Method.Value: "Substring", Args.Value: [BirLocal { Name.Value: "startIndex" },
                         BirBinaryOperation { Op.Value: "-", Lhs.Value: BirLocal { Name.Value: "endIndex" }, Rhs.Value: BirLocal { Name.Value: "startIndex" } }] }] } },
                 "adapter must keep CLR UTF-16 character/length and exclusive-end substring operations");
-            Require(result.DelegateAdapters.Count == 0 && Apply(new BirFileDeclaration { Methods = Array.Empty<BirFunctionDeclaration>() }, null, null).AppendedTypes.Count == 0,
+            Require(result.DelegateAdapters.Count == 0 && Apply(new BirFileDeclaration { Methods = Array.Empty<BirFunctionDeclaration>() }, refs, null, null).AppendedTypes.Count == 0,
                 "adapter emission must remain process-wide, not per-file");
 
             var parameterType = new TypeNode.Tv("method", 2);
@@ -114,7 +122,7 @@ static partial class StringCharSequenceBridge
                 TypeParams = new[] { new BirTypeParameter { Name = "T0" }, new BirTypeParameter { Name = "T1" }, new BirTypeParameter { Name = "T2" } },
                 Ret = T("object"), Pos = new BirDeclarationPosition { F = "scope.kt", L = 12 }, Body = new IBirStatement[] { Statement(consume) } };
             var callbackFile = new BirFileDeclaration { Methods = new[] { callbackMethod }, Types = Array.Empty<IBirTypeDeclaration>() };
-            var callbackResult = Apply(callbackFile, null, null);
+            var callbackResult = Apply(callbackFile, refs, null, null);
             Require(callbackResult.DelegateAdapters is [var occurrence] && ReferenceEquals(occurrence.Slot.Value, consume.Args.Value[0])
                 && occurrence.Context.Owner == "callbackOwner" && occurrence.Context.Path == "scope.kt" && occurrence.Context.Line == 12
                 && occurrence.Slot.Value is BirNewClosure { Captures.Value: [var captured], SynthClass.Value: var ingredients, TypeArgs.Value: [TypeNode.Tv { Scope: "method", I: 2 }] }
@@ -131,7 +139,7 @@ static partial class StringCharSequenceBridge
             var literal = new BirNewDelegate { Method = "lifted", FuncType = new TypeNode.Fn(false, T("kotlin.String"), Array.Empty<TypeNode>()) };
             var liftedFile = new BirFileDeclaration { Methods = new[] { lifted, new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
                 Body = new IBirStatement[] { Statement(literal) } } }, Types = Array.Empty<IBirTypeDeclaration>() };
-            Apply(liftedFile, null, new(new HashSet<string>(StringComparer.Ordinal) { "lifted" }, new HashSet<string>(StringComparer.Ordinal)));
+            Apply(liftedFile, refs, null, new(new HashSet<string>(StringComparer.Ordinal) { "lifted" }, new HashSet<string>(StringComparer.Ordinal)));
             Require(lifted.Ret.Value is TypeNode.Fqn { Name: CharSeq }
                 && lifted.Body.Value[0] is BirReturn { Value.Value: BirNew }
                 && literal.FuncType.Value is TypeNode.Fn { Ret: TypeNode.Fqn { Name: CharSeq } }, "lifted return/body/delegate signature synchronization");
@@ -139,7 +147,7 @@ static partial class StringCharSequenceBridge
             var outer = new BirClassDefinition { Kind = "class", Name = "Derived", Base = new TypeNode.Fqn("Base", new[] { T(CharSeq) }),
                 Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), DelegationSig = new TypeNode[] { new TypeNode.Tv("type", 0) },
                     BaseArgs = new IBirExpression[] { Text("base") } } } };
-            Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { outer } }, null, null);
+            Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { outer } }, refs, null, null);
             Require(Adapted(outer.Ctors.Value[0].BaseArgs.Value[0]), "constructed base delegation must specialize in the actual owner frame");
             var local = new BirClassDefinition { Name = "CtorOwner", Kind = "class", Ctors = new[] {
                 new BirConstructor { DeclarationId = "selected-ctor", Params = new[] {
@@ -162,7 +170,7 @@ static partial class StringCharSequenceBridge
             var opaqueBody = new IBirStatement[] { Statement(Call(Text("opaque"), T(CharSeq))) };
             BirGraphValue payload = new BirInlinePayload { Body = opaqueBody };
             WalkSourceBridge(new BirGraphSlot(() => payload, value => payload = value),
-                new SourceBridgeEnv(new("<file>", null, null)), new());
+                new SourceBridgeEnv(new("<file>", null, null), refs), new());
             Require(ReferenceEquals(((BirInlinePayload)payload).Body.Value, opaqueBody)
                 && ((BirCallStatic)((BirExpressionStatement)opaqueBody[0]).Expr.Value).Args.Value[0] is BirConstant,
                 "executable carrier must remain opaque");
@@ -178,12 +186,12 @@ static partial class StringCharSequenceBridge
                     Statement(lateCall), lateReturn,
                 } };
             var lateFile = new BirFileDeclaration { Methods = new[] { lateMethod }, Types = Array.Empty<IBirTypeDeclaration>() };
-            var lateAdapters = ApplyMaterializedReturns(lateFile, lateMethod);
+            var lateAdapters = ApplyMaterializedReturns(lateFile, lateMethod, refs);
             Require(lateAdapters is [var lateAdapter] && ReferenceEquals(lateFile.Types.Value[0], lateAdapter)
                 && lateReturn.Value.Value is BirNew { Args.Value: [var moved] } && ReferenceEquals(moved, lateValue)
                 && ReferenceEquals(lateCall.Args.Value[0], untouched) && ReferenceEquals(lateFile.Methods.Value[0], lateMethod),
                 "materialized bridge must adapt only returns, preserve scope/operands and report its actual appended adapter");
-            Require(ApplyMaterializedReturns(lateFile, lateMethod).Count == 0 && lateFile.Types.Value.Length == 1,
+            Require(ApplyMaterializedReturns(lateFile, lateMethod, refs).Count == 0 && lateFile.Types.Value.Length == 1,
                 "late bridge adapter must share the process-wide emission authority");
             Console.WriteLine("[selftest] Owning String/CharSequence bridge: OK");
         }

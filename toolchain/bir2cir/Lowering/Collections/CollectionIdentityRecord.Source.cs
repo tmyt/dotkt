@@ -12,7 +12,7 @@ static partial class CollectionIdentityRecord
         // many references (twins included) declare it.
         var shared = references.Assemblies
             .SelectMany(assembly => assembly.DotKt.AliasesByTypeDef.Select(row =>
-                (Classifier: ReferenceDotKtMetadata.CanonicalSpelling(row.Key), Target: row.Value)))
+                (Classifier: ReferenceDotKtMetadata.CanonicalSpelling(row.Key), Target: row.Value.Name)))
             .Distinct().GroupBy(row => row.Target, StringComparer.Ordinal)
             .Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var declaration in files.SelectMany(file => file.Types.OrEmpty()))

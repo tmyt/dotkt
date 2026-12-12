@@ -70,6 +70,20 @@ grep -Fx "$PRODUCER_REF" "$PRODUCER_KLIB_RSP" >/dev/null ||
 grep -Fx "$CSHARP_PRODUCER_REF" "$CSHARP_KLIB_RSP" >/dev/null ||
 	die "dll2klib did not consume the C# P/Invoke reference assembly"
 
+# A same-named custom attribute in an unrelated reference must neither change the
+# platform annotation reconstructed from ImplMap nor make a cold projection fail.
+need_dotnet_reference_sets
+dotnet build "$ROOT/tests/special/pinvoke/attribute-namesake/AttributeNamesake.csproj" \
+	-c Release -o "$OUT/namesake" -v:q --nologo
+printf '%s\n' "$DOTNET_REFPACK_DIR/System.Runtime.dll" "$DOTNET_REFPACK_DIR/System.Runtime.InteropServices.dll" \
+	"$CSHARP_PRODUCER_REF" > "$OUT/identity-references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/identity-warm" @"$OUT/identity-references.rsp"
+printf '%s\n' "$OUT/namesake/AttributeNamesake.dll" >> "$OUT/identity-references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/identity-warm" @"$OUT/identity-references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/identity-cold" @"$OUT/identity-references.rsp"
+cmp "$OUT/identity-warm/PInvokeCSharpProducer.klib" "$OUT/identity-cold/PInvokeCSharpProducer.klib" ||
+	die "cold and cached ImplMap projections do not agree on the platform declaration"
+
 dotnet "$INSPECTOR" "$PRODUCER_DLL" "$PRODUCER_KLIB" "$CSHARP_PRODUCER_KLIB" "$KOTLIN_CSHARP_CONSUMER_DLL" "$PRODUCER_REF"
 LD_LIBRARY_PATH="$OUT/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" dotnet "$CONSUMER_DLL"
 LD_LIBRARY_PATH="$OUT/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" dotnet "$CSHARP_CONSUMER_DLL"

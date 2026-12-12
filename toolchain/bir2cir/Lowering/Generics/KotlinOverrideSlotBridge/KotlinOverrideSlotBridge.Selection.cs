@@ -780,7 +780,7 @@ static partial class KotlinOverrideSlotBridge
                     var isAlias = refs.IsAliasedOwner(selectedDescriptorOwner);
                     if (isAlias && loweredOwner is { DeclarationAssembly: null }
                         && loweredOwner.Name != selectedDescriptorOwner.Name)
-                        loweredOwner = refs.BindAliasTarget(loweredOwner);
+                        loweredOwner = refs.BindAliasTarget(loweredOwner, refs.DeclaredClrAlias(selectedDescriptorOwner));
                     // An explicit alias selects a CLR face even if its target
                     // was produced by DotKt. Keep the reflected surface method
                     // only for unaliased Kotlin slots, not as the alias's target.

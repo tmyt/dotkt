@@ -91,6 +91,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
 
         internal BirGraphValue ToForeign(TypeNode.Fqn owner)
         {
+            if (node is BirCallInstance source) RequireNativeIdentity(source.DeclarationId.OrDefault(),
+                source.LocalMethodDefinition, source.NativeMethodKey.HasValue, source.MemberRef.HasValue, source.Method.OrDefault());
             var result = node switch {
                 BirNativeInstance call => call,
                 BirCallInstance call => new BirNativeInstance {
@@ -121,9 +123,21 @@ static partial class ConstrainedTypeParameterReceiverBinding
         }
     }
 
+    // A native instance operand carries only a native key or MemberRef. A
+    // Kotlin or local selection cannot cross into it without being lost.
+    static void RequireNativeIdentity(string declarationId, MethodDefinitionIdentity local, bool keyed, bool referenced, string method)
+    {
+        if ((declarationId != null || local != null) && !keyed && !referenced)
+            throw new InvalidOperationException($"bir2cir: constrained dispatch of '{method}' cannot move its selected "
+                + "declaration onto a native receiver operand");
+    }
+
     static BirGraphValue RestoreSourceDispatch(BirConstrainedCall call, TypeNode.Fqn owner, bool local)
     {
         if (local) return new BirCallInstance {
+            LocalMethodDefinition = call.LocalMethodDefinition, NativeMethodKey = call.NativeMethodKey,
+            SelectedGenericCallable = call.SelectedGenericCallable, ProjectedMethodWitnesses = call.ProjectedMethodWitnesses,
+            ReflectedArguments = call.ReflectedArguments, ProjectedAddressOperands = call.ProjectedAddressOperands,
             OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Method = call.Method,
             Recv = call.Recv, Args = call.Args, Sig = call.Sig, TypeArgs = call.TypeArgs,
             MemberRef = call.MemberRef, Ret = call.Ret, Sty = call.Sty, DeclarationId = call.DeclarationId,
@@ -142,6 +156,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
             _resolvedMethodTypeParams = call._resolvedMethodTypeParams,
             _foreignDeclarationSignature = call._foreignDeclarationSignature,
         };
+        RequireNativeIdentity(call.DeclarationId.OrDefault(), call.LocalMethodDefinition, call.NativeMethodKey.HasValue,
+            call.MemberRef.HasValue, call.Method.OrDefault());
         return new BirNativeInstance {
             NativeMethodKey = call.NativeMethodKey,
             Type = BirGraphValue.CopyType(owner), Method = call.Method, Recv = call.Recv, Args = call.Args,

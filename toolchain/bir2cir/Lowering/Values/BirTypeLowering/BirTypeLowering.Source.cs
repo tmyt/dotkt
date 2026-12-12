@@ -6,7 +6,8 @@ static partial class BirTypeLowering
 {
     // One owning projection. The generated field profile selects physical slots;
     // generic-frame traversal alone is deliberately not this pass's domain.
-    internal static void Apply(BirFileDeclaration root, PhysicalTypeContext context)
+    internal static void Apply(BirFileDeclaration root, PhysicalTypeContext context,
+        Func<string, SourceModuleIndex.Declaration?> selectStdlibDeclaration = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(context);
@@ -59,6 +60,8 @@ static partial class BirTypeLowering
                     .Select(edge => (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value,
                         (TypeNode.Fqn)ProjectType(edge.Owner.Value, BirPhysicalTypeRole.Owner, here, context)))
                     .Distinct().ToArray();
+            if (node is BirFunctionDeclaration objectOverride)
+                ClrMemberResolution.CaptureObjectSlotRole(objectOverride, selectStdlibDeclaration);
             if (node is BirFunctionDeclaration nativeBody && nativeBody.Overrides.HasValue)
                 nativeBody.SelectedNativeOverrides = nativeBody.Overrides.Value
                     .Where(edge => edge.NativeMethodKey.HasValue && edge.Member.HasValue && edge.Owner.OrDefault() is TypeNode.Fqn)
@@ -76,10 +79,20 @@ static partial class BirTypeLowering
 
             if (annotation)
             {
-                declaration.Base = new TypeNode.Fqn("System.Attribute");
+                // The CLR base is the configured core Attribute; a primary
+                // constructor delegates to its one parameterless constructor.
+                var references = context.References
+                    ?? throw new InvalidOperationException($"{context.File}: annotation lowering has no reference universe");
+                var attributeBase = ClrMemberResolution.CoreOwner(references, "System.Attribute");
+                var baseConstructor = ClrMemberResolution.AuthoredConstructorKey(references, attributeBase, Array.Empty<TypeNode>());
+                declaration.Base = attributeBase;
                 foreach (var constructor in declaration.Ctors.OrEmpty())
-                    if (!constructor.BaseArgs.HasValue && !constructor.ThisArgs.HasValue)
-                        constructor.BaseArgs = Array.Empty<IBirExpression>();
+                {
+                    if (constructor.ThisArgs.HasValue) continue;
+                    if (!constructor.BaseArgs.HasValue) constructor.BaseArgs = Array.Empty<IBirExpression>();
+                    constructor.DelegationDeclarationId = default;
+                    constructor.DelegationNativeKey = baseConstructor;
+                }
                 declaration.Mods.Value.Annotation = default;
             }
             if (unitValue)

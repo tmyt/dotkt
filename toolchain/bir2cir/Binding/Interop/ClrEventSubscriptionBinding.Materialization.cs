@@ -169,8 +169,12 @@ static partial class ClrEventSubscriptionBinding
             var statements = isStatic ? Array.Empty<IBirStatement>() : new IBirStatement[] {
                 new BirVariable { Name = receiverLocal, Type = Copy(owner),
                     Init = read.Recv.IsPresent ? read.Recv : OptionalField<IBirExpression>.Null } };
+            // The handle is the stdlib's own ClrEvent(add, remove) constructor, selected on that declaration.
+            var constructor = refs.CompilerRuntimeConstructor(eventType.Name).Identity
+                ?? throw new InvalidOperationException("bir2cir: an event handle needs the stdlib ClrEvent constructor");
             return new BirValueBlock { Stmts = statements, Sty = Copy(eventType), Result = new BirNew { Type = Copy(eventType),
-                ArgTypes = new[] { Copy(callbackType), Copy(callbackType) }, Args = new IBirExpression[] { Callback(true), Callback(false) } } };
+                ArgTypes = new[] { Copy(callbackType), Copy(callbackType) }, Args = new IBirExpression[] { Callback(true), Callback(false) },
+                ConstructorDeclarationId = constructor } };
         }
 
         static BirTypeParameter SourceParameter(TypeNode.Tv variable, Frames frame)

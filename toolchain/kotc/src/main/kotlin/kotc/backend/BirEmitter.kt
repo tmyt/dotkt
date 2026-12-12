@@ -138,11 +138,29 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)
 	internal fun localStdlibConstructorId(name: String, parameters: List<TypeNode>): String? {
 		if (!compilerStdlibSource) return null
-		val owner = checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }
+		return stdlibConstructorId(checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }, parameters)
+	}
+
+	/** The Kotlin constructor a compiler recipe selects on a stdlib class that keeps its own CLR representation.
+	 *  In the stdlib build it is the source declaration; in every other build it is the same declaration read from
+	 *  the stdlib frontend KLIB, so the construction carries the identity a source call to it would carry. */
+	@OptIn(org.jetbrains.kotlin.ir.InternalSymbolFinderAPI::class)
+	internal fun stdlibConstructorId(name: String, parameters: List<TypeNode>): String {
+		val owner = if (compilerStdlibSource) checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }
+			else checkNotNull(irBuiltIns?.symbolFinder?.findClass(
+				org.jetbrains.kotlin.name.ClassId.topLevel(org.jetbrains.kotlin.name.FqName(name)))?.owner) {
+				"Missing stdlib classifier '$name' in the frontend KLIB"
+			}
+		return stdlibConstructorId(owner, parameters)
+	}
+
+	private fun stdlibConstructorId(owner: IrClass, parameters: List<TypeNode>): String {
 		val selected = owner.declarations.filterIsInstance<IrConstructor>().single { constructor ->
 			regularParams(constructor).map(::birValueParameterType) == parameters
 		}
-		return checkNotNull(declarationIdForPhysicalAllocation(selected)) { "Missing compiler stdlib constructor identity for '$name'" }
+		return checkNotNull(declarationIdForPhysicalAllocation(selected)) {
+			"Missing stdlib constructor identity for '${owner.fqNameWhenAvailable}'"
+		}
 	}
 
 	/** Frontend-authoritative callable identity. The JVM-oriented FIR2IR pipeline does not populate IdSignature for
@@ -202,9 +220,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
 		val property = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 		val annotations: List<IrConstructorCall> = fn.annotations + property?.annotations.orEmpty()
-		val identity = annotations.singleOrNull {
-			it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity"
-		} ?: return null
+		val carriers = annotations.filter { it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity" }
+		check(carriers.size <= 1) { "Declaration '${fn.name}' carries ${carriers.size} identity carriers" }
+		val identity = carriers.singleOrNull() ?: return null
 		// Plugins can copy an overridden declaration's annotations. A real declaration
 		// in this compilation owns its identity; an inherited view can still carry it.
 		if (ownsSourceCallable(fn)) return null
@@ -775,9 +793,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
 	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
 	internal val functionCapturesWithThis = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
-	// The delegate type while projecting a generated accessor body. Lazy.getValue is
-	// @InlineOnly; unlike ordinary convention calls it has no runtime declaration.
-	internal var activeDelegateType: IrType? = null
 	// The `buf` parameter of an active `stackBuffer { buf -> … }` block -> its stack allocation (ptr local + length
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
 	internal class StackBufInfo(val ptrName: String, val lenName: String, val elemT: TypeNode)

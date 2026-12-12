@@ -22,6 +22,14 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e 'any(.. | objects; .clrFlagsOperation? == "inv"
+                and .ownerType.name == "ScopeCase.Mode" and .ownerType.assembly == "ScopePublic")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.RuntimeDerivedList")
+                | any(.methods[] | select(any(.clrInterfaceImpls[]?; .member == "dotktListUsesSourceGet"));
+                    .body[-1].value.memberRef.assembly == "ScopeLibrary"
+                    and .body[-1].value.memberRef.declaringType.name == "scope.collections.LibraryList")' \
+                "$output/obj/Release/net10.0/cir/RuntimeContractProviders.cir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.ScopedOverrideReader")
                 | [.methods[].typeParams[]?.constraints[]? | select(.name | startswith("scope.overrideowner."))]
                 | length > 0 and all(.[]; .name == "scope.overrideowner.SelectedBound" and .assembly == "ScopeLibrary")' \
@@ -49,12 +57,31 @@ for codec in json msgpack; do
                 | any(.attrs[]; .memberRef.declaringType.name == "kotlin.annotation.Target"
                     and .memberRef.assembly == "DotKt.Stdlib")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
-            jq -e '[.types[] | select(.name | endswith("$sm")) | .base.name] == [
+            jq -e '[.types[] | select((.base.name // "") | endswith("SuspendLambda")) | .base.name] == [
                 "kotlin.coroutines.clr.internal.SuspendLambda",
                 "kotlin.coroutines.clr.internal.SuspendLambda",
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda"]' \
                 "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
+            jq -e '
+                def continuation: .name == "kotlin.coroutines.Continuation$star" and .assembly == "DotKt.Stdlib";
+                [.types[] | select((.base.name // "") | endswith("SuspendLambda"))]
+                | length == 4 and all(.[];
+                    ([.methods[] | select(.name == "create")]
+                        | length == 1 and (.[0].ret | continuation)
+                            and (.[0].params[-1].type | continuation))
+                    and (.ctors | length == 1 and (.[0].params[-1].type | continuation)))
+            ' "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
+            jq -es '
+                def context: .name == "kotlin.coroutines.CoroutineContext" and .assembly == "DotKt.Stdlib";
+                any(.[] | .. | objects | select(.memberRef.name? == "get_context"); .ret | context)
+                and any(.[] | .types[] | select(.name == "kotlin.coroutines.clr.internal.RootContinuation");
+                    any(.interfaces[]; .name == "kotlin.coroutines.Continuation`1" and .assembly == "DotKt.Stdlib")
+                    and any(.properties[] | select(.name == "context"); .type | context)
+                    and any(.. | objects; .k? == "isInst"
+                        and .type.name == "kotlin.coroutines.cancellation.CancellationException"
+                        and .type.assembly == "DotKt.Stdlib"))
+            ' "$output/obj/Release/net10.0/cir/"*.cir.json >/dev/null
             jq -e '.methods[] | select(.name == "readCapturedWitness")
                 | [.. | objects | select(.k? == "classRef" and .type.name? == "ScopeCase.Witness`1") | .type.assembly]
                 == ["ScopePublic"]' "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null

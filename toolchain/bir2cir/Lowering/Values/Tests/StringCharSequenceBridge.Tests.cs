@@ -7,6 +7,7 @@ static partial class StringCharSequenceBridge
 {
     internal static void SelfTest()
     {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         TypeNode T(string name) => new TypeNode.Fqn(name);
         BirLocal Local(string name) => new() { Name = name };
         BirConstant Null(TypeNode type) => new() { Type = type, Value = new BirLiteral.NullLiteral() };
@@ -36,7 +37,7 @@ static partial class StringCharSequenceBridge
             Ret = T("object"), Body = new IBirStatement[] {
                 Statement(receiver), Statement(customReceiver), new BirReturn { Value = nullableJoin }, restore,
             } };
-        Apply(new BirFileDeclaration { Methods = new[] { method }, Types = Array.Empty<IBirTypeDeclaration>() }, null, null);
+        Apply(new BirFileDeclaration { Methods = new[] { method }, Types = Array.Empty<IBirTypeDeclaration>() }, refs, null, null);
         Require(Adapted(receiver.Recv.Value), "resolved interface receiver must adapt String");
         Require(ReferenceEquals(customReceiver.Recv.Value, custom), "custom receiver identity must remain unchanged");
         var nullableCore = nullableJoin.Then.Value is BirValueBlock nullableBlock ? nullableBlock.Result.Value : nullableJoin.Then.Value;
@@ -52,12 +53,13 @@ static partial class StringCharSequenceBridge
             Method = "length", Prop = "get", Args = Array.Empty<IBirExpression>(),
             Recv = new BirCallInstance { OwnerType = T("ImportedSlot"), Method = "read",
                 Args = Array.Empty<IBirExpression>(), Ret = T(CharSeq) } };
-        var stringMember = CharSeqStringLowering.Apply(member, null);
+        var stringReferences = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var stringMember = CharSeqStringLowering.Apply(member, stringReferences, null);
         Require(stringMember is BirPropertyGet { Recv.Value: BirCallStatic {
                 Method.Value: "toString", Args.Value: [BirCallInstance { Method.Value: "read" }] } },
             "a String member must normalize an imported generic result before native consumption");
         member.Recv = new BirConstant { Type = T("kotlin.String"), Value = new BirLiteral.TextLiteral("ok") };
-        Require(CharSeqStringLowering.Apply(member, null) is BirPropertyGet,
+        Require(CharSeqStringLowering.Apply(member, stringReferences, null) is BirPropertyGet,
             "a proven String receiver must retain its direct native member lowering");
 
         // The materialized capability consumes the actual attached method,
@@ -85,7 +87,7 @@ static partial class StringCharSequenceBridge
         _adapterEmitted = false;
         try
         {
-            var appended = ApplyMaterializedReturns(late, lateMethod);
+            var appended = ApplyMaterializedReturns(late, lateMethod, refs);
             Require(ReferenceEquals(unrelated.Args.Value[0], untouchedArgument),
                 "materialized return entry must not replay call-argument bridging");
             Require(returned.Value.Value is BirNew { Args.Value: [var original] } && ReferenceEquals(original, block)

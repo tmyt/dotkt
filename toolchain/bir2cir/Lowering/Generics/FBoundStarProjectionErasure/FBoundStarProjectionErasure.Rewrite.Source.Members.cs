@@ -105,7 +105,7 @@ static partial class FBoundStarProjectionErasure
             return semantic != null && ContainsExplicitExistential(semantic)
                 && IsExistentialPhysicalCarrier(physical, state.Owners, refs)
                 ? state.AlignExistential((IBirExpression)node, physical, semantic)
-                : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, protectExactCast: true);
+                : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, refs, protectExactCast: true);
         }
         if (fieldProjection is { } field)
         {
@@ -130,7 +130,7 @@ static partial class FBoundStarProjectionErasure
             }
             return (BirGraphValue)BindReferenceContractSource((IBirExpression)node, contract,
                 state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor,
-                RetainSelection);
+                refs, RetainSelection);
         }
         if (start is { Needed: true } && FindDeclaringSourceOwner(start, sourceMember, accessor, count, arity,
             authored, call.Identity, node.LocalMethodDefinition, context, state.Declarations, call.NativeIdentity) is { } selected)
@@ -187,6 +187,13 @@ static partial class FBoundStarProjectionErasure
                     return BindReference(refs.ImportManagedReferenceContract(referenceOwner, member, methods),
                         application, member.SourceMethodDeclaration ?? call.Identity);
                 }
+        // A fake override can select a property through its inherited targets
+        // without declaring a getter/setter on the receiver's source view.
+        // The later receiver binder already resolves those exact edges in the
+        // carrier frame; do not interpret an inherited selection as keyless.
+        if (call.Identity == null && accessor is "get" or "set" && node is BirCallInstance inheritedProperty
+            && inheritedProperty.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue
+                && edge.Kind.OrDefault() == (accessor == "get" ? "getter" : "setter"))) return node;
         if (refs.TryStarProjectionMember(owner, sourceMember, accessor, arity, authored, count, call.Identity,
             out var erasedOwner, out var erasedMethod, out var erasedSignature, out var declarationReturn, out var physicalReturn, out var selection))
         {

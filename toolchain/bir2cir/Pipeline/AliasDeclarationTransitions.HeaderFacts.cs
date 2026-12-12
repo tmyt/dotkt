@@ -32,6 +32,8 @@ sealed partial class AliasDeclarationTransitions
     internal LogicalHeaderFacts ReadSelectedLogicalHeader(IBirTypeDeclaration occurrence) =>
         ReadLogicalHeaderFacts(logicalOwnersByHost.GetValueOrDefault(occurrence) ?? occurrence);
 
+    internal IEnumerable<LogicalHeaderFacts> RetiredLogicalHeaders => retiredLogicalOwners.Select(ReadLogicalHeaderFacts);
+
     // The shell owns nested TypeDefs, not the original instance slots. Only
     // the exact member of the displaced declaration can account for a miss.
     internal bool DisplacedInstanceMember(IBirTypeDeclaration occurrence, string declarationId) =>
