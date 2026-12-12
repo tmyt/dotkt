@@ -114,6 +114,7 @@
   "methods": [
     {
       "name": "takeReadonly",
+      "declarationId": "fixture:collection-view-value-flow:takeReadonly",
       "static": true,
       "params": [
         {
@@ -130,6 +131,7 @@
     },
     {
       "name": "takeMutable",
+      "declarationId": "fixture:collection-view-value-flow:takeMutable",
       "static": true,
       "params": [
         {
@@ -600,6 +602,7 @@
             "k": "callStatic",
             "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
             "method": "takeReadonly",
+            "declarationId": "fixture:collection-view-value-flow:takeReadonly",
             "sig": [
               {
                 "t": "fqn",
@@ -616,6 +619,7 @@
             "k": "callStatic",
             "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
             "method": "takeMutable",
+            "declarationId": "fixture:collection-view-value-flow:takeMutable",
             "sig": [
               {
                 "t": "fqn",

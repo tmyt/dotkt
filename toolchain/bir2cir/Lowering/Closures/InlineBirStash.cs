@@ -80,6 +80,7 @@ sealed class InlineBirIndex
         var outgoing = (BirInlinePayload)payload.DeepClone();
         LocalRuntimeStaticCalls.PublishReferences(outgoing);
         MaterializedBirPayload.HideSourceSpans(outgoing);
+        DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {owner}.{name}");
         method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoing);
     }
 

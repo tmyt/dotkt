@@ -23,6 +23,7 @@
                   "k": "callStatic",
                   "owner": { "t": "fqn", "name": "ResultlessSuspendingValueBlockKt" },
                   "method": "anchor",
+                  "declarationId": "fixture:resultless-suspending-value-block:anchor",
                   "sig": [],
                   "args": [],
                   "suspendCall": true,
@@ -36,6 +37,7 @@
     },
     {
       "name": "anchor",
+      "declarationId": "fixture:resultless-suspending-value-block:anchor",
       "static": true,
       "mods": { "suspend": true },
       "params": [],
@@ -62,6 +64,7 @@
                   "k": "callStatic",
                   "owner": { "t": "fqn", "name": "ResultlessSuspendingValueBlockKt" },
                   "method": "anchor",
+                  "declarationId": "fixture:resultless-suspending-value-block:anchor",
                   "sig": [],
                   "args": [],
                   "suspendCall": true,

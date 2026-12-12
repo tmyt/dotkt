@@ -38,7 +38,7 @@
   "methods": [
     {
       "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
-      "propertyAssociation": "selected-int", "static": true,
+      "propertyAssociation": "selected-int", "declarationId": "selected-int-get", "static": true,
       "typeParams": [{ "name": "T" }],
       "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
@@ -47,7 +47,7 @@
     },
     {
       "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
-      "propertyAssociation": "selected-string", "static": true,
+      "propertyAssociation": "selected-string", "declarationId": "selected-string-get", "static": true,
       "typeParams": [{ "name": "T" }],
       "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.String" } }],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
@@ -61,7 +61,7 @@
         {
           "k": "exprStmt",
           "expr": {
-            "k": "callStatic", "method": "selected", "prop": "get",
+            "k": "callStatic", "method": "selected", "prop": "get", "declarationId": "selected-int-get",
             "calleeOwner": { "t": "fqn", "name": "NullableTvPropertyOverloadSignatureKt" },
             "typeArgs": [{ "t": "fqn", "name": "kotlin.Int" }],
             "shapeTypes": [{ "t": "fqn", "name": "kotlin.Int" }],

@@ -36,6 +36,7 @@ static class ConstructorAdapterCarrier
         var bytes = (BirOpaqueBytes)arguments[1];
         var payload = Decode(codec, bytes.Bytes.Value);
         rewrite(payload);
+        DeclarationSelectionCustody.Publish(payload, "constructor adapter payload");
         bytes.Bytes = Encode(codec, payload);
     }
 
@@ -43,6 +44,7 @@ static class ConstructorAdapterCarrier
     {
         var outgoing = (BirConstructorAdapterPayload)source.DeepClone();
         HideSourceSpans(outgoing);
+        DeclarationSelectionCustody.Publish(outgoing, "constructor adapter payload");
         return new BirAttribute {
             Attr = new TypeNode.Fqn(AttributeName),
             LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,

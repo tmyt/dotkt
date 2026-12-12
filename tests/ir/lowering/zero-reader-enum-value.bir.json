@@ -49,6 +49,7 @@
                 "name": "LoweringProbeKt"
               },
               "method": "sink",
+              "declarationId": "fixture:lowering-probe:sink",
               "sig": [
                 {
                   "t": "fqn",
@@ -69,6 +70,14 @@
           }
         }
       ]
+    },
+    {
+      "name": "sink",
+      "declarationId": "fixture:lowering-probe:sink",
+      "static": true,
+      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "ret": { "t": "fqn", "name": "kotlin.Unit" },
+      "body": []
     }
   ]
 }

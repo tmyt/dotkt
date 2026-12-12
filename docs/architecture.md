@@ -133,6 +133,16 @@ TypeRef from the same trusted definition metadata; it never recovers source iden
     lookup takes — the name written, computed, or used as a predicate over an enumerated candidate set — because
     a check that saw only the first reported green twice while the other two were live.
 
+12. Every operand that names a declaration it does not own carries the selection its producer made: a frontend
+    declaration identity, a native MethodDef/FieldDef key, a member reference, a selected override edge, or a role
+    that names no declaration (a body-less primitive operation, a Kotlin IR intrinsic, a `[Flags]` operation, an
+    Object slot, the await protocol). `bir2cir` checks this (`DeclarationSelectionCustody`) wherever such operands
+    enter or are created: the module's input BIR, every inline or default payload it materializes, every payload it
+    encodes for consumers, and the continuing graph at the entry of CLR member resolution, which covers every operand
+    a lowering authored or rewrote. A module's own operands are bound by local definition identity, except in an
+    outgoing payload, where a module-local carrier does not survive encoding and a portable selection is required.
+    A spelled owner, member name or signature is never a selection.
+
 ## Build modes
 
 `bir2cir` distinguishes metadata, runtime, and application builds. The frontend emits one BIR representation; mode-specific physical representation is selected below the frontend boundary. See [design-compiler-modes.md](design-compiler-modes.md) for the artifact matrix.

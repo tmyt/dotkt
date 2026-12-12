@@ -24,7 +24,7 @@ static partial class DefaultArgSplice
 
     internal static IBirExpression MaterializeDefault(IBirExpression source, List<BirFunctionDeclaration> hoist, string localOwner)
     {
-        var parsed = (IBirExpression)ObjectSlotRename.Apply((BirGraphValue)Clone(source));
+        var parsed = MaterializedBirPayload.AdmitDefault(Clone(source), $"default payload in {localOwner}");
         AssertPlanned((BirGraphValue)parsed, false);
         if (parsed is BirDefaultCarrier carrier)
         {

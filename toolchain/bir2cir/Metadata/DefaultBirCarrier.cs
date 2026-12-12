@@ -23,7 +23,13 @@ static class DefaultBirCarrier
         });
     }
 
-    internal static BirAttribute Create(int index, BirGraphValue body) => new()
+    internal static BirAttribute Create(int index, BirGraphValue body)
+    {
+        DeclarationSelectionCustody.Publish(body, $"default payload {index}");
+        return Carrier(index, body);
+    }
+
+    static BirAttribute Carrier(int index, BirGraphValue body) => new()
     {
         Attr = new TypeNode.Fqn(AttributeName),
         LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
@@ -52,6 +58,7 @@ static class DefaultBirCarrier
         var arguments = attribute.Args.Value;
         var codec = ((BirLiteral.TextLiteral)((BirConstant)arguments[1]).Value.Value).Value;
         var payload = rewrite(Decode(attribute));
+        DeclarationSelectionCustody.Publish((BirGraphValue)payload, "default payload");
         ((BirOpaqueBytes)arguments[2]).Bytes = ExecutableBirCodec.EncodeExpression(codec, payload);
     }
 

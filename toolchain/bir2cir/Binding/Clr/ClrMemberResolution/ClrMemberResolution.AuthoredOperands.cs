@@ -210,6 +210,23 @@ static partial class ClrMemberResolution
             BirTypeLowering.LowerPhysicalType(WithoutProjectionShells(type), physical, typeArg: false))).ToList();
     }
 
+    // The CLR type an alias construction instantiates.
+    internal static TypeNode.Fqn AliasPhysicalOwner(ReferenceMetadataIndex refs, TypeNode.Fqn owner)
+        => (TypeNode.Fqn)PhysicalBindingOwner(refs, AliasFrameApplication(refs, owner));
+
+    // An alias application widened to its physical representation frame, so an
+    // alias construction selects its CLR constructor the same way before and
+    // after nullable representation widens it. An alias head keeps only its
+    // ordinary arguments, so a companion slot may carry its source argument.
+    internal static TypeNode AliasFrameApplication(ReferenceMetadataIndex refs, TypeNode type)
+        => SourceDeclarationSignature.RewriteType(type, named =>
+            named.Args is { } arguments && refs.IsAliasedOwner(named)
+            && refs.NullableTypeFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(named.Name)) is { } frame
+            && frame.PhysicalArity != frame.SourceArity && arguments.Length == frame.SourceArity
+                ? named with { Args = frame.Close(arguments, Same, Same, Same, Same, Same, Same) } : named);
+
+    static TypeNode Same(TypeNode type) => type;
+
     // The owner names its operation's provider. A receiver application may
     // already be spelled in its alias's physical representation frame (its
     // ordinary arguments followed by their representation companions); fold
@@ -267,16 +284,6 @@ static partial class ClrMemberResolution
     // vector is a view of that constructor's (`Collection<E>` for
     // `IEnumerable<T>`), so an identical vector wins and otherwise exactly
     // one constructor may accept it. The selected key travels with the node.
-    // `trailing` names parameters a later completion appends to this same
-    // construction (the Kotlin hash comparer); the selection includes them.
-    internal static BirNewClr AliasConstruction(ReferenceMetadataIndex refs, BirNewClr construction, params TypeNode[] trailing)
-    {
-        var parameters = construction.ArgTypes.OrDefault();
-        construction.ConstructorNativeKey = AliasConstructorKey(refs, construction.Type.OrDefault(),
-            parameters == null || trailing.Length == 0 ? parameters : parameters.Concat(trailing).ToArray());
-        return construction;
-    }
-
     internal static string AliasConstructorKey(ReferenceMetadataIndex refs, TypeNode aliasOwner, TypeNode[] parameters)
     {
         if (parameters == null || parameters.Any(type => type == null))

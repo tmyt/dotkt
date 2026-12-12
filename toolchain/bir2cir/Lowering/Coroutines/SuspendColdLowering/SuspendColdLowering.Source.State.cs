@@ -77,6 +77,8 @@ static partial class SuspendColdLowering
         readonly List<BirFieldDeclaration> _fieldDecls = new();
         readonly Dictionary<string, TypeNode> _localTypes = new(StringComparer.Ordinal);
         readonly List<BirFunctionDeclaration> _awaitResumeMethods = new();
+        // The machine's own invokeSuspend: the cold entry calls exactly this definition.
+        BirFunctionDeclaration _machineInvoke;
         readonly List<SourceMethodProjection> _methodProjections = new();
         // Authored SM-self occurrences are distinct from source `this`. Provenance
         // stays private to this generator and is consumed before physical output.

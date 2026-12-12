@@ -12,12 +12,12 @@ static partial class KotlinHashStorageLowering
 
     // Returns the parameter completion will append, so the constructor selected
     // at the request is the one that receives the comparer.
-    internal static TypeNode RequestComparer(BirNewClr construction)
-    {
-        construction.KotlinHashStorageSignature = true;
-        return new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer`1",
-            [BirGraphValue.CopyType(((TypeNode.Fqn)construction.Type.Value).Args[0])]);
-    }
+    internal static void RequestComparer(BirNewClr construction) => construction.KotlinHashStorageSignature = true;
+
+    // The comparer parameter a Kotlin hash storage construction completes its
+    // CLR constructor with.
+    internal static TypeNode ComparerSlot(TypeNode.Fqn storage) =>
+        new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer`1", [BirGraphValue.CopyType(storage.Args[0])]);
 
     // Close generated native signatures at their final value-representation
     // clock. Presence, not the marker's boolean value, requests completion.
