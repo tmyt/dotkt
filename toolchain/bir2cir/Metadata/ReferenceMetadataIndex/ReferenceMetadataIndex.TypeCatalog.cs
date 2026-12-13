@@ -101,7 +101,7 @@ sealed partial class ReferenceMetadataIndex
         {
             if (owner.DeclarationAssembly == null && owner.ProducerRelative != true && !IsLocalEmittedType(owner.Name)
                 && FoundationalRefAliases.TryGetValue(BareOwnerFqn(owner.Name), out var foundational)
-                && TypeKeyOf(ResolveDeclaredAliasTarget(foundational, 0)) is { } bcl) yield return bcl;
+                && TypeKeyOf(DeclaredAliasDefinition(owner.Name, new ClrAliasBinding(foundational), 0)) is { } bcl) yield return bcl;
             yield break;
         }
         yield return key;
@@ -114,7 +114,7 @@ sealed partial class ReferenceMetadataIndex
 
     Type ResolveAliasDefinition(ReferenceTypeKey key) =>
         ClrAliasOf(key) is { } alias
-            ? ResolveDeclaredAliasTarget(alias.Name, NullableFrameOf(key)?.SourceArity ?? TypeArity(key), alias)
+            ? DeclaredAliasDefinition(key.MetadataName, alias, NullableFrameOf(key)?.SourceArity ?? TypeArity(key))
             : null;
 
     // ---- Exact facts. Each takes the declaration's identity; none accepts a spelling. ----

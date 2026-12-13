@@ -42,11 +42,11 @@ sealed partial class GenericRepresentationPolicy
             }
             if (ReferenceMetadataIndex.IsFoundationalValuePrimitive(named.Name)) return !nullable && args.Length == 0;
             if (_references == null || _references.IsByRefLikeFqn(named)) return false;
-            var alias = _references.TryResolveClrOwner(named, out var native, out _);
+            var alias = _references.TryResolveClrOwner(named, out _, out _);
             // Kotlin generic binding faces can carry source-only element/owner
             // witnesses. Select an actual CLR generic declaration here instead.
             if (alias && args.Length != 0) return false;
-            if ((alias ? _references.ResolveDeclaredAliasTarget(native, args.Length) : _references.PhysicalOwnerDefinition(named)) is { } target)
+            if (_references.PhysicalOwnerDefinition(named) is { } target)
                 return !target.IsByRefLike && (!target.IsValueType || !nullable && target.IsPrimitive);
             return args.Length == 0 && _references.TryReferenceTypeShape(named, out var count, out var kind, out _, out _)
                 && count == 0 && kind is "class" or "interface";

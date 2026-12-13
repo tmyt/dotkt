@@ -14,15 +14,16 @@ static partial class KotlinOverrideSlotBridge
         Func<TypeNode,TypeNode,bool> CarrierParameterSeam, Func<TypeNode,TypeNode,bool> CanForwardPhysicalValue,
         Func<TypeNode,bool> canPassAsObject, Func<TypeNode,TypeNode,bool> canForwardClassReturn,
         Func<bool> existingAlreadyOwns, Func<bool> covariantAlreadyOwns, Func<TypeNode,bool> hasClassifier = null,
-        BirTypeLowering.PhysicalTypeContext nativeMetadata = null, TypeNode[] nativeBaseParameterViews = null)
+        BirTypeLowering.PhysicalTypeContext nativeMetadata = null, TypeNode[] nativeBaseParameterViews = null,
+        bool refBuild = false)
     {
         var declParams = impl.Parameters;
         var declRet = impl.Return;
         if (!impl.ParamsPresent || declRet == null || declParams.Length != slotParams.Length) return null;
-        var differingSuspendResult = impl.Suspend
+        var differingSuspendResult = phase == Phase.SuspendValueBridges && impl.Suspend
             && !BirTypeLowering.SamePhysicalSlotType(slotRet,
                 SupertypeGraph.SubstOwnerTvs(declRet, ownArgs),
-                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+                new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: localTypeNames),
                 returnPosition: true);
         if (phase == Phase.SuspendValueBridges
             && !(differingSuspendResult
@@ -186,7 +187,8 @@ static partial class KotlinOverrideSlotBridge
             if (!owner.HasMethods) continue;
             var ownArguments = ClassOwnArgs(definition);
             var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, isValue, policy: representations);
-            TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(references, isValue: isValue), typeArg: false);
+            TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
+                new BirTypeLowering.PhysicalTypeContext(references, refBuild: refBuild, isValue: isValue), typeArg: false);
             SelectSlots(owner, definitions, views, owner.Methods.ToArray(), ownArguments, isValue, references,
                 Phase.DeclarationMoves, refBuild, null, mapping, representations, (_, _) => false, slot => {
                     var nativeSlot = slot.NativeInterfaceMethod ?? slot.NativeBaseMethod;

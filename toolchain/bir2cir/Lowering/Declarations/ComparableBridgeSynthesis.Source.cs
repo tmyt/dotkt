@@ -10,7 +10,8 @@ static partial class ComparableBridgeSynthesis
 {
     // Preserve vector order: the last non-collapsing application is the selected argument,
     // while ANY already non-generic/collapsing face suppresses this additional bridge.
-    static TypeNode SelectComparableArgument(IEnumerable<TypeNode> interfaces, Func<TypeNode,TypeNode> physical)
+    static TypeNode SelectComparableArgument(IEnumerable<TypeNode> interfaces, Func<TypeNode,TypeNode> physical,
+        ReferenceMetadataIndex references)
     {
         TypeNode argument = null;
         var nonGeneric = false;
@@ -21,7 +22,7 @@ static partial class ComparableBridgeSynthesis
             else if (face.Name is not ("kotlin.Comparable" or "System.IComparable")) continue;
             else if (face.Args is { Length:1 })
             {
-                if (BirTypeLowering.ComparableApplicationCollapses(physical?.Invoke(face.Args[0]) ?? face.Args[0])) nonGeneric = true;
+                if (BirTypeLowering.ComparableApplicationCollapses(physical?.Invoke(face.Args[0]) ?? face.Args[0], references)) nonGeneric = true;
                 else argument = face.Args[0];
             }
         }
@@ -37,14 +38,15 @@ static partial class ComparableBridgeSynthesis
             && face.Args[0].Equals(argument) && member is "compareTo" or "CompareTo" && kind == "method";
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, Func<TypeNode,TypeNode> physical,
-        Action<BirFileDeclaration,IBirTypeDeclaration,BirFunctionDeclaration> onMaterialized)
+        Action<BirFileDeclaration,IBirTypeDeclaration,BirFunctionDeclaration> onMaterialized,
+        ReferenceMetadataIndex references = null)
     {
         ArgumentNullException.ThrowIfNull(onMaterialized);
         foreach (var file in roots)
         foreach (var declaration in file.Types.OrEmpty())
         {
             if (declaration.Kind.OrDefault() != "class" || !declaration.Interfaces.HasValue) continue;
-            var selfArgument = SelectComparableArgument(declaration.Interfaces.Value, physical);
+            var selfArgument = SelectComparableArgument(declaration.Interfaces.Value, physical, references);
             if (selfArgument == null) continue;
             if (!declaration.Methods.HasValue) declaration.Methods = Array.Empty<BirFunctionDeclaration>();
             var methods = declaration.Methods.Value;

@@ -16,6 +16,13 @@ sealed class ValueRepresentationSourcePolicy
     internal IReadOnlyDictionary<string, SupertypeGraph.Def> Hierarchy { get; }
     readonly bool referenceBuild;
 
+    internal static string SourceClassifier(string owner, BirAttribute binding) =>
+        Argument(binding, 4) is { Length: > 0 } specified ? specified : owner;
+
+    static string Argument(BirAttribute attribute, int index) =>
+        attribute?.Args.OrEmpty().ElementAtOrDefault(index) is BirConstant { Value.HasValue: true } constant
+            && constant.Value.Value is BirLiteral.TextLiteral text ? text.Value : null;
+
     internal ValueRepresentationSourcePolicy(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, bool referenceBuild)
     {
@@ -38,11 +45,8 @@ sealed class ValueRepresentationSourcePolicy
             if (name == null) continue;
             BirAttribute Attribute(string identity) => attributes.SingleOrDefault(attribute =>
                 attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == identity);
-            static string Argument(BirAttribute attribute, int index) =>
-                attribute.Args.OrEmpty().ElementAtOrDefault(index) is BirConstant { Value.HasValue: true } constant
-                    && constant.Value.Value is BirLiteral.TextLiteral text ? text.Value : null;
             var binding = Attribute(ValueRepresentationLowering.TypeAttribute);
-            var source = binding == null ? name : Argument(binding, 4) switch { "" => name, var target => target };
+            var source = SourceClassifier(name, binding);
             if (Attribute("kotlin.clr.ClrTypeAlias") is { } alias)
             {
                 aliases[name] = Argument(alias, 0);

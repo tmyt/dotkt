@@ -25,7 +25,7 @@ static partial class KotlinOverrideSlotBridge
         TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
             new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: annotationNames));
         TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
-            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+            new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: localTypeNames),
             typeArg: false);
         var originals = sourceParameters?.ToDictionary(pair => views.Method(pair.Key), pair => pair.Value);
         foreach (var definition in index.Definitions.Values.Where(definition => definition.Kind is "class" or "interface").ToArray())
@@ -46,7 +46,7 @@ static partial class KotlinOverrideSlotBridge
             var ordinal = 0;
             SelectSlots(owner, index.Definitions, views, candidates, ownArguments, isValue, refs,
                 Phase.SuspendValueBridges, refBuild, localTypeNames, mapping, representations, (_, _) => false,
-                Fill, signatures, originals);
+                Fill, signatures, originals, physicalSlotType: Physical);
 
             bool CanPassAsObject(TypeNode type, OverrideMethod implementation)
             {
@@ -91,7 +91,7 @@ static partial class KotlinOverrideSlotBridge
                         new CovariantInterfaceReturnBridge.SourceBridgedSlot(implementation.Source,
                             CovariantInterfaceReturnBridge.DescriptorKey(slot.DescriptorSpec, slot.DescriptorMember,
                             implementation.Arity, slot.Parameters, slot.Return, refs, isValue))) == true,
-                    hasClassifier);
+                    hasClassifier, refBuild: refBuild);
                 if (fit == null) return;
                 ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                     Phase.SuspendValueBridges, isValue, AnnotationArguments);

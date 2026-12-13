@@ -636,29 +636,25 @@ static partial class MemberCallSubstitution
     static TypeNode ClrValueOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn) =>
         AliasVarianceRepresentation.RequiresErasure(ownerFqn, refs) ? ownerFqn : ClrOwnerType(refs, ownerFqn);
 
-    // A CLR-bound owner token's ClrRef-resolvable BCL type: a non-generic alias is its bare BCL FQN ("System.String"
-    // -- NOT the "string" shorthand, which ilemit ClrRef can't resolve as a clr* `type`); a generic alias keeps its
-    // element args (clrg:<bcl>[<args>], or [object x arity] when the token erased them). Null if not CLR-bound.
+    // A callable alias selects its CLR TypeDef in its declared provider, or
+    // in the target core library. A deferred classifier keeps the Kotlin head.
     internal static TypeNode ClrOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn)
     {
-        if (!refs.TryResolveClrOwner(ownerFqn, out var bcl, out _)) return null;
+        if (!refs.TryResolveClrOwner(ownerFqn, out _, out _)) return null;
+        var binding = refs.DeclaredClrAlias(ownerFqn, out var ordinaryArity)
+            ?? throw new InvalidOperationException($"bir2cir: aliased owner '{ownerFqn.Name}' has no declared CLR alias binding");
         if (ownerFqn.KotlinAssembly != null)
         {
-            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)) return ownerFqn;
-            return ProjectAliasApplication(refs, ownerFqn, bcl);
+            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name)) return ownerFqn;
+            return ProjectAliasApplication(refs, ownerFqn);
         }
         // A collapsing generic alias must keep its source identity until PhysicalHead selects the final classifier;
         // authoring its non-generic BCL head with source arguments would manufacture a nonexistent CLR construction.
-        var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, bcl)
-            ? ownerFqn.Name
-            : bcl;
-        var binding = refs.DeclaredClrAlias(ownerFqn);
-        TypeNode.Fqn PhysicalHead(TypeNode[] args)
-        {
-            var face = new TypeNode.Fqn(head, args);
-            return head != ownerFqn.Name && binding?.Assembly != null ? refs.BindAliasTarget(face, binding) : face;
-        }
-        var arity = refs.OwnerArity(ownerFqn);
+        var deferred = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name);
+        TypeNode.Fqn PhysicalHead(TypeNode[] args) => deferred ? ownerFqn with { Args = args }
+            : refs.BindAliasTarget(new TypeNode.Fqn(binding.Name, args), binding);
+        var frame = refs.AliasOwnerFrame(ownerFqn);
+        var arity = frame?.PhysicalArity ?? ordinaryArity;
         if (ownerFqn.Args != null || arity > 0)
         {
             // Pad a PARTIALLY-erased arg list to the alias's declared arity (a star-projection `Map<K, *>` reaches here
@@ -670,22 +666,21 @@ static partial class MemberCallSubstitution
             // implementation. They are not parameters of the fixed CLR alias TypeDef. Select ordinary
             // arguments by the explicit frame correspondence, not by truncating to the CLR arity.
             // A deferred semantic head still owns its complete frame until type lowering selects its head.
-            var ownerArguments = head != ownerFqn.Name
-                && refs.Vocabulary.NullableFrames.TryGetOwner(OwnerFactViews.BareSpelling(ownerFqn), out var frame)
-                    ? frame.OrdinaryArguments(kept) : kept.ToArray();
+            var ownerArguments = !deferred && frame != null ? frame.OrdinaryArguments(kept) : kept.ToArray();
             if (ownerArguments.Length > 0) return PhysicalHead(ownerArguments);
         }
         return PhysicalHead(null);
     }
 
     // The aliased CLR TypeDef has the ordinary application, not the Kotlin
-    // implementation's nullable/storage companions.
-    internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string target)
+    // implementation's nullable/storage companions. The owner's alias declaration selects it.
+    internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        ClrAliasBinding binding = null)
     {
-        var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
-            : refs.Vocabulary.NullableFrames.GetOwnerOrDefault(OwnerFactViews.BareSpelling(owner));
-        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame),
-            refs.DeclaredClrAlias(owner));
+        binding ??= refs.DeclaredClrAlias(owner)
+            ?? throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no declared CLR alias binding");
+        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, binding.Name, owner.Args,
+            selectedFrame: refs.AliasOwnerFrame(owner), references: refs), binding);
     }
 
     static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch

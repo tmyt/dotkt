@@ -16,6 +16,7 @@ static partial class KotlinOverrideSlotBridge
         internal readonly IReadOnlySet<string> LocalNames;
         internal readonly bool ReferenceBuild;
         internal readonly BirTypeLowering.PhysicalTypeContext MetadataProjection;
+        internal readonly BirTypeLowering.PhysicalTypeContext SlotProjection;
         internal readonly IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> Covariant;
         internal readonly Func<TypeNode, bool> HasClassifier;
         internal readonly IReadOnlyDictionary<string, Def> AuthoredHierarchy;
@@ -40,7 +41,8 @@ static partial class KotlinOverrideSlotBridge
         {
             Index = CreateSourceSelection(roots); Views = new(Index.Declarations, aliases);
             References = references; IsValue = isValue; LocalNames = localNames; ReferenceBuild = referenceBuild;
-            if (referenceBuild) MetadataProjection = new(references, refBuild: true, isValue: isValue, localTypes: localNames);
+            SlotProjection = new(references, refBuild: referenceBuild, isValue: isValue, localTypes: localNames);
+            if (referenceBuild) MetadataProjection = SlotProjection;
             Representations = representations; Covariant = covariant; this.carriers = carriers;
             HasClassifier = hasClassifier ?? throw new ArgumentNullException(nameof(hasClassifier));
             AuthoredHierarchy = authoredHierarchy;
@@ -61,9 +63,7 @@ static partial class KotlinOverrideSlotBridge
 
         internal NullableRepresentationTypes Mapping(Def definition, NullableRepresentationFrame method = null) => new(Views.Owner(definition).Frame,
             method, applications, IsValue, policy: Representations);
-        internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
-            new BirTypeLowering.PhysicalTypeContext(References, isValue: IsValue, localTypes: LocalNames),
-            typeArg: false);
+        internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, SlotProjection, typeArg: false);
         TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
         internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, AuthoredHierarchy, References, NullableEdges, InterfaceApplicationKey);
@@ -506,7 +506,7 @@ static partial class KotlinOverrideSlotBridge
                     && descriptor.Arity.HasValue && descriptor.Arity.Value==arity && descriptor.Params.HasValue && descriptor.Ret.HasValue
                     && BirTypeLowering.SamePhysicalSlotType(owner,
                         slot.DescriptorSpec,
-                        new BirTypeLowering.PhysicalTypeContext(context.References, isValue: context.IsValue),
+                        context.SlotProjection,
                         returnPosition: false)
                     && SameSourceMethodTypeParameterShape(descriptor.TypeParams.OrDefault(),parameters,[],[])
                     && SamePhysicalSignature(descriptor.Params.Value,descriptor.Ret.Value,slot.Signature ?? slot.Parameters,slot.Return,

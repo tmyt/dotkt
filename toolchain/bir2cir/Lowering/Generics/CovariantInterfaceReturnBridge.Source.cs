@@ -200,7 +200,7 @@ static partial class CovariantInterfaceReturnBridge
                 var sourceMember = edge.Member.Value;
                 var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
                 var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Value.Slot(semanticOwner),
-                    new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                    SlotProjection(refs, isValue),
                     typeArg: false) as TypeNode.Fqn;
                 if (projectedOwner == null || !refs.TryReferenceTypeShape(projectedOwner, out var ownerArity, out var kind, out _, out _)
                     || kind != "interface") continue;
@@ -252,7 +252,7 @@ static partial class CovariantInterfaceReturnBridge
                 var descriptorMember = declaration.PhysicalMember;
                 if (alias)
                 {
-                    var context = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue);
+                    var context = SlotProjection(refs, isValue);
                     if (accessor != null && selectedId != null)
                     {
                         if (!refs.TrySelectedNullableDeclaration(semanticOwner, selectedId, accessor, false,
@@ -299,12 +299,12 @@ static partial class CovariantInterfaceReturnBridge
                     : implementationReturnOriginal, ownArguments);
                 if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn,
                     implementationReturn,
-                    new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                    SlotProjection(refs, isValue),
                     returnPosition: true,
                     leftReturnsValue: returnsValue,
                     compareSlotOwners: true)
                     || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
-                TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false);
+                TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, SlotProjection(refs, isValue), typeArg: false);
                 if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
                     && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
                         descriptorOwner, selectedMethod, explicitOnly: true)

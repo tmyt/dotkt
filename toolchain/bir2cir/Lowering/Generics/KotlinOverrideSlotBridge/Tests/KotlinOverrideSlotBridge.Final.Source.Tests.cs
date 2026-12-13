@@ -120,7 +120,7 @@ static partial class KotlinOverrideSlotBridge
             implementation.Overrides = new[] { inherited };
             Require(index.TryResolveClrOwner(alias, out var target, out _) && target == typeof(IList<>).FullName,
                 "test alias lacks its scoped representation: " + target);
-            var extensionReceiver = MemberCallSubstitution.ProjectAliasApplication(index, alias, target);
+            var extensionReceiver = MemberCallSubstitution.ProjectAliasApplication(index, alias);
             Require(extensionReceiver.Assembly == typeof(IList<>).Assembly.GetName().Name
                 && ClrMemberResolution.TryResolveIntrinsicExtensionTarget(index, extensionReceiver, "RemoveAt",
                     [integer], out var extensionMethod)
@@ -166,15 +166,35 @@ static partial class KotlinOverrideSlotBridge
             var localParent = new SupertypeGraph.Def { Name = alias.Name, Kind = "interface", Arity = 1 };
             var localDerived = new SupertypeGraph.Def { Name = "LocalAliasImplementation", Kind = "class", Interfaces = [localFace] };
             var defs = new Dictionary<string, SupertypeGraph.Def> { [localParent.Name] = localParent, [localDerived.Name] = localDerived };
+            var localDeclaration = new BirInterfaceDefinition { Name = localParent.Name, Kind = "interface",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { localSlot } };
             var localViews = new OverrideViews(new Dictionary<string, IBirTypeDeclaration> {
-                [localParent.Name] = new BirInterfaceDefinition { Name = localParent.Name, Methods = new[] { localSlot } },
+                [localParent.Name] = localDeclaration,
                 [localDerived.Name] = new BirClassDefinition { Name = localDerived.Name, Methods = new[] { localBody } },
             });
             var owner = localViews.Owner(localDerived);
-            // The module under test is the stdlib whose reference twin "name-only-alias" plays: the local face
-            // declares the twin's spelling, so it is the local declaration and reads its alias from the twin.
+            // The module under test is the stdlib. Its own row, including an absent alias, wins over its twin.
             index.SetLocalEmittedTypes(defs.Keys.ToHashSet());
             index.AsFixtureCompileStdlib("name-only-alias", compiling: true);
+            var localFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { localDeclaration } };
+            index.CaptureCompilerRuntimeDeclarations([localFile]);
+            Require(!index.TryResolveClrOwner(localFace, out _, out _),
+                "a captured declaration without an alias borrowed its reference twin's binding");
+            localDeclaration.Attrs = new[] { new BirAttribute {
+                Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral(typeof(ICollection<>).FullName) } },
+            } };
+            index.CaptureCompilerRuntimeDeclarations([localFile]);
+            NullableRepresentationViews.SetTypeFacts(localDeclaration,
+                SourceTypeFacts.Empty.MergeNullableFrame(new(1, [0], physicalOrder: [1, 0])));
+            index.CaptureLocalAliasFrames([localFile]);
+            var materialized = localFace with { Args = [text, integer] };
+            Require(MemberCallSubstitution.ProjectAliasApplication(index, materialized).Args.Single() == integer
+                && MemberCallSubstitution.ClrOwnerType(index, materialized) is TypeNode.Fqn { Args: [var ordinary] }
+                && ordinary == integer,
+                "the local alias application took its arguments from the twin's frame instead of the declaration's frame");
+            NullableRepresentationViews.SetTypeFacts(localDeclaration, SourceTypeFacts.Empty);
+            index.CaptureLocalAliasFrames([localFile]);
             SelectedSlot LocalSelection(bool refBuild)
             {
                 var slots = new List<SelectedSlot>();

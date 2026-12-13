@@ -81,9 +81,9 @@ static class ConstrainedReceiverPolicy
         // Compare and close in the same frame. The raw Kotlin constraint still
         // belongs to the erased-dispatch recipe, not to the CLR TypeSpec.
         if (selected.KotlinAssembly != null || refs.ResolveNetType(selected) is not { } target) return null;
-        if (refs.TryResolveClrOwner(constraint, out var clrAlias, out _))
+        if (refs.TryResolveClrOwner(constraint, out _, out _))
         {
-            var physical = MemberCallSubstitution.ProjectAliasApplication(refs, constraint, clrAlias);
+            var physical = MemberCallSubstitution.ProjectAliasApplication(refs, constraint);
             return refs.ResolveNetType(physical) == target ? selected with { Args = physical.Args } : null;
         }
         return constraint.DeclarationAssembly == null && refs.ResolveNetType(constraint) == target

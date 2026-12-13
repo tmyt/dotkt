@@ -509,6 +509,7 @@ sealed class Pipeline
             : null;
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames);
+        refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);
         var localIntrinsics = MemberCallSubstitution.CollectLocalTopLevelIntrinsics(captured);
@@ -994,7 +995,7 @@ sealed class Pipeline
         if (!referenceBuild)
             ComparableBridgeSynthesis.ApplyAll(captured,
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
-                (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }));
+                (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }), refs);
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
         var externalCanonicalTypes = (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())

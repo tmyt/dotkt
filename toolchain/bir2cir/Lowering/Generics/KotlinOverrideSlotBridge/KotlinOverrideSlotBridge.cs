@@ -114,10 +114,12 @@ static partial class KotlinOverrideSlotBridge
     static Fit Classify(TypeNode slot, TypeNode declared, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
         bool returnPosition, bool referencedSlot = false, Func<TypeNode, bool> hasClassifier = null)
     {
-        if (declared.Equals(slot)
-            || BirTypeLowering.SamePhysicalSlotType(slot,
+        if (declared.Equals(slot)) return Fit.Same;
+        var context = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refs?.EmitsReferenceStdlib == true,
+            isValue: isValue);
+        if (BirTypeLowering.SamePhysicalSlotType(slot,
                 declared,
-                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                context,
                 returnPosition: returnPosition,
                 compareSlotOwners: true)) return Fit.Same;
         // A plain CLR generic declaration's nullable annotation does not change its metadata signature: C# `T?`
@@ -126,7 +128,7 @@ static partial class KotlinOverrideSlotBridge
         // the object-erasure seam below, but its conversion is Nullable<T> construction/extraction rather than a
         // box/unbox cast. Keep it in this override-edge-driven table: selecting the slot later from name/arity loses
         // the frontend declaration identity and misbinds same-name overloads (#355).
-        if (IsNullableValueSlot(slot, declared, refs, isValue, returnPosition)) return Fit.Bridge;
+        if (IsNullableValueSlot(slot, declared, context, returnPosition)) return Fit.Bridge;
         if (slot is TypeNode.Array && declared is TypeNode.Fqn { Name: "System.Array" }
             || declared is TypeNode.Array && slot is TypeNode.Fqn { Name: "System.Array" })
             return Fit.Bridge;
@@ -200,13 +202,17 @@ static partial class KotlinOverrideSlotBridge
 
     static bool IsNullableValueSlot(TypeNode slot, TypeNode declared, ReferenceMetadataIndex refs,
         ValueTypeOracle isValue, bool returnPosition) =>
+        IsNullableValueSlot(slot, declared, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), returnPosition);
+
+    static bool IsNullableValueSlot(TypeNode slot, TypeNode declared, BirTypeLowering.PhysicalTypeContext context,
+        bool returnPosition) =>
         declared is TypeNode.Nullable nullable
         // A nullable reference annotation (including a function carrier) is not System.Nullable<T>.
         // Ask the shared representation rule before authoring its construction or extraction.
-        && BirTypeLowering.LowerPhysicalType(declared, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false) is TypeNode.Nullable
+        && BirTypeLowering.LowerPhysicalType(declared, context, typeArg: false) is TypeNode.Nullable
         && BirTypeLowering.SamePhysicalSlotType(slot,
             nullable.Of,
-            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+            context,
             returnPosition: returnPosition);
 
     static bool IsVoid(TypeNode type) =>
@@ -370,7 +376,8 @@ static partial class KotlinOverrideSlotBridge
     {
         // A referenced graph is already in CLR vocabulary, while the selected owner may still carry Kotlin type
         // arguments. Compare both physical projections, retaining exact construction and excluding the base chain.
-        var projection = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames);
+        var projection = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refs.EmitsReferenceStdlib,
+            isValue: isValue, localTypes: localTypeNames);
         TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: false);
         TypeNode Key(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(type, refs);
         var physicalSlot = Key(Project(slotOwner));

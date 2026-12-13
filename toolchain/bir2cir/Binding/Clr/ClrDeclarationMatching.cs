@@ -431,8 +431,8 @@ static class ClrDeclarationMatching
             var original = t.GetGenericArguments();
             if (SemanticReferenceTwin(def) && references.SelectedKotlinType(def) is { AliasBinding: not null } selected)
             {
-                var head = AliasHead(def, selected, original.Select(type => RefTypeOf(references, null, type)).ToArray());
-                var physical = RequiredAliasDefinition(references, head, selected.AliasBinding);
+                var head = AliasHead(references, def, selected, original.Select(type => RefTypeOf(references, null, type)).ToArray());
+                var physical = references.ResolveDeclaredAliasTarget(selected.AliasBinding, head);
                 if (!physical.IsGenericTypeDefinition) return physical;
                 var ordinary = selected.Frame is { } frame
                     ? Enumerable.Range(0, frame.SourceArity).Select(index => original[frame.SourcePosition(index)])
@@ -444,7 +444,7 @@ static class ClrDeclarationMatching
             try { return def.MakeGenericType(args); } catch { return t; }
         }
         return SemanticReferenceTwin(t) && references.SelectedKotlinType(t) is { AliasBinding: not null } alias
-            ? RequiredAliasDefinition(references, AliasHead(t, alias, null), alias.AliasBinding) : t;
+            ? references.ResolveDeclaredAliasTarget(alias.AliasBinding, AliasHead(references, t, alias, null)) : t;
     }
 
     // A PE signature supplies the selected reference TypeDef and its full
@@ -454,12 +454,12 @@ static class ClrDeclarationMatching
         if (!SemanticReferenceTwin(definition)
             || references.SelectedKotlinType(definition) is not { AliasBinding: not null } selected)
             return null;
-        var head = AliasHead(definition, selected, arguments);
-        var physical = RequiredAliasDefinition(references, head, selected.AliasBinding);
+        var head = AliasHead(references, definition, selected, arguments);
+        var physical = references.ResolveDeclaredAliasTarget(selected.AliasBinding, head);
         return new(PhysicalTypeName(physical), arguments == null ? null : head.Args) { Assembly = LinkScope(references, physical) };
     }
 
-    static TypeNode.Fqn AliasHead(Type definition, BirTypeLowering.SelectedKotlinRepresentation selected,
+    static TypeNode.Fqn AliasHead(ReferenceMetadataIndex references, Type definition, BirTypeLowering.SelectedKotlinRepresentation selected,
         TypeNode[] arguments, IReadOnlySet<string> localTypes = null)
     {
         // The formal frame selects the open CLR TypeDef without constructing it.
@@ -467,12 +467,8 @@ static class ClrDeclarationMatching
             arguments = definition.GetGenericArguments().Select(parameter =>
                 (TypeNode)new TypeNode.Tv("type", parameter.GenericParameterPosition)).ToArray();
         return BirTypeLowering.PhysicalHead(AliasKey(definition), selected.Alias, arguments,
-            localTypes: localTypes, selectedFrame: selected.Frame);
+            localTypes: localTypes, selectedFrame: selected.Frame, references: references);
     }
-
-    static Type RequiredAliasDefinition(ReferenceMetadataIndex references, TypeNode.Fqn head, ClrAliasBinding binding) =>
-        references.ResolveDeclaredAliasTarget(head.Name, head.Args?.Length ?? 0, binding)
-        ?? throw new InvalidOperationException($"No definition for CLR alias '{head.Name}' in '{binding.Assembly ?? "the target core library"}'");
 
     static bool SemanticReferenceTwin(Type definition) =>
         definition.Assembly.GetName().Name is { } assembly
@@ -712,7 +708,7 @@ static class ClrDeclarationMatching
             // from the unrelated definitions indexed for Kotlin-source use.
             var kotlinName = AliasKey(def);
             var selected = references.SelectedKotlinType(def);
-            var head = AliasHead(def, selected, arguments, localTypes);
+            var head = AliasHead(references, def, selected, arguments, localTypes);
             var projected = MetadataSpelling(references, head, def, kotlinName, selected.AliasBinding, scoped);
             return type.IsGenericTypeDefinition ? projected with { Args = null } : projected;
         }
@@ -738,9 +734,11 @@ static class ClrDeclarationMatching
     static TypeNode.Fqn MetadataSpelling(ReferenceMetadataIndex references, TypeNode.Fqn f, Type def, string kotlinName,
         ClrAliasBinding binding, bool scoped)
     {
+        // Without an alias the head is the reflected declaration itself, except where PhysicalHead erases a
+        // Kotlin classifier to the target core library's System.Object carrier (compiler vocabulary).
         var selected = f.DeclarationAssembly != null ? references.ResolveSelectedType(f)
-            : binding != null ? RequiredAliasDefinition(references, f, binding)
-            : f.Name == kotlinName ? def : references.ResolveDeclaredAliasTarget(f.Name, f.Args?.Length ?? 0);
+            : binding != null ? references.ResolveDeclaredAliasTarget(binding, f)
+            : f.Name == kotlinName ? def : references.PlatformDefinition(f.Name);
         return selected == null ? f : f with {
             Name = PhysicalTypeName(selected),
             Assembly = scoped ? LinkScope(references, selected) : null,

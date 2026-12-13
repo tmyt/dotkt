@@ -61,7 +61,7 @@ static partial class KotlinOverrideSlotBridge
             // A semantic interface edge can project to a CLR class. It cannot
             // contribute an interface MethodImpl; actual interface ancestors
             // and the independently reached base-class slots are still visited.
-            if (phase == Phase.PhysicalBridges && supIsInterface
+            if (phase == Phase.PhysicalBridges && !refBuild && supIsInterface
                 && refs?.ResolveNetType(physicalSlotType?.Invoke(spec) as TypeNode.Fqn ?? spec) is { IsInterface: false })
                 continue;
             if (spec.DeclarationAssembly != null || !defs.TryGetValue(spec.Name, out var sup))
@@ -71,7 +71,7 @@ static partial class KotlinOverrideSlotBridge
                 SelectReferenceSlots(owner, defs, spec, supIsInterface, candidates, ownArgs, isValue, refs, phase, sourceMapping, representations,
                     Select, suspendValues: phase == Phase.SuspendValueBridges, inheritedSignatures: inheritedSignatures,
                     sourceParameters: sourceParameters, nativeAliases: !refBuild, metadataProjection: metadataProjection,
-                    physicalSlotType: physicalSlotType, selectedInterfaceApplication: selectedInterfaceApplication);
+                    physicalSlotType: physicalSlotType, selectedInterfaceApplication: selectedInterfaceApplication, refBuild: refBuild);
                 continue;
             }
             var supArgs = SupertypeGraph.EffectiveArgs(spec, sup.Arity);
@@ -138,7 +138,7 @@ static partial class KotlinOverrideSlotBridge
                 var explicitDescriptorMember = slot.ExplicitClrName;
                 var descriptorMember = explicitDescriptorMember ?? name;
                 var descriptorOwner = spec;
-                var loweredDescriptorOwner = refs == null ? null : BirTypeLowering.LowerPhysicalType(spec,
+                var loweredDescriptorOwner = refBuild || refs == null ? null : BirTypeLowering.LowerPhysicalType(spec,
                     new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
                     typeArg: false) as TypeNode.Fqn;
                 System.Reflection.MethodInfo selectedNativeMethod = null;
@@ -243,7 +243,7 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlyDictionary<OverrideMethod, TypeNode[]> inheritedSignatures = null,
         IReadOnlyDictionary<OverrideMethod, TypeNode[]> sourceParameters = null, bool nativeAliases = false,
         BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode, TypeNode> physicalSlotType = null,
-        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null, bool refBuild = false)
     {
         var cls = implementingTypeView.Definition;
         if (refs == null) return;
@@ -575,7 +575,7 @@ static partial class KotlinOverrideSlotBridge
                         && ReferenceMetadataReader.StripGenericArity(task.Name) == "System.Threading.Tasks.Task"
                         && !BirTypeLowering.SamePhysicalSlotType(slotRet0,
                             completion,
-                            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                            new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue),
                             returnPosition: false))
                         slotRet0 = completion;
                     slotParams0 = suspendDeclaration.PhysicalParameters;

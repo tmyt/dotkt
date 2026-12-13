@@ -122,6 +122,7 @@ static partial class FBoundStarProjectionErasure
                         OuterTypeParamCount = 1, TypeParams = new[] { new BirTypeParameter { Name = "Outer" } } },
                     new BirClassDefinition { Name = "AliasHolder", Kind = "class", Fields = new[] { field } },
                 } };
+            refs.WithFixtureLocalAliases(file.Types.Value[0]);
             var context = SourceSynthesisTestContext(file, refs);
             context.Values.PrepareSourceLocations(new[] { file });
             var projected = context.Projection.Rewrite(sourceType);
