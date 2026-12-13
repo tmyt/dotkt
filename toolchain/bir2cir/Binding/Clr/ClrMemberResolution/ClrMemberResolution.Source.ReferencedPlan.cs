@@ -35,7 +35,12 @@ static partial class ClrMemberResolution
         ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes,
         IReadOnlySet<string> localDeclarationIds)
     {
-        if (call.AlreadyBound || call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
+        // An exact producer may keep the selected referenced identity beside its MemberRef so that a receiver
+        // later erased to an existential carrier is re-targeted by that identity. Once that binding has run,
+        // the MemberRef already realizes the identity, so it is consumed here rather than re-selected.
+        if (call.AlreadyBound)
+            return new(IdentityBound: call.Identity != null && !localDeclarationIds.Contains(call.Identity));
+        if (call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
             return new();
         if (call.Identity != null && localDeclarationIds.Contains(call.Identity)) return new();
         var isStatic = call.Kind is "callStatic" or "newDelegate";

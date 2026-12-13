@@ -104,6 +104,8 @@ static partial class FBoundStarProjectionErasure
             call.Args = locals.Cast<IBirExpression>().ToArray();
             exact.OwnerType = target;
             exact.Method = member;
+            // The exact arm targets the construction slot. Its declaration id is that slot's only identity; the
+            // erased carrier MethodDef the cloned call was bound to is not its target.
             exact.DeclarationId = ConstructionSlotId(id);
             // The retargeted call names the construction slot. Identities of
             // the erased entry it was copied from no longer describe it.

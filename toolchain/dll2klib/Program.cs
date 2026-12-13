@@ -2142,13 +2142,13 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (getterIdentity is not null || setterIdentity is not null)
                 projected.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
                     names, getterIdentity ?? "", setterIdentity ?? ""));
-            if (!_attrs.OwnsKotlinAbi(handle))
-            {
-                if (getter is { } selectedGetter && IsPublicOrProtected(selectedGetter.Attributes))
-                    AttachAccessorKey(projected, names, handle, _md, accessors.Getter, setter: false);
-                if (canWrite)
-                    AttachAccessorKey(projected, names, handle, _md, accessors.Setter, setter: true);
-            }
+            // A generated CLR view on a Kotlin type need not have a source
+            // declaration. Like a method, its accessor keeps its own MethodDef.
+            if ((!kotlinAbi || getterIdentity == null) && getter is { } selectedGetter
+                && IsPublicOrProtected(selectedGetter.Attributes))
+                AttachAccessorKey(projected, names, handle, _md, accessors.Getter, setter: false);
+            if ((!kotlinAbi || setterIdentity == null) && canWrite)
+                AttachAccessorKey(projected, names, handle, _md, accessors.Setter, setter: true);
             result.Property.Add(projected);
             propertyNames.Add(name);
         }
