@@ -267,6 +267,48 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             .ReturnType;
     }
 
+    internal ResolvedTypeApplication? ResolveExactMethodParameter(
+        ResolvedTypeApplication owner, MethodDefinitionHandle method, int index)
+    {
+        var (reader, _, path) = owner.Definition;
+        var parameters = reader.GetMethodDefinition(method)
+            .DecodeSignature(new DefinitionProvider(this, path, exactAssemblyIdentity: true), owner.Arguments)
+            .ParameterTypes;
+        return index >= 0 && index < parameters.Length ? parameters[index] : null;
+    }
+
+    internal MethodSignature<TypeNode>? ResolveMethodSignature(MetadataReader reader, MethodDefinitionHandle method,
+        TypeNode[]? typeArguments = null, TypeNode[]? methodArguments = null)
+    {
+        try
+        {
+            return NativeSignatureReader.ResolvedDeclaration(reader, method, ResolveSignatureDefinition, typeArguments, methodArguments);
+        }
+        catch (UnresolvedSignatureType) { return null; }
+    }
+
+    internal TypeNode? ResolveTypeSignature(MetadataReader reader, EntityHandle type, TypeNode[]? typeArguments,
+        TypeNode[]? methodArguments = null)
+    {
+        try { return NativeSignatureReader.ResolvedType(reader, type, ResolveSignatureDefinition, typeArguments, methodArguments); }
+        catch (UnresolvedSignatureType) { return null; }
+    }
+
+    private TypeNode.Fqn ResolveSignatureDefinition(MetadataReader source, EntityHandle handle)
+    {
+        var (reader, definitionHandle) = handle.Kind switch
+        {
+            HandleKind.TypeDefinition => (source, (TypeDefinitionHandle)handle),
+            HandleKind.TypeReference when ResolveExactReference(source, (TypeReferenceHandle)handle) is { } definition =>
+                (definition.Reader, definition.Handle),
+            _ => throw new UnresolvedSignatureType(),
+        };
+        var (scope, name) = NativeSignatureReader.NominalLeaf(reader, definitionHandle);
+        return new TypeNode.Fqn(name) { Assembly = scope };
+    }
+
+    private sealed class UnresolvedSignatureType : Exception;
+
     internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name)
     {
         if (!_entries.TryGetValue(Key(assemblyName, name), out var entry)

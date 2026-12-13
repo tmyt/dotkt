@@ -165,12 +165,14 @@ public sealed class NativeSignatureReader
         T Primitive(string name);
     }
 
-    sealed class NodeFactory(Func<string, string, TypeNode.Fqn>? nominal = null) : IFactory<TypeNode>
+    sealed class NodeFactory(Func<string, string, TypeNode.Fqn>? nominal = null,
+        Func<MetadataReader, EntityHandle, TypeNode.Fqn>? resolveDefinition = null) : IFactory<TypeNode>
     {
         internal static readonly NodeFactory Instance = new();
         public TypeNode Compose(Func<TypeNode[], TypeNode> construct, TypeNode[] children, TypeNode[]? arguments = null) => construct(children);
         public TypeNode Nominal(MetadataReader reader, EntityHandle handle)
         {
+            if (resolveDefinition is not null) return resolveDefinition(reader, handle);
             var leaf = NominalLeaf(reader, handle);
             return nominal?.Invoke(leaf.Scope, leaf.Name) ?? new TypeNode.Fqn(leaf.Name);
         }
@@ -193,6 +195,18 @@ public sealed class NativeSignatureReader
         TypeNode[]? arguments = null, Func<string, string, TypeNode.Fqn>? nominal = null) =>
         ReadDeclaration(reader, method,
             new Provider<TypeNode>(nominal is null ? NodeFactory.Instance : new NodeFactory(nominal), arguments));
+
+    public static MethodSignature<TypeNode> ResolvedDeclaration(MetadataReader reader, EntityHandle method,
+        Func<MetadataReader, EntityHandle, TypeNode.Fqn> resolveDefinition,
+        TypeNode[]? typeArguments = null, TypeNode[]? methodArguments = null) =>
+        ReadDeclaration(reader, method, new Provider<TypeNode>(new NodeFactory(resolveDefinition: resolveDefinition),
+            typeArguments, methodArguments: methodArguments));
+
+    public static TypeNode ResolvedType(MetadataReader reader, EntityHandle type,
+        Func<MetadataReader, EntityHandle, TypeNode.Fqn> resolveDefinition, TypeNode[]? typeArguments = null,
+        TypeNode[]? methodArguments = null) =>
+        ReadType(reader, type, new Provider<TypeNode>(new NodeFactory(resolveDefinition: resolveDefinition),
+            typeArguments, methodArguments: methodArguments));
 
     public static MethodSignature<ScopedType> DeclarationWithIdentity(MetadataReader reader, EntityHandle method,
         ScopedType[] arguments, Func<string, string, Type?> nominal, Func<string, Type?> core) =>
@@ -268,7 +282,8 @@ public sealed class NativeSignatureReader
         return type;
     }
 
-    sealed class Provider<T>(IFactory<T> factory, T[]? arguments = null, bool exactArrayShape = false) : ISignatureTypeProvider<T, MetadataReader>
+    sealed class Provider<T>(IFactory<T> factory, T[]? arguments = null, bool exactArrayShape = false,
+        T[]? methodArguments = null) : ISignatureTypeProvider<T, MetadataReader>
     {
         public T GetArrayType(T element, ArrayShape shape)
         {
@@ -287,7 +302,9 @@ public sealed class NativeSignatureReader
         public T GetFunctionPointerType(MethodSignature<T> signature) => factory.Compose(nodes => new TypeNode.FnPtr(
             signature.Header.RawValue, signature.GenericParameterCount, signature.RequiredParameterCount,
             nodes[0], nodes[1..]), [signature.ReturnType, .. signature.ParameterTypes]);
-        public T GetGenericMethodParameter(MetadataReader reader, int index) => factory.Compose(_ => new TypeNode.Tv("method", index), []);
+        public T GetGenericMethodParameter(MetadataReader reader, int index) =>
+            methodArguments is not null && index < methodArguments.Length ? methodArguments[index]
+                : factory.Compose(_ => new TypeNode.Tv("method", index), []);
         public T GetGenericTypeParameter(MetadataReader reader, int index) =>
             arguments is not null && index < arguments.Length ? arguments[index] : factory.Compose(_ => new TypeNode.Tv("type", index), []);
         public T GetGenericInstantiation(T generic, ImmutableArray<T> arguments) => factory.Compose(nodes => nodes[0] is TypeNode.Fqn named

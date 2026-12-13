@@ -1,3 +1,4 @@
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -21,6 +22,7 @@ static partial class SuspendColdLowering
         var localCarrier = new TypeNode.Fqn("ContinuationCarrier");
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
         ReferenceMetadataIndex.AddPrimitiveTestAliases(references);
+        references.AsFixtureCompileStdlib("test-primitive-aliases");
         var runtimeTypes = new HashSet<string> { ContinuationFqn, ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
@@ -106,8 +108,31 @@ static partial class SuspendColdLowering
         // Real core-library awaitable metadata supplies the pattern. The Kotlin
         // Result helper is an actual local declaration captured by the same source
         // signature authority, not a fabricated reflected MethodDef.
-        var task = new TypeNode.Fqn("System.Threading.Tasks.Task", new TypeNode[] { integer });
-        var awaitMarker = new BirCallInstance { OwnerType = task, Method = "await", SuspendCall = true, ClrAwaitBridge = true,
+        // The bridge carries dll2klib's selection; this fixture selects the same Task<T> members exactly.
+        var taskDefinition = references.CoreType("System.Threading.Tasks.Task`1");
+        var task = ReferenceMetadataIndex.ClrDefinitionType(taskDefinition) with { Args = new TypeNode[] { integer } };
+        MethodInfo Declared(Type owner, string name, Func<MethodInfo, bool> shape) => owner
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Single(method => method.Name == name && shape(method));
+        AwaitSlot Slot(MethodInfo method) => new(ReferenceMetadataIndex.ClrDefinitionType(method.DeclaringType),
+            references.NativeMethodKeyOf(method));
+        AwaitChain Chain(MethodInfo getAwaiter)
+        {
+            var awaiter = getAwaiter.ReturnType.IsGenericType ? getAwaiter.ReturnType.GetGenericTypeDefinition() : getAwaiter.ReturnType;
+            return new AwaitChain(Slot(getAwaiter), Slot(Declared(awaiter, "get_IsCompleted", _ => true)),
+                Slot(Declared(references.CoreType("System.Runtime.CompilerServices.INotifyCompletion"), "OnCompleted", _ => true)),
+                Slot(Declared(awaiter, "GetResult", _ => true)));
+        }
+        var configureAwait = Declared(taskDefinition, "ConfigureAwait",
+            method => method.GetParameters() is [{ ParameterType.FullName: "System.Boolean" }]);
+        var configuredDefinition = configureAwait.ReturnType.GetGenericTypeDefinition();
+        var configuredChain = Chain(Declared(configuredDefinition, "GetAwaiter", _ => true));
+        configuredChain = configuredChain with { GetAwaiter = configuredChain.GetAwaiter with {
+            Owner = configuredChain.GetAwaiter.Owner with { Args = [new TypeNode.Tv("type", 0)] },
+        } };
+        var protocol = new AwaitProtocol(Chain(Declared(taskDefinition, "GetAwaiter", method => method.GetParameters().Length == 0)),
+            Slot(configureAwait), configuredChain);
+        var awaitMarker = new BirCallInstance { OwnerType = task, Method = "await", SuspendCall = true, AwaitProtocol = protocol.Encode(),
             AwaitResult = new TypeNode.Tv("type", 0), Sty = integer, Ret = integer,
             Recv = new BirLocal { Name = "task", Sty = task }, Args = new IBirExpression[] {
                 new BirCallStatic { Method = "captureContext", SuspendCall = true, Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },
@@ -143,14 +168,22 @@ static partial class SuspendColdLowering
             && machine.Fields.Value.Single(field => field.Name.Value == "__awval$2").Type.Value == integer,
             "captureContext suspension lost the earlier awaitable or closed result type");
         var native = new List<BirNativeInstance>();
-        ((BirGraphValue)machine).Visit(node => { if (node is BirNativeInstance call) native.Add(call); });
+        var completionCalls = new List<BirConstrainedCall>();
+        ((BirGraphValue)machine).Visit(node => {
+            if (node is BirNativeInstance call) native.Add(call);
+            if (node is BirConstrainedCall constrained && constrained.Method.OrDefault() == "OnCompleted")
+                completionCalls.Add(constrained);
+        });
         Require(native.Count(call => call.Method.OrDefault() == "ConfigureAwait") == 1
-            && native.Count(call => call.Method.OrDefault() == "OnCompleted") == 1
+            && !native.Any(call => call.Method.OrDefault() == "OnCompleted")
             && native.Count(call => call.Method.OrDefault() == "GetResult") == 1
+            && native.All(call => call.NativeMethodKey.HasValue || call.MemberRef.HasValue)
+            && completionCalls is [var completionCall] && completionCall.Iface.Value == protocol.Configured.OnCompleted.Owner
+            && completionCall.NativeMethodKey.OrDefault() == protocol.Configured.OnCompleted.MethodKey
             && machine.Methods.Value.Count(method => method.Name.OrDefault() == "$awaitOnDone$2") == 1,
-            "await pattern/callback emission duplicated or omitted a physical call");
+            "await pattern/callback emission duplicated, omitted or unkeyed a physical call");
         var callback = machine.Methods.Value.Single(method => method.Name.OrDefault() == "$awaitOnDone$2");
-        var registration = native.Single(call => call.Method.OrDefault() == "OnCompleted");
+        var registration = completionCalls.Single();
         Require(registration.Args.Value.Single() is BirNewBoundDelegate boundCallback
             && callback.LocalMethodDefinition != null
             && ReferenceEquals(boundCallback.LocalMethodDefinition, callback.LocalMethodDefinition),

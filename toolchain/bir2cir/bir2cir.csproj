@@ -24,6 +24,7 @@
     <Compile Include="../bir-common/TypeNode.MessagePack.Generated.cs" Link="TypeNode.MessagePack.Generated.cs" />
     <Compile Include="../bir-common/TypeNodeCarrier.cs" Link="TypeNodeCarrier.cs" />
     <Compile Include="../bir-common/NativeIteratorProtocol.cs" Link="NativeIteratorProtocol.cs" />
+    <Compile Include="../bir-common/AwaitProtocol.cs" Link="AwaitProtocol.cs" />
     <Compile Include="../bir-common/TypeNodeCarrierSelfTest.cs" Link="TypeNodeCarrierSelfTest.cs" />
     <Compile Include="../bir-common/TypeParameterDeclaration.Model.Generated.cs" Link="TypeParameterDeclaration.Model.Generated.cs" />
     <Compile Include="../bir-common/TypeParameterDeclaration.Dom.Generated.cs" Link="TypeParameterDeclaration.Dom.Generated.cs" />
