@@ -90,7 +90,7 @@ static class ReferenceMetadataReader
 
     // The reflection walk has already resolved every edge and nested argument. Record those TypeDefs,
     // including for an entry whose starting type was written as an ECMA primitive token.
-    static TypeNode.Fqn SelectedHierarchyView(Type type, ScanScope scope, bool nominalDelegates) =>
+    internal static TypeNode.Fqn SelectedHierarchyView(Type type, ScanScope scope, bool nominalDelegates) =>
         DeclarationTypeNode(type, nominalDelegates, scan: scope, sourceHierarchy: !nominalDelegates) as TypeNode.Fqn;
 
     // How a scanned row names a TypeDef it references: by exact metadata name, scoped to the assembly a consumer
@@ -108,11 +108,9 @@ static class ReferenceMetadataReader
             ManagedReferenceCatalog.PhysicalAssemblyName(LinkName(definition.Assembly.GetName().Name)),
             ManagedReferenceCatalog.PhysicalAssemblyName(LinkName(CompileStdlib)), StringComparison.OrdinalIgnoreCase);
 
-        // A Kotlin function carrier is a delegate family only in the image that owns it: System's in the core
-        // image, the compiler runtime's in the compile stdlib. A scope without a compile stdlib projects every family.
-        internal bool OwnsFunctionCarrier(Type definition) => CompileStdlib == null
-            || (definition.Namespace == "System" ? definition.Assembly == CoreAssembly
-                : string.Equals(LinkName(definition.Assembly.GetName().Name), LinkName(CompileStdlib), StringComparison.OrdinalIgnoreCase));
+        // Without a compile stdlib only the core image can own a function carrier.
+        internal bool OwnsFunctionCarrier(Type definition) => definition.Namespace == "System"
+            ? definition.Assembly == CoreAssembly : IsCompileStdlib(definition);
     }
 
     // A scanned row's type, scoped by its reference set.
