@@ -12,4 +12,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../field-slot-base/FieldSlotBase.csproj" />
+  </ItemGroup>
 </Project>

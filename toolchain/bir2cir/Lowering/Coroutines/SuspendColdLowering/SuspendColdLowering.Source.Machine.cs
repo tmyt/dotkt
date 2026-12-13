@@ -167,8 +167,8 @@ static partial class SuspendColdLowering
                 if (lambda.Sty.HasValue) lambda.Sty = Rebind(lambda.Sty.Value);
                 return;
             }
-            node.RewriteOwnTypeFieldsInPlace((field, _, type) => field is "sig" or "resolvedMemberParams"
-                || field == "argTypes" && node is not BirNew ? type : Rebind(type));
+            node.RewriteOwnTypeFieldsInPlace((_, role, type) =>
+                role == BirGenericFrameRole.ReferencedDeclaration ? type : Rebind(type));
             if (node.MaterialMethodArguments is { } material)
                 node.MaterialMethodArguments = material.ToDictionary(entry => entry.Key, entry => Rebind(entry.Value));
             node.VisitOwnChildSlots((_, _, slot) => RebindMethodTypeVariablesToSm(slot.Value, ownerArity));

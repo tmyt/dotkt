@@ -1,0 +1,8 @@
+unresolved reference 'await' on receiver of type 'ProtectedAwaitable'
+DifferentCompletion().await(captureContext = false)
+WrongReceiver().await(captureContext = false)
+IncompatibleClassConstraint().await(captureContext = false)
+IncompatibleInterfaceConstraint().await(captureContext = false)
+IncompatibleConstructorConstraint().await(captureContext = false)
+DependentReferenceConstraint<Int, Any>().await(captureContext = false)
+no parameter with name 'captureContext' found

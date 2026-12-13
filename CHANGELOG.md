@@ -18,6 +18,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the selected property accessor across assemblies, including in generated data-class `copy` defaults (#2390).
 - Preserve the declared CLR provider and generic application of Kotlin stdlib aliases. Select an alias target only in that provider, or in the target core library when the declaration names none; a missing target never falls back to a namesake in another reference (#2390).
 - Fold a referenced constant only from the field the frontend selected, never from a same-named field found on the owner or its base types; a read that reaches constant folding without its selected field now fails (#2390).
+- Bind `.await()` to the exact GetAwaiter, awaiter and `ConfigureAwait(bool)` members selected for the imported await declaration, so two references that both extend the same awaitable, or that both define its type name, no longer bind the wrong provider or abort; an ambiguous member or a non-awaitable configured type now leaves the declaration unpublished instead of failing in the backend (#2390).
 - Keep generated enumerator and read-only collection slots on their framework declarations even when another reference defines a namesake (#2390).
 - Keep the selected Kotlin implementation when inherited overloads acquire the same CLR signature (#2390).
 - Preserve Kotlin object singleton identity across assemblies when an authored field shares the CLR singleton label (#2390).

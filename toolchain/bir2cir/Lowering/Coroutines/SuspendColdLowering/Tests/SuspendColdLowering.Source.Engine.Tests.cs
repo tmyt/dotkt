@@ -194,11 +194,11 @@ static partial class SuspendColdLowering
             };
             var linked = new BirCallStatic {
                 Owner = declaring with { Assembly = "Producer" }, Method = "Read", MemberRef = reference,
-                TypeArgs = new TypeNode[] { methodVariable }, Ret = methodVariable,
+                TypeArgs = new TypeNode[] { methodVariable }, Ret = methodVariable, AwaitResult = calleeVariable,
             };
             RebindMethodTypeVariablesToSm(linked, 2);
             var stored = new TypeNode.Tv("type", 3);
-            Check(linked.TypeArgs.Value.Single() == stored && linked.Ret.Value == stored
+            Check(linked.TypeArgs.Value.Single() == stored && linked.Ret.Value == stored && linked.AwaitResult.Value == calleeVariable
                 && reference.DeclaringType.Value == declaring with { Args = new TypeNode[] { stored } }
                 && reference.ParameterTypes.Value.Single() == calleeVariable && reference.ReturnType.Value == calleeVariable,
                 "SM frame rebind changed an exact MemberRef's declaration signature or lost its caller instantiation");

@@ -1100,7 +1100,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "args": break;
                 case "suspendCall": break;
-                case "clrAwaitBridge": break;
+                case "awaitProtocol": break;
                 case "awaitResult": break;
                 case "calleeOwner": break;
                 case "companionReceiver": break;
@@ -1163,7 +1163,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            ClrAwaitBridge = Field<bool>(fields, "clrAwaitBridge", value => value!.GetValue<bool>()),
+            AwaitProtocol = Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
             AwaitResult = Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeOwner = Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -1235,7 +1235,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "args": break;
                 case "suspendCall": break;
-                case "clrAwaitBridge": break;
+                case "awaitProtocol": break;
                 case "awaitResult": break;
                 case "overrides": break;
                 case "anySlot": break;
@@ -1301,7 +1301,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            ClrAwaitBridge = Field<bool>(fields, "clrAwaitBridge", value => value!.GetValue<bool>()),
+            AwaitProtocol = Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
             AwaitResult = Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
             AnySlot = Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
