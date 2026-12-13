@@ -185,10 +185,16 @@ sealed partial class ReferenceMetadataIndex
         arity = 0;
         if (owner.DeclarationAssembly != null || owner.ProducerRelative == true || !IsLocalEmittedType(owner.Name)) return false;
         if (_compilerSourceAliases?.TryGetValue(owner.Name, out var declared) == true)
-            (target, kind, arity) = declared;
-        else if (CompilesStdlib && CompileStdlibName is { } scope)
-            target = ReadAlias(ScopedOwnerMetadata(scope), owner, out kind, out arity);
+            (target, kind, arity) = (declared.Target, declared.Kind, declared.Arity);
         return true;
+    }
+
+    internal NullableRepresentationFrame AliasOwnerFrame(TypeNode.Fqn owner)
+    {
+        if (owner.Assembly != null || owner.ProducerRelative == true) return null;
+        if (owner.KotlinAssembly != null) return SelectedKotlinType(owner).Frame;
+        if (IsLocalEmittedType(owner.Name)) return _compilerSourceAliases?.GetValueOrDefault(owner.Name)?.Frame;
+        return OwnerRepresentationFrame(owner);
     }
 
     static ClrAliasBinding ReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string kind) =>

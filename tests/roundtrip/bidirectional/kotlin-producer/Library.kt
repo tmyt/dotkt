@@ -6,6 +6,7 @@ import BidirectionalInterop.StructConstrainedTarget
 import System.FlagsAttribute
 import kotlin.clr.ClrEnum
 import kotlin.clr.ClrRef
+import kotlin.reflect.KClass
 import System.Threading.Tasks.Task1
 import roundtrip.covarianttaskresults.ProjectedResult
 import roundtrip.covarianttaskresults.NominalReader
@@ -160,6 +161,9 @@ companion fun StructConstrainedTarget.structConstraint(): String = "struct"
 companion fun RefLikeConstrainedTarget.refLikeConstraint(): String = "ref-like"
 companion fun RepeatedGenericInner.repeatedGenericNames(): String = "nested-generic"
 companion fun List.listAliasAnswer(): Int = 144
+companion fun KClass.classAliasAnswer(): Int = 233
+
+fun bidirectionalClassAliasAnswer(): Int = KClass.classAliasAnswer()
 
 fun updateRestrictedCompanionProperty() {
     BidirectionalStaticAlpha.restricted = 2

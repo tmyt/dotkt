@@ -64,6 +64,12 @@ static partial class BirTypeLowering
         Require(CanonicalPhysicalSlotType(selectedInt) == selectedInt
             && CanonicalPhysicalSlotType(Named("int")) == Named("System.Int32"),
             "primitive spelling normalization changed an assembly-scoped declaration");
+        var namesakeObject = Named("System.Object") with { Assembly = "NativeNames" };
+        Require(PhysicalHead("kotlin.Comparable", "System.IComparable", [new TypeNode.Nullable(Named("kotlin.Any"))])
+                == Named("System.IComparable")
+            && PhysicalHead("kotlin.Comparable", "System.IComparable", [new TypeNode.Oblivious(namesakeObject)])
+                == Named("System.IComparable", new TypeNode.Oblivious(namesakeObject)),
+            "the Comparable classifier lost the selected type argument or stopped collapsing core Object");
         try
         {
             _ = LowerSlot(selected, actual, PhysicalSlotRole.Value);

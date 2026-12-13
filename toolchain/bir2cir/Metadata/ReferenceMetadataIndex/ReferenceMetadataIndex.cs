@@ -1820,7 +1820,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     Type ResolveForeignAliasProjection(TypeNode.Fqn source, ClrAliasBinding binding, int arity, IReadOnlyList<TypeNode> arguments)
     {
-        if (arguments != null && OwnerRepresentationFrame(source) is { } frame && arguments.Count == frame.PhysicalArity)
+        if (arguments != null && AliasOwnerFrame(source) is { } frame && arguments.Count == frame.PhysicalArity)
             arguments = frame.OrdinaryArguments(arguments);
         // A collapsed alias head is an operational/declaration face, not a constructed generic owner.
         // Ordinary variant values may still use opaque storage and their declaration-owned classifier;
@@ -3297,15 +3297,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             // A MethodSemantics read needs the definition even when the
             // caller has not instantiated the owner. Its ordinary arity is
             // a property of the selected declaration, not the supplied arguments.
-            var declaration = source.DeclarationAssembly != null || IsLocalEmittedType(bareOwner) || CompileStdlibName == null
-                ? source : source with { KotlinAssembly = CompileStdlibName };
-            var frame = OwnerRepresentationFrame(declaration);
+            var frame = AliasOwnerFrame(source);
             var arguments = ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null;
             if (arguments != null && frame != null && arguments.Length == frame.PhysicalArity)
                 arguments = frame.OrdinaryArguments(arguments);
             // An application that does not supply the declaration's ordinary arguments reads the open definition.
             if (arguments?.Length != arity) arguments = FormalArguments(arity);
-            var head = BirTypeLowering.PhysicalHead(bareOwner, binding.Name, arguments);
+            var head = BirTypeLowering.PhysicalHead(bareOwner, binding.Name, arguments, references: this);
             ownerType = ResolveDeclaredAliasTarget(binding, head);
             physicalOwner = PhysicalOwner(ownerType, head.Args);
         }

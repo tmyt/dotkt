@@ -97,9 +97,9 @@ static partial class CompanionExtensionBinding
             ?? throw new InvalidOperationException("companion extension receiver is not a classifier type: " + receiver);
         var classifier = receiverType.Name;
         var scoped = receiverType.DeclarationAssembly != null;
-        var selected = scoped ? ReferenceMetadataIndex.ClrDefinitionType(refs.ResolveSelectedType(receiverType)) : null;
+        var alias = scoped ? null : refs.DeclaredClrAlias(receiverType);
         var physicalClassifier = classifier;
-        if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Vocabulary.Aliases.ContainsKey(classifier)
+        if (!scoped && alias == null && !localTypes.ContainsKey(classifier)
             && refs.TryExactPhysicalTypeName(classifier, refs.OwnerArity(classifier), out var exact))
             physicalClassifier = exact ?? throw new InvalidOperationException($"ambiguous CLR metadata identity for companion-extension receiver '{classifier}'");
         var graphKey = semanticOwner + "\u001f" + ReceiverIdentity(receiverType);
@@ -116,16 +116,14 @@ static partial class CompanionExtensionBinding
             ?? new NullableRepresentationFrame(parameters.Length, Array.Empty<int>());
         var physicalParameters = PhysicalReceiverTypeParameters(parameters);
         var arity = parameters.Length;
-        var arguments = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        if (!scoped && refs.Vocabulary.Aliases.ContainsKey(classifier))
-        {
-            var alias = refs.DeclaredClrAlias(new TypeNode.Fqn(classifier), out var aliasArity)
-                ?? throw new InvalidOperationException($"Companion receiver alias '{classifier}' has no declared CLR binding");
-            arguments = refs.Vocabulary.NullableFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
-            // The selected TypeDef keeps its scope: the marker parameter names it, not its spelling.
-            selected = refs.ScopedTypeNode(refs.AliasApplicationDefinition(classifier, alias, aliasArity, arguments.Length)
-                ?? throw new InvalidOperationException("Companion receiver alias has no exact CLR declaration"));
-        }
+        var arguments = arity == 0 ? null
+            : Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
+        // The marker consumes the selected physical application as a whole. A generic Kotlin
+        // receiver can project to a non-generic CLR classifier without changing the group's own frame.
+        var markerReceiver = scoped ? ReferenceMetadataIndex.ClrDefinitionType(refs.ResolveSelectedType(receiverType)) with { Args = arguments }
+            : alias != null ? refs.BindAliasTarget(
+                BirTypeLowering.PhysicalHead(classifier, alias.Name, arguments, selectedFrame: frame, references: refs), alias)
+            : arity == 0 ? TypeNode.Parse(receiver) : new TypeNode.Fqn(physicalClassifier, arguments);
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();
         var properties = new List<BirPropertyDeclaration>();
@@ -218,9 +216,7 @@ static partial class CompanionExtensionBinding
         marker.Methods = new[] { new BirFunctionDeclaration {
             Name = "<Extension>$", Static = true, Override = false, Virtual = false, Abstract = false,
             SpecialName = true, Generated = true, _physicalDeclarationSignature = true, Vis = "public",
-            Params = new[] { new BirParameter { Name = "", Type = selected != null
-                ? selected with { Args = arity == 0 ? null : arguments }
-                : arity == 0 ? TypeNode.Parse(receiver) : new TypeNode.Fqn(physicalClassifier, arguments) } },
+            Params = new[] { new BirParameter { Name = "", Type = markerReceiver } },
             Ret = new TypeNode.Fqn("void"), Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(),
         } };
         if (arity != 0) marker.CapturedTypeParams = physicalParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();

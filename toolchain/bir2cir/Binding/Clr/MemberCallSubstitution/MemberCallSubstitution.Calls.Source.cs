@@ -84,7 +84,7 @@ static partial class MemberCallSubstitution
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
             BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
-                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null), representation.AliasBinding);
+                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null, references: refs), representation.AliasBinding);
         return (receiver, selected);
     }
 
@@ -575,7 +575,8 @@ static partial class MemberCallSubstitution
         if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
         var selected = refs.SelectedKotlinType(owner);
         return selected.Alias == null ? null : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame), selected.AliasBinding);
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args,
+                selectedFrame: selected.Frame, references: refs), selected.AliasBinding);
     }
 
     static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,

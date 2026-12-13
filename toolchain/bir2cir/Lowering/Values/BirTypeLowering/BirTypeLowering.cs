@@ -52,7 +52,7 @@ static partial class BirTypeLowering
         };
         var lowered = arguments?.Select(argument =>
             LowerPhysicalType(Bound(argument), context, typeArg: true)).ToArray();
-        return PhysicalHead(kotlinFqn, bcl, lowered)
+        return PhysicalHead(kotlinFqn, bcl, lowered, references: context.References)
             is TypeNode.Fqn { Args: not null };
     }
 
@@ -245,7 +245,7 @@ static partial class BirTypeLowering
     internal static TypeNode.Fqn PhysicalHead(string kotlinFqn, string bcl, TypeNode[] loweredArgs,
         IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
         IReadOnlyDictionary<string, string> physicalNames = null, IReadOnlySet<string> localTypes = null,
-        NullableRepresentationFrame selectedFrame = null)
+        NullableRepresentationFrame selectedFrame = null, ReferenceMetadataIndex references = null)
     {
         // An object-valued binding has no CLR generic TypeDef. Its source arguments remain metadata facts,
         // not physical arguments of System.Object (including the native/singleton enum union).
@@ -268,7 +268,7 @@ static partial class BirTypeLowering
         // `Comparable<*>` / `Comparable<Any?>` -> the NON-generic `System.IComparable` (contravariant; no value
         // type is IComparable<object>). A concrete arg keeps the generic form.
         if (bcl == "System.IComparable" && loweredArgs.Length == 1
-            && ComparableApplicationCollapses(loweredArgs[0]))
+            && ComparableApplicationCollapses(loweredArgs[0], references))
             return new TypeNode.Fqn("System.IComparable");
         // A generic application: a @ClrTypeAlias GENERIC owner -> the BCL generic (ilemit arity-constructs).
         return new TypeNode.Fqn(bcl, loweredArgs);
@@ -360,12 +360,15 @@ static partial class BirTypeLowering
     // Reference-nullability/oblivious wrappers are annotations that disappear before the physical generic head is
     // chosen, so Comparable<Any?> and Comparable<Any!> occupy the non-generic IComparable face just like
     // Comparable<object>. A nullable value or ordinary reference classifier does not collapse.
-    internal static bool ComparableApplicationCollapses(TypeNode t) => t switch
+    internal static bool ComparableApplicationCollapses(TypeNode t, ReferenceMetadataIndex references) => t switch
     {
-        TypeNode.Nullable n => ComparableApplicationCollapses(n.Of),
-        TypeNode.Oblivious o => ComparableApplicationCollapses(o.Of),
-        TypeNode.Fqn f when f.Args == null =>
-            f.Name is "object" or "System.Object" or "kotlin.Any" or "kotlin.Nothing",
+        TypeNode.Nullable n => ComparableApplicationCollapses(n.Of, references),
+        TypeNode.Oblivious o => ComparableApplicationCollapses(o.Of, references),
+        TypeNode.Fqn { Args: null, Assembly: { } scope, Name: "System.Object" } =>
+            references?.ResolvesToCoreType("System.Object", scope) == true,
+        TypeNode.Fqn { Args: null, DeclarationAssembly: null, ProducerRelative: not true, Name: "object" or "System.Object" } => true,
+        TypeNode.Fqn { Args: null, ProducerRelative: not true, Name: "kotlin.Any" or "kotlin.Nothing" } f =>
+            UsesCompilerVocabulary(f),
         _ => false,
     };
 
@@ -402,7 +405,8 @@ static partial class BirTypeLowering
                             : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin),
                     };
                 return context.References.BindAliasTarget(
-                    PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame),
+                    PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame,
+                        references: context.References),
                     representation.AliasBinding);
             case TypeNode.Fqn f:
                 {
@@ -453,7 +457,7 @@ static partial class BirTypeLowering
                     }
                     var alias = context.Alias(f);
                     var physical = PhysicalHead(f.Name, alias, loweredArgs,
-                        context.NullableFrames, context.PhysicalNames, context.LocalNames);
+                        context.NullableFrames, context.PhysicalNames, context.LocalNames, references: context.References);
                     return alias != null && context.References?.DeclaredClrAlias(f) is { } binding
                         ? context.References.BindAliasTarget(physical, binding) : physical;
                 }

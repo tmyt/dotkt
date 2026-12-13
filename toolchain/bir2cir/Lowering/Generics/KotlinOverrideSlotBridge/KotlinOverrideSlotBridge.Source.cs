@@ -14,7 +14,8 @@ static partial class KotlinOverrideSlotBridge
         Func<TypeNode,TypeNode,bool> CarrierParameterSeam, Func<TypeNode,TypeNode,bool> CanForwardPhysicalValue,
         Func<TypeNode,bool> canPassAsObject, Func<TypeNode,TypeNode,bool> canForwardClassReturn,
         Func<bool> existingAlreadyOwns, Func<bool> covariantAlreadyOwns, Func<TypeNode,bool> hasClassifier = null,
-        BirTypeLowering.PhysicalTypeContext nativeMetadata = null, TypeNode[] nativeBaseParameterViews = null)
+        BirTypeLowering.PhysicalTypeContext nativeMetadata = null, TypeNode[] nativeBaseParameterViews = null,
+        bool refBuild = false)
     {
         var declParams = impl.Parameters;
         var declRet = impl.Return;
@@ -22,7 +23,7 @@ static partial class KotlinOverrideSlotBridge
         var differingSuspendResult = phase == Phase.SuspendValueBridges && impl.Suspend
             && !BirTypeLowering.SamePhysicalSlotType(slotRet,
                 SupertypeGraph.SubstOwnerTvs(declRet, ownArgs),
-                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+                new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: localTypeNames),
                 returnPosition: true);
         if (phase == Phase.SuspendValueBridges
             && !(differingSuspendResult

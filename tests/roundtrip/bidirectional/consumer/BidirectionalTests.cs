@@ -212,6 +212,8 @@ public class BidirectionalTests
             "outer and inner receiver slots with the same metadata name must remain distinct");
         Assert.That(IReadOnlyList<string>.listAliasAnswer(), Is.EqualTo(144),
             "a generic Kotlin alias receiver must lower to its CLR classifier before emitting the marker");
+        Assert.That(LibraryKt.bidirectionalClassAliasAnswer(), Is.EqualTo(233),
+            "an erased receiver must retain the extension group's source frame without applying it to System.Object");
 
         var assembly = typeof(BidirectionalGenericStatic<>).Assembly;
         var wrappers = assembly.GetTypes()

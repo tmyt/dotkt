@@ -641,7 +641,7 @@ static partial class MemberCallSubstitution
     internal static TypeNode ClrOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn)
     {
         if (!refs.TryResolveClrOwner(ownerFqn, out _, out _)) return null;
-        var binding = refs.DeclaredClrAlias(ownerFqn)
+        var binding = refs.DeclaredClrAlias(ownerFqn, out var ordinaryArity)
             ?? throw new InvalidOperationException($"bir2cir: aliased owner '{ownerFqn.Name}' has no declared CLR alias binding");
         if (ownerFqn.KotlinAssembly != null)
         {
@@ -653,7 +653,8 @@ static partial class MemberCallSubstitution
         var deferred = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name);
         TypeNode.Fqn PhysicalHead(TypeNode[] args) => deferred ? ownerFqn with { Args = args }
             : refs.BindAliasTarget(new TypeNode.Fqn(binding.Name, args), binding);
-        var arity = refs.OwnerArity(ownerFqn);
+        var frame = refs.AliasOwnerFrame(ownerFqn);
+        var arity = frame?.PhysicalArity ?? ordinaryArity;
         if (ownerFqn.Args != null || arity > 0)
         {
             // Pad a PARTIALLY-erased arg list to the alias's declared arity (a star-projection `Map<K, *>` reaches here
@@ -665,9 +666,7 @@ static partial class MemberCallSubstitution
             // implementation. They are not parameters of the fixed CLR alias TypeDef. Select ordinary
             // arguments by the explicit frame correspondence, not by truncating to the CLR arity.
             // A deferred semantic head still owns its complete frame until type lowering selects its head.
-            var ownerArguments = !deferred
-                && refs.Vocabulary.NullableFrames.TryGetOwner(OwnerFactViews.BareSpelling(ownerFqn), out var frame)
-                    ? frame.OrdinaryArguments(kept) : kept.ToArray();
+            var ownerArguments = !deferred && frame != null ? frame.OrdinaryArguments(kept) : kept.ToArray();
             if (ownerArguments.Length > 0) return PhysicalHead(ownerArguments);
         }
         return PhysicalHead(null);
@@ -680,9 +679,8 @@ static partial class MemberCallSubstitution
     {
         binding ??= refs.DeclaredClrAlias(owner)
             ?? throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no declared CLR alias binding");
-        var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
-            : refs.Vocabulary.NullableFrames.GetOwnerOrDefault(OwnerFactViews.BareSpelling(owner));
-        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, binding.Name, owner.Args, selectedFrame: frame), binding);
+        return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, binding.Name, owner.Args,
+            selectedFrame: refs.AliasOwnerFrame(owner), references: refs), binding);
     }
 
     static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch
