@@ -32,6 +32,24 @@ namespace ForeignStar
         public IRead<int> IntView() => this;
     }
 
+    public interface ISelect<T>
+    {
+        string Select(T value);
+    }
+
+    public sealed class SelectionArgument<T>(T value)
+    {
+        public T Value => value;
+    }
+
+    public interface ICombinedSelect<T> : ISelect<SelectionArgument<T>>, ISelect<int> { }
+
+    public sealed class CombinedSelect : ICombinedSelect<string>
+    {
+        string ISelect<SelectionArgument<string>>.Select(SelectionArgument<string> value) => "text:" + value.Value;
+        string ISelect<int>.Select(int value) => "number:" + value;
+    }
+
     public interface IBox<T>
     {
         T Read();
@@ -162,6 +180,7 @@ namespace ForeignStar
         public static Pair<int, string> Pair() => new Pair<int, string>(7, "seven");
         public static CounterCell<string> CounterCell() => new CounterCell<string>(10);
         public static DualRead DualRead() => new DualRead();
+        public static ICombinedSelect<string> CombinedSelect() => new CombinedSelect();
         public static Duo<int, string> Duo() => new Duo<int, string>();
         public static DerivedReader<string> DerivedReader() => new DerivedReader<string>();
         public static object NestedOuterAsObject() =>

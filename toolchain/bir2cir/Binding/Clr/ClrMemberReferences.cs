@@ -95,6 +95,7 @@ static class ClrMemberReferences
     internal static MemberRefNode MemberRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, string kind, Type openOwner, TypeNode[] ownerArgs,
         bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null)
     {
+        var selected = member;
         member = OpenDeclarationOf(member);
         // The SHIPPED declaration when the member's assembly has a separate one; otherwise the member itself.
         // Both the name and signature belong to that MethodDef. The declaring head, its instantiation and
@@ -106,7 +107,7 @@ static class ClrMemberReferences
         // Only the selected MethodDef's blob preserves the position and order
         // of its modifier chain. Reflection's two modifier lists do not.
         var exact = references.LinkMethodSignature(shipped, required: true);
-        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs,
+        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, selected, openOwner, ownerArgs,
             ownerArgumentsAreMethodSlots, selectedMetadataEdge);
         var node = new MemberRefNode(
             Kind: kind,
@@ -167,9 +168,9 @@ static class ClrMemberReferences
 
     internal static MemberRefNode FieldRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field, Type openOwner, TypeNode[] ownerArgs)
     {
+        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs);
         field = OpenFieldDeclarationOf(field);
         var shipped = references.PhysicalTwinOf(field) ?? field;
-        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs);
         var node = new MemberRefNode(
             Kind: MemberRefNode.Kinds.Field,
             Assembly: PhysicalAssemblyOf(references, shipped),
@@ -263,7 +264,8 @@ static class ClrMemberReferences
     internal static TypeNode DeclaringTypeRef(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MemberInfo member, Type openOwner, TypeNode[] ownerArgs,
         bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null)
     {
-        var declaring = DeclaringDefOf(member);
+        var declaredOn = DeclaringTypeOf(member);
+        var declaring = ClrDeclarationMatching.SafeDef(declaredOn);
         var head = ClrDeclarationMatching.PhysicalTypeName(declaring);
         // A type ARGUMENT has to be stated physically like everything else in a reference. Owner arguments may reach
         // here straight off the pre-lowering call node; the carrier itself is not rewritten downstream.
@@ -274,42 +276,39 @@ static class ClrMemberReferences
         var args = PhysicalOwnerArguments(references, localTypes, openOwner, ownerArgs, ownerArgumentsAreMethodSlots);
         var openDefinition = openOwner == null ? null : ClrDeclarationMatching.SafeDef(openOwner);
         // The receiver IS the declarer: its own arguments apply unchanged.
-        if (openDefinition != null && openDefinition == declaring)
+        if (openDefinition == declaring && (!declaredOn.IsConstructedGenericType || args.Length != 0))
             return new TypeNode.Fqn(head, args.Length == 0 ? null : args);
         // The selected InterfaceImpl TypeSpec is already a native signature in
         // the receiver's open frame. Substitute that frame without reconstructing
         // its nested signatures through System.Type (notably function pointers).
         if (selectedMetadataEdge != null)
             return new TypeNode.Fqn(head, selectedMetadataEdge.Args?.Select(a => SupertypeGraph.SubstOwnerTvs(a, args)).ToArray());
-        // Otherwise recover HOW the declarer's parameters relate to the receiver's from the receiver's own
-        // graph. The member alone identifies WHICH type declares it; only the graph says how it is instantiated.
-        var edge = DeclarationEdge(openDefinition, declaring);
+        // Open a MethodDef for its signature, not for its owner. A selection
+        // made on I<int> still names that application when the receiver also
+        // implements I<string>. Only an open selection needs a unique edge.
+        if (!declaredOn.IsConstructedGenericType && declaring.IsGenericTypeDefinition && declaring.IsInterface
+            && openDefinition != null && references.UniqueInterfaceApplication(openDefinition, declaring, args) is { } metadata)
+            return new TypeNode.Fqn(head, metadata.Args);
+        var edge = declaredOn.IsConstructedGenericType ? declaredOn : BaseDeclarationEdge(openDefinition, declaring);
         if (edge != null && edge.IsGenericType)
         {
             var projected = edge.GetGenericArguments().Select(a => SubstOwnerParamsPhysical(references, localTypes, a, args)).ToArray();
             return new TypeNode.Fqn(head, projected);
         }
-        // A generic declarer reached through no edge we can read (a probe-closed owner, a synthetic view): name
-        // it over its own parameters rather than inventing an instantiation.
         if (declaring.IsGenericTypeDefinition)
-        {
-            var own = declaring.GetGenericArguments()
-                .Select(p => (TypeNode)new TypeNode.Tv("type", p.GenericParameterPosition)).ToArray();
-            return new TypeNode.Fqn(head, own);
-        }
+            throw new InvalidOperationException(
+                $"bir2cir: selected member '{head}.{member.Name}' has no declaring application on '{openOwner}'");
         return new TypeNode.Fqn(head);
     }
 
     // The constructed ancestor of <paramref name="openOwner"/> whose definition is the declarer, with its
     // arguments still expressed over the owner definition's own parameters.
     // Compare the TypeDefs in the selected receiver's metadata graph.
-    internal static Type DeclarationEdge(Type openOwner, Type declaringDef)
+    internal static Type BaseDeclarationEdge(Type openOwner, Type declaringDef)
     {
         if (openOwner == null) return null;
         for (var b = openOwner; b != null; b = SafeBase(b))
             if (ClrDeclarationMatching.SafeDef(b) == declaringDef) return b;
-        foreach (var iface in ClrDeclarationMatching.SafeInterfaces(openOwner))
-            if (ClrDeclarationMatching.SafeDef(iface) == declaringDef) return iface;
         return null;
     }
 

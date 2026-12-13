@@ -885,10 +885,11 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		val receiver = dispatchReceiver(call) ?: error("Selected external instance member has no receiver")
 		val declaration = requireNotNull(externalMemberSource)
 		val projectedKey = nativeDeclarationKey(declaration, "methodKey")
+		val selectedOwner = kotc.frontend.SelectedCallDeclarations.ownerForCall(call, sourcePathOf(call))
 		// The projected slot owns the physical application; an ordinary IR override
 		// edge can refer to another construction of the same open interface.
-		rendered = rendered.copy(ownerType = externalMemberDeclarationOwner(
-			declaration, receiver.type), externalMember = externalMember,
+		rendered = rendered.copy(ownerType = selectedMemberOwner(declaration.parent as IrClass,
+			receiver.type, selectedOwner), externalMember = externalMember,
 			nativeMethodKey = projectedKey ?: rendered.nativeMethodKey,
 			overrides = rendered.overrides.takeUnless { projectedKey != null })
 	}
@@ -1486,7 +1487,8 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 		if (recv != null && ixOwner != null && isExternalNetType(ixOwner) && extensionReceiverParam(ixDeclaration) == null) {
 			// Keep the selected declaration's constructed owner, not the receiver's subclass.
 			// The latter may be a Kotlin class with no referenced CLR indexer declaration.
-			val mt = selectedMemberOwner(ixOwner, recv.type)
+			val mt = selectedMemberOwner(ixOwner, recv.type,
+				kotc.frontend.SelectedCallDeclarations.ownerForCall(call, sourcePathOf(call)))
 			val (ixArgs, ixArgTypes) = clrCallArgs(call, ixDeclaration)
 			val ixSignature = overloadSignature(ixDeclaration)
 			val ixTypeArgs = typeArguments(call)
@@ -1552,9 +1554,10 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 		val recvClass = recv?.type?.classifierOrNull?.owner as? IrClass
 		// The REAL .NET declaring type (resolve the fake override; `declaringClass` would be the subclass).
 		val declClass = callee.parent as? IrClass
+		val selectedOwner = kotc.frontend.SelectedCallDeclarations.ownerForCall(call, sourcePathOf(call))
 		val memberType = when {
 			isStatic -> clrType
-			declClass != null && isExternalNetType(declClass) -> selectedMemberOwner(declClass, recv!!.type)
+			declClass != null && isExternalNetType(declClass) -> selectedMemberOwner(declClass, recv!!.type, selectedOwner)
 			recvClass != null && isExternalNetType(recvClass) -> birType(recv.type.makeNotNull())
 			// A type-PARAM receiver (`destination: C` where `C : MutableCollection<T>`, e.g. filterTo's body) has no
 			// recvClass -> use the type param's @Clr-bound BOUND with its args (clrg:ICollection[T]), not the raw
