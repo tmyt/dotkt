@@ -11,8 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 STACK = "StackBufferTests::stackAllocationAndSpanInterop()"
 BYREF = "ByRefParameterTests::byrefOfAStackSlotEvaluatesItsIndexOnce()"
-SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:62([S.P.CoreLib]System.Span`1<int32>)"
-SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure183::invoke()"
+SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:64([S.P.CoreLib]System.Span`1<int32>)"
+SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure185::invoke()"
 SPAN_RETURNS = (SPAN_INPUT, SPAN_HEAP, "NominalFunctionDelegateTests::heapView(int32[])")
 
 
@@ -134,7 +134,7 @@ class HarnessTests(unittest.TestCase):
         for allowed, marker, ending in ((SPAN_INPUT, "lambda:", "("), (SPAN_HEAP, "$Closure", "::")):
             prefix, _, suffix = allowed.partition(marker)
             number, separator, tail = suffix.partition(ending)
-            for replacement in (int(number) - 3, int(number) - 1, int(number) + 1):
+            for replacement in (int(number) - 2, int(number) - 1, int(number) + 1):
                 method = f"{prefix}{marker}{replacement}{separator}{tail}"
                 with self.subTest(method=method):
                     self.run_probe(self.complete([self.finding(method, "ReturnPtrToStack")]), 2, 1)
