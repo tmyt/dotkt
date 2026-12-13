@@ -696,6 +696,9 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	val selectedDeclaration = kotc.frontend.SelectedCallDeclarations.at(
 		sourcePathOf(node), node.endOffset, fn.name.asString(), reference = true,
 	)
+	val selectedApplication = kotc.frontend.SelectedCallDeclarations.referenceSelectionAt(
+		sourcePathOf(node), node.endOffset, fn.name.asString(),
+	)
 	// An ADAPTER reference (`obj::member` / `::member` whose signature needs coercing to the expected function type —
 	// e.g. `MutableCollection<E>.add` (returns Boolean) referenced where a `(E) -> Unit` is expected): the frontend
 	// synthesizes an adapter fn with origin ADAPTER_FOR_CALLABLE_REFERENCE, a REAL body that calls the reflection target
@@ -933,7 +936,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				}
 				val arguments = regs.map { BirLocal(it.name.asString()) }
 				val liftedOwner = if (externalMember != null)
-					externalMemberDeclarationOwner(requireNotNull(projectedDeclaration), boundRecv.type)
+					selectedMemberOwner(requireNotNull(projectedDeclaration).parent as IrClass, boundRecv.type, selectedApplication)
 					else importedTypeHead(ownerClass) ?: ownerSpec(ownerClass, boundRecv.type)
 				val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 					?: error("validated companion function reference lost its type arguments in its lifted method frame")
@@ -990,7 +993,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val declarationOwner = declaration.parent as? IrClass
 		val externalDeclaration = declarationOwner?.let { isExternalNetType(it) } == true
 		val signature = overloadSignature(if (externalDeclaration) declaration else fn)
-		val callOwner = if (externalDeclaration) selectedMemberOwner(declarationOwner!!, boundRecv.type) else owner
+		val callOwner = if (externalDeclaration) selectedMemberOwner(declarationOwner!!, boundRecv.type, selectedApplication) else owner
 		val resultType = resolvedFuncType.ret
 		val overrideTarget = if (externalDeclaration) declaration else fn
 		val overrideFacts = if (projectedMethodKey != null) null
@@ -1046,12 +1049,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val externalTarget = targetOwner?.let { isExternalNetType(it) } == true
 			val selectedOwner = if (externalTarget) {
 				val receiverType = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
-				if (projectedMethodKey != null) externalMemberDeclarationOwner(target, receiverType)
-				else (kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
-					sourcePathOf(node), node.endOffset, fn.name.asString(),
-				) ?: correspondingSupertypeInstantiation(
-					receiverType, targetOwner!!, allowCapturedArguments = true,
-				))?.let(::birType) ?: error("No selected reference owner for ${target.name} on $receiverType")
+				selectedMemberOwner(targetOwner!!, receiverType, selectedApplication)
 			} else selfT
 			val signature = overloadSignature(if (externalTarget) target else fn)
 			val resultType = liftedFnType.ret
@@ -1084,13 +1082,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 			val targetOwner = target.parent as IrClass
 			val receiverType = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
-			val recordedOwner = kotc.frontend.SelectedCallDeclarations.referenceOwnerAt(
-				sourcePathOf(node), node.endOffset, fn.name.asString(),
-			)
-			val selectedOwner = if (projectedMethodKey != null)
-				externalMemberDeclarationOwner(target, recordedOwner ?: receiverType)
-			else (recordedOwner ?: correspondingSupertypeInstantiation(receiverType, targetOwner, allowCapturedArguments = true))
-				?.let { birType(it) } ?: error("No selected reference owner for ${target.name} on $receiverType")
+			val selectedOwner = selectedMemberOwner(targetOwner, receiverType, selectedApplication)
 			val parameters = listOf(BirParameter("__self", selfT)) +
 				regs.zip(liftedFuncType.params.drop(1)).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
 			val arguments = regs.map { BirLocal(it.name.asString()) }

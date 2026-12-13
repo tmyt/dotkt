@@ -93,7 +93,7 @@ object ClrStdlibFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtif
 		val outputs = modules.map { module ->
 			val session = module.session
 			resolveAndCheckClrFir(module, diagnosticsReporter).also {
-				kotc.frontend.SelectedCallDeclarations.capture(it.fir)
+				kotc.frontend.SelectedCallDeclarations.capture(it.fir, it.scopeSession)
 				normalizeClrStaticReceivers(session, it.fir)
 				kotc.frontend.ClrContextFnTypes.capture(it.fir)
 				kotc.frontend.ClrCompanionExtensions.capture(session, it.fir, classifierIds)

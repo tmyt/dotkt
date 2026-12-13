@@ -510,10 +510,14 @@ static partial class KotlinOverrideSlotBridge
                 // identity metadata. A derived interface can expose the method without
                 // declaring it, even when it declares a different overload with that name.
                 // Reachable visits the actual declaring interface in its own argument frame.
+                var declarationId = o.PhysicalDeclarationId ?? o.DeclarationId;
                 if (supIsInterface && methodArity > 0 && accessorKind == null
-                    && refs.TryDeclarationSignatureSlot(o.PhysicalDeclarationId ?? o.DeclarationId, out var identified)
-                    && identified.IsInterface && !SupertypeGraph.SameDeclaration(spec,
-                        refs.DeclarationOwner(o.PhysicalDeclarationId ?? o.DeclarationId) with { Args = spec.Args }, refs)) continue;
+                    && refs.TryDeclarationSignatureSlot(declarationId, out var identified) && identified.IsInterface)
+                {
+                    var selectedOwner = refs.DeclarationOwner(declarationId)
+                        ?? throw new InvalidOperationException("The selected interface slot has no declaring TypeDef");
+                    if (!SameSlotDeclaration(spec, selectedOwner)) continue;
+                }
                 var nativeBaseMethod = nativeSelection.Method ?? (supIsInterface ? null : projectedMethod ?? nativeKeySlot);
                 ReferencedMethodDeclaration selectedClassDeclaration = null;
                 System.Reflection.MethodInfo referencedMethod = null;

@@ -55,7 +55,7 @@ static partial class CovariantInterfaceReturnBridge
         {
             referencedBase = null;
             if (application == null) return null;
-            if (!definitions.TryGetValue(application.Name, out var parent))
+            if (!definitions.TryGetLocalOwner(application, out var parent))
             {
                 referencedBase = application;
                 return null;

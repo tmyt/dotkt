@@ -61,6 +61,22 @@ static partial class ClrMemberResolution
                     || rows.SelectMany(row => row.Signature.Origins).Select(leaf => leaf.Definition).Where(type => type?.FullName == "N.Value")
                         .Select(type => type.Assembly.GetName().Name).Distinct().Count() != 2)
                     throw new InvalidOperationException("Same-name nested TypeDefs collapsed before interface selection");
+                var receiver = refs.ResolveRefTypeIn(name, "ScopedJoin");
+                var openMethod = rows[0].Definition.GetMethod("Ping");
+                foreach (var application in receiver.GetInterfaces().Where(face => ClrDeclarationMatching.SafeDef(face) == openMethod.DeclaringType))
+                {
+                    var selectedMethod = application.GetMethod("Ping");
+                    var expected = ClrDeclarationMatching.RefTypeOf(refs, null, application.GetGenericArguments().Single(), scoped: true);
+                    var reference = ClrMemberReferences.MemberRefOf(refs, null, selectedMethod, MemberRefNode.Kinds.Method, receiver, []);
+                    if (reference.DeclaringType is not TypeNode.Fqn { Args: [var applied] } || applied != expected)
+                        throw new InvalidOperationException("A reflected constructed MethodDef was linked to another application");
+                }
+                try
+                {
+                    ClrMemberReferences.MemberRefOf(refs, null, openMethod, MemberRefNode.Kinds.Method, receiver, []);
+                    throw new Exception("Expected the open MethodDef to require its selected application");
+                }
+                catch (InvalidOperationException error) when (error.Message.Contains("multiple declaring applications")) { }
             }
             var hiddenA = Slots("IHideA").Single();
             if (Slots("IJoin").Count(row => row.Equals(hiddenA)) != 1)

@@ -11,6 +11,8 @@ public ref struct Tally
     public Tally(int v) { V = v; }
 }
 
+public ref struct ScopeCollisionTicket { }
+
 // Legal same-stem CLR declarations with different generic arity. The generic declaration is byref-like; the
 // non-generic declaration is an ordinary heap class and may therefore live in a coroutine state-machine field.
 public sealed class StorageCollision
@@ -53,6 +55,7 @@ public static class ByRefLikeApi
 
     public static Tally MakeTally(int v) => new Tally(v);
     public static int ReadTally(Tally t) => t.V;
+    public static ScopeCollisionTicket MakeScopeCollisionTicket(int value) => default;
 
     // A BCL byref-like arriving through an ordinary .NET signature (no `stackBuffer` involved, so it is usable
     // inside a suspend body).

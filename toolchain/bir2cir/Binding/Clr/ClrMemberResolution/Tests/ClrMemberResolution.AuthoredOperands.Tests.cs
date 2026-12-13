@@ -36,6 +36,6 @@ sealed partial class ReferenceMetadataIndex
             metadata.Declare(kotlin, kind: "struct", kotlin: true, alias: clr);
         }
         metadata.Declare("kotlin.String", kotlin: true, alias: "System.String");
-        index.WithFixtureReference("test-primitive-aliases", metadata);
+        index.WithFixtureReference("test-primitive-aliases", metadata).AsFixtureCompileStdlib("test-primitive-aliases");
     }
 }

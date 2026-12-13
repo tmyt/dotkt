@@ -30,6 +30,7 @@ import kotlin.clr.ClrPointer
 import kotlin.reflect.KClassifier
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
+import scope.overrideowner.PlainReader
 import scope.overrideowner.SelectedBound
 import scope.overrideowner.SelectedReader
 
@@ -50,10 +51,16 @@ private class ScopedOverrideReader : SelectedReader<ScopedOverrideValue> {
     override fun <A : ScopedOverrideValue> read(item: A): A = item
 }
 
+private class ScopedPlainReader : PlainReader {
+    override fun <T> read(item: T): T = item
+}
+
 private fun checkScopedOverride() {
     val value = ScopedOverrideValue()
     val reader: SelectedReader<ScopedOverrideValue> = ScopedOverrideReader()
     check(reader.read(value) === value)
+    val plain: PlainReader = ScopedPlainReader()
+    check(plain.read(value) === value)
 }
 
 interface TextReader {

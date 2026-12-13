@@ -320,6 +320,7 @@ sealed partial class ReferenceMetadataIndex
         };
         foreach (var binding in collectionMembers) metadata.Member(collectionType, binding);
         index.ReindexFixtureReference(producer);
+        index.AsFixtureCompileStdlib(producer);
         foreach (var binding in collectionMembers)
         {
             index._declarationById["native-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(nominalCollection) };

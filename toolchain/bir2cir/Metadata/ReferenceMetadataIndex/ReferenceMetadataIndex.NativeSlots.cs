@@ -174,6 +174,18 @@ sealed partial class ReferenceMetadataIndex
             yield return (open, start);
     }
 
+    internal TypeNode.Fqn UniqueInterfaceApplication(Type receiver, Type declaration, TypeNode[] arguments)
+    {
+        var providers = MetadataClassFrames(MetadataInterfaceRoot(receiver, arguments)).Select(frame => frame.Closed);
+        var matches = MetadataInterfaceAncestors(providers).Where(edge => edge.Definition == declaration).Take(2).ToArray();
+        return matches.Length switch {
+            0 => null,
+            1 => matches[0].Owner,
+            _ => throw new InvalidOperationException(
+                $"bir2cir: '{receiver}' reaches '{declaration}' through multiple declaring applications; retain the selected application"),
+        };
+    }
+
     IEnumerable<MetadataInterfaceOwner> OpenDeclaredInterfaces(MetadataInterfaceOwner openProvider,
         MetadataInterfaceOwner provider, MetadataInterfaceOwner target)
     {

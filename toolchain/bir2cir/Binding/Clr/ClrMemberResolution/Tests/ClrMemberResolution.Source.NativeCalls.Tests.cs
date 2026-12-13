@@ -298,7 +298,7 @@ static partial class ClrMemberResolution
         var framework = Path.GetDirectoryName(core)!;
         using var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, [
             core, Path.Combine(framework, "System.Runtime.dll"), Path.Combine(framework, "System.Collections.dll"), probe.Assembly.Location,
-        ]);
+        ]).AsFixtureCompileStdlib("default-demand");
         var expected = refs.NativeConstructorKeyOf(probe.GetConstructors().Single());
         var owner = new TypeNode.Fqn(probe.FullName) { Assembly = probe.Assembly.GetName().Name };
         var text = new TypeNode.Fqn("System.String");

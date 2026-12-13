@@ -12,7 +12,7 @@ static partial class ErasedElementValues
         GenericRepresentationPolicy policy)
     {
         bool IsInterface(TypeNode value) => value is TypeNode.Fqn named
-            && (definitions.TryGetValue(named.Name, out var declaration) ? declaration.Kind.OrDefault() == "interface"
+            && (definitions.TryGetLocalOwner(named, out var declaration) ? declaration.Kind.OrDefault() == "interface"
                 : references.IsInterfaceType(named));
         foreach (var method in type.Methods.OrEmpty())
             ProjectSource(method, type, IsInterface, frames, isValue, policy, null, preserveOwnership: true);
@@ -26,7 +26,7 @@ static partial class ErasedElementValues
         GenericRepresentationPolicy policy)
     {
         bool IsInterface(TypeNode value) => value is TypeNode.Fqn named
-            && (definitions.TryGetValue(named.Name, out var declaration) ? declaration.Kind.OrDefault() == "interface"
+            && (definitions.TryGetLocalOwner(named, out var declaration) ? declaration.Kind.OrDefault() == "interface"
                 : references.IsInterfaceType(named));
         ProjectSource(lambda, null, IsInterface, frames, isValue, policy, null, preserveOwnership: true);
     }
