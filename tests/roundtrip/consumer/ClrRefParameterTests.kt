@@ -13,6 +13,8 @@ import roundtrip.clrrefparameters.OverridingReferenceWriter
 import roundtrip.clrrefparameters.ReferenceInterface
 import roundtrip.clrrefparameters.StringReferenceInterface
 import roundtrip.clrrefparameters.ScalarReferenceWriter
+import roundtrip.clrrefparameters.NativeReferenceView
+import roundtrip.clrrefparameters.StringNativeReferenceView
 import roundtrip.clrrefparameters.sameModuleReferenceAlias
 import roundtrip.clrrefparameters.CovariantReferenceWriter
 import roundtrip.clrrefparameters.anyReferenceView
@@ -163,5 +165,9 @@ class ClrRefParameterTests {
         var second = "right"
         swapReferenced(byref(first), byref(second))
         assertEquals("right:left", "$first:$second")
+
+        val native: NativeReferenceView<*, String> = StringNativeReferenceView()
+        native.Put(byref(first))
+        assertEquals("updated", first)
     }
 }

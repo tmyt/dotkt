@@ -138,10 +138,14 @@ static partial class FBoundStarProjectionErasure
                 state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor,
                 refs, RetainSelection);
         }
-        // A use that carries only an inherited closure has no source row of its own; it binds through the view below.
+        // A closure-only use selects its local view's published projection,
+        // even when early abstract-obligation binding didn't attach a MethodDef.
         var keyed = selectedIdentity != null || node.LocalMethodDefinition != null || call.NativeIdentity != null;
-        if (start is { Needed: true } && keyed && FindDeclaringSourceOwner(start, count, arity,
-            selectedIdentity, node.LocalMethodDefinition, context, state.Declarations, call.NativeIdentity) is { } selected)
+        var localProjection = !keyed && start is { Needed: true } && inheritedClosure is { Length: > 0 }
+            ? DeclarationIdentityBinding.InheritedProjectionId(start.Name, inheritedClosure) : null;
+        if (start is { Needed: true } && (keyed || localProjection != null)
+            && FindDeclaringSourceOwner(start, count, arity, selectedIdentity, node.LocalMethodDefinition,
+                context, state.Declarations, call.NativeIdentity, localProjection) is { } selected)
         {
             var (declaring, row) = selected;
             if (call.NativeIdentity != null)
@@ -153,7 +157,7 @@ static partial class FBoundStarProjectionErasure
             if (row.ReferenceContract != null)
             {
                 var application = new TypeNode.Fqn(declaring.Name, OwnerArguments(declaring.Name)?.ToArray());
-                return BindReference(row.ReferenceContract, application, row.Declaration.DeclarationId.OrDefault());
+                return BindReference(row.ReferenceContract, application, row.Declaration.DeclarationId.OrDefault() ?? localProjection);
             }
             CloseResult(row.Declaration.Ret.OrDefault());
             call.BindOwner(declaring.ErasedName);
@@ -290,8 +294,18 @@ static partial class FBoundStarProjectionErasure
     // The nearest source level that declares it owns the slot; two rows at that level are an ambiguity, not an absence.
     static (Owner Owner, SourceSlot Slot)? FindDeclaringSourceOwner(Owner start, int count, int arity,
         string identity, MethodDefinitionIdentity definition, CarrierDemandPlan context,
-        SourceCarrierDeclarations declarations, string nativeIdentity = null)
+        SourceCarrierDeclarations declarations, string nativeIdentity = null, string inheritedProjection = null)
     {
+        if (inheritedProjection != null)
+        {
+            var key = ExistentialSlotIdentity(inheritedProjection, start.Name);
+            var rows = declarations.Slots(start).Values
+                .Where(row => row.Slot.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == key).Take(2).ToArray();
+            if (rows.Length == 0) return null;
+            if (rows.Length > 1 || rows[0].Slot.Params.OrEmpty().Length != count || rows[0].Slot.TypeParams.OrEmpty().Length != arity)
+                throw new InvalidOperationException($"bir2cir: existential projection '{inheritedProjection}' on '{start.Name}' has no unique slot of the selected shape");
+            return (start, rows[0]);
+        }
         if (identity == null && definition == null && nativeIdentity == null)
             throw new InvalidOperationException($"bir2cir: existential member on '{start.Name}' has no selected declaration");
         var frontier = new List<Owner> { start };

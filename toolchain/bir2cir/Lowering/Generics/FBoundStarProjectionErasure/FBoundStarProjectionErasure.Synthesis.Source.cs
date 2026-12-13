@@ -47,7 +47,9 @@ static partial class FBoundStarProjectionErasure
                 if (!seen.Add(key))
                     throw new InvalidOperationException($"bir2cir: two declarations of '{owner.Name}' erase to the existential slot '{key}'");
                 PublishNativeCarrierSlot(method, slot, owner.Name);
-                if (CreateReferenceContractSource(owner, method.Params.OrEmpty(), method.DeclarationId,
+                var selectedId = method.DeclarationId.OrDefault()
+                    ?? method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
+                if (CreateReferenceContractSource(owner, method.Params.OrEmpty(), selectedId,
                     slot, context) is { } reference)
                 {
                     row.ReferenceContract = reference; row.EmittedSlot = slot;

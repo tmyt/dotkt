@@ -175,6 +175,11 @@ private class ReferencedGenericSuperDerived : ReferencedGenericSuperMiddle() {
     override val inheritedProperty: String get() = "derived>" + super.inheritedProperty
 }
 
+internal interface LocalNativePropertyView<T> : ReferencedNativePropertyView<T>
+
+// Linking a use on a local child must find the selected accessor on its referenced view.
+internal fun readLocalNativePropertyView(view: LocalNativePropertyView<*>) = view.value
+
 class RoundtripSurfaceTests {
     @TestAttribute
     fun referencedClassSuperCallsBindTheExactConstructedDeclaration() {

@@ -3070,11 +3070,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner == null) return false;
         var publishedNativeView = declarationId?.EndsWith(DeclarationIdentityBinding.PhysicalOnlySuffix + "|"
             + DeclarationIdentityBinding.NativeViewRole, StringComparison.Ordinal) == true;
-        if (publishedNativeView && sourceOwner.DeclarationAssembly == null)
-            throw new InvalidOperationException("The selected CLR view has no declaring assembly");
-        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
-            || !TryMembersByBirOwner(candidateOwner, out var members))
-            return MissingProjection();
+        // This owner can be a local receiver or a different reached view. An
+        // absent slot is an error only on the TypeDef publishing the selection.
+        if (publishedNativeView && sourceOwner.DeclarationAssembly == null) return false;
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
         // The complete selected lineage names the producer's view. An overlap
         // is not evidence of the same declaration, and a direct selection wins.
@@ -3085,12 +3083,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Where(m => !m.IsStatic && (m.DeclarationId ?? m.PublishedPhysicalId) == sourceIdentity).ToList();
         if (declarations.Count > 1)
             throw new InvalidOperationException($"Declaration '{declarationId ?? string.Join(",", inheritedClosure)}' is published {declarations.Count} times on '{sourceOwner.Name}'");
-        if (declarations.Count == 0) return MissingProjection();
+        if (declarations.Count == 0) return false;
         var declaration = declarations[0];
         declarationId = declaration.DeclarationId ?? declaration.PublishedPhysicalId;
         if (declaration.MethodArity != methodArity || declaration.ParamCount != paramCount
             || accessorKind != null && declaration.AccessorKind != accessorKind)
             throw new InvalidOperationException($"Declaration '{declarationId}' on '{sourceOwner.Name}' does not have the selected call shape");
+        if (!TryReferenceExistentialCarrier(sourceOwner, out var candidateOwner)
+            || !TryMembersByBirOwner(candidateOwner, out var members))
+            return MissingProjection();
 
         // The carrier slot of a source declaration is published under its existential slot identity; a method slot
         // also names its source declaration. Either association is exact, and both must agree on one MethodDef.

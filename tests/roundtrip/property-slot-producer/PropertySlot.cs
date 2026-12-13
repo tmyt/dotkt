@@ -10,6 +10,8 @@ public interface IGenericPropertySlot<T>
     T value { get; set; }
 }
 
+public interface IGenericReferenceSlot<T> { void Put(ref T value); }
+
 public sealed class SlotBox<T>(T item) { public T Item { get; } = item; }
 
 public interface IBoxSlot<T> { SlotBox<T> value { get; set; } }

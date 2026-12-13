@@ -1,0 +1,40 @@
+{
+  "fileClass": "LocalInheritedProjectionKt",
+  "methods": [
+    {
+      "name": "readProjected", "static": true, "declarationId": "read-projected",
+      "params": [{ "name": "view", "type": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } }],
+      "ret": { "t": "fqn", "name": "kotlin.String" },
+      "body": [{ "k": "return", "value": {
+        "k": "callInstance", "method": "read", "virtual": true, "sig": [], "args": [],
+        "ownerType": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] },
+        "recv": { "k": "local", "name": "view", "sty": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } },
+        "ret": { "t": "fqn", "name": "kotlin.String" },
+        "overrides": [
+          { "owner": { "t": "fqn", "name": "Left" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "left-read" },
+          { "owner": { "t": "fqn", "name": "Right" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "right-read" }
+        ]
+      }}]
+    }
+  ],
+  "types": [
+    { "name": "Left", "kind": "interface", "methods": [
+      { "name": "read", "virtual": true, "abstract": true, "declarationId": "left-read", "params": [], "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [] }
+    ] },
+    { "name": "Right", "kind": "interface", "methods": [
+      { "name": "read", "virtual": true, "abstract": true, "declarationId": "right-read", "params": [], "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [] }
+    ] },
+    {
+      "name": "LocalView", "kind": "interface", "typeParams": [{ "name": "T" }],
+      "interfaces": [{ "t": "fqn", "name": "Left" }, { "t": "fqn", "name": "Right" }],
+      "methods": [{
+        "name": "read", "virtual": true, "abstract": true, "fakeOverride": true, "mods": { "override": true },
+        "params": [], "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [],
+        "overrides": [
+          { "owner": { "t": "fqn", "name": "Left" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "left-read" },
+          { "owner": { "t": "fqn", "name": "Right" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "right-read" }
+        ]
+      }]
+    }
+  ]
+}

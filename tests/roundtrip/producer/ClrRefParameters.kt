@@ -2,6 +2,7 @@ package roundtrip.clrrefparameters
 
 import kotlin.clr.ClrRef
 import kotlin.clr.byref
+import RoundtripPropertyInterop.IGenericReferenceSlot
 
 fun incrementReferenced(slot: ClrRef<Int>, delta: Int): Int {
     slot.value = slot.value + delta
@@ -73,6 +74,12 @@ class ScalarReferenceWriter<Unused, T> {
         first.value = value
         return second.value
     }
+}
+
+interface NativeReferenceView<Unused, T> : IGenericReferenceSlot<T>
+
+class StringNativeReferenceView : NativeReferenceView<Int, String> {
+    override fun Put(value: ClrRef<String>) { value.value = "updated" }
 }
 
 class CovariantReferenceBox<out T>(val value: T)
