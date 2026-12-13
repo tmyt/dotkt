@@ -368,7 +368,7 @@ private fun BirEmitter.inheritedImplementationSelection(
 private fun BirEmitter.sourceIteratorImplementation(klass: IrClass): BirInheritedImplementation? {
 	val iterator = klass.declarations.filterIsInstance<IrSimpleFunction>().singleOrNull { fn ->
 		fn.name.asString() == "iterator" && fn.correspondingPropertySymbol == null && fn.typeParameters.isEmpty() &&
-			fn.parameters.all { it.kind == IrParameterKind.DispatchReceiver }
+			fn.parameters.singleOrNull()?.kind == IrParameterKind.DispatchReceiver
 	} ?: return null
 	// An abstract selection still provides the virtual slot a bridge dispatches through. When the inherited view has no
 	// single resolved declaration (an abstract member reached through the superclass and interfaces), the superclass
@@ -1759,7 +1759,13 @@ private fun BirEmitter.overrideEdge(declaration: IrSimpleFunction, owner: TypeNo
 	// An accessor of an imported CLR event's Kotlin view owns no MethodDef; the event's own add/remove keys name it.
 	val nativeEvent = anonymous?.takeIf { fieldKey == null && iteratorProtocol == null && !awaitBridge }?.let(::importedEventView)
 	val inheritedTargets = if (selected == null) inheritedOverrideTargets(declaration, ownerApplication
-		?: error("inherited override view '${declaration.name}' has no constructed owner application"), onApplication) else null
+		?: error("inherited override view '${declaration.name}' has no constructed owner application"), onApplication) else {
+		// A declared MethodDef is still an intermediate step on a selected
+		// override path. Its own identity doesn't replace its ancestors' paths.
+		if (ownerApplication != null && onApplication != null)
+			inheritedOverrideTargets(declaration, ownerApplication, onApplication)
+		null
+	}
 	if (declarationId == null && key == null && fieldKey == null && iteratorProtocol == null && !awaitBridge && nativeEvent == null
 		&& inheritedTargets.isNullOrEmpty())
 		error("override of '${(owner as? TypeNode.Fqn)?.name}.$member' ($kind) selects no declaration identity")
@@ -1800,10 +1806,12 @@ private fun BirEmitter.emitOverrideClosure(receiver: IrType?, edges: List<Overri
 			if (it.classifierOrNull == owner.symbol) listOf(it) else correspondingSupertypeApplications(it, owner)
 		}.orEmpty()
 	}
+	val needsLineage = edges.indices.any { edges[it].declaration !in direct && applications[it].size > 1 }
 	fun emit(edge: OverrideSourceEdge, application: IrType?): BirOverride {
 		val owner = root?.takeIf { it.first === edge.declaration }?.second
 			?: application?.let(::birType) ?: classifierHead(edge.declaration.parent as IrClass)
-		return overrideEdge(edge.declaration, owner, edge.member, edge.kind, edge.arity, application, ::record)
+		return overrideEdge(edge.declaration, owner, edge.member, edge.kind, edge.arity, application,
+			if (needsLineage) ::record else null)
 	}
 	// Compute unambiguous views first. A flattened edge can name an open
 	// MethodDef reached in several forms; its selected occurrences are in

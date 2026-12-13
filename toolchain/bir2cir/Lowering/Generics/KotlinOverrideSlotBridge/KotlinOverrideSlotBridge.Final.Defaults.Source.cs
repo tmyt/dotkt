@@ -10,8 +10,12 @@ static partial class KotlinOverrideSlotBridge
         if (context.Index.Declarations[definition.Name] is not BirClassDefinition declaration || !declaration.Methods.HasValue) return;
         var bridges = new Dictionary<string,BirFunctionDeclaration>(StringComparer.Ordinal);
         var ordinal = 0;
+        // The same scoped TypeSpec can be reached through a source edge and
+        // through a reference assembly's physical hierarchy. Compare their
+        // selected physical identities, not the spelling of the two edges.
         var reachable = SupertypeGraph.Reachable(definition,context.Index.Definitions,context.References)
-            .Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
+            .Where(edge => edge.isInterface).Select(edge => edge.spec)
+            .DistinctBy(spec => context.InterfaceApplicationKey(spec)).ToArray();
         var selectedInterfaceApplication = context.SelectedInheritedInterfaceApplication(definition);
         foreach (var fact in declaration.InheritedDefaultAccessors.OrEmpty())
             RepairProperty(fact);
@@ -44,8 +48,7 @@ static partial class KotlinOverrideSlotBridge
             var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
             if (selectedId == null && nativeMethodKey == null)
                 throw new InvalidOperationException($"bir2cir: inherited default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected declaration");
-            var candidates = reachable.Where(selectedOwner)
-                .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()).ToArray();
+            var candidates = reachable.Where(selectedOwner).ToArray();
             // A MethodDef is shared by all instantiations of its declaring interface.
             // Close the selected default in its own reached application, never in a sibling.
             var selectedApplications = DeclarationIdentityBinding.SelectedMethodApplications(
@@ -147,8 +150,7 @@ static partial class KotlinOverrideSlotBridge
             if (accessor == null || arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
             var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
             var selectedAccessorId = implementation.DeclarationId.OrDefault();
-            foreach (var spec in reachable.Where(selectedOwner)
-                         .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
+            foreach (var spec in reachable.Where(selectedOwner))
             {
                 if (spec.DeclarationAssembly == null && context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
                 {

@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.fir.lazy.Fir2IrLazyClass
 import org.jetbrains.kotlin.fir.lazy.Fir2IrLazyProperty
 import org.jetbrains.kotlin.fir.lazy.Fir2IrLazySimpleFunction
 import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
+import org.jetbrains.kotlin.fir.resolve.substitution.ConeSubstitutor
 import org.jetbrains.kotlin.fir.scopes.*
 import org.jetbrains.kotlin.fir.scopes.impl.FirClassSubstitutionScope
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
@@ -63,27 +64,34 @@ internal class FirOverrideConstructions(private val components: Fir2IrComponents
                     components.declarationStorage.getCachedIrPropertySymbol(it.fir, owner.symbol.toLookupTag()) === property.symbol))
                 owningSymbols.add(it)
         }
-        val seen = mutableSetOf<Pair<FirCallableSymbol<*>, FirTypeScope>>()
+        val seen = mutableSetOf<Triple<FirCallableSymbol<*>, FirTypeScope, List<ConeSubstitutor>>>()
         val selected = mutableSetOf<Pair<FirCallableSymbol<*>, ConeKotlinType>>()
-        fun visit(symbol: FirCallableSymbol<*>, at: FirTypeScope) {
-            if (!seen.add(symbol to at)) return
+        fun visit(symbol: FirCallableSymbol<*>, at: FirTypeScope, outer: List<ConeSubstitutor>) {
+            // A base scope substitutes into its immediate consumer, not all
+            // the way into the original use site. Keep the intervening frames
+            // when following the same declaration through different paths.
+            val frame = (at as? FirClassSubstitutionScope)?.substitutor
+            val frames = if (frame != null && frame !in outer) listOf(frame) + outer else outer
+            if (!seen.add(Triple(symbol, at, frames))) return
             if (at is FirClassSubstitutionScope) {
                 val original = symbol.unwrapSubstitutionOverrides()
-                val applied = original.fir.dispatchReceiverType?.let { at.substitutor.substituteOrSelf(it) }
+                val applied = original.fir.dispatchReceiverType?.let { receiver ->
+                    frames.fold<ConeSubstitutor, ConeKotlinType>(receiver) { type, substitution -> substitution.substituteOrSelf(type) }
+                }
                 if (applied != null && applied in constructions) selected += original to applied
             }
             when (symbol) {
                 is FirNamedFunctionSymbol -> at.processDirectOverriddenFunctionsWithBaseScope(symbol) { next, nextScope ->
-                    visit(next, nextScope); ProcessorAction.NEXT
+                    visit(next, nextScope, frames); ProcessorAction.NEXT
                 }
                 is FirPropertySymbol -> at.processDirectOverriddenPropertiesWithBaseScope(symbol) { next, nextScope ->
-                    visit(next, nextScope); ProcessorAction.NEXT
+                    visit(next, nextScope, frames); ProcessorAction.NEXT
                 }
                 else -> Unit
             }
         }
-        if (inherited) owningSymbols.forEach { visit(it, scope) }
-        else visit(source, scope)
+        if (inherited) owningSymbols.forEach { visit(it, scope, emptyList()) }
+        else visit(source, scope, emptyList())
         return selected.mapNotNull { (original, application) ->
             val declaration = when (original) {
                 is FirNamedFunctionSymbol -> components.declarationStorage.getIrFunctionSymbol(original).owner as IrSimpleFunction

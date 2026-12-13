@@ -24,6 +24,22 @@ private class RepeatedDefaultChild : RepeatedDefaults() {
     fun ordinary(): Int = 99
 }
 
+private class RepeatedAuthoredChild : RepeatedDefaults() {
+    override var Value: Int = 0
+}
+
+private class PublicHandlerChild : PublicHandlers()
+private class ClosedHandlerChild : GenericHandlers<Int>() {
+    override fun Read(): Int = 73
+}
+private class ClosedDefaultChild : GenericDefaults<String>() {
+    override fun Read(): Int = 89
+}
+
+private class StaticIteratorCounter {
+    companion { fun iterator(): Int = 42 }
+}
+
 private abstract class KotlinOverloads<T> {
     open fun take(value: T): String = "base-T"
     open fun take(value: T?, marker: Int): String = "base-T?"
@@ -64,6 +80,21 @@ class OverrideSlotCustodyTests {
         val value = RepeatedDefaultChild()
         check(value.InvokeDefaults() == "11:22:31:32")
         check(value.ordinary() == 99)
+        val authored = RepeatedAuthoredChild()
+        check(authored.InvokeValuesInOrder() == "41:41:42:42" && authored.Value == 42)
+    }
+
+    @TestAttribute fun publicImplementationsKeepTheirConstructedInterfaceSlots() {
+        check(PublicHandlerChild().InvokeHandlers() == 1122)
+    }
+
+    @TestAttribute fun genericIntermediatesRetainAllSelectedInterfaceSlots() {
+        check(ClosedHandlerChild().InvokeReaders() == 7373)
+        check(ClosedDefaultChild().InvokeReaders() == 8989)
+    }
+
+    @TestAttribute fun staticIteratorIsNotAnInstanceSlot() {
+        check(StaticIteratorCounter.iterator() == 42)
     }
 
     @TestAttribute fun kotlinOverrideBindsTheNullableOverloadOnly() {

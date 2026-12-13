@@ -64,7 +64,7 @@ static partial class KotlinOverrideSlotBridge
         internal NullableRepresentationTypes Mapping(Def definition, NullableRepresentationFrame method = null) => new(Views.Owner(definition).Frame,
             method, applications, IsValue, policy: Representations);
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, SlotProjection, typeArg: false);
-        TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
+        internal TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
         internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, AuthoredHierarchy, References, NullableEdges, InterfaceApplicationKey);
         internal Func<TypeNode, TypeNode, bool> SelectedInheritedInterfaceApplication(Def definition)

@@ -58,4 +58,37 @@ public class RepeatedDefaults : IRepeatedDefaults<int>, IRepeatedDefaults<string
         strings.Value = 32;
         return $"{ints.Read()}:{strings.Read()}:{ints.Value}:{strings.Value}";
     }
+
+    public string InvokeValuesInOrder()
+    {
+        var ints = (IRepeatedDefaults<int>)this;
+        var strings = (IRepeatedDefaults<string>)this;
+        ints.Value = 41;
+        var first = $"{ints.Value}:{strings.Value}";
+        strings.Value = 42;
+        return $"{first}:{ints.Value}:{strings.Value}";
+    }
+}
+
+public interface IHandler<T> { int Handle(T value); }
+public class PublicHandlers : IHandler<int>, IHandler<string>
+{
+    public virtual int Handle(int value) => 11;
+    public virtual int Handle(string value) => 22;
+    public int InvokeHandlers() => 100 * ((IHandler<int>)this).Handle(42)
+        + ((IHandler<string>)this).Handle("x");
+}
+
+public interface IReader<T> { int Read() => 10; }
+public class GenericHandlers<T> : IReader<T>, IReader<System.Collections.Generic.List<T>>
+{
+    public virtual int Read() => 20;
+    public int InvokeReaders() => 100 * ((IReader<T>)this).Read()
+        + ((IReader<System.Collections.Generic.List<T>>)this).Read();
+}
+
+public class GenericDefaults<T> : IReader<int>, IReader<System.Collections.Generic.List<T>>
+{
+    public int InvokeReaders() => 100 * ((IReader<int>)this).Read()
+        + ((IReader<System.Collections.Generic.List<T>>)this).Read();
 }

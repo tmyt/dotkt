@@ -344,8 +344,14 @@ static partial class KotlinOverrideSlotBridge
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 var nativeKey = o.Row?.NativeMethodKey.OrDefault();
+                // Source-owned stdlib vocabulary does not include a scope.
+                // If its definition is not local, use the configured compile
+                // stdlib's TypeDef when reading the exact published lineage ID.
+                var inheritedViewOwner = owner.DeclarationAssembly == null && o.Row?.InheritedTargets.OrDefault() is { Length: > 0 }
+                    && refs.TrySelectStdlibType(owner) is { } stdlib
+                    ? owner with { KotlinAssembly = stdlib.KotlinAssembly } : owner;
                 var inheritedProjectionId = inheritedAliasTarget == null
-                    ? refs.PublishedInheritedProjection(owner, o.Row,
+                    ? refs.PublishedInheritedProjection(inheritedViewOwner, o.Row,
                         cold: impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false)
                     : null;
                 if (inheritedProjectionId != null)
@@ -356,6 +362,7 @@ static partial class KotlinOverrideSlotBridge
                     var app = sourceMapping.Slot(owner);
                     if (ApplicationKey(app) != ApplicationKey(spec)
                         && selectedInterfaceApplication?.Invoke(app, spec) != true) continue;
+                    owner = inheritedViewOwner;
                 }
                 // Only a selected declaration identity names a slot. A view without one (an inherited view, an
                 // imported field/iteration view, an event edge) selects nothing; its real ancestors are visited separately.
