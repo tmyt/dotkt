@@ -30,6 +30,7 @@ static partial class ContinuationErasure
                 "getOrThrow" => "kotlin.ResultKt.getOrThrow/1/True",
                 "getOrElse" => "kotlin.ResultKt.getOrElse/2/True",
                 "getOrNull" => "kotlin.Result.getOrNull/0/False",
+                "exceptionOrNull" => "kotlin.Result.exceptionOrNull/0/False",
                 _ => "user." + method,
             },
         };
@@ -41,6 +42,7 @@ static partial class ContinuationErasure
         var exception = ResultCall("exceptionOrNull"); exception.Ret = new TypeNode.Fqn("kotlin.Throwable");
         var nullStamp = ResultCall("getOrNull"); nullStamp.Sty = OptionalField<TypeNode>.Null;
         var absentStamp = ResultCall("getOrElse"); absentStamp.Sty = default;
+        absentStamp.TypeArgs = new TypeNode[] { unit, integer };
         var lambdaParameter = new BirLambdaParameter { Name = "value", Type = original };
         var lambda = new BirNewSuspendLambda { Arity = 1, Params = new[] { lambdaParameter }, SuspendRet = unit,
             Captures = Array.Empty<BirCaptureDescriptor>(), CapValues = Array.Empty<IBirExpression>(), Body = Array.Empty<IBirStatement>() };
@@ -94,13 +96,16 @@ static partial class ContinuationErasure
         EqualSourceType(promoted.Ret.Value, any, "resume Result receiver return");
         EqualSourceType(promoted.Sty.Value, any, "resume Result receiver stamp");
         EqualSourceType(notResult.TypeArgs.Value[0], integer, "ordinary receiver application");
-        EqualSourceType(homonym.TypeArgs.Value[0], any, "homonym Result receiver application");
+        EqualSourceType(homonym.TypeArgs.Value[0], integer, "homonym's unrelated method type argument");
         EqualSourceType(homonym.Ret.Value, unit, "homonym Result receiver return");
         EqualSourceType(homonym.Sty.Value, unit, "homonym Result receiver stamp");
         EqualSourceType(renamed.Ret.Value, any, "selected Result accessor return");
         EqualSourceType(renamed.Sty.Value, any, "selected Result accessor stamp");
         EqualSourceType(exception.TypeArgs.Value[0], any, "non-T-returning Result receiver application");
         EqualSourceType(exception.Ret.Value, new TypeNode.Fqn("kotlin.Throwable"), "non-T-returning Result receiver return");
+        EqualSourceType(absentStamp.TypeArgs.Value[0], unit, "fallback return argument is independent of receiver");
+        EqualSourceType(absentStamp.TypeArgs.Value[1], any, "fallback receiver argument erasure");
+        EqualSourceType(absentStamp.Ret.Value, unit, "fallback return stays independent of receiver");
         EqualSourceType(fieldCall.TypeArgs.Value[0], any, "named declaration initializer protocol");
         EqualSourceType(normalFieldCall.TypeArgs.Value[0], integer, "ordinary initializer application");
         EqualSourceType(factory.TypeArgs.Value[0], any, "Result factory application");

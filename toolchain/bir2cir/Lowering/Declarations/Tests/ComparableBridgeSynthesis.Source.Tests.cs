@@ -24,7 +24,8 @@ static partial class ComparableBridgeSynthesis
         BirFileDeclaration File(params IBirTypeDeclaration[] types) => new() { Types = types };
         bool Selects(BirOverride edge) => edge.DeclarationId.OrDefault() == "stdlib-compareTo";
         var erasedOwner = new TypeNode.Fqn("System.IComparable") { Assembly = "System.Runtime" };
-        bool IsComparable(TypeNode.Fqn owner) => owner.Equals(Face()) || owner.Equals(erasedOwner);
+        bool IsKotlinComparable(TypeNode.Fqn owner) => owner.Equals(Face());
+        bool IsComparable(TypeNode.Fqn owner) => IsKotlinComparable(owner) || owner.Equals(erasedOwner);
         BirMethodImpl Erased() => new() { Owner = erasedOwner, Member = "CompareTo", Arity = 0,
             Params = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }, Ret = new TypeNode.Fqn("kotlin.Int") };
         BirCallInstance Forward(BirFunctionDeclaration method)
@@ -50,7 +51,7 @@ static partial class ComparableBridgeSynthesis
         var originalTypes = file.Types.Value;
         var originalInterfaces = owner.Interfaces.Value;
         var notices = new List<BirFunctionDeclaration>();
-        ApplyAll(new[] { file }, type => type, IsComparable, Selects, Erased, (actualFile, actualOwner, bridge) => {
+        ApplyAll(new[] { file }, type => type, IsComparable, IsKotlinComparable, Selects, Erased, (actualFile, actualOwner, bridge) => {
             Require(ReferenceEquals(actualFile, file) && ReferenceEquals(actualOwner, owner)
                 && ReferenceEquals(owner.Methods.Value[^1], bridge)
                 && owner.Interfaces.Value[^1].Equals(erasedOwner),
@@ -77,13 +78,13 @@ static partial class ComparableBridgeSynthesis
             && forward.Sty.Value.Equals(target.Ret.Value) && !forward.Ret.IsPresent
             && forward.Args.Value is [BirCast { E.Value: BirLocal { Name.Value: "obj" } } cast]
             && cast.Type.Value.Equals(Self()), "frontend target relation, cast or semantic return stamp changed");
-        ApplyAll(new[] { file }, null, IsComparable, Selects, Erased, (_, _, _) => throw new InvalidOperationException("Comparable bridge was appended twice"));
+        ApplyAll(new[] { file }, null, IsComparable, IsKotlinComparable, Selects, Erased, (_, _, _) => throw new InvalidOperationException("Comparable bridge was appended twice"));
         Require(owner.Methods.Value.Length == 3, "erased CompareTo must make synthesis idempotent");
 
         var neverTarget = Target();
         neverTarget.Ret = new TypeNode.Fqn("kotlin.Nothing");
         var neverOwner = Owner(neverTarget);
-        ApplyAll(new[] { File(neverOwner) }, null, IsComparable, Selects, Erased, (_, _, _) => { });
+        ApplyAll(new[] { File(neverOwner) }, null, IsComparable, IsKotlinComparable, Selects, Erased, (_, _, _) => { });
         var neverBridge = neverOwner.Methods.Value[^1];
         Require(neverBridge.Body.Value is [BirReturn { Value.Value: BirThrowExpression }]
             && Forward(neverBridge).Sty.Value.Equals(neverTarget.Ret.Value),
@@ -96,17 +97,17 @@ static partial class ComparableBridgeSynthesis
         var homonymTarget = Target();
         var homonymOwner = Owner(homonym, homonymTarget);
         BirFunctionDeclaration homonymBridge = null;
-        ApplyAll(new[] { File(homonymOwner) }, null, IsComparable, Selects, Erased, (_, _, bridge) => homonymBridge = bridge);
+        ApplyAll(new[] { File(homonymOwner) }, null, IsComparable, IsKotlinComparable, Selects, Erased, (_, _, bridge) => homonymBridge = bridge);
         Require(homonymBridge != null && homonymBridge.Name.Value != "CompareTo"
             && ReferenceEquals(Forward(homonymBridge).LocalMethodDefinition, homonymTarget.LocalMethodDefinition),
             "a same-spelled ordinary member must not suppress or become the erased Comparable slot");
         var spelled = Target();
         spelled.Overrides.Value[0].DeclarationId = "unrelated";
-        ApplyAll(new[] { File(Owner(spelled)) }, null, IsComparable, Selects, Erased,
+        ApplyAll(new[] { File(Owner(spelled)) }, null, IsComparable, IsKotlinComparable, Selects, Erased,
             (_, _, _) => throw new InvalidOperationException("A Comparable-spelled edge without its identity was synthesized"));
         var ambiguous = Owner(Target(), Target("CompareTo"));
         var rejected = false;
-        try { ApplyAll(new[] { File(ambiguous) }, null, IsComparable, Selects, Erased, (_, _, _) => { }); }
+        try { ApplyAll(new[] { File(ambiguous) }, null, IsComparable, IsKotlinComparable, Selects, Erased, (_, _, _) => { }); }
         catch (InvalidOperationException) { rejected = true; }
         Require(rejected, "two selected Comparable implementations must fail rather than pick one");
         ambiguous = Owner(Target());
@@ -115,12 +116,12 @@ static partial class ComparableBridgeSynthesis
         inheritedOnly.Methods = default;
         var contract = new BirInterfaceDefinition { Kind = "interface", Name = "Comparable.Contract",
             Interfaces = new[] { Face() }, Methods = new[] { Target() } };
-        ApplyAll(new[] { File(inheritedOnly, contract) }, null, IsComparable, Selects, Erased,
+        ApplyAll(new[] { File(inheritedOnly, contract) }, null, IsComparable, IsKotlinComparable, Selects, Erased,
             (_, _, _) => throw new InvalidOperationException("Inherited or interface target was synthesized"));
         Require(ambiguous.Methods.Value.Length == 1 && inheritedOnly.Methods.HasValue
             && inheritedOnly.Methods.Value.Length == 0 && inheritedOnly.Interfaces.Value.Length == 2
             && contract.Methods.Value.Length == 1, "class-only or empty-method presence policy changed");
-        ApplyAll(new[] { File(collapsed) }, _ => new TypeNode.Fqn("kotlin.Any"), IsComparable, Selects, Erased,
+        ApplyAll(new[] { File(collapsed) }, _ => new TypeNode.Fqn("kotlin.Any"), IsComparable, IsKotlinComparable, Selects, Erased,
             (_, _, _) => throw new InvalidOperationException("Collapsing Comparable face was synthesized"));
         Require(collapsed.Methods.Value.Length == 1 && collapsed.Interfaces.Value.Length == 2,
             "physical Comparable collapse must suppress the additional face");

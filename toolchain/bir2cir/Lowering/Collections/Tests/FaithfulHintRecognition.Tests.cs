@@ -163,6 +163,15 @@ static partial class FaithfulHintRecognition
             throw new InvalidOperationException("A primitive comparison took its domain from the receiver instead of the selected overload");
         if (late.DeclarationId.IsPresent || late.Method.OrDefault() != "clrFloatCompare" || late.TypeArgs.IsPresent)
             throw new InvalidOperationException("Late recognition eagerly bound a helper outside the source binding scope");
+        var character = new TypeNode.Fqn("kotlin.Char");
+        var selectedChar = new BirCallInstance { OwnerType = character, Sig = new TypeNode[] { character },
+            Method = "allocatedName", DeclarationId = "selected-char-compare" };
+        bool SelectsChar(string id, string owner, string name, int parameters, bool isStatic) =>
+            id == "selected-char-compare" && owner == "kotlin.Char" && name == "compareTo" && parameters == 1 && !isStatic;
+        if (MemberCallSubstitution.PrimitiveComparisonDomain(selectedChar, SelectsChar) != character.Name
+            || MemberCallSubstitution.PrimitiveComparisonDomain(selectedChar with {
+                DeclarationId = "different-declaration", Method = "compareTo" }, SelectsChar) != null)
+            throw new InvalidOperationException("An identity-bearing primitive comparison was classified by its display name");
         Console.WriteLine("[typed faithful recognition] self-test OK (lexical rendering, exact helper facts, Map views, opaque payloads, late unbound helper)");
     }
 }

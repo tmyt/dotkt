@@ -6,12 +6,17 @@ import kotlin.coroutines.createCoroutine
 import kotlin.coroutines.intrinsics.createCoroutineUnintercepted
 import kotlin.coroutines.suspendCoroutine
 
+internal open class InitialResumeToken
+internal fun <T : InitialResumeToken> Result<Unit>.getOrThrow(value: T): T = value
+
 class InitialResumeCompletion : Continuation<Unit> {
     override val context = EmptyCoroutineContext
     var calls = 0
     var failure: Throwable? = null
 
     override fun resumeWith(result: Result<Unit>) {
+        val token = InitialResumeToken()
+        check(result.getOrThrow(token) === token)
         calls += 1
         failure = result.exceptionOrNull()
     }

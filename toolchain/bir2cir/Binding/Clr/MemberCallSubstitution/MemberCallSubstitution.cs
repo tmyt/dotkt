@@ -121,18 +121,21 @@ static partial class MemberCallSubstitution
     // in the wider numeric type of the two (`Int.compareTo(Double)` compares as Double, `Long.compareTo(Float)` as
     // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
     // primitive overload, so the receiver alone never picks the domain.
-    internal static string PrimitiveComparisonDomain(BirCallInstance call)
+    internal static string PrimitiveComparisonDomain(BirCallInstance call,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         static int Rank(string name) => name switch {
             "kotlin.Byte" => 1, "kotlin.Short" => 2, "kotlin.Int" => 3, "kotlin.Long" => 4,
             "kotlin.Float" => 5, "kotlin.Double" => 6, _ => 0,
         };
-        if (call.Method.OrDefault() != "compareTo" || call.DeclarationId.HasValue
-            || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.LocalMethodDefinition != null
+        if (call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.LocalMethodDefinition != null
             || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } receiver
             || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } argument])
             return null;
         var name = ReferenceMetadataIndex.BareOwnerFqn(receiver.Name);
+        if (call.DeclarationId.OrDefault() is { } id
+            ? selectsStdlib?.Invoke(id, name, "compareTo", 1, false) != true
+            : call.Method.OrDefault() != "compareTo") return null;
         if (name == argument.Name && name is "kotlin.Char" or "kotlin.Boolean") return name;
         var (left, right) = (Rank(name), Rank(argument.Name));
         if (left == 0 || right == 0) return null;

@@ -58,10 +58,10 @@ static partial class FaithfulHintRecognition
 
     // A selected primitive `compareTo` overload whose domain is Double or Float keeps Kotlin's total order (NaN
     // greatest, -0.0 below 0.0) through the runtime helper; the domain follows the overload, not the receiver.
-    static BirCallStatic FloatComparison(BirCallInstance call)
+    static BirCallStatic FloatComparison(BirCallInstance call, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
     {
         if (!call.Recv.HasValue || call.Args.OrDefault() is not [{ } argument]) return null;
-        var domain = MemberCallSubstitution.PrimitiveComparisonDomain(call);
+        var domain = MemberCallSubstitution.PrimitiveComparisonDomain(call, selectsStdlib);
         if (domain is not ("kotlin.Double" or "kotlin.Float")) return null;
         return FaithfulHints.FloatCall(domain == "kotlin.Double" ? "clrDoubleCompare" : "clrFloatCompare",
             MemberCallSubstitution.ComparisonOperand(call.Recv.Value, call.OwnerType.Value, domain),
@@ -69,7 +69,8 @@ static partial class FaithfulHintRecognition
     }
 
     internal static BirGraphValue Apply(BirGraphValue root, Func<BirCallStatic, BirCallStatic> bindRuntimeHelper,
-        NumericTextOperands numericText = null, Func<BirCallStatic, bool> selectsConsolePrint = null)
+        NumericTextOperands numericText = null, Func<BirCallStatic, bool> selectsConsolePrint = null,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
         => SourceGraphRewrite.Rewrite(root, (node, scope) => node switch {
             BirObjectMethod value => Transform(value, scope, numericText, bindRuntimeHelper),
             BirCallInstance value when AnySlotRebind.IsVirtualToString(value)
@@ -77,7 +78,7 @@ static partial class FaithfulHintRecognition
                 Transform(new BirObjectMethod { Method = "ToString", Recv = value.Recv, Sty = value.Sty }, scope, numericText, bindRuntimeHelper),
             BirCallStatic value => Transform(value, scope, selectsConsolePrint, bindRuntimeHelper),
             BirConcat value => Transform(value, scope, bindRuntimeHelper),
-            BirCallInstance value when FloatComparison(value) is { } comparison => comparison,
+            BirCallInstance value when FloatComparison(value, selectsStdlib) is { } comparison => comparison,
             _ => node,
         });
 

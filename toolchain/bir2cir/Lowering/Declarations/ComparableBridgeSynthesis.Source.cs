@@ -8,37 +8,40 @@ using DotKt.Cir;
 // must terminate this physical Int32 slot rather than return Nothing's CLR object erasure (#321).
 static partial class ComparableBridgeSynthesis
 {
-    // Preserve vector order: the last non-collapsing application is the selected argument,
-    // while ANY already non-generic/collapsing face suppresses this additional bridge.
-    static TypeNode SelectComparableArgument(IEnumerable<TypeNode> interfaces, Func<TypeNode,TypeNode> physical,
-        Func<TypeNode.Fqn, bool> isComparable, ReferenceMetadataIndex references)
+    // An existing non-generic face already supplies the erased slot. Otherwise
+    // keep every eligible application; interface order does not select a body.
+    static IReadOnlyList<TypeNode> ComparableArguments(IEnumerable<TypeNode> interfaces, Func<TypeNode,TypeNode> physical,
+        Func<TypeNode.Fqn, bool> isComparable, Func<TypeNode.Fqn, bool> isKotlinComparable, ReferenceMetadataIndex references)
     {
-        TypeNode argument = null;
-        var nonGeneric = false;
+        var arguments = new List<TypeNode>();
         foreach (var type in interfaces)
         {
             if (type is not TypeNode.Fqn face || !isComparable(face)) continue;
-            if (face.Args == null) nonGeneric = true;
-            else if (face.Args is { Length:1 })
+            if (face.Args == null) return [];
+            if (face.Args is [var argument])
             {
-                if (BirTypeLowering.ComparableApplicationCollapses(physical?.Invoke(face.Args[0]) ?? face.Args[0], references)) nonGeneric = true;
-                else argument = face.Args[0];
+                // CLR IComparable<object> is still a generic native slot.
+                // Only the Kotlin alias's application collapses to IComparable.
+                if (isKotlinComparable(face)
+                    && BirTypeLowering.ComparableApplicationCollapses(physical?.Invoke(argument) ?? argument, references)) return [];
+                arguments.Add(argument);
             }
         }
-        return nonGeneric ? null : argument;
+        return arguments;
     }
 
     // The selected declaration identity decides the role: an override edge implements Comparable's compareTo
     // only when its declaration is the configured stdlib `kotlin.Comparable.compareTo` (or the core
     // `System.IComparable`1.CompareTo` MethodDef for a projected face), never by its owner or member spelling.
-    static bool IsComparableOverride(BirOverride edge, TypeNode argument, Func<BirOverride, bool> selectsCompareTo)
-        => edge.Owner.OrDefault() is TypeNode.Fqn { Args.Length: 1 } face && face.Args[0].Equals(argument)
+    static bool IsComparableOverride(BirOverride edge, IReadOnlyList<TypeNode> arguments, Func<BirOverride, bool> selectsCompareTo)
+        => edge.Owner.OrDefault() is TypeNode.Fqn { Args: [var argument] } && arguments.Contains(argument)
             && selectsCompareTo(edge);
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, Func<TypeNode,TypeNode> physical,
-        Func<TypeNode.Fqn, bool> isComparable, Func<BirOverride, bool> selectsCompareTo, Func<BirMethodImpl> erasedSlot,
+        Func<TypeNode.Fqn, bool> isComparable, Func<TypeNode.Fqn, bool> isKotlinComparable,
+        Func<BirOverride, bool> selectsCompareTo, Func<BirMethodImpl> erasedSlot,
         Action<BirFileDeclaration,IBirTypeDeclaration,BirFunctionDeclaration> onMaterialized,
-        ReferenceMetadataIndex references = null)
+        ReferenceMetadataIndex references = null, Func<BirOverride, bool> selectsNativeCompareTo = null)
     {
         ArgumentNullException.ThrowIfNull(selectsCompareTo);
         ArgumentNullException.ThrowIfNull(erasedSlot);
@@ -47,16 +50,25 @@ static partial class ComparableBridgeSynthesis
         foreach (var declaration in file.Types.OrEmpty())
         {
             if (declaration.Kind.OrDefault() != "class" || !declaration.Interfaces.HasValue) continue;
-            var selfArgument = SelectComparableArgument(declaration.Interfaces.Value, physical, isComparable, references);
-            if (selfArgument == null) continue;
+            var arguments = ComparableArguments(declaration.Interfaces.Value, physical, isComparable, isKotlinComparable, references);
+            if (arguments.Count == 0) continue;
             if (!declaration.Methods.HasValue) declaration.Methods = Array.Empty<BirFunctionDeclaration>();
             var methods = declaration.Methods.Value;
             var name = declaration.Name.OrDefault();
             if (string.IsNullOrEmpty(name)) continue;
             // Only the frontend's Comparable override relation selects the target. A same-name unrelated
             // overload can return Nothing and would give an otherwise returning bridge a false terminator.
-            var targets = methods.Where(method => method.Params.HasValue && method.Params.Value.Length == 1
-                && method.Overrides.OrEmpty().Any(edge => IsComparableOverride(edge, selfArgument, selectsCompareTo))).ToArray();
+            BirFunctionDeclaration[] Targets(Func<BirOverride, bool> selects) => methods.Where(method =>
+                method.Params.HasValue && method.Params.Value.Length == 1
+                && method.Overrides.OrEmpty().Any(edge => IsComparableOverride(edge, arguments, selects))).ToArray();
+            var targets = Targets(selectsCompareTo);
+            if (targets.Length == 0 && selectsNativeCompareTo != null)
+            {
+                // A unique native face can be bridged, but independent native
+                // applications are not evidence for a single erased contract.
+                var native = Targets(selectsNativeCompareTo);
+                if (native.Length == 1) targets = native;
+            }
             // An inherited implementation is bridged where it is declared.
             if (targets.Length == 0) continue;
             if (targets.Length != 1 || !targets[0].Params.Value[0].Type.HasValue)

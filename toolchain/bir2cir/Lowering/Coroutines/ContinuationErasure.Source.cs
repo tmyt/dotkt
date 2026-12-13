@@ -137,13 +137,19 @@ static partial class ContinuationErasure
             OptionalField<TypeNode> result, OptionalField<TypeNode> stamp,
             Action<TypeNode[]> setArguments, Action<TypeNode> setResult, Action<TypeNode> setStamp)
         {
-            var resultReceiver = values.FirstOrDefault() is BirLocal { Name.HasValue: true } local && local.Name.Value == "result";
-            var resultValue = SelectsResultValue(selected, _selectsStdlib);
-            var plan = PlanResultReceiver(inResumeWith, true, arguments.OrEmpty().Length,
-                resultReceiver, resultValue, result.OrDefault(), stamp.HasValue);
-            if (plan.Arguments) setArguments(ErasedSourceArguments(arguments.Value.Length));
-            if (plan.Return) setResult(new TypeNode.Fqn("kotlin.Any"));
-            if (plan.Stamp) setStamp(new TypeNode.Fqn("kotlin.Any"));
+            if (!inResumeWith || values.FirstOrDefault() is not BirLocal { Name.Value: "result" }
+                || ResultReceiverArgument(selected, _selectsStdlib) is not { } protocol
+                || arguments.OrEmpty().Length <= protocol.Slot) return;
+            var rewritten = arguments.Value.ToArray();
+            rewritten[protocol.Slot] = new TypeNode.Fqn("kotlin.Any");
+            setArguments(rewritten);
+            // T-returning Unit/void hints must become object; otherwise an
+            // expression statement leaves the value pushed by the erased call.
+            if (protocol.ReturnsReceiverArgument && result.OrDefault() is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" })
+            {
+                setResult(new TypeNode.Fqn("kotlin.Any"));
+                if (stamp.HasValue) setStamp(new TypeNode.Fqn("kotlin.Any"));
+            }
         }
         switch (node)
         {

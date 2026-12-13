@@ -480,7 +480,7 @@ sealed class Pipeline
             captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
                 FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
-                selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
+                selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
@@ -628,7 +628,7 @@ sealed class Pipeline
             RangeForLowering.Apply(source, role => refs.CompilerRuntimeInstanceSlot(ForInLowering.IntProgressionFqn, role, 0, getter: true),
                 appBuild ? null : () => localProgression.Value);
             RangeMembershipLowering.Apply(source, SelectsStdlibDeclaration, SelectsStdlibType);
-            RangeConstructionLowering.Apply(source, rangeConstructors);
+            RangeConstructionLowering.Apply(source, rangeConstructors, SelectsStdlibDeclaration);
         }
         var enumRuntimeLookup = false;
         foreach (var source in captured)
@@ -650,7 +650,7 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, numericText,
-                collectionInputs.Helpers.SelectsKotlinConsolePrint);
+                collectionInputs.Helpers.SelectsKotlinConsolePrint, SelectsStdlibDeclaration);
             CharCodeInvokeLowering.Apply(source);
         }
         // Projected FieldDefs are already selected in both builds. Bind them
@@ -789,7 +789,8 @@ sealed class Pipeline
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
+                    SelectsStdlibDeclaration);
             charSeqReturnViews[index] = charSeqReturns;
         }
 
@@ -1002,22 +1003,26 @@ sealed class Pipeline
             var erasedComparable = ClrMemberResolution.ConfiguredCoreType(refs, "System.IComparable");
             var genericCompareTo = refs.CoreType("System.IComparable`1")?.GetMethod("CompareTo")
                 ?? throw new InvalidOperationException("The target framework has no 'System.IComparable`1.CompareTo' declaration");
+            bool IsKotlinComparable(TypeNode.Fqn face) =>
+                ReferenceMetadataIndex.BareOwnerFqn(face.Name) == "kotlin.Comparable" && SelectsStdlibType(face);
             bool IsComparable(TypeNode.Fqn face) =>
                 (face.Args?.Length ?? 0) switch {
                     0 => refs.ScopeDenotes(face, erasedComparable),
-                    1 => (ReferenceMetadataIndex.BareOwnerFqn(face.Name) == "kotlin.Comparable" && SelectsStdlibType(face))
-                        || refs.ScopeDenotes(face, genericCompareTo.DeclaringType),
+                    1 => IsKotlinComparable(face) || refs.ScopeDenotes(face, genericCompareTo.DeclaringType),
                     _ => false,
                 };
+            bool IsComparisonEdge(BirOverride edge) => edge.Kind.OrDefault() == "method"
+                && edge.Owner.OrDefault() is TypeNode.Fqn face && IsComparable(face);
             ComparableBridgeSynthesis.ApplyAll(captured,
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
-                IsComparable,
-                edge => edge.Kind.OrDefault() == "method" && edge.Owner.OrDefault() is TypeNode.Fqn face && IsComparable(face)
-                    && (SelectsStdlibDeclaration(edge.DeclarationId.OrDefault(), "kotlin.Comparable", "compareTo", 1, false)
-                        || edge.NativeMethodKey.OrDefault() is { } key && refs.MatchesNativeMethod(genericCompareTo, key)),
+                IsComparable, IsKotlinComparable,
+                edge => IsComparisonEdge(edge)
+                    && SelectsStdlibDeclaration(edge.DeclarationId.OrDefault(), "kotlin.Comparable", "compareTo", 1, false),
                 () => ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn("System.IComparable"), "CompareTo",
                     [new TypeNode.Fqn("System.Object")], new TypeNode.Fqn("System.Int32")),
-                (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }), refs);
+                (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }), refs,
+                edge => IsComparisonEdge(edge) && edge.NativeMethodKey.OrDefault() is { } key
+                    && refs.MatchesNativeMethod(genericCompareTo, key));
         }
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, (source, moves) => {

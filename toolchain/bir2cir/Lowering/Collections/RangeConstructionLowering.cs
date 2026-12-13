@@ -24,8 +24,9 @@ static class RangeConstructionLowering
         };
     }
 
-    public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select)
-        => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, select));
+    public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select,
+        SelectsStdlibDeclaration selectsStdlib = null)
+        => (BirFileDeclaration)SourceGraphRewrite.Rewrite(root, (node, _) => Rewrite(node, select, selectsStdlib));
 
     internal delegate bool SelectsStdlibDeclaration(string id, string owner, string name, int parameters, bool isStatic);
 
@@ -62,21 +63,25 @@ static class RangeConstructionLowering
         => declared is TypeNode.Fqn { Name: var name } && name == endpoint.Name ? value
             : new BirConvert { To = endpoint, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirGraphValue Rewrite(BirGraphValue node, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select)
+    static BirGraphValue Rewrite(BirGraphValue node, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select,
+        SelectsStdlibDeclaration selectsStdlib)
     {
-        if (node is not BirCallInstance call || IntrinsicRange(call) is not { } range || !call.Recv.HasValue
+        if (node is not BirCallInstance call || IntrinsicRange(call, selectsStdlib) is not { } range || !call.Recv.HasValue
             || call.Args.OrDefault() is not { Length: 1 } args) return node;
         var endpoint = RangeEndpoint(range);
         var start = Endpoint(call.Recv.Value, call.OwnerType.Value, endpoint);
         var end = Endpoint(args[0], call.Sig.Value[0], endpoint);
         if (call.Method.Value == "rangeUntil")
-            end = new BirBinaryOperation {
-                Op = "-", Lhs = OptionalField<IBirExpression>.Of(end),
-                Rhs = OptionalField<IBirExpression>.Of(new BirConstant {
-                    Type = new TypeNode.Fqn(endpoint.Name == "kotlin.Long" ? "kotlin.Long" : "kotlin.Int"),
-                    Value = new BirLiteral.IntegerLiteral(1),
-                }),
-            };
+        {
+            // Use the stdlib's same-domain half-open range operation. Its exact
+            // slot owns the minimum-endpoint check and the canonical empty value.
+            var physical = new TypeNode.Fqn(endpoint.Name switch {
+                "kotlin.Char" => "System.Char", "kotlin.Long" => "System.Int64", _ => "System.Int32",
+            });
+            return LocalRuntimeStaticCalls.KotlinCall(ForInLowering.RangesFacade, "until",
+                new TypeNode.Fn(false, new TypeNode.Fqn(range), [endpoint, endpoint]),
+                new TypeNode.Fqn(range) { ProducerRelative = true }, [physical, physical], start, end);
+        }
         var target = select(range);
         return new BirNew { Type = target.Owner, ConstructorDeclarationId = target.ConstructorId,
             ArgTypes = new TypeNode[] { endpoint, endpoint }, Args = new[] { start, end } };

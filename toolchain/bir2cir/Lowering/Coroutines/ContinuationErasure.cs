@@ -42,28 +42,20 @@ static partial class ContinuationErasure
         _resultTypeNames = resultNames;
     }
 
-    readonly record struct ResultReceiverPlan(bool Arguments, bool Return, bool Stamp);
-    static ResultReceiverPlan PlanResultReceiver(bool inResumeWith, bool ordinaryCall, int arity,
-        bool resultReceiver, bool resultValue, TypeNode result, bool stamp)
+    // This slot belongs to the selected Result<T> receiver, not to every
+    // generic call receiving a Result. In <R, T : R> accessors R remains the
+    // selected return type even though the receiver's T is erased.
+    static (int Slot, bool ReturnsReceiverArgument)? ResultReceiverArgument(string id,
+        RangeConstructionLowering.SelectsStdlibDeclaration selects)
     {
-        // Result<T>'s erased receiver fixes its generic application at object.
-        // T-returning Unit/void hints must also become object (and update an
-        // existing stamp), or an exprStmt leaves that pushed value unpopped.
-        // exceptionOrNull is not T-returning and retains its Throwable result.
-        var arguments = inResumeWith && ordinaryCall && arity > 0 && resultReceiver;
-        var promote = arguments && resultValue
-            && result is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" };
-        return new(arguments, promote, promote && stamp);
+        if (id == null) return null;
+        if (selects(id, ResultFqn, "getOrNull", 0, false) || selects(id, ResultFacade, "getOrThrow", 1, true))
+            return (0, true);
+        if (selects(id, ResultFqn, "exceptionOrNull", 0, false)) return (0, false);
+        if (selects(id, ResultFacade, "getOrElse", 2, true) || selects(id, ResultFacade, "getOrDefault", 2, true))
+            return (1, false);
+        return null;
     }
-
-    // The Result accessors that return the receiver's T. The selected stdlib declaration decides that role; a
-    // user or library function spelled the same is an ordinary call whose declared return stays as written.
-    static bool SelectsResultValue(string id, RangeConstructionLowering.SelectsStdlibDeclaration selects) =>
-        id != null
-        && (selects(id, ResultFqn, "getOrNull", 0, false)
-            || selects(id, ResultFacade, "getOrThrow", 1, true)
-            || selects(id, ResultFacade, "getOrElse", 2, true)
-            || selects(id, ResultFacade, "getOrDefault", 2, true));
     static bool IsResultFactory(string owner, string method, bool arguments)
         => owner == ResultFqn && method is "success" or "failure" && arguments;
     // A fixture with no stdlib declaration in scope.

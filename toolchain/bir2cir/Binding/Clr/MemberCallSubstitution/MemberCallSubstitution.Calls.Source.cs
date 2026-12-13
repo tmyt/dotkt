@@ -44,7 +44,8 @@ static partial class MemberCallSubstitution
         CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
         => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
+        CollectionHelperBinding.CollectionSourceContext context, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
+        => TransformCall(new SourceCall(node), refs, true, context, selectsStdlib: selectsStdlib);
 
     static BirOverride[] SelectedInheritedAliasEdges(BirOverride[] edges)
     {
@@ -102,7 +103,8 @@ static partial class MemberCallSubstitution
     }
 
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
-        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         var owner = node.Owner.OrDefault() as TypeNode.Fqn;
         var ownerToken = owner?.Name;
@@ -377,7 +379,7 @@ static partial class MemberCallSubstitution
                 name, arguments, staticProperty, mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
         { BindAuthoredHelper(mutation, refs, context); return mutation; }
-        if (instance && arguments.Length == 1 && PrimitiveComparisonDomain(node.Instance) is { } domain
+        if (instance && arguments.Length == 1 && PrimitiveComparisonDomain(node.Instance, selectsStdlib) is { } domain
             && CompareToBclTarget(domain) is { } primitive)
         {
             var comparisonOwner = ClrMemberResolution.CoreOwner(refs, primitive);
