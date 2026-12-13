@@ -76,7 +76,7 @@ static class ReflectedKotlinType
             MakeProjection(p.Variance.Value, p.Shape.HasValue ? lower(p.Shape.Value) : null, helpers)).ToArray();
 
     internal static IBirExpression Declared(BirReflectedParameter p, SourceHelperBinder helpers,
-        Func<IBirExpression, IBirExpression> lower) => Parameter(((TypeNode.Fqn)p.Owner.Value).Name, p.DeclarationId.Value,
+        Func<IBirExpression, IBirExpression> lower) => Parameter((TypeNode.Fqn)p.Owner.Value, p.DeclarationId.Value,
             p.Index.Value, new BirTypeParameter { Name = p.Name.Value, Variance = p.Variance.Value, Reified = p.Reified.Value },
             p.Nullable.Value, p.Bounds.Value.Select(lower).ToArray(), helpers);
 
@@ -160,14 +160,16 @@ static class ReflectedKotlinType
             Method = "reflectedWitnessType", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), Boolean },
             Args = new[] { reflected, new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) } }, Ret = KType, Sty = KType });
 
-    internal static IBirExpression Parameter(string owner, string id, int index, BirTypeParameter parameter,
+    // The owner is the declaring classifier as its operand names it: an imported inline body's owner keeps the
+    // producer scope it was bound to, so the class literal selects that declaration rather than a namesake.
+    internal static IBirExpression Parameter(TypeNode.Fqn owner, string id, int index, BirTypeParameter parameter,
         bool nullable, IBirExpression[] bounds, SourceHelperBinder helpers)
     {
         BirConstant Text(string value) => new() { Type = String, Value = new BirLiteral.TextLiteral(value) };
         return helpers.Bind(new BirCallStatic {
             Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt"), Method = "reflectedParameter",
             Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), String, new TypeNode.Fqn("kotlin.Int"), String, String, Boolean, Boolean, new TypeNode.Array(KType) },
-            Args = new IBirExpression[] { new BirClassReference { Type = new TypeNode.Fqn(owner) }, Text(id),
+            Args = new IBirExpression[] { new BirClassReference { Type = owner }, Text(id),
                 KotlinTypeWitness.ConstantValue(index), Text(parameter.Name.Value), Text(parameter.Variance.OrDefault() ?? ""),
                 new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(parameter.Reified.OrDefault()) },
                 new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },

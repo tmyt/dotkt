@@ -101,7 +101,7 @@ static partial class ForeignStarProjectionBinding
 
         // Projected alias invocation consumes the already selected helper, not its source call signature.
         MemberRefNode StaticHelper(string owner, string name) => RuntimeMethodDefinitions.SelectExternal(
-            refs.ResolveRefType(owner).GetMethods(BindingFlags.Public | BindingFlags.Static).Single(
+            refs.PlatformDefinition(owner).GetMethods(BindingFlags.Public | BindingFlags.Static).Single(
                 method => method.Name == name && method.IsGenericMethodDefinition && method.GetParameters().Length == 1), refs).MemberRef.Value;
         var helperReceiver = new BirLocal { Name = "sequence" };
         var declarationSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",
@@ -236,7 +236,7 @@ static partial class ForeignStarProjectionBinding
                 Sig = new TypeNode[] { new TypeNode.Tv("method", 0), argument },
                 Args = new IBirExpression[] { new BirLocal { Name = "receiver" }, new BirLocal { Name = "payload" } },
             };
-            var declarations = refs.ResolveRefType(helpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            var declarations = refs.ResolveRefTypeIn(helpers, helpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Where(method => method.Name == "Visit").ToDictionary(method => method.GetParameters()[1].ParameterType.Assembly.GetName().Name);
             foreach (var declaringScope in new[] { right, left })
             {

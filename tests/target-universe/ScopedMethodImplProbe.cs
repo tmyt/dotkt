@@ -26,7 +26,7 @@ static class ScopedMethodImplProbe
                     ["base"] = Named("System.Object"), ["interfaces"] = new JsonArray(Named("Defaults")),
                     ["methods"] = new JsonArray(), ["ctors"] = new JsonArray(Constructor()) },
                 new JsonObject { ["name"] = "ChoiceAttribute", ["kind"] = "class", ["vis"] = "public",
-                    ["base"] = Named("System.Attribute"), ["ctors"] = new JsonArray(scopes.Select(ChoiceConstructor).ToArray()) },
+                    ["base"] = Named("System.Attribute", "System.Runtime"), ["ctors"] = new JsonArray(scopes.Select(ChoiceConstructor).ToArray()) },
                 new JsonObject { ["name"] = "SelectedChoice", ["kind"] = "class", ["vis"] = "public",
                     ["base"] = Named("System.Object"), ["attrs"] = new JsonArray(new JsonObject {
                         ["attr"] = Named("ChoiceAttribute"), ["localCtorIndex"] = 1,

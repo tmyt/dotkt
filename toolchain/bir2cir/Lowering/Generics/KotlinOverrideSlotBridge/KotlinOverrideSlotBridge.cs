@@ -191,9 +191,10 @@ static partial class KotlinOverrideSlotBridge
 
     // Reference metadata owns only referenced Kotlin declarations. A current-compilation owner is a Kotlin
     // signature-plan participant too, even though it cannot appear in that reference-only index.
-    static bool IsNativeSlotOwner(string name, IReadOnlyDictionary<string, Def> definitions,
-        Func<string, bool> isReferencedKotlinOwner) =>
-        !definitions.ContainsKey(name) && !isReferencedKotlinOwner(name);
+    // Only an unscoped owner can be a local definition; a referenced owner is read in its own assembly.
+    static bool IsNativeSlotOwner(TypeNode.Fqn owner, IReadOnlyDictionary<string, Def> definitions,
+        ReferenceMetadataIndex refs) =>
+        !(owner.DeclarationAssembly == null && definitions.ContainsKey(owner.Name)) && !refs.HasDotKtOwner(owner);
 
 
 
@@ -270,7 +271,7 @@ static partial class KotlinOverrideSlotBridge
         TypeNode.Nullable n => LowersToObject(n.Of, refs),
         TypeNode.Fn f => f.Suspend,
         TypeNode.Fqn { Args: null } f => f.Name is "object" or "System.Object" or "kotlin.Any"
-            || refs?.Unscoped.Aliases.TryGetValue(f.Name, out var alias) == true && alias is "object" or "System.Object",
+            || refs?.Vocabulary.Aliases.TryGetOwner(f, out var alias) == true && alias is "object" or "System.Object",
         _ => false,
         };
     }

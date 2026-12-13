@@ -96,7 +96,7 @@ sealed partial class ReferenceMetadataIndex
         return true;
     }
 
-    string SourceHierarchyName(string name) => Unscoped.SemanticTypeDefs.TryGetValue(name, out var exact) ? exact : name;
+    string SourceHierarchyName(string name) => Vocabulary.SemanticTypeDefs.TryGetValue(name, out var exact) ? exact : name;
 
     string SourceHierarchyName(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope
@@ -193,7 +193,7 @@ sealed partial class ReferenceMetadataIndex
     }
 
     NullableRepresentationFrame SourceHierarchyFrame(string name) =>
-        Unscoped.Fact(SourceHierarchyName(name), null, SourceHierarchyFrame);
+        Vocabulary.Fact(SourceHierarchyName(name), null, SourceHierarchyFrame);
 
     NullableRepresentationFrame SourceHierarchyFrame(ReferenceTypeKey key)
     {

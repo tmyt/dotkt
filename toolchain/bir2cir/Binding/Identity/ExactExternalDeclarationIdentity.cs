@@ -17,9 +17,11 @@ static partial class ExactExternalDeclarationIdentity
         {
             if (current is not TypeNode.Fqn type) return current;
             if (type.Assembly != null) return type;
-            var exact = refs.ExactReflectedOwner(type.Name, type.Args?.Length ?? 0);
-            return exact == type.Name ? current : new TypeNode.Fqn(exact,
-                type.Args?.Select(BirGraphValue.CopyType).ToArray());
+            // An imported Kotlin declaration keeps its Kotlin scope for type lowering unless it binds a CLR alias.
+            if (type.KotlinAssembly != null && !refs.IsAliasedOwner(type)) return type;
+            var exact = refs.PhysicalOwnerNode(type);
+            return ReferenceEquals(exact, type) ? current
+                : exact with { Args = type.Args?.Select(BirGraphValue.CopyType).ToArray() };
         }
         // Type placement has already flattened the owning type vector. These
         // current edges and attached MethodImpls are physical declaration facts,

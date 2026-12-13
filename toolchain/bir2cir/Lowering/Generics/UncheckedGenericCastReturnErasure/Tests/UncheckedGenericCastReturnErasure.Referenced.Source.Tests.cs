@@ -22,7 +22,9 @@ static partial class UncheckedGenericCastReturnErasure
         metadata.Member("Owner", new("Owner", "getItem", 0, null, false, false,
             KotlinReturnType: ownerVariable, ReturnTypeNode: erased, AccessorKind: "get", DeclarationId: "item-id"));
         var references = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
-        BirCallStatic Read() => new() { Method = "read", DeclarationId = "read-id", Owner = new TypeNode.Fqn("Producer"),
+        // Both owners are declarations of the referenced "default-demand" assembly, so they carry its scope.
+        static TypeNode.Fqn Referenced(string name, TypeNode[] args = null) => new(name, args) { KotlinAssembly = "default-demand" };
+        BirCallStatic Read() => new() { Method = "read", DeclarationId = "read-id", Owner = Referenced("Producer"),
             TypeArgs = new TypeNode[] { text }, Args = Array.Empty<IBirExpression>(), Sty = text };
         var nested = Read();
         var outer = new BirCallStatic { Method = "consume", Owner = new TypeNode.Fqn("Other"),
@@ -32,9 +34,9 @@ static partial class UncheckedGenericCastReturnErasure
         var noSelection = Read(); noSelection.DeclarationId = default;
         var sibling = Read(); sibling.DeclarationId = "sibling-id";
         var selectedOwner = Read(); selectedOwner.OwnerType = new TypeNode.Fqn("Other");
-        selectedOwner.CalleeOwner = new TypeNode.Fqn("Producer");
+        selectedOwner.CalleeOwner = Referenced("Producer");
         var unit = Read(); unit.Sty = new TypeNode.Fqn("kotlin.Unit");
-        var owner = new TypeNode.Fqn("Owner", new TypeNode[] { text });
+        var owner = Referenced("Owner", new TypeNode[] { text });
         var member = new BirCallInstance { Method = "readOwner", DeclarationId = "owner-id", OwnerType = owner,
             Recv = new BirLocal { Name = "receiver", Sty = owner }, Args = Array.Empty<IBirExpression>(), Sty = text };
         var getter = new BirCallInstance { Method = "getItem", DeclarationId = "item-id", OwnerType = owner,

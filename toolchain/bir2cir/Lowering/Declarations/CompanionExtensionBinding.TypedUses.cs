@@ -44,7 +44,7 @@ static partial class CompanionExtensionBinding
             return nativeCall;
         }
         var kind = ((BirGraphNode)node).Tag;
-        static string Owner(TypeNode type) => (type as TypeNode.Fqn)?.Name;
+        static TypeNode.Fqn Owner(TypeNode type) => type as TypeNode.Fqn;
         var owner = node switch {
             BirCallInline value => Owner(value.Owner.OrDefault()),
             BirCallStatic value => Owner(value.CalleeOwner.OrDefault()) ?? Owner(value.Owner.OrDefault()) ?? Owner(value.OwnerType.OrDefault()),
@@ -54,7 +54,7 @@ static partial class CompanionExtensionBinding
             BirLateinitGet value => Owner(value.OwnerType.OrDefault()), _ => null,
         };
         var name = node switch {
-            BirCallInline value => Owner(value.Callee.OrDefault()), BirCallStatic value => value.Method.OrDefault(),
+            BirCallInline value => Owner(value.Callee.OrDefault())?.Name, BirCallStatic value => value.Method.OrDefault(),
             BirNewDelegate value => value.Method.OrDefault(), BirStaticFieldGet value => value.Name.OrDefault(),
             BirStaticFieldSet value => value.Name.OrDefault(), BirLateinitGet value => value.Name.OrDefault(), _ => null,
         };
@@ -65,8 +65,8 @@ static partial class CompanionExtensionBinding
         switch (node)
         {
             case BirCallInline value:
-                value.Owner = new TypeNode.Fqn(target.PhysicalOwner);
-                value.Callee = new TypeNode.Fqn(target.PhysicalOwner + "." + target.PhysicalName);
+                value.Owner = target.PhysicalOwner;
+                value.Callee = new TypeNode.Fqn(target.PhysicalOwner.Name + "." + target.PhysicalName);
                 value.CompanionReceiver = default;
                 break;
             case BirCallStatic value:
@@ -74,7 +74,7 @@ static partial class CompanionExtensionBinding
                 { value.PropertyName = plan.SourceName; value.PropertyAccessor = plan.Kind; }
                 value.Method = target.PhysicalName;
                 if (!value.DeclarationId.HasValue && target.AccessorDeclarationId is { } accessor) value.DeclarationId = accessor;
-                var physical = new TypeNode.Fqn(target.PhysicalOwner);
+                var physical = target.PhysicalOwner;
                 if (value.CalleeOwner.HasValue) value.CalleeOwner = physical;
                 else if (value.Owner.HasValue) value.Owner = physical;
                 else if (value.OwnerType.HasValue) value.OwnerType = physical;
@@ -82,7 +82,7 @@ static partial class CompanionExtensionBinding
                 value.Prop = default; value.CompanionReceiver = default;
                 break;
             case BirNewDelegate value:
-                value.Method = target.PhysicalName; value.CalleeOwner = new TypeNode.Fqn(target.PhysicalOwner);
+                value.Method = target.PhysicalName; value.CalleeOwner = target.PhysicalOwner;
                 value.CompanionReceiver = default;
                 break;
             default:
@@ -92,7 +92,7 @@ static partial class CompanionExtensionBinding
                     BirLateinitGet value => value.Sty, _ => default,
                 };
                 return new BirCallStatic {
-                    OwnerType = new TypeNode.Fqn(target.PhysicalOwner), Method = target.PhysicalName,
+                    OwnerType = target.PhysicalOwner, Method = target.PhysicalName,
                     DeclarationId = target.AccessorDeclarationId is { } selected ? selected : default(OptionalField<string>),
                     PropertyName = plan.SourceName, PropertyAccessor = plan.Kind, Sty = style,
                     Sig = plan.Kind == "set" && target.ValueType != null ? new[] { TypeNode.Parse(target.ValueType) } : Array.Empty<TypeNode>(),

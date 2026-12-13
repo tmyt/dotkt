@@ -174,7 +174,7 @@ static partial class UnsafeAccessorLowering
             // without resolving the overload again from applied argument types.
             var open = ClrMemberResolution.ResolveOwnerType(resolvedOwner, refs: context.References);
             var selected = ClrDeclarationMatching.MethodForNativeKey(context.References, open, arity, true, nativeKey);
-            parametersOfTarget = ClrMemberResolution.NativeResolvedMethodTypeParameters(selected, arity).OrDefault();
+            parametersOfTarget = ClrMemberResolution.NativeResolvedMethodTypeParameters(selected, arity, context.References).OrDefault();
         }
         var frame = CopySourceParameters(parametersOfTarget, ownerArgs: ownerArgs);
         if ((frame?.Length ?? 0) != arity) throw new InvalidOperationException(

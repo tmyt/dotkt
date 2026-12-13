@@ -231,7 +231,7 @@ static partial class NullableTvErasureCallRealign
             throw new InvalidOperationException("An unattributed referenced call acquired a declaration before its owner existed");
         // The capability transition is MCS's explicit owner attribution, not a
         // fresh declaration snapshot or a search by the method's physical name.
-        call.Owner = new TypeNode.Fqn("Producer");
+        call.Owner = new TypeNode.Fqn("Producer") { KotlinAssembly = "default-demand" };
         var order = view.SourceApplicationOrder;
         var result = ApplyAfterReferencedOwnerBinding(file, view, type => type.Name == "kotlin.Int", references);
         if (!ReferenceEquals(result, file) || !ReferenceEquals(file.Methods.Value[0], method)

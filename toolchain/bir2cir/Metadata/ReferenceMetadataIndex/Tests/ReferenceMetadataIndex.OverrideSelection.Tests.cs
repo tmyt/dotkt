@@ -19,6 +19,7 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddTypeSpelling(aliasName, list.FullName, semantic: true);
         metadata.PhysicalTypeKinds[list.FullName] = "interface";
         metadata.AliasesByTypeDef[list.FullName] = new(list.FullName);
+        index.ReindexFixtureReference(scope);
         // A name-only requery would reach a different CLR interface. The local source owns "Contains"; a name-only
         // query against this reference view would use the equally-shaped "Remove" instead.
         index.WithFixtureReference("name-only-alias", new ReferenceDotKtMetadata()
@@ -69,39 +70,52 @@ sealed partial class ReferenceMetadataIndex
                 + $"selected=[{owner?.Assembly}]{owner?.Name}.{accessor}, expected=[{collection.Assembly.GetName().Name}]{collection.FullName}.get_Count");
     }
 
+    // Real TypeDefs give the scoped CLR owners below a definition; their property associations are catalog rows.
+    internal interface NativePropertyInterface { }
+    internal class NativePropertyClass : NativePropertyInterface { }
+    internal class NativePropertyMiddle : NativePropertyClass { }
+    internal class NativePropertyMiddle<T> { }
+    internal interface AliasCollectionProbe<T> { }
+
     static void NativePropertyAssociationSelfTest()
     {
-        using var index = Build([typeof(IReadOnlyCollection<>).Assembly.Location]);
+        const string scope = "bir2cir";
+        using var index = Build([typeof(object).Assembly.Location, typeof(IReadOnlyCollection<>).Assembly.Location,
+            typeof(ReferenceMetadataIndex).Assembly.Location]);
         var empty = Array.Empty<TypeNode>();
-        var native = new ReferenceDotKtMetadata()
-            .Declare("NativeClass", shape: new(0, "class", null, new[] { new TypeNode.Fqn("NativeInterface") }))
-            .Declare("NativeInterface", kind: "interface")
-            .Declare("Middle`1", arity: 1)
-            .Declare("Middle", shape: new(0, "class", new TypeNode.Fqn("NativeClass"), new[] { new TypeNode.Fqn("NativeInterface") }));
+        string NativeClass = typeof(NativePropertyClass).FullName, NativeInterface = typeof(NativePropertyInterface).FullName,
+            Middle = typeof(NativePropertyMiddle).FullName, GenericMiddle = typeof(NativePropertyMiddle<>).FullName;
+        TypeNode.Fqn Scoped(string name) => new(name) { Assembly = scope };
+        var native = index._assembliesByName[scope].DotKt
+            .Declare(NativeClass, shape: new(0, "class", null, new[] { Scoped(NativeInterface) }))
+            .Declare(NativeInterface, kind: "interface")
+            .Declare(GenericMiddle, arity: 1)
+            .Declare(Middle, shape: new(0, "class", Scoped(NativeClass), new[] { Scoped(NativeInterface) }));
         void Getter(string owner, string method) => native.Member(owner, new(ReferenceMetadataReader.StripGenericArity(owner),
             method, 0, null, false, false, ParamTypeNodes: empty,
             SourcePropertyName: "P", AccessorKind: "get", AssociatedPropertyName: "P"));
-        Getter("NativeClass", "ReadClass");
-        Getter("NativeInterface", "ReadInterface");
-        Getter("Middle`1", "WrongArity");
-        index.WithFixtureReference("native-properties", native);
-        foreach (var (receiver, owner, method) in new[] { ("NativeClass", "NativeClass", "ReadClass"),
-                     ("Middle", "NativeClass", "ReadClass"), ("NativeInterface", "NativeInterface", "ReadInterface") })
-            if (!index.TryExternalPropertyAccessor(new TypeNode.Fqn(receiver), "P", "get", 0, 0, empty, null,
+        Getter(NativeClass, "ReadClass");
+        Getter(NativeInterface, "ReadInterface");
+        Getter(GenericMiddle, "WrongArity");
+        index.ReindexFixtureReference(scope);
+        foreach (var (receiver, owner, method) in new[] { (NativeClass, NativeClass, "ReadClass"),
+                     (Middle, NativeClass, "ReadClass"), (NativeInterface, NativeInterface, "ReadInterface") })
+            if (!index.TryExternalPropertyAccessor(Scoped(receiver), "P", "get", 0, 0, empty, null,
                     out var declaring, out _, out var getter) || declaring.Name != owner || getter != method)
                 throw new InvalidOperationException($"Expected {receiver}.P to bind to {owner}.{method}");
 
-        var aliased = new TypeNode.Fqn("AliasCollection", [new TypeNode.Fqn("kotlin.String")]);
+        var aliased = new TypeNode.Fqn("AliasCollection", [new TypeNode.Fqn("kotlin.String")]) { KotlinAssembly = scope };
+        var aliasTypeDef = typeof(AliasCollectionProbe<>).FullName;
         var target = typeof(IReadOnlyCollection<>);
         var binding = new MemberBinding(aliased.Name, "get_size", 0, "Count", true, false,
             ParamTypeNodes: [], SourcePropertyName: "size", AccessorKind: "get");
         // A namesake with a different binding does not participate after selection.
-        var aliasCatalog = new ReferenceDotKtMetadata().Declare("AliasCollection`1", kind: "interface", arity: 1,
+        var aliasCatalog = native.Declare(aliasTypeDef, kind: "interface", arity: 1,
                 kotlin: true, sourceName: aliased.Name, alias: ReferenceMetadataReader.StripGenericArity(target.FullName))
-            .Member("AliasCollection`1", binding with { Intrinsic = "NotCount" })
-            .Member("AliasCollection`1", binding);
-        binding = aliasCatalog.MemberBindings[1];
-        index.WithFixtureReference("alias-collection", aliasCatalog);
+            .Member(aliasTypeDef, binding with { Intrinsic = "NotCount" })
+            .Member(aliasTypeDef, binding);
+        binding = aliasCatalog.MemberBindings[^1];
+        index.ReindexFixtureReference(scope);
         if (index.SelectAliasedPropertyOverride(aliased, aliased, binding, out var declaration, out var property)
                 is not { Name: "get_Count" } accessor
             || declaration.Name != target.FullName || declaration.DeclarationAssembly != target.Assembly.GetName().Name

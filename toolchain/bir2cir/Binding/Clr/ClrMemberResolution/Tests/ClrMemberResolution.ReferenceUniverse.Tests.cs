@@ -14,11 +14,11 @@ static partial class ClrMemberResolution
         {
             foreach (var references in new[] { first, second, first })
             {
-                var integer = references.ResolveRefType("System.Int32");
-                var nullable = references.ResolveRefType("System.Nullable", 1).MakeGenericType(integer);
+                var integer = references.PlatformDefinition("System.Int32");
+                var nullable = references.PlatformDefinition("System.Nullable`1").MakeGenericType(integer);
                 if (!ClrDeclarationMatching.DeclaredSlotMatches(references, new TypeNode.Nullable(new TypeNode.Fqn("System.Int32")), nullable))
                     throw new InvalidOperationException("Native nullable selection retained another reference universe's Type handle");
-                if (ClrDeclarationMatching.SystemArrayMlc(references) != references.ResolveRefType("System.Array"))
+                if (ClrDeclarationMatching.SystemArrayMlc(references) != references.PlatformDefinition("System.Array"))
                     throw new InvalidOperationException("Native array selection retained another reference universe's Type handle");
             }
         }
@@ -31,20 +31,26 @@ static partial class ClrMemberResolution
 
     internal static void NativeSignatureLifetimeSelfTest()
     {
-        var path = Path.Combine(Path.GetTempPath(), "dotkt-native-signatures-" + Guid.NewGuid().ToString("N") + ".dll");
+        var folder = Directory.CreateTempSubdirectory("dotkt-native-signatures-");
+        var path = Path.Combine(folder.FullName, "NativeSignatureOwner.dll");
         try
         {
             File.WriteAllBytes(path, NativeSignatureImage());
-            var inputs = new[] { typeof(object).Assembly.Location, path };
+            var coreSource = typeof(object).Assembly.Location;
+            var core = Path.Combine(folder.FullName, Path.GetFileName(coreSource));
+            File.Copy(coreSource, core);
+            var inputs = new[] { core, path };
             using var first = ReferenceMetadataIndex.Build(inputs);
             using var second = ReferenceMetadataIndex.Build(inputs);
-            var method = first.ResolveRefType("NativeSignatureSubject").GetMethod("Pointer");
-            var secondMethod = second.ResolveRefType("NativeSignatureSubject").GetMethod("Pointer");
+            var method = first.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
+            var secondMethod = second.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
             var signature = first.NativeMethodSignature(method);
             var independent = second.NativeMethodSignature(secondMethod);
             var scanned = first.Assemblies.Single(assembly => assembly.Path == path)
                 .DotKt.MemberBindings.Single(binding => binding.Name == "Pointer");
             if (signature == null || independent == null || ReferenceEquals(signature, independent)
+                || signature.Return is not TypeNode.FnPtr { Params: [TypeNode.Fqn {
+                    Name: "NativeSignatureSubject", Assembly: "NativeSignatureOwner" }] }
                 || !ReferenceEquals(signature.Return, scanned.SignatureReturn)
                 || !ReferenceEquals(signature.Return, first.DeclarationSignatureSlot(method.ReturnParameter))
                 || !ReferenceEquals(signature.Return, DeclaredMethodReturn(null, first, method)))
@@ -54,7 +60,7 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("Disposing one reference index changed another compilation's decoder");
             Console.WriteLine("[reference native signatures] self-test OK (shared scan/binding decoder and independent compilations)");
         }
-        finally { File.Delete(path); }
+        finally { folder.Delete(recursive: true); }
     }
 
     // A real function-pointer MethodDef exercises the raw decoder rather than
@@ -75,7 +81,7 @@ static partial class ClrMemberResolution
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract
             | MethodAttributes.NewSlot | MethodAttributes.HideBySig, MethodImplAttributes.IL, Text("Pointer"),
-            metadata.GetOrAddBlob(new byte[] { 0x20, 0, 0x1b, 0, 0, 1 }), -1, MetadataTokens.ParameterHandle(1));
+            metadata.GetOrAddBlob(new byte[] { 0x20, 0, 0x1b, 0, 1, 1, 0x12, 0x08 }), -1, MetadataTokens.ParameterHandle(1));
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
             new MetadataRootBuilder(metadata), new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);

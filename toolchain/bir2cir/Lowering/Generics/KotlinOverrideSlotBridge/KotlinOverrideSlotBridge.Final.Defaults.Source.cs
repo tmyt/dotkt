@@ -89,7 +89,7 @@ static partial class KotlinOverrideSlotBridge
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var owner = spec.DeclarationAssembly != null ? spec
-                    : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
+                    : refs.PhysicalOwnerNode(spec);
                 var native = selected.PhysicalDeclaration;
                 // A callable DIM is not necessarily an overridable CLR slot.
                 // A source-only member or a static, nonvirtual or final
@@ -214,7 +214,7 @@ static partial class KotlinOverrideSlotBridge
                     selectedMethod.DeclaringType,kotlinArguments);
                 var parameterTypes = target.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,kotlinArguments)).ToArray();
                 var returnType = SupertypeGraph.SubstOwnerTvs(target.ReturnType,kotlinArguments);
-                var callOwner = (TypeNode.Fqn)target.DeclaringType;
+                var callOwner = (TypeNode.Fqn)refs.SelectedOwner(target);
                 var isCallable = selectedMethod.IsPublic && !selectedMethod.IsAbstract;
                 if (!HasFinalSourceCollision(definition,declaration,selectedMethod.Name,arity,parameterTypes,returnType,
                         context,isCallable)) continue;

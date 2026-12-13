@@ -55,7 +55,7 @@ static partial class CovariantInterfaceReturnBridge
         {
             referencedBase = null;
             if (application == null) return null;
-            if (!definitions.TryGetValue(application.Name, out var parent))
+            if (!definitions.TryGetLocalOwner(application, out var parent))
             {
                 referencedBase = application;
                 return null;
@@ -77,8 +77,8 @@ static partial class CovariantInterfaceReturnBridge
             var getSlot = refs.CompilerRuntimeInstanceSlot(ListGetContract, ListGetValue, parameters: 1);
             var contract = matchesSlot.Owner;
             var declarations = definitions.GetValueOrDefault(contract.Name)?.Methods ?? [];
-            var matchesSignature = matchesSlot.Signature(declarations);
-            var getSignature = getSlot.Signature(declarations);
+            var matchesSignature = matchesSlot.Signature(declarations, refs);
+            var getSignature = getSlot.Signature(declarations, refs);
             var matchesInput = matchesSignature.Parameters?.Single();
             var matchesResult = matchesSignature.Return;
             var getInput = getSignature.Parameters?.Single();

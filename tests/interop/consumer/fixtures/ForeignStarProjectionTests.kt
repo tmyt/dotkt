@@ -2,6 +2,8 @@ import ForeignStar.Box
 import ForeignStar.Factory
 import ForeignStar.IBox
 import ForeignStar.IRead
+import ForeignStar.ICombinedSelect
+import ForeignStar.SelectionArgument
 import ForeignStar.Pair
 import ForeignStar.CounterCell
 import ForeignStar.DerivedReader
@@ -117,6 +119,14 @@ class ForeignStarProjectionTests {
         val intView: IRead<*> = dual.IntView()
         assertEquals("string-view", stringView.ReadView())
         assertEquals(42, intView.ReadView())
+
+        val combined = Factory.CombinedSelect()
+        assertEquals("text:x", combined.Select(SelectionArgument("x")))
+        assertEquals("number:23", combined.Select(23))
+        val bound: (Int) -> String = combined::Select
+        val unbound: (ICombinedSelect<String>, SelectionArgument<String>) -> String = ICombinedSelect<String>::Select
+        assertEquals("number:31", bound(31))
+        assertEquals("text:y", unbound(combined, SelectionArgument("y")))
 
         // Owner type parameters are distinct declaration slots. With Duo<*, String>, only the B overload is
         // callable with String; treating both owner parameters as wildcards makes this falsely ambiguous.

@@ -185,7 +185,7 @@ static partial class ClrMemberResolution
             : throw new InvalidOperationException($"bir2cir: {(instance ? "clrInstance" : "clrStatic")} '{owner.Name}.{name}' "
                 + $"({DescArgs(NativeArgumentTypes(argumentTypes))}) carries no selected native method; its producer must record the declaration it selected");
         var plan = NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, instance ? Dispatch(selected, open, superCall) : null);
-        WriteNativeMethodSelection(node, plan);
+        WriteNativeMethodSelection(node, plan, bindingReferences);
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, node.ApplicationTypeArguments.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
         MarkFunctionParameters(node, selectedSignature);
         switch (node)
@@ -222,7 +222,7 @@ static partial class ClrMemberResolution
             : throw new InvalidOperationException($"bir2cir: generic external call '{owner.Name}.{name}<{arity}>' carries no "
                 + "selected native method; its producer must record the declaration it selected");
         var plan = NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, instance ? Dispatch(selected, open, superCall) : null);
-        WriteNativeMethodSelection(node, plan);
+        WriteNativeMethodSelection(node, plan, bindingReferences);
         if (node is BirGenericInstance call)
         {
             call.Dispatch = plan.Dispatch; call.ReceiverMode = open.IsValueType ? "address" : "value";
@@ -256,7 +256,7 @@ static partial class ClrMemberResolution
             : throw new InvalidOperationException($"bir2cir: {kind} '{owner.Name}.{name}' carries no selected native method; "
                 + "its producer must record the declaration it selected");
         // ldftn names the selected declaration, not a constrained call target.
-        WriteNativeMethodSelection(node, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, null));
+        WriteNativeMethodSelection(node, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args, null), bindingReferences);
         switch (node)
         {
             case BirClrStaticDelegate stat: stat.ArgTypes = default; stat.NativeMethodKey = default; break;
@@ -281,14 +281,14 @@ static partial class ClrMemberResolution
             ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, arity, true, call.NativeMethodKey.Value)
             : throw new InvalidOperationException($"bir2cir: constrained call '{owner.Name}.{name}' carries no selected "
                 + "native method; its producer must record the declaration it selected");
-        WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null));
+        WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null), bindingReferences);
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, call.Args.Value, call.TypeArgs.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
         MarkFunctionParameters(call, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault());
         call.NativeMethodKey = default;
         call.ResolvedMemberParams = default;
     }
 
-    static void WriteNativeMethodSelection(BirGraphValue node, NativeCallSelection selected)
+    static void WriteNativeMethodSelection(BirGraphValue node, NativeCallSelection selected, ReferenceMetadataIndex refs)
     {
         // The operand's method type arguments are the selected CLR definition's: ilemit requires the two counts to
         // agree. A Kotlin generic declaration bound to a non-generic CLR method keeps its Kotlin type arguments only
@@ -303,7 +303,7 @@ static partial class ClrMemberResolution
                     + $"parameter(s), but its call supplies {supplied}");
             node.ApplicationTypeArguments = default;
         }
-        var parameters = NativeResolvedMethodTypeParameters(selected.Declaration, node.ApplicationTypeArguments.OrEmpty().Length);
+        var parameters = NativeResolvedMethodTypeParameters(selected.Declaration, node.ApplicationTypeArguments.OrEmpty().Length, refs);
         switch (node)
         {
             case BirNativeStatic call:

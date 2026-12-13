@@ -153,6 +153,7 @@ fun selectedClassifier(type: KType): KClassifier? = type.classifier
 fun keepPointer(pointer: ClrPointer<Int>): ClrPointer<Int> = pointer
 
 fun main() {
+    scope.callbacks.checkSharedCallbacks()
     check(listOf(selectedStdlibRange(41))[0].first == 41)
     check(selectedRangeNamesake().Read() == -14)
     check(selectedClassifier(typeOf<String>()) == String::class)

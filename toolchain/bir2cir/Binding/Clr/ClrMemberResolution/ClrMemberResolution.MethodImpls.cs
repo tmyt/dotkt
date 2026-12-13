@@ -44,7 +44,7 @@ static partial class ClrMemberResolution
             ?? throw new InvalidOperationException(
                 $"bir2cir: external base MethodImpl owner '{ownerSpec.Name}' does not resolve in the compile-reference universe");
         if (!exact.IsVirtual || exact.DeclaringType.IsInterface || exact.GetGenericArguments().Length != arity
-            || ClrMemberReferences.DeclarationEdge(open, ClrDeclarationMatching.SafeDef(exact.DeclaringType)) == null
+            || ClrMemberReferences.BaseDeclarationEdge(open, ClrDeclarationMatching.SafeDef(exact.DeclaringType)) == null
             || !ExternalMethodImplSlotMatches(localTypes, bindingReferences, exact, open, ownerSpec.Args, parameters, ret))
             throw new InvalidOperationException($"bir2cir: external base MethodImpl '{ownerSpec.Name}.{name}' disagrees with its selected declaration");
         var reference = ClrMemberReferences.MemberRefOf(bindingReferences, localTypes, exact, MemberRefNode.Kinds.Method, open,
@@ -59,8 +59,8 @@ static partial class ClrMemberResolution
     {
         // Reflection may express an inherited member in the receiver's frame.
         // Substitute the declaration's own signature through the declaring edge once.
-        candidate = (MethodInfo)ClrMemberReferences.OpenDeclarationOf(candidate);
         var declarer = ClrMemberReferences.DeclaringTypeRef(bindingReferences, bindingLocalTypes, candidate, open, ownerArgs ?? Array.Empty<TypeNode>()) as TypeNode.Fqn;
+        candidate = (MethodInfo)ClrMemberReferences.OpenDeclarationOf(candidate);
         var declaringArgs = declarer?.Args ?? Array.Empty<TypeNode>();
         // The descriptor is already physical. Compare the same shipped
         // declaration that MemberRefOf will reference, not its logical twin.
@@ -103,7 +103,7 @@ static partial class ClrMemberResolution
             var args = head.Args?.Select(Compare).ToArray();
             if (ownerIndex?.LocalCanonicalDelegate(head) != null)
                 return head with { Args = args, Classifier = null };
-            if ((linkedDefinition ? ownerIndex?.LinkedSlotDefinition(head) : ownerIndex?.CallerDefinition(head)) is { } definition)
+            if ((linkedDefinition ? ownerIndex?.LinkedSlotDefinition(head) : ownerIndex?.DefinitionOf(head)) is { } definition)
             {
                 var scope = definition.Assembly.GetName().Name;
                 return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), args) {

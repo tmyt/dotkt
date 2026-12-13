@@ -9,7 +9,8 @@ sealed partial class ReferenceMetadataIndex
     static void SelfTestSourceHierarchyFrames()
     {
         var catalog = new ReferenceDotKtMetadata();
-        var index = Build(Array.Empty<string>()).WithFixtureReference("probe", catalog);
+        // The catalog plays the compile stdlib: these unscoped spellings are compiler vocabulary.
+        var index = Build(Array.Empty<string>()).WithFixtureReference("probe", catalog).AsFixtureCompileStdlib("probe");
         var physicalOf = new Dictionary<string, string>(StringComparer.Ordinal);
         void Declare(string semantic, string physical, int arity, string owner = null, int captured = 0)
         {

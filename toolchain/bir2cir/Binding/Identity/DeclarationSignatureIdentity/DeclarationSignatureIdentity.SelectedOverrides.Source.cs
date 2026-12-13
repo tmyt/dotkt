@@ -107,8 +107,9 @@ static partial class DeclarationSignatureIdentity
                         if (!Renamed(method) && !(selected.Method != null && Renamed(selected.Method))) continue;
                         // A projected Kotlin alias is not a second CLR slot. Native mappings
                         // below use the selected physical descriptor, not the reference stub's
-                        // Kotlin-facing entry. Equal referenced spellings already reuse the slot.
-                        if (selected.Method == null && (refs.TryResolveClrOwner(selectedOwnerName, out _, out _)
+                        // Kotlin-facing entry. Equal referenced spellings already reuse the slot. The referenced owner
+                        // is read in the reference that declares it, never by its spelling.
+                        if (selected.Method == null && (refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _)
                             || physicalNames?.GetValueOrDefault(method.DeclarationId.OrDefault()) == name)) continue;
                         // A return/parameter adaptation may already own this relation on a
                         // different body. Only its MethodDef spelling changed: retain the

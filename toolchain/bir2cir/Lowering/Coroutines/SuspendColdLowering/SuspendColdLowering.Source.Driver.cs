@@ -20,9 +20,9 @@ static partial class SuspendColdLowering
         module.PrepareStage0();
         if (module.NamedEntries.Count == 0) return;
         if (module.AppBuild && !module.ContinuationBaseIsLocal
-            && (module.References.ResolveNetType(TaskBclFqn, 0) == null
-                || module.References.ResolveNetType(TaskBclFqn + "`1", 1) == null
-                || module.References.ResolveNetType(TaskCompletionSourceBclFqn + "`1", 1) == null))
+            && (module.References.PlatformTypeOrNull(TaskBclFqn) == null
+                || module.References.PlatformTypeOrNull(TaskBclFqn + "`1") == null
+                || module.References.PlatformTypeOrNull(TaskCompletionSourceBclFqn + "`1") == null))
             throw new NotSupportedException("bir2cir: suspend-lowering: the compile-reference set does not provide "
                 + "System.Threading.Tasks.Task, Task<T>, and TaskCompletionSource<T>; the public suspend ABI cannot be emitted.");
 

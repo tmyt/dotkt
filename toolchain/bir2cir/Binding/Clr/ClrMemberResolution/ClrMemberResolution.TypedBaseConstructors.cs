@@ -36,13 +36,12 @@ static partial class ClrMemberResolution
                     new TypeNode.Fqn(winner.DeclaringType.FullName, baseFqn.Args))
                     : MemberRefOf(localTypes, refs, winner, MemberRefNode.Kinds.Ctor, open, baseFqn.Args);
                 ctor.BaseCtorRef = BirMemberReference.FromPhysical(reference);
-                // BaseCtorRef owns the physical slots. Keep the selected Kotlin
-                // signature for conversions such as a function object to a delegate.
-                var parameters = winner.GetParameters();
-                for (var index = 0; index < parameters.Length; index++)
+                // The same selected signature supplies the callback slots.
+                // Close its owner frame without reading the parameter types again.
+                var ownerArguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
+                for (var index = 0; index < reference.ParameterTypes.Length; index++)
                 {
-                    var slot = SupertypeGraph.SubstOwnerTvs(metadataBuild ? reference.ParameterTypes[index]
-                        : ClrDeclarationMatching.RefTypeOf(refs, localTypes, parameters[index].ParameterType), baseFqn.Args ?? []);
+                    var slot = SupertypeGraph.SubstOwnerTvs(reference.ParameterTypes[index], ownerArguments);
                     MarkDelegateSlot((BirGraphValue)arguments[index], slot, refs, localTypes, metadataBuild);
                 }
                 ctor.DelegationDeclarationId = default;

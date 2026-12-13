@@ -21,7 +21,7 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 types = {owner["name"]: owner for owner in root["types"]}
 string = {"t": "fqn", "name": "System.String"}
 array = {"t": "array", "elem": string}
-storage = {"t": "fqn", "name": "System.Array"}
+storage = {"t": "fqn", "name": "System.Array", "assembly": "System.Runtime"}
 base = {"t": "fqn", "name": "NgProtectedArrayBase", "args": [string, string]}
 declaration = types["NgProtectedArrayBase"]
 assert len(declaration["typeParams"]) == 2

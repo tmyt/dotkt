@@ -20,7 +20,8 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 with open(sys.argv[2], encoding="utf-8") as stream:
     root = json.load(stream)
 decoded_types = type_payloads(producer["types"], sys.argv[3])
-storage = {"t": "fqn", "name": "System.Array"}
+# CIR names the platform System.Array in its defining assembly, as the memberRef wire does.
+storage = {"t": "fqn", "name": "System.Array", "assembly": "System.Runtime"}
 referenced_storage = {**storage, "assembly": "System.Runtime"}
 base_name = "roundtrip.protectedgenericowner.ReferencedProtectedGenericOwnerBase`2"
 calls = [node for node in objects(root) if node.get("k") == "callInstance"

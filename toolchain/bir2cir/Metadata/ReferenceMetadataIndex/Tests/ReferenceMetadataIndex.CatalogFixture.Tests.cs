@@ -78,10 +78,23 @@ sealed partial class ReferenceMetadataIndex
                 if (!_typeKeysBySpelling.TryGetValue(spelling, out var keys)) _typeKeysBySpelling.Add(spelling, keys = new());
                 if (!keys.Contains(key)) keys.Add(key);
             }
-            _unscoped = null;
+            _vocabulary = null;
         }
         _membersBySemanticType[key] = members;
         _membersByTypeDef[key] = members;
+    }
+
+    string _fixtureCompileStdlib;
+    bool _fixtureCompilesStdlib;
+
+    // Let a synthetic reference play the compile stdlib, whose unscoped spellings are compiler vocabulary. With
+    // `compiling`, the module under test is that stdlib: its local declarations read their twin's facts.
+    internal ReferenceMetadataIndex AsFixtureCompileStdlib(string name, bool compiling = false)
+    {
+        _fixtureCompileStdlib = name;
+        _fixtureCompilesStdlib = compiling;
+        _vocabulary = null;
+        return this;
     }
 
     // Re-read one reference's catalog after a test added synthetic declarations or member rows to it.
@@ -92,7 +105,11 @@ sealed partial class ReferenceMetadataIndex
         foreach (var members in new[] { _membersBySemanticType, _membersByTypeDef })
             foreach (var key in members.Keys.Where(key => key.Assembly == reference.Name).ToArray()) members.Remove(key);
         IndexTypeCatalog(reference);
-        _unscoped = null;
+        foreach (var key in _scopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
+            _scopedKotlinTypeShapes.Remove(key);
+        foreach (var (exact, shape) in reference.DotKt.PhysicalTypeShapes)
+            if (shape.NativeDeclaration == null) _scopedKotlinTypeShapes.Add((reference.Name, exact), shape);
+        _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
         return this;
     }
@@ -104,7 +121,11 @@ sealed partial class ReferenceMetadataIndex
         _assemblies.Add(reference);
         _assembliesByName.Add(name, reference);
         IndexTypeCatalog(reference);
-        _unscoped = null;
+        foreach (var key in _scopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
+            _scopedKotlinTypeShapes.Remove(key);
+        foreach (var (exact, shape) in reference.DotKt.PhysicalTypeShapes)
+            if (shape.NativeDeclaration == null) _scopedKotlinTypeShapes.Add((reference.Name, exact), shape);
+        _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
         return this;
     }

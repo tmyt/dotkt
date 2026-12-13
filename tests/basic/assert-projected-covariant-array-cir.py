@@ -307,7 +307,7 @@ if covariant_carrier not in collision_locals:
 invariant = method("invariantProjectedValue")
 invariant_carrier = fqn("InvariantValue$star")
 parameters = invariant.get("params", [])
-if len(parameters) != 1 or parameters[0].get("type") != fqn("System.Array"):
+if len(parameters) != 1 or parameters[0].get("type") != {**fqn("System.Array"), "assembly": "System.Runtime"}:
     raise SystemExit(f"projected array did not retain open component storage: {parameters!r}")
 invariant_nodes = list(objects(invariant.get("body", [])))
 if not any(node.get("k") == "cast" and node.get("type") == invariant_carrier for node in invariant_nodes):

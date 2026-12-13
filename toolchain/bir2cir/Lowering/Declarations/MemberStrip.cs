@@ -73,7 +73,7 @@ static partial class MemberStrip
             var drop = !abstractKotlinDeclaration && intrinsic
                 || (alias && method.Overrides.HasValue
                     && DeclarationRename.ResolveSlot(method, refs) != null
-                    && !refs.IsRule3Member(owner.Name, name));
+                    && !refs.IsRule3Member(owner, name));
             if (drop)
             {
                 if (strippedPropertyAssociations != null

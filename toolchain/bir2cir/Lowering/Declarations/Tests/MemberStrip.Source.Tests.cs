@@ -44,6 +44,7 @@ static partial class MemberStrip
                 ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: stub.DeclarationId.Value));
         metadata.Member("Owner", new MemberBinding("Owner", "keepCaptured", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+        refs.SetLocalEmittedTypes(new HashSet<string> { "Owner", "SiblingOwner", "Interface" });
         var roots = new[] { source };
         var values = ValueRepresentationLowering.CreateSource(roots, refs, false,
             new ValueRepresentationSourcePolicy(roots, refs, false), ValueRepresentationLowering.CaptureSource(roots), null);

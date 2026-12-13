@@ -204,7 +204,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 		val outputs = modules.map { module ->
 			val session = module.session
 			resolveAndCheckClrFir(module, diagnosticsReporter).also {
-				kotc.frontend.SelectedCallDeclarations.capture(it.fir)
+				kotc.frontend.SelectedCallDeclarations.capture(it.fir, it.scopeSession)
 				normalizeClrStaticReceivers(session, it.fir)
 				// Capture the CONTEXT-FUNCTION-TYPE arities while FIR still has them — fir2ir erases the
 				// `ContextFunctionTypeParams` cone attribute, and `context(A) B.(D) -> E` becomes indistinguishable

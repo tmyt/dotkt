@@ -8,10 +8,8 @@ static class EntryPointApartment
     {
         if (type is not TypeNode.Fqn { Name: "System.STAThreadAttribute" or "System.MTAThreadAttribute" } marker)
             return false;
-        var selected = assembly == null ? refs.ResolveRefType(marker.Name) : refs.ResolveRefTypeIn(marker.Name, assembly);
-        var framework = refs.ResolveRefTypeIn(marker.Name, "System.Runtime")
-            ?? refs.ResolveRefTypeIn(marker.Name, typeof(object).Assembly.GetName().Name);
-        return selected != null && selected == framework;
+        var selected = assembly == null ? refs.DefinitionOf(marker) : refs.ResolveRefTypeIn(marker.Name, assembly);
+        return selected != null && selected == refs.PlatformTypeOrNull(marker.Name);
     }
 
     // A suspend main's synchronous drain replaces the declaration before attribute constructors are bound.

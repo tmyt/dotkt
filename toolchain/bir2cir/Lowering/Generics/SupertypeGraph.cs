@@ -286,19 +286,25 @@ static class SupertypeGraph
         queue.Enqueue(from);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var ownerKey = TypeKey(owner);
+        var localOwner = owner.DeclarationAssembly == null ? defs.GetValueOrDefault(owner.Name) : null;
         while (queue.Count > 0)
         {
             var spec = queue.Dequeue();
             if (!seen.Add(TypeKey(spec))) continue;
+            // This graph already knows its own declarations. A referenced namesake cannot answer for a local
+            // endpoint, even when its spelling would otherwise be eligible for a vocabulary lookup.
+            var localSpec = spec.DeclarationAssembly == null ? defs.GetValueOrDefault(spec.Name) : null;
             if (exactConstruction ? TypeKey(spec) == ownerKey
+                : localSpec != null || localOwner != null
+                    ? ReferenceEquals(localSpec, localOwner) && DeclarationArity(spec) == DeclarationArity(owner)
                 : spec.DeclarationAssembly != null && owner.DeclarationAssembly != null
                     // The hierarchy edge and override marker may name the same
                     // TypeDef through different reference scopes or vocabularies.
                     ? refs?.SameNominalTypeDefinition(spec, owner) == true
-                    : SameDeclaration(spec, owner, refs?.Unscoped.PhysicalTypeNames)) return true;
-            if (!exactConstruction && !defs.ContainsKey(spec.Name) && !defs.ContainsKey(owner.Name)
+                    : SameDeclaration(spec, owner, refs)) return true;
+            if (!exactConstruction && localSpec == null && localOwner == null
                 && refs?.SameNativeDeclaration(spec, owner) == true) return true;
-            if (spec.DeclarationAssembly == null && defs.TryGetValue(spec.Name, out var def))
+            if (localSpec is { } def)
             {
                 var args = EffectiveArgs(spec, def.Arity);
                 if (args == null) continue;
@@ -318,17 +324,29 @@ static class SupertypeGraph
         return false;
     }
 
-    internal static bool SameDeclaration(TypeNode.Fqn left, TypeNode.Fqn right,
-        IReadOnlyDictionary<string, string> physicalNames)
+    internal static bool SameDeclaration(TypeNode.Fqn left, TypeNode.Fqn right, ReferenceMetadataIndex refs)
     {
+        if ((left.DeclarationAssembly == null) != (right.DeclarationAssembly == null))
+        {
+            var vocabulary = left.DeclarationAssembly == null ? left : right;
+            var scoped = left.DeclarationAssembly == null ? right : left;
+            // Only the configured vocabulary may establish that a scoped reference and an
+            // unscoped spelling both name the same declaration. The strings alone cannot.
+            return refs != null && !refs.IsLocalEmittedTypeName(vocabulary.Name)
+                && DeclarationArity(vocabulary) == DeclarationArity(scoped)
+                && refs.ReferenceTypeOf(vocabulary, DeclarationArity(vocabulary)) is { } selected
+                && selected == refs.SelectedTypeKey(scoped);
+        }
         if (left.DeclarationAssembly != null && right.DeclarationAssembly != null
             && !string.Equals(left.DeclarationAssembly, right.DeclarationAssembly, StringComparison.OrdinalIgnoreCase)) return false;
         // Source metadata and projected override edges can name the same declaration in different vocabularies.
-        // Only the recorded declaration-to-TypeDef map establishes that identity; CLR aliases are not identity
-        // mappings (two distinct Kotlin classifiers may share one CLR representation).
-        string Identity(string name) => physicalNames != null && physicalNames.TryGetValue(name, out var physical)
-            ? physical : name;
-        return Identity(left.Name) == Identity(right.Name) && DeclarationArity(left) == DeclarationArity(right);
+        // Only the recorded declaration-to-TypeDef map establishes that identity: a scoped head reads its own
+        // reference's catalog, an unscoped one the compiler vocabulary. CLR aliases are not identity mappings (two
+        // distinct Kotlin classifiers may share one CLR representation).
+        string Identity(TypeNode.Fqn type) => refs == null ? type.Name
+            : type.DeclarationAssembly != null ? refs.SelectedMetadataName(type) ?? type.Name
+            : refs.Vocabulary.PhysicalTypeNames.TryGetValue(type.Name, out var physical) ? physical : type.Name;
+        return Identity(left) == Identity(right) && DeclarationArity(left) == DeclarationArity(right);
     }
 
     static int DeclarationArity(TypeNode.Fqn type) => type.Name.Contains('`')
@@ -338,15 +356,30 @@ static class SupertypeGraph
     internal static void SelfTestDeclarationIdentity()
     {
         var argument = new TypeNode.Fqn("kotlin.Unit");
-        var source = new TypeNode.Fqn("probe.Source", new TypeNode[] { argument });
-        var physical = new TypeNode.Fqn("probe.Source`1", new TypeNode[] { argument });
-        var names = new Dictionary<string, string> { [source.Name] = physical.Name };
-        if (!SameDeclaration(source, physical, names) || !SameDeclaration(physical, source, names)
+        // Two references declare the same Kotlin spelling for different TypeDefs; each scoped head reads its own.
+        using var refs = ReferenceMetadataIndex.CatalogTestIndex(
+            ("identity-a", new ReferenceDotKtMetadata().Declare("probe.Source`1", arity: 1, kotlin: true, sourceName: "probe.Source")
+                .Declare("probe.Other`1", arity: 1, kotlin: true)),
+            ("identity-b", new ReferenceDotKtMetadata().Declare("probe.Renamed`1", arity: 1, kotlin: true, sourceName: "probe.Source")));
+        TypeNode.Fqn In(string scope, string name, params TypeNode[] args) => new(name, args) { KotlinAssembly = scope };
+        var source = In("identity-a", "probe.Source", argument);
+        var physical = In("identity-a", "probe.Source`1", argument);
+        if (!SameDeclaration(source, physical, refs) || !SameDeclaration(physical, source, refs)
             || SameDeclaration(source, physical, null)
-            || SameDeclaration(source, new TypeNode.Fqn("probe.Other`1", physical.Args), names)
-            || SameDeclaration(source, new TypeNode.Fqn(source.Name), names))
-            throw new InvalidOperationException("Supertype declaration matching lost recorded identity or arity");
-        Console.WriteLine("[supertype declarations] self-test OK (recorded identity, arity, unrelated declarations)");
+            || SameDeclaration(source, In("identity-a", "probe.Other`1", argument), refs)
+            || SameDeclaration(source, In("identity-a", "probe.Source"), refs)
+            || SameDeclaration(source, In("identity-b", "probe.Source", argument), refs)
+            || SameDeclaration(In("identity-b", "probe.Source", argument), physical, refs)
+            || !SameDeclaration(In("identity-b", "probe.Source", argument), In("identity-b", "probe.Renamed`1", argument), refs))
+            throw new InvalidOperationException("Supertype declaration matching lost recorded identity, scope or arity");
+        var local = source with { KotlinAssembly = null };
+        var declarations = new Dictionary<string, Def> { [local.Name] = new() { Arity = 1 } };
+        if (!ReachesClassDeclaration(local, local, declarations, refs)
+            || !ReachesClassDeclaration(source, source, declarations, refs)
+            || ReachesClassDeclaration(local, source, declarations, refs)
+            || ReachesClassDeclaration(source, local, declarations, refs))
+            throw new InvalidOperationException("A scoped reference and a local namesake shared a hierarchy identity");
+        Console.WriteLine("[supertype declarations] self-test OK (recorded identity, scope, arity, unrelated declarations)");
     }
 
     public static TypeNode[] EffectiveArgs(TypeNode.Fqn spec, int arity)

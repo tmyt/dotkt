@@ -96,7 +96,7 @@ static partial class NullableRepresentationDemand
         // Share an ordinary argument with its native superinterface, but do not force
         // that representation onto a Kotlin value slot. An empty marker has no such slot.
         if (policy != null)
-            foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(o.View.Name)))
+            foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(new TypeNode.Fqn(o.View.Name))))
             {
                 var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(policy.UsesNativeSupertypeSlots)
                     .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
@@ -179,7 +179,7 @@ static partial class NullableRepresentationDemand
                 foreach (var parameter in owner.View.Parameters.OrEmpty()) Graph(parameter, owner.Signature);
                 if (owner.Declaration is BirRefTypeDeclaration cell)
                 {
-                    if (policy?.OwnsValueSlots(owner.View.Name) == true && !policy.IsNativeField(cell) && cell.Elem.OrDefault() is TypeNode.Tv variable)
+                    if (policy?.OwnsValueSlots(new TypeNode.Fqn(owner.View.Name)) == true && !policy.IsNativeField(cell) && cell.Elem.OrDefault() is TypeNode.Tv variable)
                         owner.Signature.Add(variable, RepresentationRole.Storage);
                     Type(cell.Elem.OrDefault(), owner.Signature, policy?.IsNativeField(cell) == true);
                 }
@@ -190,7 +190,7 @@ static partial class NullableRepresentationDemand
                         BirPropertyDeclaration property => (property.Type.OrDefault(), (IBirExpression)null),
                         _ => throw new InvalidOperationException(),
                     };
-                    if (policy?.OwnsValueSlots(owner.View.Name) == true && !policy.IsNativeField(slot) && type is TypeNode.Tv variable)
+                    if (policy?.OwnsValueSlots(new TypeNode.Fqn(owner.View.Name)) == true && !policy.IsNativeField(slot) && type is TypeNode.Tv variable)
                         owner.Signature.Add(variable, RepresentationRole.Storage);
                     Type(type, owner.Signature, policy?.IsNativeField(slot) == true);
                     Graph((BirGraphValue)initializer, owner.Body);

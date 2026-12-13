@@ -43,7 +43,7 @@ static partial class MemberCallSubstitution
             kind = "class";
         }
         // Inline construction is identity, not a signed conversion: preserve bits.
-        if (refs.IsInlineValueClass(owner.Name) && arguments.Length == 1) return FactoryClone(arguments[0]);
+        if (refs.IsInlineValueClass(owner) && arguments.Length == 1) return FactoryClone(arguments[0]);
         if (kind is "struct" or "enum") return null;
         var target = viaAlias ? (TypeNode.Fqn)ClrOwnerType(refs, owner) : owner;
         BirCallBinding[] plan = null;

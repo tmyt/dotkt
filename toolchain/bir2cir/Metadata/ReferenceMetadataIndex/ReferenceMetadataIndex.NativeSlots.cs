@@ -37,7 +37,7 @@ sealed partial class ReferenceMetadataIndex
         // Project this selected reference declaration before comparing it to
         // a physical MethodImpl signature. Native TypeDefs stay unchanged.
         var physical = (TypeNode.Fqn)ClrDeclarationMatching.PhysicalTypeOf(this, null, definition, null, scoped: true);
-        return physical.DeclarationAssembly is { } linked ? ResolvePhysicalMemberOwner(physical, linked) : CallerDefinition(physical);
+        return physical.DeclarationAssembly is { } linked ? ResolvePhysicalMemberOwner(physical, linked) : DefinitionOf(physical);
     }
 
     static bool SameMetadataSlotSignature(MethodSignature<NativeSignatureReader.ScopedType> left,
@@ -172,6 +172,18 @@ sealed partial class ReferenceMetadataIndex
         for (var open = OpenMetadataOwner(start.Definition); start != null;
              (open, start) = (MetadataBaseOwner(open), MetadataBaseOwner(start)))
             yield return (open, start);
+    }
+
+    internal TypeNode.Fqn UniqueInterfaceApplication(Type receiver, Type declaration, TypeNode[] arguments)
+    {
+        var providers = MetadataClassFrames(MetadataInterfaceRoot(receiver, arguments)).Select(frame => frame.Closed);
+        var matches = MetadataInterfaceAncestors(providers).Where(edge => edge.Definition == declaration).Take(2).ToArray();
+        return matches.Length switch {
+            0 => null,
+            1 => matches[0].Owner,
+            _ => throw new InvalidOperationException(
+                $"bir2cir: '{receiver}' reaches '{declaration}' through multiple declaring applications; retain the selected application"),
+        };
     }
 
     IEnumerable<MetadataInterfaceOwner> OpenDeclaredInterfaces(MetadataInterfaceOwner openProvider,
@@ -327,7 +339,7 @@ sealed partial class ReferenceMetadataIndex
     internal MetadataMethodSlot? BindNativeInterfaceSlot(TypeNode.Fqn face, MethodInfo slot)
     {
         if (slot == null || !slot.DeclaringType.IsInterface
-            || CallerDefinition(face) is not { IsInterface: true } definition) return null;
+            || DefinitionOf(face) is not { IsInterface: true } definition) return null;
         var owner = MetadataInterfaceRoot(definition, face.Args ?? []);
         if (definition == slot.DeclaringType) return new(owner, slot);
         return MetadataInterfaceAncestors([owner]).Where(edge => edge.Definition == slot.DeclaringType)

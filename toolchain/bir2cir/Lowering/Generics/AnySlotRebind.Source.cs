@@ -25,8 +25,9 @@ static partial class AnySlotRebind
             var owner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
             if (IsVirtualToString(call))
             {
-                if (owner != null && !types.ContainsKey(owner)
-                    && references.TryExistentialPhysicalOwner(owner, out _) && call.Recv.HasValue)
+                if (call.OwnerType.OrDefault() is TypeNode.Fqn ownerType
+                    && (ownerType.DeclarationAssembly != null || !types.ContainsKey(ownerType.Name))
+                    && references.TryReferenceExistentialCarrier(ownerType, out _) && call.Recv.HasValue)
                     return FromCall(call, consumeAnySlot: true);
                 if (!AliasHelperHoist.UsesNativeArrayObjectSlot(owner, true)) call.AnySlot = default;
             }

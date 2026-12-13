@@ -708,10 +708,23 @@ internal fun BirEmitter.externalMemberDeclarationOwner(declaration: IrSimpleFunc
 }
 
 /** A member belongs to a constructed classifier, not to the nullable type of the receiver expression. */
-internal fun BirEmitter.selectedMemberOwner(owner: IrClass, receiver: IrType): TypeNode =
-	correspondingSupertypeInstantiation(receiver, owner, allowCapturedArguments = true)
-		?.let { birType(it.makeNotNull()) }
-		?: error("Selected member declaration is not a supertype of its receiver")
+internal fun BirEmitter.selectedMemberOwner(owner: IrClass, receiver: IrType,
+	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): TypeNode {
+	fun application(type: IrType, classifier: IrClass): IrType =
+		correspondingSupertypeInstantiation(type, classifier, allowCapturedArguments = true, requireUnique = true)
+			?: error("Selected member declaration has no unique owner application for its receiver")
+	val frame = selection?.frame
+	val parameters = frame?.let { it.typeParameters + innerSemanticEnclosingTypeParams(it) }.orEmpty()
+	// FIR selects the inheritance edge in the fake owner's generic frame.
+	// Apply the actual receiver to that frame, never search the target's edges again.
+	val selected = if (frame != null && parameters.isNotEmpty()) {
+		val arguments = (application(receiver, frame) as IrSimpleType).arguments
+		check(arguments.size == parameters.size) { "Selected member receiver and owner frame disagree" }
+		org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(parameters.map { it.symbol }, arguments, true)
+			.substitute(selection.type)
+	} else selection?.type ?: receiver
+	return birType(application(selected, owner).makeNotNull())
+}
 
 /** The Kotlin-facing declaration owner written by dll2klib. This fact is kept distinct from the exact TypeDef name;
  *  an arity clash can rename a projected classifier (`Outer<T>` -> `Outer1`) without changing CLR metadata. */

@@ -280,6 +280,8 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   classifier path stay semantic; the metadata reader supplies the producer's authority when exposing
   the type to lowering or projecting it into a KLIB. A consumer's local namesake cannot claim it.
   The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
+  A projected method plan's facet bounds are physical constraints: there an application module marks
+  every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
@@ -908,6 +910,9 @@ a call site's type-argument count. `declaringType` names the DECLARER — a memb
 inherits is anchored on the type that declares it — spelled as the target's own metadata FullName (arity
 backtick and `+` nesting verbatim, since that is the key the target universe is indexed by), and carries the
 use-site instantiation in `args`, so no base walk or owner projection is needed downstream.
+On the wire `declaringType` stays unscoped, because `assembly` beside it is its scope. In-memory
+traversals inside bir2cir present it scoped by that `assembly`, and a type rewrite changes only its `args`,
+so no pass reads the declaring head as an unscoped spelling.
 
 The signature is the **OPEN declared** one (ECMA II.9.8: a MemberRef carries the uninstantiated signature).
 Method instantiation rides on the node's own `typeArgs` and owner instantiation on `declaringType.args`; a
@@ -1081,10 +1086,26 @@ those members use the compiler's local definition linkage.
 An unscoped ECMA primitive names the target core primitive. A scoped nominal
 TypeRef is distinct even if it uses the same spelling as a primitive.
 
-Also NOTE — the bare-FQN + CLR-shorthand string LEAF resolver inside ilemit
-(`MapType(string)`'s `_ =>` FQN/shorthand switch + `TryMapEmittedType`) is the primary resolver for every
-unscoped `fqn` node's bare `name` (reached via `MapType(fqn.Name)`). It is an internal identity resolver,
-not a serialized type-token reader.
+An unscoped `fqn` therefore means one of three things, and no layer re-resolves it by spelling:
+a declaration of the module being compiled, an ECMA primitive token (plus the document's canonical
+`void`), or compiler vocabulary, meaning a spelling the compiler authors for the compile stdlib or
+the target platform. bir2cir reads unscoped owner facts (aliases, frames, carriers, companion and
+existential associations) only from those two configured sources. A spelling that only another
+reference declares has lost its scope upstream, and reading it fails ("the producer dropped its assembly
+scope"). When two admitted sources disagree, reading also fails ("the consumer must carry the
+declaration's assembly"). It never answers "absent" for such a spelling. The compiler runtime namespace
+(`DotKt.Runtime.CompilerServices`) is the compile stdlib's alone: the compiler authors those spellings for
+its own runtime and for the module-private carriers it synthesizes, so another reference's namesake there is
+never read, and a spelling the compile stdlib does not declare has no reference fact. A type read from
+reference metadata is scoped the same way: a scanned row, and a semantic hierarchy edge, names a TypeDef by
+its exact metadata name in the assembly the consumer reaches it through, except that a TypeDef of the compile
+stdlib is spelled as the vocabulary it is. The physical hierarchy keeps every edge exact and scoped. A
+`memberRef`'s declaring head is read the same way: in the `memberRef`'s own `assembly`, or as the
+vocabulary when it names the compile stdlib's own TypeDef for that vocabulary. Before CIR projection,
+bir2cir writes the vocabulary's defining assembly onto the node (`CirVocabularyScope`). In CIR, ilemit
+resolves an unscoped `fqn` only to an emitted TypeDef of the output or to a core-assembly primitive.
+Anything else is an earlier layer's drop and fails; ilemit has no unscoped search of the compile
+references.
 
 Kotlin callable IDs are minted in the declaring compilation's domain, not
 globally from the package and signature alone. The SDK and command-line

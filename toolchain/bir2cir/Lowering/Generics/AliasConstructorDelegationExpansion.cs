@@ -78,7 +78,7 @@ sealed partial class AliasConstructorDelegationExpansion
     }] && parameter == new TypeNode.Tv("type", 0);
 
     BirClassDefinition LocalAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
-        ? aliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name)) : null;
+        ? aliases.GetOwnerOrDefault(OwnerFactViews.BareSpelling(owner)) : null;
 
     bool IsAlias(TypeNode.Fqn owner) => LocalAlias(owner) != null || references?.IsAliasedOwner(owner) == true;
 

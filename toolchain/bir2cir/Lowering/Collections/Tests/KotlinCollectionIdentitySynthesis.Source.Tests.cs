@@ -9,7 +9,7 @@ static partial class KotlinCollectionIdentitySynthesis
         var metadata = new ReferenceDotKtMetadata();
         foreach (var classifier in new[] { Iterable, MutableIterable, Collection, MutableCollection, List, MutableList, Set, MutableSet })
             metadata.Declare(classifier + "`1", kind: "interface", arity: 1, kotlin: true, sourceName: classifier);
-        var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
+        var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata).AsFixtureCompileStdlib("default-demand");
         static TypeNode.Fqn Face(string name) => new(name, [new TypeNode.Fqn("System.String")]);
         var mutableSet = new BirClassDefinition { Name = "MutableSetOwner", Kind = "class",
             Interfaces = new TypeNode[] { Face(MutableSet) } };
@@ -71,7 +71,8 @@ static partial class KotlinCollectionIdentitySynthesis
         if (Names(inner.Types.Value[2]).Contains(BottomCollectionNativeViews.BottomList))
             throw new InvalidOperationException("An inner own argument was mistaken for the enclosing collection element");
         var referenced = new BirClassDefinition { Name = "ReferencedBottom", Kind = "class",
-            Base = new TypeNode.Fqn("ReferencedList", new TypeNode[] { nothing }) };
+            Base = new TypeNode.Fqn("ReferencedList", new TypeNode[] { nothing }) {
+                KotlinAssembly = ReferenceMetadataIndex.BottomProofReference } };
         ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { referenced } } },
             ReferenceMetadataIndex.BottomCollectionProofTestIndex());
         if (!Names(referenced).Contains(BottomCollectionNativeViews.BottomList))
@@ -82,12 +83,19 @@ static partial class KotlinCollectionIdentitySynthesis
 
 sealed partial class ReferenceMetadataIndex
 {
+    // A real TypeDef gives the scoped referenced base a definition; its Kotlin source edges are declared below.
+    internal abstract class BottomProofList<T> { }
+
+    internal const string BottomProofReference = "bir2cir";
+
     internal static ReferenceMetadataIndex BottomCollectionProofTestIndex()
     {
-        var metadata = new ReferenceDotKtMetadata();
-        metadata.Declare("ReferencedList`1", arity: 1, kotlin: true, sourceName: "ReferencedList",
-            shape: new ReferenceTypeShape(1, "class", null,
-                new[] { new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) }) }));
-        return DefaultDemandTestIndex(metadata);
+        var index = Build(new[] { typeof(object).Assembly.Location, System.Reflection.Assembly.Load("System.Runtime").Location,
+            typeof(ReferenceMetadataIndex).Assembly.Location });
+        var list = new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) });
+        index._assembliesByName[BottomProofReference].DotKt.Declare(typeof(BottomProofList<>).FullName, arity: 1,
+            kotlin: true, sourceName: "ReferencedList", shape: new ReferenceTypeShape(1, "class", null, new[] { list },
+                new TypeHierarchyMetadata(Interfaces: System.Collections.Immutable.ImmutableArray.Create<TypeNode>(list))));
+        return index.ReindexFixtureReference(BottomProofReference);
     }
 }
