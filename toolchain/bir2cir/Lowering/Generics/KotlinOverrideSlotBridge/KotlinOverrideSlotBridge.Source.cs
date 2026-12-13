@@ -109,6 +109,10 @@ static partial class KotlinOverrideSlotBridge
             // same virtual slot would dispatch back into itself.
             ? Fit.Same
             : Compare(slotRet, SupertypeGraph.SubstOwnerTvs(declRet, ownArgs), true, slotDeclaredReturn);
+        // A materialized suspend bridge already constructs the Task it declares. A different result type
+        // needs the selected completion body; rewriting just the return signature would leave invalid IL.
+        if (phase == Phase.PhysicalBridges && retFit == Fit.Rewrite && impl.Source?.SuspendBridge.OrDefault() == true)
+            return null;
         if (retFit == Fit.Foreign && SameSourceRepresentationVariables(slotRet,
                 SupertypeGraph.SubstOwnerTvs(declRet, ownArgs), sourceMapping.OwnerFrame))
             retFit = Fit.Bridge;

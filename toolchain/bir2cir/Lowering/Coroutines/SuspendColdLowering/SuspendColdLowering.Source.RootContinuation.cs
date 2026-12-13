@@ -19,11 +19,11 @@ static partial class SuspendColdLowering
         IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target, refs)
             ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, string tcsBcl, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, TypeNode projectedResult)
     {
         var variable = projectedResult ?? new TypeNode.Tv("type", 0);
         var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
-        var tcs = new TypeNode.Fqn(tcsBcl, new TypeNode[] { variable });
+        var tcs = CoreTaskCompletionSourceType(module.References, variable);
         var resultValue = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "value", 0, getter: true, ownerArity: 1);
         var resultException = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "exceptionOrNull", 0, ownerArity: 1);
         var result = resultValue.Owner with { Args = [variable] };
@@ -43,8 +43,8 @@ static partial class SuspendColdLowering
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         BirBranchIf Branch(IBirExpression condition, int label) => new() {
             Id = label, On = false, Cond = OptionalField<IBirExpression>.Of(condition) };
-        var cancellation = new TypeNode.Fqn("System.OperationCanceledException");
-        var token = new TypeNode.Fqn("System.Threading.CancellationToken");
+        var cancellation = ClrMemberResolution.CoreOwner(module.References, "System.OperationCanceledException");
+        var token = ClrMemberResolution.CoreOwner(module.References, "System.Threading.CancellationToken");
         var kotlinCancellationType = module.References.CompilerRuntimeDeclaration("kotlin.coroutines.cancellation.CancellationException");
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,

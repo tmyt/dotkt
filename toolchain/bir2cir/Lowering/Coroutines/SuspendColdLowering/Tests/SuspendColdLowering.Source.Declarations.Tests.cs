@@ -97,11 +97,19 @@ static partial class SuspendColdLowering
             "abstract/physical/Kotlin modality was conflated");
         Require(cold.SuspendSourceParams.Value.Length == 1 && task.SuspendSourceRet.Value == any
             && !ReferenceEquals(cold.SuspendSourceParams.Value, task.SuspendSourceParams.Value)
-            && task.NullableGenericRet.Value == sourceReturn && task.Ret.Value is TypeNode.Fqn { Name: TaskBclFqn },
+            && task.NullableGenericRet.Value == sourceReturn
+            && task.Ret.Value is TypeNode.Fqn { Args.Length: 1 } && DenotesSuspendTask(references, (TypeNode.Fqn)task.Ret.Value),
             "saved source frame or selected Task result changed");
+        // The core Task<T> is recognized by the definition its scope denotes, never by its spelling.
+        var taskReturn = (TypeNode.Fqn)task.Ret.Value;
+        Require(taskReturn.Assembly != null
+            && !DenotesSuspendTask(references, taskReturn with { Assembly = "TaskNamesake" })
+            && !DenotesSuspendTask(references, taskReturn with { Assembly = null }),
+            "a same-named or unscoped Task`1 was classified as the core Task<T>");
         Require(cold.ClrInterfaceImpls.Value[0].Member.Value == "visit$dotkt_suspend"
             && cold.ClrInterfaceImpls.Value[0].Params.Value.Length == 2
-            && task.ClrInterfaceImpls.Value[0].Ret.Value is TypeNode.Fqn { Name: TaskBclFqn, Args.Length: 1 }
+            && task.ClrInterfaceImpls.Value[0].Ret.Value is TypeNode.Fqn { Args.Length: 1 } slotReturn
+            && DenotesSuspendTask(references, slotReturn)
             && !cold.ClrBaseImpls.IsPresent && !task.ClrBaseImpls.IsPresent,
             "physical MethodImpl descriptor projection/presence changed");
         var selectedCold = contract.Methods.Value[0].LocalMethodDefinition;

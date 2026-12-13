@@ -3,12 +3,32 @@ verify_scoped_return_carrier() (
     local out="$1" classpath="$2" dll2klib="$3" inspector="$4"
     local fixture="${BASH_SOURCE[0]%/*}"
     local frameworks producer refs
-    frameworks="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
     producer="$out/ScopedReturnProducer.dll"
     mkdir -p "$out"
+    # An unused reference with framework homonyms must not bind a compiler-authored suspend bridge.
+    dotnet build "$fixture/framework-namesakes/FrameworkNamesakes.csproj" -c Release -o "$out/namesakes" -v:q
+    frameworks="$(refset_join "$out/namesakes/FrameworkNamesakes.dll" "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
     DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
     dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
+    local cancellation='["System.OperationCanceledException", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCompletionSource`1", "System.Threading.Tasks.Task`1"]'
+    assert_framework_types() {
+        local names="$1"; shift
+        jq -es --argjson names "$names" '
+            . as $cir | all($names[]; . as $name
+                | [$cir | paths(objects | select(.t?=="fqn" and .name==$name))] as $uses
+                | ($uses|length)>0 and all($uses[]; . as $p
+                    | ($cir | getpath($p)).assembly=="System.Runtime"
+                        or ($p[-1]=="declaringType"
+                            and ($cir | getpath($p[0:-1])).assembly=="System.Runtime")))
+        ' "$@" >/dev/null || die "a compiler-authored suspend ABI type lost its selected framework declaration"
+    }
+    assert_framework_types "$(jq -cn --argjson names "$cancellation" '$names + ["System.Threading.Tasks.Task"]')" "$out/producer-cir/"*.cir.json
+    jq -e 'any(.methods[]; .name == "producerUnit"
+            and .ret == {"t":"fqn", "name":"System.Threading.Tasks.Task", "assembly":"System.Runtime"})
+        and any(.methods[]; .name == "producerText" and .ret.name == "System.Threading.Tasks.Task`1"
+            and .ret.assembly == "System.Runtime")' "$out/producer-cir/DefaultProducer.cir.json" >/dev/null \
+        || die "the public suspend bridges did not emit the selected generic and non-generic Task results"
     # Express existing local parents with their exact CLR TypeDef names and
     # place their dependents first. The selected ctor and interface must survive.
     local producer_cir="$out/producer-cir/Producer.cir.json"
@@ -31,6 +51,9 @@ verify_scoped_return_carrier() (
     mv "$out/with-scoped-parent.json" "$producer_cir"
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnProducer --compile-refs "$frameworks" --runtime-refs "$STDLIB_RT_DLL" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/producer-cir/"*.cir.json
+    dotnet build "$fixture/task-consumer/TaskConsumer.csproj" -c Release -o "$out/task-consumer" -v:q \
+        -p:ScopedReturnProducer="$producer" -p:DotKtRuntimeStdlib="$STDLIB_RT_DLL"
+    dotnet "$out/task-consumer/TaskConsumer.dll"
 
     printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$producer" > "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
@@ -49,6 +72,17 @@ verify_scoped_return_carrier() (
         || die "Kotlin selected the local namesake for the producer classifier"
     refs="$(refset_join "$frameworks" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
+    assert_framework_types "$(jq -cn --argjson names "$cancellation" '$names + ["System.Runtime.CompilerServices.TaskAwaiter`1"]')" "$out/consumer-cir/"*.cir.json
+    jq -e '
+        [.. | objects | select(.k? == "clrInstance" and .method? == "GetAwaiter")]
+        | length == 1 and (.[0]
+            | .memberRef.declaringType.args as $arguments
+            | .memberRef.assembly == "System.Runtime"
+            and .memberRef.returnType == {"t":"fqn","name":"System.Runtime.CompilerServices.TaskAwaiter`1",
+                "assembly":"System.Runtime","args":[{"t":"tv","scope":"type","i":0}]}
+            and .ret == (.memberRef.returnType | .args = $arguments))
+    ' "$out/consumer-cir/Consumer.cir.json" >/dev/null \
+        || die "the suspend drain did not close the selected GetAwaiter return"
     jq -es '
         ([.[] | .types[]? | select(.name == "scoped.returncarrier.Token$star")] | length == 1)
         and ([.[] | .. | objects | select(.memberRef.name? == "get_projected"

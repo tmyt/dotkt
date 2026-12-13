@@ -20,6 +20,20 @@ class Container {
     }
 }
 
+private class InterfaceCompletion<T> : CompletionInterface<T> {
+    override suspend fun <U : T> complete(value: U, pause: suspend () -> Unit): String {
+        pause()
+        return "interface"
+    }
+}
+
+private class ClassCompletion : CompletionClass<CompletionRoot>() {
+    override suspend fun <U : CompletionRoot> complete(value: U, pause: suspend () -> Unit): String {
+        pause()
+        return "class"
+    }
+}
+
 suspend fun main() {
     val local: Token<*> = Local
     check(local.label() == "local")
@@ -36,4 +50,8 @@ suspend fun main() {
     check(companionValues()[0] === companionSlot().item)
     check(readCompanionSlot(companionSlot()) == "producer companion")
     check(producerText().number == 37)
+    val throughInterface: CompletionInterface<CompletionRoot> = InterfaceCompletion<CompletionRoot>()
+    val throughClass: CompletionClass<CompletionRoot> = ClassCompletion()
+    check(throughInterface.complete(CompletionLeaf()) {} == "interface")
+    check(throughClass.complete(CompletionLeaf()) {} == "class")
 }

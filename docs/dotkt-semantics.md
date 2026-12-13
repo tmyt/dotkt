@@ -509,6 +509,12 @@ This is a user-stated foundational deviation, not an implementation detail.
   internal lowered form, with a `Task` sink). A C# caller `await`s it natively. A Kotlin caller in another module sees a
   `suspend fun` again (restored from the suspend flag and logical result in `[KotlinMemberMetadata]`) and
   calls its continuation-based cold entry directly, avoiding an intermediate Task allocation.
+- **The bridge's Task runtime is the core assembly's.** `Task`, `Task<T>`, `TaskCompletionSource<T>` and the root
+  continuation's `OperationCanceledException`/`CancellationToken` are compiler-authored picks: bir2cir selects each
+  from the configured core assembly and carries it scoped to that assembly. A same-named type defined by another
+  reference is never a candidate. The `suspend fun main` drain awaits that same core `Task<T>`, and every pass that
+  recognizes a selected suspend declaration's `Task`/`Task<T>` return does so by the core definition its scoped return
+  denotes, never by its name.
 - **The exported Task bridge starts execution immediately**, like a C# `async` method. Kotlin-to-Kotlin suspend
   calls use the continuation entry and retain ordinary Kotlin call/suspension semantics. Builder start behavior is
   library-defined: a cold Flow or Sequence remains cold, while coroutine builders select their own start policy.

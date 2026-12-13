@@ -130,7 +130,7 @@ static partial class ForeignNullableGenericCrossing
                     Params = m.Params.Select(p => SupertypeGraph.SubstOwnerTvs(p, supArgs)).ToArray(),
                     Ret = m.Ret == null ? null : SupertypeGraph.SubstOwnerTvs(m.Ret, supArgs),
                 };
-                if (Crossing(slot) is { } crossing)
+                if (Crossing(slot, refs) is { } crossing)
                     crossings.Add((new(owner, m.Declaration), slot, crossing.Where, crossing.Type));
             }
         }
@@ -205,15 +205,15 @@ static partial class ForeignNullableGenericCrossing
     }
 
     // The first position of this slot the erasure moves, if any — the one the message names.
-    static (string Where, TypeNode Type)? Crossing(Slot slot)
+    static (string Where, TypeNode Type)? Crossing(Slot slot, ReferenceMetadataIndex refs)
     {
         for (var i = 0; i < slot.Params.Length; i++)
             if (NullableGenericErasure.ErasureWouldMove(slot.Params[i]))
                 return ("parameter " + i, slot.Params[i]);
-        // A trusted suspend MethodDef wraps its result in Task as compiler ABI. The result remains a Kotlin
-        // return slot, not a Kotlin-authored generic argument; nullable values are representable in that slot.
-        var result = slot.SuspendResult && slot.Ret is TypeNode.Fqn
-            { Name: "System.Threading.Tasks.Task" or "System.Threading.Tasks.Task`1", Args.Length: 1 } task
+        // A trusted suspend MethodDef wraps its result in the core Task<T> as compiler ABI. The result remains a
+        // Kotlin return slot, not a Kotlin-authored generic argument; nullable values are representable in that slot.
+        var result = slot.SuspendResult && slot.Ret is TypeNode.Fqn { Args.Length: 1 } task
+            && SuspendColdLowering.IsSuspendTaskDefinition(refs, slot.Declaration.ReturnType)
                 ? task.Args[0] : slot.Ret;
         if (result != null && NullableGenericErasure.ErasureWouldMove(result)) return ("return", result);
         return null;

@@ -280,15 +280,16 @@ sealed partial class ProjectedCallableEntries
         var bridge = NewSlotForwarder(owner, target, descriptor, contract.CloneParameters(), isInterface);
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
         bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
-            isInterface && NeedsTaskView(target, descriptor.Ret.Value, arguments)
+            NeedsTaskView(target, descriptor.Ret.Value, arguments)
                 ? ProjectedTaskBody(owner, bridge, target, (TypeNode.Fqn)descriptor.Owner.Value, contract, id)
                 : ForwardBody(owner, bridge, target, arguments);
     }
 
     // Only an authored suspend bridge materializes a completed value; an ordinary
     // Kotlin method returning Task<T> must retain that task and its identity.
-    static bool NeedsTaskView(BirFunctionDeclaration target, TypeNode result, TypeNode[] arguments) =>
-        target.SuspendBridge.OrDefault() && result is TypeNode.Fqn { Args.Length: 1 } &&
+    bool NeedsTaskView(BirFunctionDeclaration target, TypeNode result, TypeNode[] arguments) =>
+        target.SuspendBridge.OrDefault() && result is TypeNode.Fqn { Args.Length: 1 } task
+        && SuspendColdLowering.DenotesSuspendTask(references, task) &&
         result != FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(target.Ret.Value, [], arguments);
 
     IBirStatement[] ProjectedTaskBody(IBirTypeDeclaration owner, BirFunctionDeclaration bridge, BirFunctionDeclaration target,
@@ -341,7 +342,7 @@ sealed partial class ProjectedCallableEntries
         }
         bool local = cold != null;
         if (!local && !references.TryDeclarationSignatureSlot(physicalId, out cold))
-            throw new InvalidOperationException("Projected suspend interface declaration lacks its cold slot");
+            throw new InvalidOperationException("Projected suspend declaration lacks its selected cold slot");
         var selected = local ? null : references.SelectedPhysicalMethod(physicalId);
         var actual = (projection == null ? null : contract.ForwardTo(projection.Plan.OnOwner(instance.Args ?? []), references.WitnessConstraintKey)) ??
             Enumerable.Range(0, cold.Arity).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
