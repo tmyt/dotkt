@@ -997,7 +997,10 @@ sealed class Pipeline
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
                 (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }), refs);
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
-        TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
+        TypeOwnershipLowering.ApplyAll(captured, (source, moves) => {
+            suspendTransitions.MoveMethods(source, moves);
+            nullableDeclarations.MoveMethods(source, moves);
+        });
         var externalCanonicalTypes = (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.Generated.OrDefault()).Select(type => type.Name.OrDefault())
             .Where(name => !string.IsNullOrEmpty(name) && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
@@ -1788,8 +1791,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
-    IReadOnlyDictionary<MemberCallSubstitution.LocalPropertyAccessorKey,
-        IReadOnlyList<MemberCallSubstitution.LocalPropertyAccessor>> PropertyAccessors,
+    IReadOnlyDictionary<string, string> PropertyAccessors,
     SourceModuleIndex Declarations, ProjectedCallableEntries.Relay[] MaterialRelays);
 sealed record EnumPreparation(HashSet<string> Rich, HashSet<string> Basic, bool RuntimeLookup);
 sealed record CirFile(string OutputName, DotKt.Cir.CirFileDeclaration Model);

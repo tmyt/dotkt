@@ -189,8 +189,11 @@ static partial class MemberCallSubstitution
             "kotlin.collections.List" => 3, "kotlin.collections.MutableSet" => 4,
             "kotlin.collections.MutableCollection" => 5, "kotlin.collections.MutableList" => 6, _ => -1,
         };
+        // List and Collection views count their mutable parent even when Kotlin inherits the
+        // declaration from read-only Collection. The nominal MutableSet ABI has its own Count path.
         if (family < 0 || family >= 4 && member is not ("contains" or "containsAll" or "isEmpty")
-            && !(family == 5 && member == "size")) return null;
+            && !(family is 5 or 6 && member == "size"))
+            return null;
         var helper = (member, count) switch {
             ("size", 0) when family != 2 && property == "get" => "projectedViewCountErased",
             ("isEmpty", 0) when family != 2 => "clrProjectedViewIsEmpty",

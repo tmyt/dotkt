@@ -48,10 +48,9 @@ using DotKt.Cir;
 // REFERENCED declarations are read the same way (#86 D1): the producing assembly states each erased slot's pre-erasure
 // Kotlin type on its `[KotlinNullableGeneric]` carrier, and its physical signature — which IS `Erase(declared)`, with
 // generic parameters retained — states the rest. So a cross-module call's return, arguments and constructor slots are
-// DERIVED from the real declaration exactly as a local one's are, rather than guessed from the call site. The lookup
-// refuses a same-shape overload set outright (ReferenceMetadataIndex.TryNullableGenericSlot): name, static-ness, arity
-// and generic arity are all a call gives us, and picking one sibling of an overload set would manufacture the very
-// mismatch this pass removes.
+// DERIVED from the real declaration exactly as a local one's are, rather than guessed from the call site. The
+// declaration is the one the use selected (its id, its override edge, its native MethodDef key, or the shipped helper a
+// lowering named); it is never re-found by name, so an overload set has no sibling to pick.
 static partial class NullableTvErasureCallRealign
 {
     // The pre-erasure declaration of one member: its return AND its parameter vector. A use is typed
@@ -71,12 +70,9 @@ static partial class NullableTvErasureCallRealign
         public bool[] ParamsRefused;
     }
 
-    // Local owner/top-level declarations, captured across ALL roots BEFORE the per-file DEF-side EraseNullableTv
-    // mutates declarations in place. ALL members are stored (not only erasure-affected ones): re-deriving `get_v`
-    // on a rewritten `Ref<object>` receiver needs the plain `tv{type,0}` declaration too. Ordinary methods still
-    // retain their frontend declaration identity when available. The name/arity index remains conservative for
-    // generated or virtual calls without that identity. Property calls retain their exact source property identity
-    // and frontend-resolved signature, so their overload candidates remain separate.
+    // Snapshot declarations before per-file erasure. Keep unmodified slots as
+    // well: an applied owner frame may still use their open type variables.
+    // Source IDs and local MethodDefs address the same captured facts.
     public sealed class DeclIndex
     {
         readonly DeclIndex _canonical;
@@ -89,13 +85,10 @@ static partial class NullableTvErasureCallRealign
             _canonical = this;
             _admittedOwners = new(StringComparer.Ordinal);
             ByDeclarationOwner = new(StringComparer.Ordinal);
-            ByOwner = new(StringComparer.Ordinal);
-            PropertiesByOwner = new(StringComparer.Ordinal);
-            TopLevel = new(StringComparer.Ordinal);
-            TopLevelPropertiesByOwner = new(StringComparer.Ordinal);
             FileClasses = new(StringComparer.Ordinal);
             Ctors = new(StringComparer.Ordinal);
             FieldSlots = new();
+            MethodSlots = new();
         }
 
         DeclIndex(DeclIndex index)
@@ -105,13 +98,10 @@ static partial class NullableTvErasureCallRealign
             _visibleThrough = index._visibleThrough ?? _canonical._admission;
             SourceApplicationOrder = index.SourceApplicationOrder?.CaptureView();
             ByDeclarationOwner = index.ByDeclarationOwner;
-            ByOwner = index.ByOwner;
-            PropertiesByOwner = index.PropertiesByOwner;
-            TopLevel = index.TopLevel;
-            TopLevelPropertiesByOwner = index.TopLevelPropertiesByOwner;
             FileClasses = index.FileClasses;
             Ctors = index.Ctors;
             FieldSlots = index.FieldSlots;
+            MethodSlots = index.MethodSlots;
         }
 
         // A view owns no declaration table. It pins visibility of the same
@@ -129,29 +119,54 @@ static partial class NullableTvErasureCallRealign
 
         internal InnerApplicationOrder SourceApplicationOrder;
         public readonly Dictionary<string, Dictionary<string, DeclSig>> ByDeclarationOwner;
-        public readonly Dictionary<string, Dictionary<string, DeclSig>> ByOwner;
-        public readonly Dictionary<string, Dictionary<string, List<DeclSig>>> PropertiesByOwner;
-        public readonly Dictionary<string, DeclSig> TopLevel;
-        // file facade -> property identity/signature -> candidates. A top-level call already carries the exact
-        // frontend-resolved calleeOwner; retaining that axis prevents equally-shaped properties in another source
-        // file/package from poisoning or supplying this call's declaration.
-        public readonly Dictionary<string, Dictionary<string, List<DeclSig>>> TopLevelPropertiesByOwner;
-        // The file classes THIS compilation declares. A `callStatic` naming one of them is a same-module top-level
-        // call — its declaration is in `TopLevel`, keyed by bare name+arity — and a `callStatic` naming any other
-        // owner is a call into a referenced assembly. kotc names the owner in both cases, and MemberCallSubstitution
-        // fills it in for the referenced calls that arrived without one, so the owner alone cannot tell them apart.
+        // File facades are local owners but have no constructor rows.
         public readonly HashSet<string> FileClasses;
         // Exact declaration order, including rows with no usable parameter facts.
         internal readonly Dictionary<string, ConstructorSnapshot[]> Ctors;
         internal readonly Dictionary<FieldDefinitionIdentity, FieldSlot> FieldSlots;
+        internal readonly Dictionary<MethodDefinitionIdentity, MethodSlot> MethodSlots;
         internal void AdmitField(FieldDefinitionIdentity identity, TypeNode type)
             => FieldSlots.TryAdd(identity, new(type, _canonical._admission));
         internal TypeNode FieldStorage(FieldDefinitionIdentity identity)
             => identity != null && FieldSlots.TryGetValue(identity, out var field)
                 && (_visibleThrough is not { } through || field.Admission <= through) ? field.Type : null;
+        internal void AdmitMethod(MethodDefinitionIdentity identity, string owner, DeclSig signature,
+            bool retainEarlierSnapshot = false)
+        {
+            var slot = new MethodSlot(owner, signature, _canonical._admission);
+            if (retainEarlierSnapshot && MethodSlots.TryGetValue(identity, out var earlier) && earlier.Owner == owner) return;
+            MethodSlots.Add(identity, slot);
+        }
+        internal void MoveMethods(BirFileDeclaration source, IReadOnlyList<TypeOwnershipLowering.SourceMethodMove> moves)
+        {
+            foreach (var move in moves)
+                if (move.Method.LocalMethodDefinition is { } identity && MethodSlots.TryGetValue(identity, out var slot))
+                {
+                    if (slot.Owner != source.FileClass.OrDefault())
+                        throw new InvalidOperationException("Moved nullable MethodDef does not belong to its recorded source owner");
+                    // Ownership placement moves the existing occurrence. Keep
+                    // its captured declaration facts rather than rereading
+                    // its adapted body/signature at the destination.
+                    var destination = move.Destination.Name.Value;
+                    MethodSlots[identity] = slot with { Owner = destination };
+                    if (slot.Owner != null && move.Method.DeclarationId.OrDefault() is { } sourceId
+                        && ByDeclarationOwner.TryGetValue(slot.Owner, out var published)
+                        && ReferenceEquals(published.GetValueOrDefault(sourceId), slot.Signature))
+                    {
+                        published.Remove(sourceId);
+                        AddDeclarationIdentity(this, destination, sourceId, slot.Signature);
+                    }
+                }
+        }
+        internal DeclSig SelectedMethod(MethodDefinitionIdentity identity, TypeNode.Fqn owner)
+            => MethodSlots.TryGetValue(identity, out var method)
+                && (_visibleThrough is not { } through || method.Admission <= through)
+                && (owner == null || owner.DeclarationAssembly == null && owner.Name == method.Owner)
+                ? method.Signature : null;
     }
 
     internal readonly record struct FieldSlot(TypeNode Type, int Admission);
+    internal readonly record struct MethodSlot(string Owner, DeclSig Signature, int Admission);
 
     // The declaration snapshot outlives source application order. Transition its constructed slots with
     // the live declarations, before physical-use flow substitutes owner variables into those same slots.
@@ -173,10 +188,7 @@ static partial class NullableTvErasureCallRealign
             _ => type,
         };
         var signatures = index.ByDeclarationOwner.Values.SelectMany(entries => entries.Values)
-            .Concat(index.ByOwner.Values.SelectMany(entries => entries.Values))
-            .Concat(index.TopLevel.Values)
-            .Concat(index.PropertiesByOwner.Values.SelectMany(entries => entries.Values).SelectMany(entries => entries))
-            .Concat(index.TopLevelPropertiesByOwner.Values.SelectMany(entries => entries.Values).SelectMany(entries => entries))
+            .Concat(index.MethodSlots.Values.Select(method => method.Signature))
             .Where(signature => signature != null).Distinct();
         foreach (var signature in signatures)
         {
@@ -211,19 +223,14 @@ static partial class NullableTvErasureCallRealign
     }
 
 
-    internal sealed record MethodSnapshot(string Name, string Identity, string PropertyName, string AccessorKind,
-        int Arity, bool Static, DeclSig Signature);
+    internal sealed record MethodSnapshot(string Identity, DeclSig Signature, MethodDefinitionIdentity Definition);
 
 
-    static void AddMethodSnapshot(DeclIndex index, string owner, MethodSnapshot method,
-        Dictionary<string, DeclSig> signatures, Dictionary<string, List<DeclSig>> properties, bool topLevel = false)
+    static void AddMethodSnapshot(DeclIndex index, string owner, MethodSnapshot method)
     {
         var signature = method.Signature;
-        AddUnambiguous(signatures, method.Name + "|" + signature.Params.Length, signature);
+        index.AdmitMethod(method.Definition, owner, signature);
         AddDeclarationIdentity(index, owner, method.Identity, signature);
-        if (properties != null && method.PropertyName != null)
-            AddCandidate(properties, PropertyKey(method.PropertyName, method.AccessorKind, signature.Params.Length,
-                method.Arity, topLevel || method.Static), signature);
     }
 
 
@@ -258,24 +265,12 @@ static partial class NullableTvErasureCallRealign
         return result;
     }
 
-    // Two same-key members whose declarations DISAGREE poison the whole entry. For a call without exact identity,
-    // retaining one same-name/same-arity entry would GUESS which overload was meant — and deriving the wrong
-    // member's types manufactures exactly the mismatch this pass exists to remove. A poisoned key falls back to the
-    // call's own descriptor, which is at least what the member will be resolved by. (Keeping the components apart —
-    // a conflicting return poisoning only the return — was tried and is unsound for the same reason: the surviving
-    // component still names one arbitrary overload of the set.)
+    // Conflicting snapshots of the same published source ID supply no facts.
     static void AddUnambiguous(Dictionary<string, DeclSig> entries, string key, DeclSig sig)
     {
         if (!entries.TryGetValue(key, out var prior)) { entries[key] = sig; return; }
         if (prior == null) return;                                          // already fully poisoned
         if (!prior.Ret.Equals(sig.Ret) || !SameVector(prior.Params, sig.Params)) entries[key] = null;
-    }
-
-    static void AddCandidate(Dictionary<string, List<DeclSig>> entries, string key, DeclSig sig)
-    {
-        if (!entries.TryGetValue(key, out var candidates))
-            entries[key] = candidates = new List<DeclSig>();
-        candidates.Add(sig);
     }
 
     static void AddDeclarationIdentity(DeclIndex index, string owner, string identity, DeclSig signature)
@@ -302,10 +297,6 @@ static partial class NullableTvErasureCallRealign
         for (var i = 0; i < a.Length; i++) if (!a[i].Equals(b[i])) return false;
         return true;
     }
-
-    static string PropertyKey(string propertyName, string accessorKind, int argCount, int methodArity,
-        bool isStatic) =>
-        propertyName + "|" + accessorKind + "|" + argCount + "|" + methodArity + "|" + isStatic;
 
     // The struct-ness oracle, needed by the WRITE axis to tell an `object` seam that genuinely needs a conversion
     // (a value / type-variable slot) from one that is plain reference assignment.
@@ -371,24 +362,7 @@ static partial class NullableTvErasureCallRealign
     };
 
 
-    // The declaration of a member, keyed by EXACT name+arity (DefaultArgSplice has already run, so an app-build call
-    // carries its real arity). A LOCAL owner's declaration is the pre-erasure one this compilation collected; either
-    // component may be a poisoned `null` — an ambiguous same-name/same-arity overload set (AddUnambiguous) — and each
-    // caller skips only the component it cannot trust.
-    //
-    // A REFERENCED owner's declaration comes from the producing assembly (#86 D1): its `[KotlinNullableGeneric]`
-    // carrier at each slot the erasure rewrote, its physical signature (which IS `Erase(declared)`) elsewhere. That is
-    // the real declaration, so the general `Subst(Erase(decl))` rule covers a referenced generic member — including
-    // `Iterable<E>.iterator()`, `Iterator<E>.next()` and `List<E>.get(i)` on a receiver corrected to its erased
-    // instantiation, which a hardcoded member table used to approximate.
-    static DeclSig LookupDecl(TypeNode.Fqn owner, string method, int argCount, int methodArity, bool isStatic,
-        DeclIndex idx, UseSelection selection)
-    {
-        if (owner.DeclarationAssembly == null && idx.IsVisibleOwner(owner.Name) && idx.ByOwner.TryGetValue(owner.Name, out var sigs))
-            return sigs.TryGetValue(method + "|" + argCount, out var local) ? local : null;
-        return LookupReferencedDecl(owner, method, argCount, methodArity, isStatic, selection);
-    }
-
+    // Read the nullable component of the already selected reference declaration.
     static DeclSig LookupReferencedDeclaration(UseSelection selection, TypeNode.Fqn owner,
         bool isStatic, int argCount, int methodArity)
         => _refs != null && owner != null && _refs.TryNullableSlotsOfSelectedDeclaration(owner,
@@ -396,89 +370,27 @@ static partial class NullableTvErasureCallRealign
             out var ret, out var parameters, out var refused)
                 ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused } : null;
 
-    static TypeNode[] UseSignature(UseSelection selection, int argCount)
-        => selection.Signature is { } signature && signature.Length == argCount && signature.All(type => type != null)
-            ? signature : null;
-
-    static DeclSig LookupReferencedDecl(TypeNode.Fqn owner, string method, int argCount, int methodArity,
-        bool isStatic, UseSelection selection)
+    // Fake override edges and native MethodDef keys are exact selections, too.
+    static SelectedUse SelectReachedUse(UseSelection selection, TypeNode.Fqn owner, bool isStatic, int argCount,
+        int methodArity)
     {
-        var signature = UseSignature(selection, argCount);
-        // Exact closed parameter slots can consume an object-erased argument. This does not grant ownership of
-        // unchanged returns: runtime helpers may already carry another lowering's semantic result projection.
-        // Keep return facts limited to nullable-erasure carriers or open physical declarations.
-        return _refs != null
-            && _refs.TryNullableGenericSlot(owner.Name, method, isStatic, argCount, methodArity,
-               out var ret, out var ps, out var refused, ownerTypeArguments: OwnerArguments(owner) ?? Array.Empty<TypeNode>(),
-               resolvedSignature: signature, includeUnchanged: signature != null, includeUnchangedReturn: false,
-               selectedOwner: owner.DeclarationAssembly != null ? owner : null)
-            ? new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused }
-            : null;
-    }
-
-    // Property calls retain their frontend-resolved source property and get/set role until BirTypeLowering strips BIR
-    // semantics. Use that identity while it exists. Looking the declaration up again by its newly allocated CLR method
-    // name would discard the exact Property/MethodSemantics association and collapse same-name accessor overloads back
-    // to name+arity — precisely the reverse inference #397 removes. `shapeTypes` is the generic declaration vector
-    // before MemberCallSubstitution; `sig` is the same exact vector after binding.
-    static DeclSig LookupPropertyDecl(UseSelection selection, TypeNode.Fqn owner, int argCount, int methodArity,
-        bool isStatic, DeclIndex idx)
-    {
-        if (!selection.Property) return null;
-        var propertyName = selection.PropertyName;
-        var accessorKind = selection.AccessorKind;
-        var local = LookupLocalPropertyDecl(selection, owner, argCount, methodArity, isStatic, idx);
-        if (local != null) return local;
-        if (_refs == null || owner == null) return null;
-        var signature = UseSignature(selection, argCount);
-        return _refs.TryNullableGenericPropertySlot(owner.Name, propertyName, accessorKind, isStatic,
-            argCount, methodArity, signature, OwnerArguments(owner) ?? Array.Empty<TypeNode>(),
-            out var ret, out var parameters, out var refused, selectedOwner: owner.DeclarationAssembly != null ? owner : null)
-            ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused }
-            : null;
-    }
-
-    static DeclSig LookupLocalPropertyDecl(UseSelection selection, TypeNode.Fqn owner, int argCount, int methodArity,
-        bool isStatic, DeclIndex idx)
-    {
-        if (!selection.Property || owner?.DeclarationAssembly != null) return null;
-        var key = PropertyKey(selection.PropertyName, selection.AccessorKind, argCount, methodArity, isStatic);
-        IReadOnlyList<DeclSig> candidates = null;
-        if (owner != null && idx.IsVisibleOwner(owner.Name)
-            && idx.PropertiesByOwner.TryGetValue(owner.Name, out var ownedProperties)
-            && ownedProperties.TryGetValue(key, out var owned))
-            candidates = owned;
-        else if (isStatic)
-        {
-            var topLevelOwner = owner?.Name ?? selection.CalleeOwner;
-            if (topLevelOwner != null
-                && idx.TopLevelPropertiesByOwner.TryGetValue(topLevelOwner, out var properties)
-                && properties.TryGetValue(key, out var topLevel))
-                candidates = topLevel;
-        }
-        else if (owner != null && idx.IsVisibleOwner(owner.Name)
-            && idx.PropertiesByOwner.TryGetValue(owner.Name, out var properties)
-            && properties.TryGetValue(key, out var members))
-            candidates = members;
-        if (candidates == null || candidates.Count == 0) return null;
-
-        var signature = UseSignature(selection, argCount);
-        var matches = candidates.Where(candidate => signature == null
-                || candidate.Params.Select(parameter => owner?.Args == null
-                        ? parameter
-                        : SupertypeGraph.SubstOwnerTvs(parameter, OwnerArguments(owner)))
-                    .Select((parameter, index) =>
-                        ReferenceMetadataIndex.AccessorDeclarationDescribesCall(parameter, signature[index]))
-                    .All(match => match))
-            .ToList();
-        if (matches.Count == 1) return matches[0];
-        // Identical declarations can be encountered through more than one input root. They describe the same slot;
-        // unlike disagreeing overloads, retaining one does not choose semantics arbitrarily.
-        return matches.Count > 1 && matches.Skip(1)
-            .All(candidate => candidate.Ret.Equals(matches[0].Ret)
-                && SameVector(candidate.Params, matches[0].Params))
-            ? matches[0]
-            : null;
+        var ownerArguments = OwnerArguments(owner);
+        if (_refs == null || owner == null) return new(null, false, ownerArguments);
+        TypeNode ret = null;
+        TypeNode[] ps = null;
+        bool[] refused = null;
+        ReferenceMetadataIndex.ReachedDeclaration declaring = null;
+        var found = selection.NativeKey != null
+            ? _refs.TryNullableSlotsOfNativeDeclaration(owner, selection.NativeKey, selection.AccessorKind, isStatic,
+                argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
+                out ret, out ps, out refused, out declaring)
+            : selection.Reached is { Length: > 0 } reached
+                ? _refs.TryNullableSlotsOfReachedDeclaration(owner, reached, selection.AccessorKind, isStatic,
+                    argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
+                    out ret, out ps, out refused, out declaring)
+                : false;
+        return found ? new(new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused }, selection.Property, ownerArguments,
+            DeclaringArguments: declaring.AppliedArguments(ownerArguments)) : new(null, false, ownerArguments);
     }
 
     // Substitute class-scope `tv{type,i}` with `typeArgs[i]` and method-scope `tv{method,i}` with `methodArgs[i]`,
@@ -575,11 +487,8 @@ static partial class NullableTvErasureCallRealign
             Ret = sourceApplication,
             Params = new TypeNode[] { new TypeNode.ByRef(TypeNode.Array.General(sourceApplication, 2)) },
         };
-        declarationIndex.ByOwner["Leaf"] = new() { ["member"] = signature };
         declarationIndex.ByDeclarationOwner["Leaf"] = new() { ["identity"] = signature };
-        declarationIndex.PropertiesByOwner["Leaf"] = new() { ["property"] = new() { signature } };
-        declarationIndex.TopLevel["member"] = signature;
-        declarationIndex.TopLevelPropertiesByOwner["Facade"] = new() { ["property"] = new() { signature } };
+        declarationIndex.AdmitMethod(new MethodDefinitionIdentity(), "Leaf", signature);
         var outerField = new FieldDefinitionIdentity();
         var valueField = new FieldDefinitionIdentity();
         declarationIndex.AdmitField(outerField, sourceApplication);

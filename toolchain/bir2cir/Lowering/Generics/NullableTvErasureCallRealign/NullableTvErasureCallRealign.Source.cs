@@ -18,34 +18,22 @@ static partial class NullableTvErasureCallRealign
                 index.FileClasses.Add(facade);
                 AdmitFields(file.Fields.OrEmpty(), index);
             }
-            // Include every named method, including nongeneric overloads. A
-            // same-name/arity conflict poisons the shared fallback key.
             foreach (var method in file.Methods.OrEmpty())
-            {
-                if (ReadMethodSnapshot(method, includeProperty: facade is { Length: > 0 }) is not { } snapshot) continue;
-                Dictionary<string, List<DeclSig>> properties = null;
-                if (facade is { Length: > 0 } && snapshot.PropertyName != null
-                    && !index.TopLevelPropertiesByOwner.TryGetValue(facade, out properties))
-                    index.TopLevelPropertiesByOwner[facade] = properties = new(StringComparer.Ordinal);
-                AddMethodSnapshot(index, facade, snapshot, index.TopLevel, properties, topLevel: true);
-            }
+                if (ReadMethodSnapshot(method) is { } snapshot) AddMethodSnapshot(index, facade, snapshot);
             foreach (var type in file.Types.OrEmpty())
             {
                 var name = type.Name.OrDefault();
-                if (name == null || index.ByOwner.ContainsKey(name)) continue;
+                if (name == null) continue;
                 AdmitNewType(index, name, () => CaptureRecipe(type));
             }
         }
         return index;
     }
 
-    static MethodSnapshot ReadMethodSnapshot(BirFunctionDeclaration method, bool includeProperty = true)
+    static MethodSnapshot ReadMethodSnapshot(BirFunctionDeclaration method)
     {
         if (!method.Name.HasValue || ReadSig(method) is not { } signature) return null;
-        string propertyName = null, accessorKind = null;
-        if (includeProperty) KotlinPropertyAccessors.TryIdentity(method, out propertyName, out accessorKind);
-        return new MethodSnapshot(method.Name.Value, method.DeclarationId.OrDefault(), propertyName, accessorKind,
-            method.TypeParams.OrEmpty().Length, method.Static.OrDefault(), signature);
+        return new(method.DeclarationId.OrDefault(), signature, RuntimeMethodDefinitions.IdentityOf(method));
     }
 
     static DeclSig ReadSig(BirFunctionDeclaration method)

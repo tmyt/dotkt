@@ -28,13 +28,13 @@ static partial class NullableTvErasureCallRealign
         var selection = ReadUseSelection(call);
         var arguments = call.TypeArgs.OrDefault()?.Select(BirGraphValue.CopyType).ToArray();
         var count = call.Args.OrEmpty().Length;
-        var selected = SelectUseDeclaration(selection, owner, call.Method.Value, count,
+        var selected = SelectUseDeclaration(selection, owner, count,
             arguments?.Length ?? 0, false, context.Idx);
         var declaration = selected.Declaration;
         SourceRealignSelectedCallArguments(call, selected, call.Sig.OrDefault(), arguments, context);
         if (declaration?.Ret == null) return call;
         var erased = NullableGenericErasure.EraseNullableTv(declaration.Ret, _isValue);
-        var derived = Subst(erased, selected.OwnerArguments, arguments);
+        var derived = Subst(erased, selected.SlotArguments, arguments);
         return SourceDerivedCall(call, derived, result, !erased.Equals(declaration.Ret),
             declaration.NullableErasureOwnershipKnown, context.IsNullableCompanion(derived), out result);
     }
@@ -45,16 +45,26 @@ static partial class NullableTvErasureCallRealign
         if (call.MemberRef.OrDefault() is { } reference)
             return SourceUseBoundCall(call, reference, call.CalleeParams.OrDefault(), context);
         var methodArguments = call.TypeArgs.OrDefault()?.Select(BirGraphValue.CopyType).ToArray();
+        if (call.RuntimeStaticSlot is { } runtime)
+        {
+            // The helper producer supplies both ABI views. Nullable flow may
+            // adapt arguments for that view, not derive a different result
+            // or pick another declaration through the local/PE tables.
+            var source = _sourceApplicationOrder != null;
+            var parameters = runtime.Signature(source || _refs?.EmitsReferenceStdlib == true).Params;
+            SourceRealignArguments(call, source ? parameters : null, null, null, methodArguments,
+                context, fixedSlots: source ? null : parameters);
+            return call;
+        }
         var count = call.Args.OrEmpty().Length;
         var selection = ReadUseSelection(call);
         var selected = SelectUseDeclaration(selection, SourceStaticOwner(call) as TypeNode.Fqn,
-            call.Method.OrDefault(), count, methodArguments?.Length ?? 0, true, context.Idx);
+            count, methodArguments?.Length ?? 0, true, context.Idx);
         var declaration = selected.Declaration;
-        var ownerArguments = selected.OwnerArguments;
         SourceRealignSelectedCallArguments(call, selected, call.Sig.OrDefault(), methodArguments, context);
         if (declaration?.Ret == null) return call;
         var erased = NullableGenericErasure.EraseNullableTv(declaration.Ret, _isValue);
-        var derived = Subst(erased, ownerArguments, methodArguments);
+        var derived = Subst(erased, selected.SlotArguments, methodArguments);
         return SourceDerivedCall(call, derived, result, !erased.Equals(declaration.Ret),
             declaration.NullableErasureOwnershipKnown, context.IsNullableCompanion(derived), out result);
     }
@@ -69,7 +79,7 @@ static partial class NullableTvErasureCallRealign
             ? currentSignature ?? Array.Empty<TypeNode>() : null;
         SourceRealignArguments(call, currentSlots == null ? selected.Declaration?.Params : null,
             selected.Declaration?.ParamsRefused, selected.OwnerArguments, methodArguments,
-            context, selected.ExactProperty, fixedSlots: currentSlots);
+            context, selected.ExactProperty, fixedSlots: currentSlots, declarationOwnerArguments: selected.SlotArguments);
     }
 
     static BirGraphValue SourceUseBoundCall(BirGraphValue call, BirMemberReference reference, TypeNode[] sourceSlots, Ctx context)

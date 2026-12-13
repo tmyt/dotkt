@@ -2883,21 +2883,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // A referenced companion extension is read only in the assembly its container names. An unscoped container is
-    // a declaration of this module, whose bindings the local index owns.
-    public bool TryCompanionExtensionMember(
-        TypeNode.Fqn owner, string receiverJson, string kind, string sourceName, out string physicalName)
-    {
-        physicalName = null;
-        if (ScopedReference(owner?.DeclarationAssembly) is not { } reference) return false;
-        if (reference.DotKt.CompanionExtensionMembers.TryGetValue(
-                CompanionExtensionKey(owner.Name, receiverJson, kind, sourceName), out physicalName) &&
-            !string.IsNullOrEmpty(physicalName))
-            return true;
-        physicalName = null;
-        return false;
-    }
-
     internal sealed record ReferencedFieldProjection(TypeNode.Fqn Owner, MemberBinding Slot, TypeNode DeclarationResult);
 
     FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected, string identity)
@@ -3271,193 +3256,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         return true;
     }
-
-    public bool TryExternalPropertyAccessor(TypeNode.Fqn sourceOwner, string sourcePropertyName, string accessorKind,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
-        out TypeNode.Fqn physicalOwner, out string physicalPropertyName, out string physicalMethodName)
-    {
-        physicalOwner = null;
-        physicalPropertyName = null;
-        physicalMethodName = null;
-        if (sourceOwner == null || sourcePropertyName == null || accessorKind is not ("get" or "set")) return false;
-        // A scoped owner is read in its declaring reference; an unscoped one names local or compiler vocabulary.
-        var source = FactOwner(sourceOwner);
-        var bareOwner = BareOwnerFqn(sourceOwner.Name);
-        var ownerArity = ownerTypeArguments?.Length ?? 0;
-        var aliased = TryResolveClrOwner(source, out _, out _);
-        TypeNode.Fqn PhysicalOwner(Type definition, TypeNode[] arguments) =>
-            new(ExactPhysicalMetadataName(definition), arguments) { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name) };
-        Type ownerType;
-        if (aliased)
-        {
-            var binding = DeclaredClrAlias(source, out var arity)
-                ?? throw new InvalidOperationException($"bir2cir: aliased owner '{source.Name}' has no declared CLR alias binding");
-            // A MethodSemantics read needs the definition even when the
-            // caller has not instantiated the owner. Its ordinary arity is
-            // a property of the selected declaration, not the supplied arguments.
-            var frame = AliasOwnerFrame(source);
-            var arguments = ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : null;
-            if (arguments != null && frame != null && arguments.Length == frame.PhysicalArity)
-                arguments = frame.OrdinaryArguments(arguments);
-            // An application that does not supply the declaration's ordinary arguments reads the open definition.
-            if (arguments?.Length != arity) arguments = FormalArguments(arity);
-            var head = BirTypeLowering.PhysicalHead(bareOwner, binding.Name, arguments, references: this);
-            ownerType = ResolveDeclaredAliasTarget(binding, head);
-            physicalOwner = PhysicalOwner(ownerType, head.Args);
-        }
-        else
-        {
-            ownerType = source.DeclarationAssembly != null
-                ? DefinitionOf(source with { Args = ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : source.Args })
-                : VocabularyDefinition(source.Name, ownerArity);
-            physicalOwner = ownerType == null ? source : PhysicalOwner(ownerType, ownerTypeArguments);
-        }
-        if (paramCount < 0 || accessorSignature == null) return false;
-        // A CLR class inherits the properties of its base class, not the spelling of
-        // interface accessors its MethodImpls satisfy. Walk exact TypeDefs (not the
-        // arity-free Kotlin member index), keeping each association with its owner.
-        if (!aliased && source.KotlinAssembly == null && (source.Assembly != null || !HasDotKtOwner(source)))
-        {
-            var arguments = ownerTypeArguments;
-            for (var declaringType = ownerType; declaringType != null;)
-            {
-                var physicalKey = TypeKeyOf(declaringType);
-                if (physicalKey is { } typeKey && IsKotlinAbiType(typeKey)) break;
-                if (physicalKey is { } declaring && DeclaredMembersOf(declaring) is { } members)
-                {
-                    var direct = MatchingPropertyAccessors(members, sourcePropertyName, accessorKind,
-                        paramCount, methodArity, accessorSignature, arguments);
-                    if (direct.Count > 1) return false;
-                    if (direct.Count == 1)
-                    {
-                        if (direct[0] is not { AssociatedPropertyName: { } property, Intrinsic: null, PropertyName: null } member)
-                            break; // Explicit source bindings use the semantic lookup below.
-                        (physicalOwner, physicalPropertyName, physicalMethodName) = (PhysicalOwner(declaringType, arguments), property, member.Name);
-                        return true;
-                    }
-                }
-                // The base edge is the TypeDef's own TypeRef, read with its scope: a reader spelling of a
-                // referenced base would have to be re-resolved by name.
-                if (physicalKey == null || declaringType.BaseType is not { } baseType
-                    || ClrDeclarationMatching.PhysicalTypeOf(this, null, baseType, null, scoped: true) is not TypeNode.Fqn edge) break;
-                arguments = ConstructedSupertypeArguments(edge, arguments);
-                declaringType = baseType.IsConstructedGenericType ? baseType.GetGenericTypeDefinition() : baseType;
-            }
-        }
-        string exactMethod = null;
-        // A caller carrying the frontend-resolved property signature must never fall back to a name-only sibling.
-        // The reference index records the exact MethodSemantics association for ordinary CLR properties as well as
-        // compiler-authored carriers, so failure here means no physical binding was stated.
-        if (!TryReferencedPropertyPhysicalBinding(source, sourcePropertyName, accessorKind, paramCount,
-                methodArity, accessorSignature, ownerTypeArguments,
-                new HashSet<string>(StringComparer.Ordinal), out physicalPropertyName, out exactMethod))
-        {
-            return false;
-        }
-        // Metadata indexing may succeed even when reflection cannot load the referenced owner. The exact physical
-        // association is already complete in that case; downstream member resolution re-anchors inherited owners.
-        // An aliased owner is different: the semantic Property row belongs to
-        // the Kotlin TypeDef, not to its CLR storage representation.
-        if (ownerType == null)
-        {
-            if (aliased || exactMethod == null) return false;
-            physicalMethodName = exactMethod;
-            return true;
-        }
-        var propertyName = physicalPropertyName;
-        try
-        {
-            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic
-                | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-            MethodInfo AssociatedAccessor(Type type)
-            {
-                var candidates = type.GetProperties(flags)
-                .Where(property => property.Name == propertyName)
-                .Select(property => accessorKind == "set" ? property.GetSetMethod(true) : property.GetGetMethod(true))
-                .Where(method => method != null && (exactMethod == null || method.Name == exactMethod))
-                .GroupBy(method => (method.Module, method.MetadataToken))
-                .Select(group => group.First())
-                .ToList();
-                if (candidates.Count == 1) return candidates[0];
-                // Overloaded CLR Property rows may share one accessor method name.  The caller already selected the
-                // Kotlin declaration by its complete signature; only the physical owner/name are needed here, and a
-                // single agreeing MethodDef spelling is therefore unambiguous.  Different spellings still fail closed.
-                var physicalCandidates = candidates
-                    .GroupBy(method => (method.DeclaringType, method.Name))
-                    .Select(group => group.First()).ToList();
-                return physicalCandidates.Count == 1 ? physicalCandidates[0] : null;
-            }
-            IEnumerable<Type> BaseTypes(Type type)
-            {
-                for (var current = type.BaseType; current != null; current = current.BaseType)
-                    yield return current;
-            }
-
-            // Reflection does not inherit PropertyInfo across interface edges. Prefer the owner's own Property row;
-            // otherwise walk the exact CLR inheritance graph and accept only one MethodSemantics association. This is
-            // metadata consumption, not an accessor-name fallback.
-            var method = AssociatedAccessor(ownerType);
-            if (method == null)
-            {
-                var inheritedTypes = ownerType.IsInterface
-                    ? ownerType.GetInterfaces().AsEnumerable()
-                    : BaseTypes(ownerType).Concat(ownerType.GetInterfaces());
-                var inherited = inheritedTypes.Select(AssociatedAccessor).Where(candidate => candidate != null)
-                    .GroupBy(candidate => (candidate.Module, candidate.MetadataToken))
-                    .Select(group => group.First()).ToList();
-                if (inherited.Count != 1) return false;
-                method = inherited[0];
-            }
-            // This value leaves the semantic reference index and becomes a CIR MethodImpl/call owner. Preserve the
-            // declaring TypeDef's exact metadata identity, including every nested segment's arity. Returning the bare
-            // lookup key here made an exact current-format owner disagree with its own reflected declaration and
-            // silently dropped the interface-property MethodImpl bridge.
-            if (method.DeclaringType != null)
-                physicalOwner = PhysicalOwner(method.DeclaringType,
-                    method.DeclaringType == ownerType ? physicalOwner.Args : null);
-            physicalMethodName = method.Name;
-            return true;
-        }
-        catch { return false; }
-    }
-
-    public bool TryNullableGenericPropertySlot(string ownerFqn, string propertyName, string accessorKind,
-        bool isStatic, int argCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        TypeNode[] ownerTypeArguments,
-        out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
-        bool includeUnchanged = false, TypeNode.Fqn selectedOwner = null) =>
-        TryNullableGenericPropertySlot(ownerFqn, propertyName, accessorKind, isStatic, argCount, methodArity,
-            accessorSignature, ownerTypeArguments, out declaredRet, out declaredParams, out paramsRefused,
-            out _, includeUnchanged, selectedOwner);
-
-    internal bool TryNullableGenericPropertySlot(string ownerFqn, string propertyName, string accessorKind,
-        bool isStatic, int argCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        TypeNode[] ownerTypeArguments,
-        out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
-        out MemberBinding selected, bool includeUnchanged = false, TypeNode.Fqn selectedOwner = null)
-    {
-        declaredRet = null;
-        declaredParams = null;
-        paramsRefused = null;
-        selected = null;
-        if (ownerFqn == null || propertyName == null || accessorKind is not ("get" or "set")) return false;
-        var path = new HashSet<string>(StringComparer.Ordinal)
-            { NullableSlotWalkKey(ownerFqn, ownerTypeArguments, selectedOwner) };
-        if (FindDeclaredSlot(ownerFqn, null, isStatic, argCount, methodArity, path,
-                out var ret, out var parameters, out var declaration, propertyName, accessorKind, accessorSignature,
-                ownerTypeArguments, includeClosedPropertyReturn: includeUnchanged, selectedOwner: selectedOwner) != SlotLookup.Declared)
-            return false;
-        selected = declaration?.Declaration;
-        declaredRet = ret.Node;
-        declaredParams = parameters.Select(parameter => parameter.Node).ToArray();
-        paramsRefused = parameters.Select(parameter => parameter.Refused).ToArray();
-        // The override binder also consumes the declaration's exact MethodSemantics name. A nullary getter whose
-        // nullable-generic reader has no type rewrite to report must still reach that binding path; ordinary erasure
-        // consumers retain the narrower historical contract and see only a slot carrying a type fact/refusal.
-        return includeUnchanged
-            || declaredRet != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
-    }
-
 
     internal bool TryDeclarationClrBinding(string id, out ExactClrMemberBinding binding)
         => TryDeclarationClrBinding(id, null, out binding);
@@ -4116,6 +3914,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && (accessorKind == null || !selected.IsPropertyBridge && selected.AccessorKind == accessorKind);
     }
 
+    // #86 D1 — the PRE-erasure declaration of a selected referenced member's slots, as the consuming module needs them
+    // to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`. Two sources, in order, per slot:
+    //   * the erased role in `[KotlinSlotMetadata]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
+    //     on that slot, present iff this slot is one the erasure rewrote;
+    //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
+    //     construction, with generic parameters retained as `Tv`. Where the reader may only state open slots, a
+    //     Tv-FREE physical slot is refused: the one thing it could contribute is a bare `System.Object`, and an
+    //     `object` with no carrier beside it is indistinguishable from a declared `Any`.
+    // `paramsRefused[i]` marks a parameter whose carrier the reader deliberately would not state; unlike an absent
+    // fact, a consumer must not fall back to the call's own descriptor for it. Which declaration is read is never this
+    // reader's choice: the use selects it, and the reached-declaration readers map it into the use owner's frame.
     internal bool NullableSlotsOfSelectedDeclaration(MemberBinding selected, bool property, bool includeClosedPropertyReturn,
         out TypeNode declaredReturn, out TypeNode[] declaredParams, out bool[] paramsRefused)
     {
@@ -4128,75 +3937,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return declaredReturn != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
 
-    // #86 D1 — the PRE-erasure declaration of a referenced member's slots: its return and its parameter vector, as the
-    // consuming module needs them to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`.
-    //
-    // Two sources, in order, per slot:
-    //   * the erased role in `[KotlinSlotMetadata]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
-    //     on that slot, present iff this slot is one the erasure rewrote;
-    //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
-    //     construction — the producer emitted it through the same erasure — with generic parameters retained as `Tv`,
-    //     so substituting the call's owner/method arguments into it yields the same answer. This second source is
-    //     admitted ONLY where the physical node still carries a `Tv`, i.e. where the call site's type arguments are
-    //     what completes it (`Iterator<E>.next(): !0`, `List<E>.get(i): !0`, `Slot<T>.get_value(): !0`). A Tv-FREE
-    //     physical slot is refused, because the one thing it could contribute is a bare `System.Object` — and an
-    //     `object` with no carrier beside it is indistinguishable from a declared `Any`. Deriving a use as `object`
-    //     from every `Any`-returning referenced member is not the erasure family, it is all of it.
-    // Either way the caller applies `Erase` then `Subst`; `Erase` is the identity on an already-erased node.
-    //
-    // A call names the owner it is DISPATCHED on, which is not always the owner that DECLARES the member
-    // (`List<E>.iterator()` is declared on `Iterable<E>`), so the search walks the reference type's base and
-    // interfaces. Each hop rewrites the supertype's own type parameters into the derived type's space using the
-    // declared supertype arguments, so the result stays a declaration the CALLER substitutes with the call's owner
-    // arguments — the contract does not change with the distance travelled.
-    //
-    // REFUSAL DISCIPLINE: name + static-ness + parameter count + method
-    // generic arity is all a call site gives us, so a same-shape overload SET is refused outright rather than resolved
-    // to whichever sibling was enumerated first — deriving the wrong member's slot types manufactures exactly the
-    // mismatch the consuming pass exists to remove.
-    // `paramsRefused[i]` marks a parameter whose carrier the reader DELIBERATELY would not state. It is not the same
-    // fact as `declaredParams[i] == null`, which also covers "the producer stated nothing here", and the consumer
-    // must treat them differently: an absent declaration falls back to the call's own descriptor, while a REFUSED one
-    // must not — the descriptor is that same erasure written in the call's substituted vocabulary, so falling back to
-    // it applies exactly the derivation the refusal exists to prevent.
-    //
-    // The RETURN needs no such flag: a return the reader will not state simply leaves the call site's stamped result
-    // standing, which is the pre-reader behaviour and has no fallback to bypass.
-    public bool TryNullableGenericSlot(string ownerFqn, string name, bool isStatic, int argCount, int methodArity,
-        out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
-        bool includeUnchanged = false, IReadOnlyList<TypeNode> resolvedSignature = null,
-        TypeNode resolvedReturn = null, TypeNode[] ownerTypeArguments = null,
-        BirTypeParameter[] selectedTypeParams = null, TypeNode[] selectedOwnerTypeArguments = null,
-        bool includeUnchangedReturn = true, TypeNode.Fqn selectedOwner = null)
-    {
-        declaredRet = null;
-        declaredParams = null;
-        paramsRefused = null;
-        if (ownerFqn == null || name == null) return false;
-        var path = new HashSet<string>(StringComparer.Ordinal)
-            { NullableSlotWalkKey(ownerFqn, ownerTypeArguments, selectedOwner) };
-        if (FindDeclaredSlot(ownerFqn, name, isStatic, argCount, methodArity, path, out var ret, out var ps,
-                out _,
-                methodSignature: resolvedSignature, methodReturn: resolvedReturn,
-                ownerTypeArguments: ownerTypeArguments, includeUnchangedMethod: includeUnchanged,
-                selectedTypeParams: selectedTypeParams,
-                selectedOwnerTypeArguments: selectedOwnerTypeArguments,
-                includeUnchangedMethodReturn: includeUnchangedReturn,
-                selectedOwner: selectedOwner)
-            != SlotLookup.Declared)
-            return false;
-        declaredRet = ret.Node;
-        declaredParams = ps.Select(p => p.Node).ToArray();
-        paramsRefused = ps.Select(p => p.Refused).ToArray();
-        // Declared, but with nothing this reader may state about it — the caller has no use for that. A REFUSAL is
-        // something to state, though: it is what stops the caller reaching for the descriptor instead.
-        return declaredRet != null || ps.Any(p => p.Node != null || p.Refused);
-    }
-
-    // Override-slot consumers need the same exact declaration selection as TryNullableGenericSlot, plus the selected
-    // MethodDef identity. This matters when the Kotlin source name and CLR slot name differ. The identity is produced
-    // by the same walk and therefore cannot drift from the slot facts; no caller re-resolves it from the physical
-    // signature.
     internal MethodInfo SelectProjectedNativeBase(Type open, string member, string key)
     {
         if (key == null) return null;
@@ -4283,33 +4023,28 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner == null) return false;
         if (selectedDeclarationId == null && selectedNativeSlot == null)
             throw new InvalidOperationException($"bir2cir: override slot on '{owner.Name}' has no selected declaration");
-        SlotFact ret;
-        SlotFact[] parameters;
-        MethodSlotIdentity declaration;
+        MemberBinding selected;
+        if (selectedNativeSlot != null)
         {
-            MemberBinding selected;
-            if (selectedNativeSlot != null)
-            {
-                selected = BindingOfMethodDef(selectedNativeSlot);
-                if (selected?.ParamTypeNodes?.Length != argCount || selected.IsStatic != isStatic
-                    || selected.MethodArity != methodArity) return false;
-            }
-            else if (!TrySelectedNullableDeclaration(owner, selectedDeclarationId, null, isStatic, argCount, methodArity,
-                out selected)) return false;
-            // A native MethodDef key already selected the declaration and its scope.
-            // Comparing a source-shaped bound vector would discard its exact physical constraints.
-            if (!semanticConstraints && (!selected.IsVirtual || selected.IsFinal)
-                || selectedNativeSlot == null && selectedShape != null && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                    semanticConstraints ? selected.SemanticMethodTypeParams ?? selected.MethodTypeParams : selected.MethodTypeParams,
-                    ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) != selectedShape) return false;
-            (ret, parameters) = ReadNullableSlots(selected, property: false, null, includeClosedPropertyReturn: false,
-                includeUnchangedMethod: true, includeUnchangedMethodReturn: true,
-                physicalSignature: selectedPhysicalMember != null, physicalOverride: !semanticConstraints);
-            declaration = NullableMethodSlot(selected, semanticConstraints);
-            if (selectedNativeSlot != null)
-                declaration = declaration with { TypeParams = selectedNativeSlot.GetGenericArguments()
-                    .Select(SelectedNativeTypeParameter).ToArray() };
+            selected = BindingOfMethodDef(selectedNativeSlot);
+            if (selected?.ParamTypeNodes?.Length != argCount || selected.IsStatic != isStatic
+                || selected.MethodArity != methodArity) return false;
         }
+        else if (!TrySelectedNullableDeclaration(owner, selectedDeclarationId, null, isStatic, argCount, methodArity,
+            out selected)) return false;
+        // A native MethodDef key already selected the declaration and its scope.
+        // Comparing a source-shaped bound vector would discard its exact physical constraints.
+        if (!semanticConstraints && (!selected.IsVirtual || selected.IsFinal)
+            || selectedNativeSlot == null && selectedShape != null && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                semanticConstraints ? selected.SemanticMethodTypeParams ?? selected.MethodTypeParams : selected.MethodTypeParams,
+                ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) != selectedShape) return false;
+        var (ret, parameters) = ReadNullableSlots(selected, property: false, null, includeClosedPropertyReturn: false,
+            includeUnchangedMethod: true, includeUnchangedMethodReturn: true,
+            physicalSignature: selectedPhysicalMember != null, physicalOverride: !semanticConstraints);
+        var declaration = NullableMethodSlot(selected, semanticConstraints);
+        if (selectedNativeSlot != null)
+            declaration = declaration with { TypeParams = selectedNativeSlot.GetGenericArguments()
+                .Select(SelectedNativeTypeParameter).ToArray() };
         declaredRet = ret.Node;
         declaredParams = parameters.Select(parameter => parameter.Node).ToArray();
         paramsRefused = parameters.Select(parameter => parameter.Refused).ToArray();
@@ -4347,145 +4082,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && TryExactPhysicalTypeName(owner, out var exact)
                 ? owner with { Name = exact } : owner;
 
-    SlotLookup FindDeclaredSlot(string ownerFqn, string name, bool isStatic, int argCount, int methodArity,
-        HashSet<string> path, out SlotFact declaredRet, out SlotFact[] declaredParams,
-        out MethodSlotIdentity declaredMethod,
-        string propertyName = null, string accessorKind = null, IReadOnlyList<TypeNode> accessorSignature = null,
-        TypeNode[] ownerTypeArguments = null, bool includeClosedPropertyReturn = false,
-        bool includeUnchangedMethod = false, IReadOnlyList<TypeNode> methodSignature = null,
-        TypeNode methodReturn = null, BirTypeParameter[] selectedTypeParams = null,
-        TypeNode[] selectedOwnerTypeArguments = null, bool semanticConstraints = false,
-        string selectedPhysicalMember = null,
-        bool includeUnchangedMethodReturn = true, string selectedShape = null, bool physicalOverride = false,
-        TypeNode.Fqn selectedOwner = null)
-    {
-        declaredRet = default;
-        declaredParams = null;
-        declaredMethod = null;
-        var lookupOwner = HasExactOwnerPunctuation(ownerFqn) ? ownerFqn : BareOwnerFqn(ownerFqn);
-        if (selectedOwner != null ? TryMembersByBirOwner(selectedOwner, out var list)
-            : TryMembersByBirOwner(lookupOwner, ownerTypeArguments?.Length, out list))
-        {
-            var declaredHere = list.Where(m =>
-                    (propertyName == null
-                        ? selectedPhysicalMember != null
-                            ? m.Name == selectedPhysicalMember
-                            : (m.SourceMethodName ?? m.Name) == name
-                        : !m.IsPropertyBridge && m.SourcePropertyName == propertyName
-                            && m.AccessorKind == accessorKind)
-                    && m.IsStatic == isStatic
-                    && m.ParamCount == argCount
-                    && m.MethodArity == methodArity
-                    && m.ParamTypeNodes != null
-                    && m.ParamTypeNodes.Length == argCount
-                    && (propertyName != null || selectedTypeParams == null && selectedShape == null
-                        || KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                            semanticConstraints ? m.SemanticMethodTypeParams ?? m.MethodTypeParams : m.MethodTypeParams,
-                            ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType)
-                            == (selectedShape ?? KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selectedTypeParams,
-                                selectedOwnerTypeArguments, semanticConstraints ? null : PhysicalConstraintType))))
-                .ToArray();
-            var shapeMatches = declaredHere.Where(m =>
-                    propertyName == null
-                        ? MethodSignatureMatches(m, methodSignature, methodReturn, ownerTypeArguments)
-                        : AccessorSignatureMatches(m, accessorSignature, ownerTypeArguments))
-                .ToArray();
-            // Some authoritative CLR aliases deliberately erase their Kotlin owner parameter from the physical
-            // declaration (`Comparable<T>` -> non-generic IComparable.CompareTo(object)). When owner/name/arity names
-            // exactly one declaration, that identity is already complete and the erased physical parameter is not a
-            // reason to discard it. A real overload set still requires the frontend-resolved signature to select one;
-            // if it selects none, refuse HERE rather than walking to an unrelated ancestor.
-            if (shapeMatches.Length == 0 && propertyName == null && declaredHere.Length == 1)
-                shapeMatches = declaredHere;
-            // Declared HERE, ambiguously: refuse outright rather than walking upward, where an unrelated base member
-            // of the same shape would look like an answer to a call this type's own overload set already owns.
-            if (shapeMatches.Length > 1 || shapeMatches.Length == 0 && declaredHere.Length != 0)
-                return SlotLookup.Refused;
-            if (shapeMatches.Length == 1)
-            {
-                var member = shapeMatches[0];
-                // The selected callable may be a nonvirtual facade over the
-                // physical slot. It can be called, but cannot own a MethodImpl.
-                if (physicalOverride && (!member.IsVirtual || member.IsFinal)) return SlotLookup.Refused;
-                (declaredRet, declaredParams) = ReadNullableSlots(member, propertyName != null,
-                    accessorSignature, includeClosedPropertyReturn, includeUnchangedMethod, includeUnchangedMethodReturn,
-                    selectedPhysicalMember != null, physicalOverride);
-                declaredMethod = NullableMethodSlot(member, semanticConstraints);
-                // DECLARED HERE TERMINATES THE SEARCH, facts or no facts. A concrete member that shadows or
-                // implements an inherited namesake IS the declaration the call binds to; continuing upward because
-                // this one happens to carry no erasure fact would hand the call the BASE's carrier and rewrite a
-                // descriptor the derived member never had.
-                return SlotLookup.Declared;
-            }
-        }
-        if (!TryReferenceTypeShapeValue(selectedOwner ?? new TypeNode.Fqn(lookupOwner, ownerTypeArguments), out var shape))
-            return SlotLookup.NotDeclared;
-        // Reflection reports the interface set TRANSITIVELY, so one hop reaches every interface declaration; the base
-        // chain is walked one link at a time. Every supertype that answers is collected and they must AGREE — an
-        // inherited member the call cannot distinguish is not a declaration this pass may act on.
-        SlotFact foundRet = default;
-        SlotFact[] foundParams = null;
-        MethodSlotIdentity foundMethod = null;
-        var answers = 0;
-        foreach (var super in Supertypes(shape))
-        {
-            // The guard is PATH-LOCAL and keyed on the TYPE DEFINITION. Repeating a definition on ONE path is cyclic
-            // metadata and the only thing worth stopping; repeating it on a SIBLING path is not, so the key is dropped
-            // on the way out and `I<int>` / `I<string>` are both visited and then compared rather than the answer
-            // being whichever the reflection interface order reached first. Because a definition can appear at most
-            // once per path, the walk terminates on its own — a base chain is as deep as the program declares it, and
-            // an arbitrary hop limit would silently drop a carrier declared past the limit AND let a shallower
-            // same-shape interface answer win instead of triggering the disagreement refusal.
-            var superTypeArguments = ConstructedSupertypeArguments(super, ownerTypeArguments);
-            var scopedSuper = super.DeclarationAssembly != null ? super : null;
-            var key = NullableSlotWalkKey(super.Name, superTypeArguments, scopedSuper);
-            if (!path.Add(key)) continue;
-            var found = FindDeclaredSlot(super.Name, name, isStatic, argCount, methodArity, path,
-                out var sret, out var sps, out var smethod, propertyName, accessorKind, accessorSignature,
-                superTypeArguments, includeClosedPropertyReturn, includeUnchangedMethod,
-                methodSignature, methodReturn, selectedTypeParams, selectedOwnerTypeArguments, semanticConstraints,
-                selectedPhysicalMember, includeUnchangedMethodReturn, selectedShape, physicalOverride,
-                scopedSuper);
-            path.Remove(key);
-            if (found == SlotLookup.Refused) return SlotLookup.Refused;
-            if (found != SlotLookup.Declared) continue;
-            var mret = MapThroughSupertype(sret, super.Args);
-            var mps = sps.Select(p => MapThroughSupertype(p, super.Args)).ToArray();
-            var mmethod = smethod == null ? null : smethod with {
-                TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(smethod.TypeParams, super.Args),
-                SignatureParameters = smethod.SignatureParameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, super.Args)).ToArray(),
-            };
-            if (answers++ == 0)
-            {
-                foundRet = mret;
-                foundParams = mps;
-                foundMethod = mmethod;
-                continue;
-            }
-            if (!SameSlots(foundRet, foundParams, mret, mps)
-                || propertyName == null && !SameMethodIdentity(foundMethod, mmethod)) return SlotLookup.Refused;
-            // Equal slot shapes can describe several distinct inherited rows.
-            // They agree on representation, not on the declaration to link.
-            if (foundMethod?.Declaration is { } first
-                && (mmethod?.Declaration is not { } other || !SameDeclarationBinding(first, other)))
-                foundMethod = foundMethod with { Declaration = null };
-        }
-        if (answers == 0) return SlotLookup.NotDeclared;
-        declaredRet = foundRet;
-        declaredParams = foundParams;
-        declaredMethod = foundMethod;
-        return SlotLookup.Declared;
-    }
-
-    static bool SameMethodIdentity(MethodSlotIdentity left, MethodSlotIdentity right)
-    {
-        if (left == null || right == null) return left == right;
-        return left.PhysicalMember == right.PhysicalMember && left.ReturnsValue == right.ReturnsValue
-            && left.SignatureParameters.SequenceEqual(right.SignatureParameters)
-            && KotlinOverrideSlotBridge.SameMethodTypeParameterShape(
-                left.TypeParams, right.TypeParams, Array.Empty<TypeNode>(), Array.Empty<TypeNode>());
-    }
-
     static MethodSlotIdentity NullableMethodSlot(MemberBinding member, bool semanticConstraints) =>
         new(member.Name, CloneReferencedTypeParameters(semanticConstraints
                 ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams),
@@ -4497,29 +4093,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (shape.Base != null) yield return shape.Base;
         foreach (var i in shape.Interfaces ?? Array.Empty<TypeNode.Fqn>()) yield return i;
-    }
-
-    // Substitute only the supertype's owner frame. The selected nominal
-    // declarations, physical shapes, method frame, and refusal are unchanged.
-    static SlotFact MapThroughSupertype(SlotFact f, TypeNode[] superArgs)
-        => new(SupertypeGraph.SubstOwnerTvs(f.Node, superArgs ?? Array.Empty<TypeNode>()), f.Refused);
-
-    // Two supertypes agree only if they agree on the REFUSAL too: one that may be stated and one that may not are
-    // different answers, and taking either would be a guess.
-    static bool SameSlots(SlotFact aRet, SlotFact[] aps, SlotFact bRet, SlotFact[] bps)
-    {
-        if (!SameSlot(aRet, bRet)) return false;
-        if (aps.Length != bps.Length) return false;
-        for (var i = 0; i < aps.Length; i++)
-            if (!SameSlot(aps[i], bps[i])) return false;
-        return true;
-    }
-
-    static bool SameSlot(SlotFact a, SlotFact b)
-    {
-        if (a.Refused != b.Refused) return false;
-        if ((a.Node == null) != (b.Node == null)) return false;
-        return a.Node == null || a.Node.Equals(b.Node);
     }
 
     // ONE slot's declaration. Still a SlotFact rather than a bare TypeNode, because a REFUSAL is a fact of its own and
@@ -4594,7 +4167,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => new(carrier ?? OpenPhysical(physical) ?? resolvedSignature, false);
 
     // The physical declaration of a slot, admitted only while it still says something the call site's type arguments
-    // complete — see the refusal reasoning on TryNullableGenericSlot.
+    // complete — see the slot sources on NullableSlotsOfSelectedDeclaration.
     static TypeNode OpenPhysical(TypeNode t) => t != null && ContainsTv(t) ? Canonical(t) : null;
 
     static bool ContainsTv(TypeNode t) => t switch
@@ -4784,28 +4357,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    bool MethodSignatureMatches(MemberBinding member, IReadOnlyList<TypeNode> signature,
-        TypeNode resolvedReturn, TypeNode[] ownerTypeArguments, bool kotlinParameters = false)
-    {
-        if (!AccessorSignatureMatches(member, signature, ownerTypeArguments, kotlinParameters)) return false;
-        if (resolvedReturn == null) return true;
-        var declared = member.NullableGenericRet ?? member.KotlinReturnType ?? member.ReturnTypeNode;
-        if (declared == null) return false;
-        if (ownerTypeArguments != null)
-            declared = SupertypeGraph.SubstOwnerTvs(declared, ownerTypeArguments);
-        // This comparison consumes a Kotlin method-return fact, not a physical value type. CLR void projects
-        // to non-null Unit here; do not restore that equivalence in parameter keys or delegate result types.
-        if (declared is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }
-            && resolvedReturn is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" })
-            return true;
-        return AccessorDeclarationDescribesCall(declared, resolvedReturn)
-            // The inherited implementation fact can already carry a projected
-            // classifier. The producer's recorded correspondence, not an
-            // arbitrary return-type wildcard, relates it to the Kotlin getter.
-            || declared is TypeNode.Fqn && resolvedReturn is TypeNode.Fqn
-                && SemanticDeclarationDescribesCall(declared, resolvedReturn);
-    }
-
     internal static bool AccessorDeclarationDescribesCall(TypeNode declaration, TypeNode call)
     {
         if (declaration is TypeNode.Tv) return true;
@@ -4842,105 +4393,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && member.ParamCount == paramCount && member.MethodArity == methodArity
             && AccessorSignatureMatches(member, signature, ownerArgs)).ToList();
 
-    bool TryReferencedPropertyPhysicalBinding(TypeNode.Fqn owner, string propertyName, string accessorKind,
-        int paramCount, int methodArity, IReadOnlyList<TypeNode> accessorSignature,
-        TypeNode[] ownerTypeArguments, HashSet<string> path,
-        out string physicalPropertyName, out string physicalMethodName)
-    {
-        physicalPropertyName = null;
-        physicalMethodName = null;
-        var pathKey = NullableSlotWalkKey(owner.Name, ownerTypeArguments, owner);
-        if (!path.Add(pathKey)) return false;
-        try
-        {
-            (string Property, string Method)? associated = null;
-            if (TryMembersByBirOwner(owner, out var members))
-            {
-                var direct = MatchingPropertyAccessors(members, propertyName, accessorKind,
-                    paramCount, methodArity, accessorSignature, ownerTypeArguments);
-                if (direct.Count > 1) return false;
-                if (direct.Count == 1)
-                {
-                    var member = direct[0];
-                    if (member.Intrinsic != null)
-                    {
-                        physicalPropertyName = member.Intrinsic;
-                        // The annotation states the target CLR Property, not its MethodDef spelling. Leave the method
-                        // unresolved so the caller reads the exact MethodSemantics association.
-                        return true;
-                    }
-                    var requiredAccess = accessorKind == "set" ? 2 : 1;
-                    if (member.PropertyName != null && (member.PropertyAccess & requiredAccess) != 0)
-                    {
-                        physicalPropertyName = member.PropertyName;
-                        // @ClrProperty likewise names a Property row. Its accessor method is recovered from that row,
-                        // never projected through Kotlin's dedicated accessor naming policy.
-                        return true;
-                    }
-                    // For an ordinary CLR Property, or a compiler-authored property without a separate intrinsic,
-                    // MethodSemantics is the authoritative physical association. SourcePropertyName may come from a
-                    // Kotlin carrier and therefore need not equal the CLR Property row's metadata name.
-                    if (member.AssociatedPropertyName != null)
-                        associated = (member.AssociatedPropertyName, member.Name);
-                }
-            }
-
-            var inherited = new HashSet<(string Property, string Method)>();
-            var lookupOwner = owner with { Args = ownerTypeArguments ?? owner.Args };
-            IEnumerable<TypeNode.Fqn> ParentDeclarations() =>
-                lookupOwner.DeclarationAssembly != null && FindSelectedType(lookupOwner) is { } definition
-                    ? definition.GetInterfaces().Prepend(definition.BaseType)
-                        .Select(type => ExactDeclaringView(type, this)).OfType<TypeNode.Fqn>()
-                    : TryReferenceTypeShapeValue(lookupOwner, out var shape) ? Supertypes(shape) : [];
-            foreach (var super in ParentDeclarations())
-                if (TryReferencedPropertyPhysicalBinding(super, propertyName, accessorKind, paramCount,
-                        methodArity, accessorSignature,
-                        ConstructedSupertypeArguments(super, ownerTypeArguments), path,
-                        out var candidateProperty, out var candidateMethod))
-                    inherited.Add((candidateProperty, candidateMethod));
-            if (inherited.Count == 1)
-            {
-                (physicalPropertyName, physicalMethodName) = inherited.Single();
-                return true;
-            }
-            if (inherited.Count > 1) return false;
-
-            // A source-facing reference Property row may coexist with an inherited CLR binding on an aliased type
-            // (`List.size` is represented as `size` in the reference surface but binds through `Collection` to
-            // `Count` at runtime). Only use the direct MethodSemantics association after the complete explicit CLR
-            // binding hierarchy has had first refusal.
-            if (associated is { } directAssociation)
-            {
-                (physicalPropertyName, physicalMethodName) = directAssociation;
-                return true;
-            }
-
-            // Kotlin permits a new `var` setter to override a getter-only `val`. No setter MethodSemantics row exists
-            // in that ancestor, but the getter still owns the physical CLR Property allocation. Resolve that exact
-            // getter identity (the setter signature without its final value parameter) and allocate the other role of
-            // the same property. The getter walk is one-way and cannot recurse back into this setter fallback.
-            if (accessorKind == "set" && paramCount > 0
-                && (accessorSignature == null || accessorSignature.Count > 0))
-            {
-                var getterSignature = accessorSignature?.Take(accessorSignature.Count - 1).ToArray();
-                if (TryReferencedPropertyPhysicalBinding(owner, propertyName, "get", paramCount - 1,
-                        methodArity, getterSignature, ownerTypeArguments,
-                        new HashSet<string>(StringComparer.Ordinal),
-                        out var getterProperty, out _))
-                {
-                    physicalPropertyName = getterProperty;
-                    // The getter proves the Property allocation; the setter's exact MethodDef is still read from that
-                    // external Property row by the caller.
-                    return true;
-                }
-            }
-            return false;
-        }
-        finally
-        {
-            path.Remove(pathKey);
-        }
-    }
 
     string ReferenceWalkKey(string owner, TypeNode[] arguments)
     {
@@ -4954,16 +4406,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         selectedOwner?.DeclarationAssembly != null && DefinitionOf(selectedOwner) is { } definition
             ? definition.Assembly.FullName + "|" + ExactPhysicalMetadataName(definition)
             : ReferenceWalkKey(owner, arguments);
-
-    // `super.Args` is expressed in the current owner's declaration frame.  Carry the caller's constructed owner
-    // arguments through that edge before matching an accessor on the referenced supertype.  Without this, a type-scoped
-    // `T` remains a wildcard and can make `Base<T>.p` spuriously collide with a nominal same-name overload.
-    static TypeNode[] ConstructedSupertypeArguments(TypeNode.Fqn super, TypeNode[] ownerTypeArguments)
-    {
-        if (super.Args == null) return Array.Empty<TypeNode>();
-        if (ownerTypeArguments == null) return null;
-        return super.Args.Select(argument => SupertypeGraph.SubstOwnerTvs(argument, ownerTypeArguments)).ToArray();
-    }
 
     // Exact referenced declaration lookup for inherited-member owner binding.  The signature is
     // structural (including type-vs-method Tv scope/index), not a name/arity guess, so overloads
@@ -5379,6 +4821,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         finally { signatureFixture.Delete(recursive: true); }
         SelfTestSourceHierarchyFrames();
+        SelfTestReachedDeclarations();
         {
             var index = Build(Array.Empty<string>());
             var root = new TypeNode.Tv("type", 1);
@@ -5764,8 +5207,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, bool> CompanionStaticByPhysicalOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> SingletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
-    // owner + semantic receiver + member role + Kotlin source name -> exact MethodDef/FieldDef name.
-    public readonly Dictionary<string, string> CompanionExtensionMembers = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionPhysicalOwnerBySemanticType = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> GenericStaticCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionSemanticOwnerByCarrier = new(StringComparer.Ordinal);

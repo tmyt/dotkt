@@ -1,0 +1,190 @@
+using System.Reflection;
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+// A use or an override edge names the declarations the frontend selected: its own declaration id, or — for an edge to
+// a fake override, which owns no MethodDef — the real declarations that view inherits (`inheritedTargets`). Which slot
+// types a consumer may state is a fact of THAT declaration, read in its declaring TypeDef's frame. The consumer names a
+// different owner (the edge's owner, or the supertype it reached), so the reader also supplies the frame: the declaring
+// application written in the queried owner's own type parameters, composed hop by hop along the referenced supertype
+// graph. The walk only locates the TypeDef that declares an already-selected member; nothing is found by member name.
+sealed partial class ReferenceMetadataIndex
+{
+    // `Frame` is the declaring owner's application in the queried owner's own type-parameter frame, or null when the
+    // queried owner declares the member itself.
+    internal sealed record ReachedDeclaration(MemberBinding Declaration, TypeNode[] Frame, TypeNode.Fqn Declarer)
+    {
+        internal TypeNode[] AppliedArguments(TypeNode[] queriedArguments) =>
+            Frame == null ? queriedArguments
+                : Frame.Select(argument => SupertypeGraph.SubstOwnerTvs(argument, queriedArguments ?? [])).ToArray();
+    }
+
+    // The nearest selected declaration on every supertype path from `owner`. Paths that reach one must agree on the
+    // declaration and its frame; two selected declarations on one TypeDef, or disagreeing paths, are refused. An empty
+    // selection is not a lookup this reader can answer: the use or edge lost the frontend's choice.
+    internal SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, IReadOnlyList<string> declarations,
+        out ReachedDeclaration reached)
+    {
+        reached = null;
+        if (declarations == null || declarations.Count == 0)
+            throw new InvalidOperationException(
+                $"bir2cir: slot lookup on '{owner?.Name}' names no selected declaration; the use or override edge must carry the frontend's declaration identity");
+        if (owner == null) return SlotLookup.NotDeclared;
+        var candidates = declarations.Select(id => _declarationById.GetValueOrDefault(id))
+            .OfType<MemberBinding>().ToArray();
+        return FindReachedDeclaration(owner, candidates, declarations, out reached);
+    }
+
+    internal SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, MemberBinding[] candidates,
+        out ReachedDeclaration reached) => FindReachedDeclaration(owner, candidates, null, out reached);
+
+    SlotLookup FindReachedDeclaration(TypeNode.Fqn owner, MemberBinding[] candidates,
+        IReadOnlyList<string> selection, out ReachedDeclaration reached)
+    {
+        reached = null;
+        if (candidates.Length == 0 && selection == null) return SlotLookup.NotDeclared;
+        var path = new HashSet<string>(StringComparer.Ordinal)
+            { NullableSlotWalkKey(owner.Name, owner.Args, owner.DeclarationAssembly != null ? owner : null) };
+        return FindReachedDeclaration(owner, candidates, selection, path, out reached);
+    }
+
+    SlotLookup FindReachedDeclaration(TypeNode.Fqn current, MemberBinding[] candidates,
+        IReadOnlyList<string> selection, HashSet<string> path, out ReachedDeclaration reached)
+    {
+        reached = null;
+        var here = candidates.Where(candidate => SuppliesDeclaringFrame(current, candidate)).ToArray();
+        if (here.Length > 1) return SlotLookup.Refused;
+        if (here.Length == 1)
+        {
+            reached = new ReachedDeclaration(here[0], null, current);
+            return SlotLookup.Declared;
+        }
+        // A Kotlin TypeDef may own a physical MethodDef for declarations it only inherits (`KProperty1.invoke(Object)`
+        // for `Function1.invoke`). Its producer published that MethodDef under the projection identity of exactly
+        // these selected declarations on exactly this owner, so it is the slot this owner supplies for them, nearer
+        // than the ancestor that declares them in source.
+        var projections = InheritedProjectionsOn(current, selection);
+        if (projections.Length > 1) return SlotLookup.Refused;
+        if (projections.Length == 1)
+        {
+            reached = new ReachedDeclaration(projections[0], null, current);
+            return SlotLookup.Declared;
+        }
+        if (!TryReachedSupertypes(current, out var supertypes)) return SlotLookup.NotDeclared;
+        foreach (var super in supertypes)
+        {
+            // Path-local and keyed on the TypeDef, as in the declared-slot walk: a definition repeated on one path is
+            // cyclic metadata; repeated on sibling paths it is visited on each and the answers are compared.
+            var key = NullableSlotWalkKey(super.Name, super.Args, super.DeclarationAssembly != null ? super : null);
+            if (!path.Add(key)) continue;
+            var found = FindReachedDeclaration(super, candidates, selection, path, out var above);
+            path.Remove(key);
+            if (found == SlotLookup.Refused) return SlotLookup.Refused;
+            if (found != SlotLookup.Declared) continue;
+            var superArguments = super.Args ?? Array.Empty<TypeNode>();
+            var frame = above.Frame == null ? superArguments
+                : above.Frame.Select(argument => SupertypeGraph.SubstOwnerTvs(argument, superArguments)).ToArray();
+            var mapped = new ReachedDeclaration(above.Declaration, frame, above.Declarer);
+            if (reached == null) { reached = mapped; continue; }
+            if (SameDeclarationBinding(reached.Declaration, mapped.Declaration))
+            {
+                if (!reached.Frame.SequenceEqual(mapped.Frame)) return SlotLookup.Refused;
+                continue;
+            }
+            // Reflection lists a type's interfaces transitively, so an overridden declaration is also met on a path
+            // of its own. The declaration whose TypeDef reaches the other's overrides it; unrelated ones conflict.
+            if (Overrides(mapped, reached)) reached = mapped;
+            else if (!Overrides(reached, mapped)) return SlotLookup.Refused;
+        }
+        return reached == null ? SlotLookup.NotDeclared : SlotLookup.Declared;
+    }
+
+    // Declarations are Kotlin facts, so the walk follows Kotlin supertype edges. A Kotlin owner in a referenced
+    // assembly states them as producer-authored source edges: its physical interface list names the CLR alias of an
+    // aliased Kotlin interface (`IReadOnlyList<T>` for `List<T>`), which declares none of its Kotlin members. An aliased
+    // owner has no TypeDef of its own at all, so its Kotlin edges are the ones recorded under its Kotlin name. A .NET
+    // owner's physical graph is its own declaration graph.
+    bool TryReachedSupertypes(TypeNode.Fqn current, out TypeNode.Fqn[] supertypes)
+    {
+        supertypes = null;
+        if (current.KotlinAssembly != null
+            && TryReferenceSourceTypeShape(current, out _, out var sourceBase, out var sourceInterfaces))
+        {
+            supertypes = sourceBase == null ? sourceInterfaces : [sourceBase, .. sourceInterfaces];
+            return true;
+        }
+        if (!TryReferenceTypeShapeValue(current, out var shape)) return false;
+        supertypes = Supertypes(shape).ToArray();
+        return true;
+    }
+
+    // The published projection MethodDefs of `declarations` that `current` itself declares. An aliased Kotlin owner
+    // has no TypeDef of its own, so no MethodDef of its private carrier is a slot of the owner.
+    MemberBinding[] InheritedProjectionsOn(TypeNode.Fqn current, IReadOnlyList<string> selection)
+    {
+        if (selection is not { Count: > 0 }) return [];
+        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(current), selection);
+        if (!_publishedMethodById.TryGetValue(id, out var definitions)) return [];
+        var owner = current.DeclarationAssembly == null ? TrySelectStdlibType(current) : current;
+        if (owner == null || IsAliasedOwner(owner) || SelectedTypeKey(owner) is not { } selectedType) return [];
+        // A vocabulary owner first selects its configured compile-stdlib TypeDef. A projection ID is local to
+        // its declaring TypeDef, so a namesake TypeDef's publication cannot participate.
+        return definitions.Where(entry => entry.Key.MetadataName == selectedType.MetadataName
+                && ScopedReference(entry.Key.AssemblyName)?.Name == selectedType.Assembly)
+            .Select(entry => entry.Value).ToArray();
+    }
+
+    bool Overrides(ReachedDeclaration derived, ReachedDeclaration overridden) =>
+        FindReachedDeclaration(derived.Declarer, [overridden.Declaration], out var through) == SlotLookup.Declared
+        && SameDeclarationBinding(through.Declaration, overridden.Declaration);
+
+    // Keep the slot signature open in its declaring frame until nullable erasure. The declaring application
+    // is returned separately: applying it before erasure could turn an erased T? slot into a concrete Int?.
+    internal bool TryNullableSlotsOfReachedDeclaration(TypeNode.Fqn owner, IReadOnlyList<string> declarations,
+        string accessorKind, bool isStatic, int parameterCount, int methodArity, bool includeClosedPropertyReturn,
+        bool includeUnchanged, out TypeNode declaredReturn, out TypeNode[] declaredParams, out bool[] paramsRefused,
+        out ReachedDeclaration reached)
+    {
+        declaredReturn = null;
+        declaredParams = null;
+        paramsRefused = null;
+        if (FindReachedDeclaration(owner, declarations, out reached) != SlotLookup.Declared) return false;
+        return NullableSlotsOfReachedDeclaration(reached.Declaration, accessorKind, isStatic, parameterCount, methodArity,
+            includeClosedPropertyReturn, includeUnchanged, out declaredReturn, out declaredParams, out paramsRefused);
+    }
+
+    // A native .NET member has no Kotlin declaration id; its frontend selection is the MethodDef key the use carries.
+    internal bool TryNullableSlotsOfNativeDeclaration(TypeNode.Fqn owner, string nativeMethodKey, string accessorKind,
+        bool isStatic, int parameterCount, int methodArity, bool includeClosedPropertyReturn, bool includeUnchanged,
+        out TypeNode declaredReturn, out TypeNode[] declaredParams, out bool[] paramsRefused, out ReachedDeclaration reached)
+    {
+        declaredReturn = null;
+        declaredParams = null;
+        paramsRefused = null;
+        reached = null;
+        if (owner == null || nativeMethodKey == null || ResolveNetType(owner) is not { } open) return false;
+        var method = ClrDeclarationMatching.MethodForNativeKey(this, open, methodArity, !isStatic, nativeMethodKey);
+        if (BindingOfMethodDef(method) is not { } binding
+            || FindReachedDeclaration(owner, [binding], out reached) != SlotLookup.Declared) return false;
+        return NullableSlotsOfReachedDeclaration(reached.Declaration, accessorKind, isStatic, parameterCount, methodArity,
+            includeClosedPropertyReturn, includeUnchanged, out declaredReturn, out declaredParams, out paramsRefused);
+    }
+
+    // `includeUnchanged` reports a matching declaration even when it states no slot fact; a consumer that also binds
+    // the declaration needs that answer.
+    bool NullableSlotsOfReachedDeclaration(MemberBinding selected, string accessorKind, bool isStatic,
+        int parameterCount, int methodArity, bool includeClosedPropertyReturn, bool includeUnchanged,
+        out TypeNode declaredReturn, out TypeNode[] declaredParams, out bool[] paramsRefused)
+    {
+        declaredReturn = null;
+        declaredParams = null;
+        paramsRefused = null;
+        if (selected.IsStatic != isStatic || selected.ParamTypeNodes?.Length != parameterCount
+            || selected.MethodArity != methodArity
+            || accessorKind != null && (selected.IsPropertyBridge || selected.AccessorKind != accessorKind))
+            return false;
+        return NullableSlotsOfSelectedDeclaration(selected, accessorKind != null, includeClosedPropertyReturn,
+            out declaredReturn, out declaredParams, out paramsRefused) || includeUnchanged;
+    }
+}

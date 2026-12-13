@@ -46,8 +46,9 @@ using Def = SupertypeGraph.Def;
 // A BASE DECLARED IN A REFERENCED ASSEMBLY IS READ, NOT SKIPPED. The supertype graph of the current compilation
 // answers a same-module base; a base declared elsewhere — a referenced DotKt library, and the STDLIB, which is where
 // `kotlin.Comparable` lives — is answered by the same D1 carrier reader every other referenced-declaration
-// derivation uses (`ReferenceMetadataIndex.TryNullableGenericSlot`: the producing assembly's
-// `[KotlinNullableGeneric]` carrier where the erasure recorded one, its physical signature otherwise).
+// derivation uses (the selected-declaration slot readers on `ReferenceMetadataIndex`: the producing assembly's
+// `[KotlinNullableGeneric]` carrier where the erasure recorded one, its physical signature otherwise), applied to the
+// declaration the override edge selected and stated in the queried supertype's frame.
 //
 // The two arms ask the question from opposite ends, because that is what each side can answer. A LOCAL supertype
 // hands over its slot list, so the walk goes slot -> implementer. A REFERENCED supertype has no slot list here, but

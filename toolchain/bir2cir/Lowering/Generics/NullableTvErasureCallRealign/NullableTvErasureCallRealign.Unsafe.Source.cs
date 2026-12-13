@@ -16,30 +16,27 @@ static partial class NullableTvErasureCallRealign
         foreach (var type in file.Types.OrEmpty())
             if (type.Name.OrDefault() is string owner)
             {
-                if (index.ByOwner.ContainsKey(owner)) AdmitFields(type.Fields.OrEmpty(), index);
+                if (index.Ctors.ContainsKey(owner)) AdmitFields(type.Fields.OrEmpty(), index);
                 else AdmitNewType(index, owner, () => CaptureRecipe(type));
             }
     }
 
-    // A generated accessor on an existing host has only the old fallback
-    // name/arity admission. Do not grow original exact-ID/property eligibility.
+    // A generated accessor on an existing host can supply its own MethodDef
+    // facts, but cannot replace an earlier declaration snapshot or claim a
+    // published source declaration's identity.
     internal static void CollectNewSyntheticMembers(BirFileDeclaration file, DeclIndex index)
     {
-        CollectGeneratedMethods(file.Methods.OrEmpty(), index.TopLevel);
+        CollectGeneratedMethods(file.Methods.OrEmpty(), file.FileClass.OrDefault(), index);
         foreach (var type in file.Types.OrEmpty())
             if (type.Name.OrDefault() is string owner)
-            {
-                if (!index.ByOwner.TryGetValue(owner, out var methods))
-                    index.ByOwner[owner] = methods = new(StringComparer.Ordinal);
-                CollectGeneratedMethods(type.Methods.OrEmpty(), methods);
-            }
+                CollectGeneratedMethods(type.Methods.OrEmpty(), owner, index);
     }
 
-    static void CollectGeneratedMethods(IEnumerable<BirFunctionDeclaration> methods, Dictionary<string, DeclSig> declarations)
+    static void CollectGeneratedMethods(IEnumerable<BirFunctionDeclaration> methods, string owner, DeclIndex index)
     {
         foreach (var method in methods)
-            if (method.Generated.OrDefault() && method.Name.OrDefault() is string name && ReadSig(method) is { } signature)
-                AddUnambiguous(declarations, name + "|" + signature.Params.Length, signature);
+            if (method.Generated.OrDefault() && method.Name.HasValue && ReadSig(method) is { } signature)
+                index.AdmitMethod(RuntimeMethodDefinitions.IdentityOf(method), owner, signature, retainEarlierSnapshot: true);
     }
 
     internal static BirFileDeclaration ApplyAfterUnsafeAccessorSynthesis(BirFileDeclaration file, DeclIndex index,

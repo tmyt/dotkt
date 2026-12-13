@@ -6,7 +6,7 @@ using DotKt.Cir;
 
 static partial class DeclarationRename
 {
-    readonly record struct SlotOverride(TypeNode.Fqn Owner, string Member, string Kind, string DeclarationId, string NativeMethodKey);
+    readonly record struct SlotOverride(TypeNode.Fqn Owner, string Kind, string DeclarationId, string NativeMethodKey);
     sealed record CallableSlot(TypeNode[] Signature, int MethodArity, bool Declaration);
 
     internal static string ResolveSlot(BirFunctionDeclaration declaration, ReferenceMetadataIndex refs)
@@ -16,8 +16,8 @@ static partial class DeclarationRename
         => ResolveSlot(Overrides(call.Overrides.OrEmpty()), refs, new CallableSlot(null, 0, false));
 
     static SlotOverride[] Overrides(BirOverride[] markers) => markers
-        .Where(marker => marker.Owner.OrDefault() is TypeNode.Fqn && marker.Member.HasValue)
-        .Select(marker => new SlotOverride((TypeNode.Fqn)marker.Owner.Value, marker.Member.Value,
+        .Where(marker => marker.Owner.OrDefault() is TypeNode.Fqn)
+        .Select(marker => new SlotOverride((TypeNode.Fqn)marker.Owner.Value,
             marker.Kind.OrDefault(),
             marker.PhysicalDeclarationId.OrDefault() ?? marker.DeclarationId.OrDefault(), marker.NativeMethodKey.OrDefault())).ToArray();
 
@@ -46,14 +46,13 @@ static partial class DeclarationRename
         foreach (var marker in overrides)
         {
             var owner = marker.Owner;
-            var member = marker.Member;
             // Property spelling belongs to its exact MethodSemantics association.
             if (marker.Kind is "getter" or "setter")
             {
                 if (callable.Declaration && callable.Signature != null
                     && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs,
-                        owner, member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
-                        out _, out _, out var accessor, out _, out _)) return accessor;
+                        owner, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
+                        out var accessor, out _, out _)) return accessor;
                 continue;
             }
             if (marker.Kind == "method" && marker.NativeMethodKey is { } key)

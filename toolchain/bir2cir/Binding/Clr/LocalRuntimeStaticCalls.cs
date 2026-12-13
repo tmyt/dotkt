@@ -3,7 +3,11 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 internal sealed record LocalRuntimeStaticSlot(TypeNode.Fqn Owner, string Name, TypeNode[] Parameters, TypeNode Return,
-    bool RequireLocal, TypeNode.Fn ReferenceSignature = null, int GenericArity = 0);
+    bool RequireLocal, TypeNode.Fn ReferenceSignature = null, int GenericArity = 0)
+{
+    internal TypeNode.Fn Signature(bool referenceView) => referenceView && ReferenceSignature is { } source
+        ? source : new TypeNode.Fn(false, Return, Parameters);
+}
 
 static partial class LocalRuntimeStaticCalls
 {
@@ -91,8 +95,7 @@ static partial class LocalRuntimeStaticCalls
             if (references?.OwnsStdlibRuntimeDeclaration(slot.Owner.Name) == false)
                 throw new InvalidOperationException($"bir2cir: local runtime method '{slot.Owner.Name}.{slot.Name}' is not owned by this build");
 
-            var signature = references?.EmitsReferenceStdlib == true && slot.ReferenceSignature is { } reference
-                ? reference : new TypeNode.Fn(false, slot.Return, slot.Parameters);
+            var signature = slot.Signature(references?.EmitsReferenceStdlib == true);
             var binding = (TypeNode.Fn)BindSignatureScope(signature, null);
             var key = (slot.Owner.Name, slot.Name, slot.GenericArity, binding);
             if (!targets.TryGetValue(key, out var definition))

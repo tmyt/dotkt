@@ -12,18 +12,10 @@ static partial class MemberCallSubstitution
     // IEnumerable adapter. The adapter cannot preserve an authored MutableIterator return contract.
     static HashSet<string> _typesWithDeclaredIterator = new(StringComparer.Ordinal);
     static IReadOnlyDictionary<string, SupertypeGraph.Def> _iteratorTypeDefinitions;
-    internal readonly record struct LocalPropertyAccessorKey(
-        string Owner, string Property, string Kind, int MethodArity, int ParameterCount);
-
-    internal sealed record LocalPropertyAccessor(string PhysicalName, TypeNode[] Parameters);
-
-    // Module-wide local property declarations, including their complete Kotlin accessor signature. A call on a local
-    // Kotlin override must be recognized before an external ancestor PropertyInfo is considered (notably a Kotlin
-    // newslot overriding a non-virtual CLR property), but its physical name is consumed only after the declaration
-    // rename passes have actually run.
-    static IReadOnlyDictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> _localPropertyAccessors
-        = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
-    static IReadOnlySet<string> _localPropertyOwners = new HashSet<string>(StringComparer.Ordinal);
+    // Module-wide local property accessor declarations: declaration id -> physical name. A call selecting one of
+    // them is recognized before an external ancestor PropertyInfo is considered (notably a Kotlin newslot overriding a
+    // non-virtual CLR property); its physical name is consumed only after the declaration rename passes have run.
+    static IReadOnlyDictionary<string, string> _localPropertyAccessors = new Dictionary<string, string>();
     // #76: the four unsigned specialized array value classes -> their SIGNED backing-array element FQN. kotc emits
     // `kotlin.U*Array` as a faithful array identity (like signed IntArray) and STOPS emitting/decomposing the value
     // class; bir2cir OWNS both the native representation (via PrimArrayElem -> the UNSIGNED native array byte[]/uint[]/
@@ -62,30 +54,6 @@ static partial class MemberCallSubstitution
     static IReadOnlyDictionary<string, LocalFactory> _localFactories;
     static IReadOnlySet<string> _localDeclarationIds;
 
-
-    internal static bool TryResolveLocalPropertyAccessor(
-        IReadOnlyDictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> accessors,
-        string owner, string property, string kind, int methodArity,
-        int parameterCount, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments,
-        out string physicalName)
-    {
-        physicalName = null;
-        var key = new LocalPropertyAccessorKey(owner, property, kind, methodArity, parameterCount);
-        if (accessors == null || !accessors.TryGetValue(key, out var declared)) return false;
-        var matches = declared.Where(candidate => signature == null || candidate.Parameters
-                .Select(parameter => ownerTypeArguments == null
-                    ? parameter
-                    : SupertypeGraph.SubstOwnerTvs(parameter, ownerTypeArguments))
-                .Select((parameter, index) =>
-                    ReferenceMetadataIndex.AccessorDeclarationDescribesCall(parameter, signature[index]))
-                .All(match => match))
-            .Select(candidate => candidate.PhysicalName)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (matches.Length != 1) return false;
-        physicalName = matches[0];
-        return true;
-    }
 
     internal static HashSet<string> CollectDeclaredIteratorTypes(BirFileDeclaration root)
     {
@@ -393,14 +361,20 @@ static partial class MemberCallSubstitution
             || append.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
                 Name: "System.Collections.Generic.IList`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } })
             throw new InvalidOperationException("Projected append lost the selected List witness");
-        var mutableOwner = new TypeNode.Fqn("kotlin.collections.MutableCollection", new TypeNode[] { new TypeNode.Star() });
-        var mutableCount = Render(SelectStaticCollectionOperation("size", "get", 0, true, mutableOwner,
-            OwnerElemArg(mutableOwner), new TypeNode.Fqn(mutableOwner.Name, new[] { variable })), "size");
-        if (mutableCount.Method.Value != "projectedViewCountErased"
-            || mutableCount.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
-                Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
-            || Integer(mutableCount.Args.Value[2]) != 5)
-            throw new InvalidOperationException("Mutable collection Count lost its selected source view before classifier erasure");
+        foreach (var (source, native, family) in new[] {
+            ("MutableCollection", "ICollection", 5), ("MutableList", "IList", 6),
+        })
+        {
+            var mutableOwner = new TypeNode.Fqn("kotlin.collections." + source, [new TypeNode.Star()]);
+            var mutableCount = Render(SelectStaticCollectionOperation("size", "get", 0, true, mutableOwner,
+                OwnerElemArg(mutableOwner), mutableOwner with { Args = [variable] }), "size");
+            if (mutableCount.Method.Value != "projectedViewCountErased"
+                || mutableCount.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
+                    Args: [TypeNode.Tv { Scope: "method", I: 1 }] } view }
+                || view.Name != "System.Collections.Generic." + native + "`1"
+                || Integer(mutableCount.Args.Value[2]) != family)
+                throw new InvalidOperationException(source + " Count lost its selected source view before classifier erasure");
+        }
         foreach (var (member, arity, helper) in new[] {
             ("get", 1, "clrProjectedViewGet"), ("isEmpty", 0, "clrProjectedViewIsEmpty"),
             ("contains", 1, "clrProjectedViewContains"), ("containsAll", 1, "clrProjectedViewContainsAll"),

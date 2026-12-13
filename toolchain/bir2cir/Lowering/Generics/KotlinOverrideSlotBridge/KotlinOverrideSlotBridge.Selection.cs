@@ -344,6 +344,8 @@ static partial class KotlinOverrideSlotBridge
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 var nativeKey = o.Row?.NativeMethodKey.OrDefault();
+                // The cold entry of a suspend override implements the cold MethodDef of the selected declaration.
+                var coldEntry = impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false;
                 // Source-owned stdlib vocabulary does not include a scope.
                 // If its definition is not local, use the configured compile
                 // stdlib's TypeDef when reading the exact published lineage ID.
@@ -351,8 +353,7 @@ static partial class KotlinOverrideSlotBridge
                     && refs.TrySelectStdlibType(owner) is { } stdlib
                     ? owner with { KotlinAssembly = stdlib.KotlinAssembly } : owner;
                 var inheritedProjectionId = inheritedAliasTarget == null
-                    ? refs.PublishedInheritedProjection(inheritedViewOwner, o.Row,
-                        cold: impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false)
+                    ? refs.PublishedInheritedProjection(inheritedViewOwner, o.Row, cold: coldEntry)
                     : null;
                 if (inheritedProjectionId != null)
                 {
@@ -364,8 +365,9 @@ static partial class KotlinOverrideSlotBridge
                         && selectedInterfaceApplication?.Invoke(app, spec) != true) continue;
                     owner = inheritedViewOwner;
                 }
-                // Only a selected declaration identity names a slot. A view without one (an inherited view, an
-                // imported field/iteration view, an event edge) selects nothing; its real ancestors are visited separately.
+                // A view only contributes a MethodImpl if it publishes a MethodDef of its own. Its reached
+                // declarations already participate through their own edges and constructed owner applications in
+                // the flattened closure. Binding those MethodDefs a second time on the view changes the slot.
                 if (nativeKey == null && o.PhysicalDeclarationId == null && o.DeclarationId == null
                     && inheritedAliasTarget == null && inheritedProjectionId == null
                     && !DeclarationIdentityBinding.SelectsMethodDefinition(o.Row))
@@ -515,15 +517,12 @@ static partial class KotlinOverrideSlotBridge
                     projectedMethod = selectedProjection;
                     if (supIsInterface) nativeInterfaceSlot = projectedMethod;
                 }
-                var bindingReturn = impl.Return;
                 if (!suspendValues && physicalProjection == null)
                 {
                     var methodFrame = impl.Frame;
                     implementationSignature = implementationSignature.Select((type, index) =>
                         NullableRepresentationTypes.BindingScalarFromSource(type, ps[index].NullableSource,
                             sourceMapping.OwnerFrame, methodFrame)).ToArray();
-                    bindingReturn = NullableRepresentationTypes.BindingScalarFromSource(bindingReturn,
-                        impl.NullableReturn, sourceMapping.OwnerFrame, methodFrame);
                 }
                 // Reachable enumerates the declaration's ancestors independently. A
                 // class can expose an abstract interface member without declaring a
