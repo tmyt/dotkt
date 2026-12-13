@@ -225,16 +225,17 @@ static partial class FBoundStarProjectionErasure
         // A fake override can name the child as its receiver while its selected
         // declaration and its physical forwarding slot belong to different ancestors.
         if (refs.TryReferenceExistentialCarrier(owner, out var carrier)
-            && refs.TryDeclarationIdentity(selectedId, out _, out var declaringName, out _, out _)
+            && refs.SelectedReferenceMemberOwner(selectedId) is { } declaringOwner
             && refs.TryInheritedStarSlot(carrier, selectedId, arity, count, out var slotOwner, out var referenceSlot, out var sourceResult))
         {
             var frames = SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = owner },
                 context.Preparation.SourceSupertypes, refs, sourceFrames: true, physicalSourceApplications: true)
-                .Where(edge => edge.spec.Name == declaringName).Select(edge => edge.spec).Take(2).ToArray();
+                .Where(edge => SupertypeGraph.SameDeclaration(edge.spec, declaringOwner, refs))
+                .Select(edge => edge.spec).Take(2).ToArray();
             // The selected declaration's owner must have exactly one application in the receiver's frame.
             if (frames.Length != 1)
                 throw new InvalidOperationException($"bir2cir: existential member '{owner.Name}.{sourceMember}' reaches "
-                    + $"{frames.Length} applications of its declaring owner '{declaringName}'");
+                    + $"{frames.Length} applications of its declaring owner '{declaringOwner.DeclarationAssembly}!{declaringOwner.Name}'");
             {
                 // Reachable yields the physical start unchanged and source applications for its referenced parents.
                 // Inner applications are own-first, whereas the declaration's type variables are enclosing-first.

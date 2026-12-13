@@ -1893,17 +1893,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 if (current == null || !seenTypes.Add(current)) continue;
                 try
                 {
-                    var declared = hasSelection && nativeKey == null
-                        ? current.GetMethods(flags | BindingFlags.DeclaredOnly)
-                        : isProperty
+                    var declared = isProperty
                         ? current.GetProperties(flags | BindingFlags.DeclaredOnly)
-                            .Where(property => property.Name == sourceName)
+                            .Where(property => hasSelection || property.Name == sourceName)
                             .Select(property => propertyAccess == "set"
                                 ? property.GetSetMethod(nonPublic: false)
                                 : property.GetGetMethod(nonPublic: false))
                             .Where(method => method != null)
                         : current.GetMethods(flags | BindingFlags.DeclaredOnly)
-                            .Where(method => nativeKey != null || method.Name == sourceName);
+                            .Where(method => hasSelection || method.Name == sourceName);
                     candidates.AddRange(declared.Where(method =>
                         method.GetGenericArguments().Length == methodArity
                         && method.GetParameters().Length == callSignature.Count

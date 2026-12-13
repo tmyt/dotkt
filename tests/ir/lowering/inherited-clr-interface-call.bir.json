@@ -86,19 +86,53 @@
       "static": true,
       "override": false,
       "virtual": false,
-      "vis": "public",
       "params": [
         {
           "name": "values",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.ArrayDeque",
-            "args": [{ "t": "fqn", "name": "kotlin.String" }]
+            "args": [{"t":"fqn","name":"kotlin.String"}],
+            "kotlinAssembly": "DotKt.Stdlib"
           }
         }
       ],
-      "ret": { "t": "fqn", "name": "kotlin.Boolean" },
+      "ret": {"t":"fqn","name":"kotlin.Boolean"},
       "body": [
+        {
+          "k": "if",
+          "branches": [
+            {
+              "cond": {
+                "k": "objEq",
+                "lhs": {"k":"local","name":"values"},
+                "rhs": {
+                  "k": "const",
+                  "type": {"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},
+                  "value": null
+                }
+              },
+              "body": [
+                {
+                  "k": "throw",
+                  "value": {
+                    "k": "new",
+                    "type": {"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},
+                    "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
+                    "args": [
+                      {
+                        "k": "const",
+                        "type": {"t":"fqn","name":"kotlin.String"},
+                        "value": "Parameter specified as non-null is null: mutateDeque, parameter values"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {"k":"sourcePoint","span":{"f":"ArrayDequeProbe.kt","l":2,"c":12,"el":2,"ec":23}},
         {
           "k": "exprStmt",
           "expr": {
@@ -106,44 +140,59 @@
             "ownerType": {
               "t": "fqn",
               "name": "kotlin.collections.ArrayDeque",
-              "args": [{ "t": "fqn", "name": "kotlin.String" }]
+              "args": [{"t":"fqn","name":"kotlin.String"}],
+              "kotlinAssembly": "DotKt.Stdlib"
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "values" },
+            "recv": {
+              "k": "local",
+              "name": "values",
+              "sty": {
+                "t": "fqn",
+                "name": "kotlin.collections.ArrayDeque",
+                "args": [{"t":"fqn","name":"kotlin.String"}],
+                "kotlinAssembly": "DotKt.Stdlib"
+              }
+            },
             "method": "add",
-            "sig": [
-              { "t": "fqn", "name": "kotlin.Int" },
-              { "t": "tv", "scope": "type", "i": 0 }
-            ],
-            "ret": { "t": "fqn", "name": "kotlin.Unit" },
+            "sig": [{"t":"fqn","name":"kotlin.Int"},{"t":"tv","scope":"type","i":0}],
+            "dynRet": {"t":"fqn","name":"kotlin.Unit"},
+            "ret": {"t":"fqn","name":"kotlin.Unit"},
             "args": [
-              { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 0 },
-              { "k": "const", "type": { "t": "fqn", "name": "kotlin.String" }, "value": "x" }
+              {"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0},
+              {"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"x"}
             ],
             "overrides": [
               {
                 "owner": {
                   "t": "fqn",
                   "name": "kotlin.collections.AbstractMutableList",
-                  "args": [{ "t": "tv", "scope": "type", "i": 0 }]
+                  "args": [{"t":"tv","scope":"type","i":0}],
+                  "kotlinAssembly": "DotKt.Stdlib"
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 2
+                "arity": 2,
+                "declarationId": "dotkt-declaration-v1:15ddaf6273c1738c4bdd3699bc4a1c3192744b3de41555180b019d0af6297768"
               },
               {
                 "owner": {
                   "t": "fqn",
                   "name": "kotlin.collections.MutableList",
-                  "args": [{ "t": "tv", "scope": "type", "i": 0 }]
+                  "args": [{"t":"tv","scope":"type","i":0}],
+                  "kotlinAssembly": "DotKt.Stdlib"
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 2
+                "arity": 2,
+                "declarationId": "dotkt-declaration-v1:a0581bf07c705b1a302a1a84aecd62d0994e42009f1806099fd31c47d91381a3"
               }
-            ]
+            ],
+            "declarationId": "dotkt-declaration-v1:38e059aad7f25e1db66427f3565ad6511faec5ff03ae91f01609ca45716ba2be",
+            "sty": {"t":"fqn","name":"kotlin.Unit"}
           }
         },
+        {"k":"sourcePoint","span":{"f":"ArrayDequeProbe.kt","l":3,"c":5,"el":3,"ec":27}},
         {
           "k": "return",
           "value": {
@@ -151,51 +200,186 @@
             "ownerType": {
               "t": "fqn",
               "name": "kotlin.collections.ArrayDeque",
-              "args": [{ "t": "fqn", "name": "kotlin.String" }]
+              "args": [{"t":"fqn","name":"kotlin.String"}],
+              "kotlinAssembly": "DotKt.Stdlib"
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "values" },
+            "recv": {
+              "k": "local",
+              "name": "values",
+              "sty": {
+                "t": "fqn",
+                "name": "kotlin.collections.ArrayDeque",
+                "args": [{"t":"fqn","name":"kotlin.String"}],
+                "kotlinAssembly": "DotKt.Stdlib"
+              }
+            },
             "method": "add",
-            "sig": [{ "t": "tv", "scope": "type", "i": 0 }],
-            "ret": { "t": "fqn", "name": "kotlin.Boolean" },
-            "args": [
-              { "k": "const", "type": { "t": "fqn", "name": "kotlin.String" }, "value": "y" }
-            ],
+            "sig": [{"t":"tv","scope":"type","i":0}],
+            "dynRet": {"t":"fqn","name":"kotlin.Boolean"},
+            "ret": {"t":"fqn","name":"kotlin.Boolean"},
+            "args": [{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"y"}],
             "overrides": [
               {
                 "owner": {
                   "t": "fqn",
                   "name": "kotlin.collections.AbstractMutableList",
-                  "args": [{ "t": "tv", "scope": "type", "i": 0 }]
+                  "args": [{"t":"tv","scope":"type","i":0}],
+                  "kotlinAssembly": "DotKt.Stdlib"
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 1
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:bf9da3a02ab4e57a8a2f930981ca0d55f98d84afc4e85968725483080d41ea75"
               },
               {
                 "owner": {
                   "t": "fqn",
-                  "name": "kotlin.collections.MutableList",
-                  "args": [{ "t": "tv", "scope": "type", "i": 0 }]
+                  "name": "kotlin.collections.AbstractMutableCollection",
+                  "args": [{"t":"tv","scope":"type","i":0}],
+                  "kotlinAssembly": "DotKt.Stdlib"
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 1
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:44719c00d53966bf265875696d24c7369e6d783ab6322aeaf2bfd3a98e1604da",
+                "inheritedTargets": [
+                  {
+                    "owner": {
+                      "t": "fqn",
+                      "name": "kotlin.collections.MutableCollection",
+                      "args": [{"t":"tv","scope":"type","i":0}],
+                      "kotlinAssembly": "DotKt.Stdlib"
+                    },
+                    "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
+                  }
+                ]
               },
               {
                 "owner": {
                   "t": "fqn",
                   "name": "kotlin.collections.MutableCollection",
-                  "args": [{ "t": "tv", "scope": "type", "i": 0 }]
+                  "args": [{"t":"tv","scope":"type","i":0}],
+                  "kotlinAssembly": "DotKt.Stdlib"
                 },
                 "member": "add",
                 "kind": "method",
-                "arity": 1
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
+              },
+              {
+                "owner": {
+                  "t": "fqn",
+                  "name": "kotlin.collections.MutableList",
+                  "args": [{"t":"tv","scope":"type","i":0}],
+                  "kotlinAssembly": "DotKt.Stdlib"
+                },
+                "member": "add",
+                "kind": "method",
+                "arity": 1,
+                "declarationId": "dotkt-declaration-v1:3c1459e9f4f3d787d4eb256171b341c740bc35cc2d674d371d97f7adbb022010"
               }
-            ]
+            ],
+            "declarationId": "dotkt-declaration-v1:2f4a2f929a71324b8629539435f42cb04ae8e9e4dac939939e32c0894b78bae9",
+            "sty": {"t":"fqn","name":"kotlin.Boolean"}
           }
         }
-      ]
+      ],
+      "declarationId": "dotkt-declaration-v1:61a7aeea24c6f42da66ec1ac38a0a354bca56236e0f3a70e1f51f7df56822baf",
+      "abstract": false,
+      "objectOverride": false,
+      "vis": "public",
+      "attrs": [],
+      "pos": {"f":"ArrayDequeProbe.kt","l":1,"c":1}
+    },
+    {
+      "name": "mutateCollection",
+      "static": true,
+      "override": false,
+      "virtual": false,
+      "params": [
+        {
+          "name": "values",
+          "type": {
+            "t": "fqn",
+            "name": "kotlin.collections.MutableCollection",
+            "args": [{"t":"fqn","name":"kotlin.String"}],
+            "kotlinAssembly": "DotKt.Stdlib"
+          }
+        }
+      ],
+      "ret": {"t":"fqn","name":"kotlin.Boolean"},
+      "body": [
+        {
+          "k": "if",
+          "branches": [
+            {
+              "cond": {
+                "k": "objEq",
+                "lhs": {"k":"local","name":"values"},
+                "rhs": {
+                  "k": "const",
+                  "type": {"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},
+                  "value": null
+                }
+              },
+              "body": [
+                {
+                  "k": "throw",
+                  "value": {
+                    "k": "new",
+                    "type": {"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},
+                    "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
+                    "args": [
+                      {
+                        "k": "const",
+                        "type": {"t":"fqn","name":"kotlin.String"},
+                        "value": "Parameter specified as non-null is null: mutateCollection, parameter values"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "return",
+          "value": {
+            "k": "callInstance",
+            "ownerType": {
+              "t": "fqn",
+              "name": "kotlin.collections.MutableCollection",
+              "args": [{"t":"fqn","name":"kotlin.String"}],
+              "kotlinAssembly": "DotKt.Stdlib"
+            },
+            "virtual": true,
+            "recv": {
+              "k": "local",
+              "name": "values",
+              "sty": {
+                "t": "fqn",
+                "name": "kotlin.collections.MutableCollection",
+                "args": [{"t":"fqn","name":"kotlin.String"}],
+                "kotlinAssembly": "DotKt.Stdlib"
+              }
+            },
+            "method": "add",
+            "sig": [{"t":"tv","scope":"type","i":0}],
+            "dynRet": {"t":"fqn","name":"kotlin.Boolean"},
+            "ret": {"t":"fqn","name":"kotlin.Boolean"},
+            "args": [{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"y"}],
+            "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927",
+            "sty": {"t":"fqn","name":"kotlin.Boolean"}
+          }
+        }
+      ],
+      "declarationId": "dotkt-declaration-v1:3c4a1a162e36f71900833853eea3e49f37a2b87334bc94b6b34c1cba5c429c2b",
+      "abstract": false,
+      "objectOverride": false,
+      "vis": "public",
+      "attrs": [],
+      "pos": {"f":"ArrayDequeProbe.kt","l":6,"c":1}
     },
     {
       "name": "clearLocalBag",
