@@ -157,19 +157,25 @@ object SelectedCallDeclarations {
 		val scope = use.scope(session, scopes, CallableCopyTypeCalculator.DoNothing, FirResolvePhase.BODY_RESOLVE) ?: return null
 		scope.processFunctionsByName(symbol.name) { }
 		val seen = mutableSetOf<Pair<FirNamedFunctionSymbol, FirTypeScope>>()
-		val applications = linkedSetOf<ConeKotlinType>()
+		val applications = linkedSetOf<Owner>()
 		fun visit(selected: FirNamedFunctionSymbol, at: FirTypeScope) {
 			if (!seen.add(selected to at)) return
 			if (at is FirClassSubstitutionScope && selected.unwrapFakeOverrides() === original) {
 				val application = at.substitutor.substituteOrSelf(declaration)
-				if (application != declaration) { applications += application; return }
+				if (application != declaration) {
+					// This substitution can belong to an intermediate supertype.
+					// Its open variables are not the original receiver's variables.
+					val frame = selected.fir.dispatchReceiverType?.lowerBoundIfFlexible() as? ConeClassLikeType
+					if (frame != null) applications += Owner(application, frame)
+					return
+				}
 			}
 			at.processDirectOverriddenFunctionsWithBaseScope(selected) { target, base ->
 				visit(target, base); ProcessorAction.NEXT
 			}
 		}
 		visit(symbol, scope)
-		return applications.singleOrNull()?.let { Owner(it, use) }
+		return applications.singleOrNull()
 	}
 
 	fun convertDeclarations(components: Fir2IrComponents, module: IrModuleFragment) {
