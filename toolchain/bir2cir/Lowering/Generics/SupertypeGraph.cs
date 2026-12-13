@@ -326,6 +326,17 @@ static class SupertypeGraph
 
     internal static bool SameDeclaration(TypeNode.Fqn left, TypeNode.Fqn right, ReferenceMetadataIndex refs)
     {
+        if ((left.DeclarationAssembly == null) != (right.DeclarationAssembly == null))
+        {
+            var vocabulary = left.DeclarationAssembly == null ? left : right;
+            var scoped = left.DeclarationAssembly == null ? right : left;
+            // Only the configured vocabulary may establish that a scoped reference and an
+            // unscoped spelling both name the same declaration. The strings alone cannot.
+            return refs != null && !refs.IsLocalEmittedTypeName(vocabulary.Name)
+                && DeclarationArity(vocabulary) == DeclarationArity(scoped)
+                && refs.ReferenceTypeOf(vocabulary, DeclarationArity(vocabulary)) is { } selected
+                && selected == refs.SelectedTypeKey(scoped);
+        }
         if (left.DeclarationAssembly != null && right.DeclarationAssembly != null
             && !string.Equals(left.DeclarationAssembly, right.DeclarationAssembly, StringComparison.OrdinalIgnoreCase)) return false;
         // Source metadata and projected override edges can name the same declaration in different vocabularies.

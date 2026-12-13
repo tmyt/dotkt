@@ -596,10 +596,12 @@ sealed class Pipeline
         var sharedCells = new List<SharedSyntheticSynthesis.CellStorage>();
         foreach (var source in captured)
         {
-            ClosureSynthesis.Apply(source, refs, scalarSlots.ProjectMethod);
+            inventory.EmittedTypeFqns.UnionWith(
+                ClosureSynthesis.Apply(source, refs, scalarSlots.ProjectMethod).Select(type => type.Name.Value));
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }
+        inventory.EmittedTypeFqns.UnionWith(sharedCells.Select(cell => cell.Owner));
         SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild, references: refs);
         // Published inline bodies retain the selected protocol. Bind its
         // cursor only once the executing type/method owns its actual frame,
@@ -814,14 +816,16 @@ sealed class Pipeline
                     source, bridge.DelegateAdapters, refs, scalarSlots.ProjectMethod);
                 // Both producers report their actual append order. Neither is
                 // a new logical source declaration or a second semantic index.
-                aliasTransitions.AdmitMaterializedTypes(source,
-                    bridge.AppendedTypes.Concat(callbacks.AppendedTypes).ToArray());
+                var appendedTypes = bridge.AppendedTypes.Concat(callbacks.AppendedTypes).ToArray();
+                aliasTransitions.AdmitMaterializedTypes(source, appendedTypes);
+                inventory.EmittedTypeFqns.UnionWith(appendedTypes.Select(type => type.Name.Value));
                 foreach (var owner in callbacks.AppendedTypes) SharedSyntheticSynthesis.DropSyntheticTypeArgs(owner);
                 CatchClauseWidening.Apply(source);
             }
             sourceUseViews[index] = null;
             charSeqReturnViews[index] = null;
         }
+        if (!referenceBuild) refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
 
         // This complete owning module still carries Kotlin classifier spelling
         // and independent generic frames. Capture source facts before physical

@@ -42,6 +42,12 @@ private class DelegobjReferenceTarget {
     fun record(state: Any?) { seen = "ref: $state" }
 }
 
+private fun doubleDelegateArgument(value: Int): Int = value * 2
+
+private class DelegateBaseLambda : Box({ it + 1 })
+
+private class DelegateBaseReference : Box(::doubleDelegateArgument)
+
 class DelegateConstructorTests {
     @TestAttribute
     fun cbk() {
@@ -59,6 +65,8 @@ class DelegateConstructorTests {
         assertEquals(20, b.Run({ x -> x * 2 }))    // delegate as method arg -> g(10)=20
         val c = Box({ x -> x * x })
         assertEquals(81, c.Apply(9))               // 81
+        assertEquals(42, DelegateBaseLambda().Apply(41))
+        assertEquals(42, DelegateBaseReference().Apply(21))
     }
 
     @TestAttribute

@@ -156,6 +156,7 @@ sealed class TypedPhysicalDelegateAdapter
                     result.Selected.DelegateParams.Length, !references.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime)),
                 result.Selected, result.Slot, result.Source, result.NativeSource));
         document.Types = document.Types.OrEmpty().Append(declaration).ToArray();
+        references?.RegisterLocalEmittedType(declaration.Name.Value);
         adapters[key] = declaration;
         return declaration;
     }
