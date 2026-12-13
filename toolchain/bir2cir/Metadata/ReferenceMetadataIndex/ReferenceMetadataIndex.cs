@@ -5691,7 +5691,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || !SourceDeclarationDescribesCall(nullableSourceAny, new TypeNode.Fqn("System.Object")))
             throw new InvalidOperationException("Source declaration slot selection admitted type-variable erasure");
         {
-            var aliasIndex = Build(Array.Empty<string>());
+            using var aliasIndex = Build([typeof(Dictionary<,>).Assembly.Location]);
             // The companion facts belong to the compile stdlib, whose unscoped spellings are compiler vocabulary.
             aliasIndex.WithFixtureReference("companions", new ReferenceDotKtMetadata()).AsFixtureCompileStdlib("companions");
             const string companionSource = "probe.Owner.<companion:Named>";
@@ -5713,7 +5713,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             aliasIndex.AsFixtureCompileStdlib(null);
             const string owner = "probe.Alias";
             aliasIndex.WithFixtureReference("probe", new ReferenceDotKtMetadata()
-                .Declare("probe.Alias`3", arity: 3, kotlin: true, sourceName: owner, alias: "probe.Native",
+                .Declare("probe.Alias`3", arity: 3, kotlin: true, sourceName: owner, alias: "System.Collections.Generic.Dictionary",
                     frame: new NullableRepresentationFrame(2, new[] { 0 }, new[] { 0, 2, 1 }))
                 .Declare("probe.Export`1", arity: 1, kotlin: true, sourceName: "probe.Export"))
                 // The catalog plays the compile stdlib: its unscoped spellings are compiler vocabulary.
@@ -5731,7 +5731,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     new TypeNode.Fqn("probe.Other`3", sourceOwner.Args)))
                 throw new InvalidOperationException("Declaration signature lost exact owner/frame correspondence");
             if (MemberCallSubstitution.ClrOwnerType(aliasIndex, sourceOwner)
-                is not TypeNode.Fqn { Name: "probe.Native", Args: { } projected }
+                is not TypeNode.Fqn { Name: "System.Collections.Generic.Dictionary`2", Args: { } projected } native
+                || native.Assembly != typeof(Dictionary<,>).Assembly.GetName().Name
                 || !projected.SequenceEqual(new TypeNode[] { first, second }))
                 throw new InvalidOperationException("CLR alias lost its explicit source/physical argument correspondence");
             if (!sourceOwner.Args.SequenceEqual(new TypeNode[] { first, companion, second }))
@@ -5742,7 +5743,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var referenceTypes = new BirTypeLowering.PhysicalTypeContext(aliasIndex, refBuild: true,
                 isValue: _ => false, physicalNames: unallocatedNames);
             var lowered = BirTypeLowering.LowerPhysicalType(sourceOwner, runtimeTypes, typeArg: false);
-            if (lowered is not TypeNode.Fqn { Name: "probe.Native", Args: { } loweredArguments }
+            if (lowered is not TypeNode.Fqn { Name: "System.Collections.Generic.Dictionary`2", Args: { } loweredArguments }
                 || !loweredArguments.SequenceEqual(new TypeNode[] { first, second }))
                 throw new InvalidOperationException("CLR type projection disagrees with alias member owner projection");
             var reference = BirTypeLowering.LowerPhysicalType(sourceOwner, referenceTypes, typeArg: false);

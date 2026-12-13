@@ -1,9 +1,11 @@
 package scope.consumer
 
+import System.Exception as LocalException
+
 // Another reference declares a public namesake of every CLR alias target used here: ScopeShadow for the core and
 // collection targets, ScopePublic for Regex. An alias target is selected only in its declaration's provider
 // (System.Collections for HashSet, System.Text.RegularExpressions for Regex) or in the target core library, so
-// none of those namesakes can be chosen.
+// none of those namesakes, including the local System.Exception, can be chosen.
 
 // The core System.Exception alias as a base class.
 class AliasTargetFailure(message: String) : RuntimeException(message)
@@ -28,6 +30,7 @@ fun aliasTargetArgument(values: List<HashSet<Int>>): HashSet<Int> = values[0]
 fun aliasTargetRegexes(): List<Regex> = listOf(Regex("b+"))
 
 fun checkAliasTargets() {
+    check(LocalException("local").localSentinel == "local")
     val failure: Throwable = try {
         throw AliasTargetFailure("selected failure")
     } catch (error: RuntimeException) {

@@ -293,6 +293,7 @@ static partial class ClrMemberResolution
         var frame = new NullableRepresentationFrame(1, [0], [1, 0]);
         var metadata = new ReferenceDotKtMetadata().Declare(alias, arity: 2, kotlin: true,
             alias: "System.Collections.Generic.List", frame: frame);
+        metadata.AliasesByTypeDef[alias] = new("System.Collections.Generic.List", "System.Collections");
         var probe = typeof(AliasConstructorProbe);
         var core = typeof(object).Assembly.Location;
         var framework = Path.GetDirectoryName(core)!;

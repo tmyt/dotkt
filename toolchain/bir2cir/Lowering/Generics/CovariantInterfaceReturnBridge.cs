@@ -19,7 +19,12 @@ static partial class CovariantInterfaceReturnBridge
 
     static string ReferencedPhysicalTypeKey(TypeNode type, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
         => TypeKey(ClrMemberResolution.SelectedPhysicalSlotKey(
-            BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false), refs));
+            BirTypeLowering.LowerPhysicalType(type, SlotProjection(refs, isValue), typeArg: false), refs));
+
+    // The producer and its consumers compare against the ABI of the same
+    // output: the reference twin retains the Kotlin declaration frame.
+    static BirTypeLowering.PhysicalTypeContext SlotProjection(ReferenceMetadataIndex refs, ValueTypeOracle isValue) =>
+        new(refs, refBuild: refs?.EmitsReferenceStdlib == true, isValue: isValue);
 
     static bool ParametersEqual(IReadOnlyList<TypeNode> implementation, IReadOnlyList<TypeNode> slots, TypeNode[] ownerArgs)
     {
@@ -39,7 +44,7 @@ static partial class CovariantInterfaceReturnBridge
             var implementation = SupertypeGraph.SubstOwnerTvs(parameters[index], ownerArgs);
             if (implementation != slots[index] && !BirTypeLowering.SamePhysicalSlotType(slots[index],
                 implementation,
-                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                SlotProjection(refs, isValue),
                 returnPosition: false)) return false;
         }
         return true;

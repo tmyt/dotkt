@@ -61,7 +61,7 @@ static partial class KotlinOverrideSlotBridge
             // A semantic interface edge can project to a CLR class. It cannot
             // contribute an interface MethodImpl; actual interface ancestors
             // and the independently reached base-class slots are still visited.
-            if (phase == Phase.PhysicalBridges && supIsInterface
+            if (phase == Phase.PhysicalBridges && !refBuild && supIsInterface
                 && refs?.ResolveNetType(physicalSlotType?.Invoke(spec) as TypeNode.Fqn ?? spec) is { IsInterface: false })
                 continue;
             if (spec.DeclarationAssembly != null || !defs.TryGetValue(spec.Name, out var sup))
@@ -138,7 +138,7 @@ static partial class KotlinOverrideSlotBridge
                 var explicitDescriptorMember = slot.ExplicitClrName;
                 var descriptorMember = explicitDescriptorMember ?? name;
                 var descriptorOwner = spec;
-                var loweredDescriptorOwner = refs == null ? null : BirTypeLowering.LowerPhysicalType(spec,
+                var loweredDescriptorOwner = refBuild || refs == null ? null : BirTypeLowering.LowerPhysicalType(spec,
                     new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
                     typeArg: false) as TypeNode.Fqn;
                 System.Reflection.MethodInfo selectedNativeMethod = null;

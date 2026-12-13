@@ -636,9 +636,8 @@ static partial class MemberCallSubstitution
     static TypeNode ClrValueOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn) =>
         AliasVarianceRepresentation.RequiresErasure(ownerFqn, refs) ? ownerFqn : ClrOwnerType(refs, ownerFqn);
 
-    // A CLR-bound owner token's ClrRef-resolvable BCL type: a non-generic alias is its bare BCL FQN ("System.String"
-    // -- NOT the "string" shorthand, which ilemit ClrRef can't resolve as a clr* `type`); a generic alias keeps its
-    // element args (clrg:<bcl>[<args>], or [object x arity] when the token erased them). Null if not CLR-bound.
+    // A callable alias selects its CLR TypeDef in its declared provider, or
+    // in the target core library. A deferred classifier keeps the Kotlin head.
     internal static TypeNode ClrOwnerType(ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn)
     {
         if (!refs.TryResolveClrOwner(ownerFqn, out _, out _)) return null;
@@ -651,14 +650,9 @@ static partial class MemberCallSubstitution
         }
         // A collapsing generic alias must keep its source identity until PhysicalHead selects the final classifier;
         // authoring its non-generic BCL head with source arguments would manufacture a nonexistent CLR construction.
-        var head = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name)
-            ? ownerFqn.Name
-            : binding.Name;
-        TypeNode.Fqn PhysicalHead(TypeNode[] args)
-        {
-            var face = new TypeNode.Fqn(head, args);
-            return head != ownerFqn.Name && binding.Assembly != null ? refs.BindAliasTarget(face, binding) : face;
-        }
+        var deferred = BirTypeLowering.AliasHeadRequiresSourceIdentity(ownerFqn.Name, binding.Name);
+        TypeNode.Fqn PhysicalHead(TypeNode[] args) => deferred ? ownerFqn with { Args = args }
+            : refs.BindAliasTarget(new TypeNode.Fqn(binding.Name, args), binding);
         var arity = refs.OwnerArity(ownerFqn);
         if (ownerFqn.Args != null || arity > 0)
         {
@@ -671,7 +665,7 @@ static partial class MemberCallSubstitution
             // implementation. They are not parameters of the fixed CLR alias TypeDef. Select ordinary
             // arguments by the explicit frame correspondence, not by truncating to the CLR arity.
             // A deferred semantic head still owns its complete frame until type lowering selects its head.
-            var ownerArguments = head != ownerFqn.Name
+            var ownerArguments = !deferred
                 && refs.Vocabulary.NullableFrames.TryGetOwner(OwnerFactViews.BareSpelling(ownerFqn), out var frame)
                     ? frame.OrdinaryArguments(kept) : kept.ToArray();
             if (ownerArguments.Length > 0) return PhysicalHead(ownerArguments);

@@ -454,7 +454,7 @@ static partial class BirTypeLowering
                     var alias = context.Alias(f);
                     var physical = PhysicalHead(f.Name, alias, loweredArgs,
                         context.NullableFrames, context.PhysicalNames, context.LocalNames);
-                    return alias != null && context.References?.DeclaredClrAlias(f) is { Assembly: not null } binding
+                    return alias != null && context.References?.DeclaredClrAlias(f) is { } binding
                         ? context.References.BindAliasTarget(physical, binding) : physical;
                 }
             case TypeNode.Tv:
