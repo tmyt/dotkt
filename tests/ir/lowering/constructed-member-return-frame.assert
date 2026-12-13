@@ -1,19 +1,19 @@
 # A native Tuple keeps its invariant Pairish<T,T> witness exact instead of erasing the result to a carrier.
 # The lexical-this call also retains its exact selected owner, so either sweep would visibly double-substitute
 # the caller-frame type variables if it ignored the result's frontend stamp.
-?any(.[] | .. | objects; ir_matches({"ownerType":{"t":"fqn","name":"LocalResultBox","args":[{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}]}]},"method":"read","sig":[]}))
+?any(.[] | .. | objects; ir_matches({"ownerType":{"t":"fqn","name":"LocalResultBox","args":[{"t":"fqn","name":"System.Tuple\u00601","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}],"assembly":"System.Runtime"}]},"method":"read","sig":[]}))
 ?any(.[] | .. | objects; ir_matches({"recv":{"k":"this"},"ret":{"t":"fqn","name":"object"},"dynRet":{"t":"fqn","name":"object"}}))
 -"dynRet":{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"fqn","name":"System.Tuple"
 
 # The original ordinary receiver uses its carrier getter and an exact result projection; the logical return
 # metadata still records Tuple<Pairish<T,T>>, including the two caller-frame occurrences rather than companions.
-?any(.[] | .. | objects; ir_matches({"k":"cast","type":{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}]},"e":{"k":"callInstance","virtual":true,"ownerType":{"t":"fqn","name":"LocalResultBox$star"},"method":"read"}}))
+?any(.[] | .. | objects; ir_matches({"k":"cast","type":{"t":"fqn","name":"System.Tuple\u00601","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}],"assembly":"System.Runtime"},"e":{"k":"callInstance","virtual":true,"ownerType":{"t":"fqn","name":"LocalResultBox$star"},"method":"read"}}))
 ~any(.[]; ir_matches({"owner":"ConstructedMemberReturnFrameProbe","method":"probe","parameter":null,"exact":{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}]}}))
 
 # Scalar transport is erased, but the inherited bridge retains the already-closed native Tuple witness on its
 # owner. Neither sweep may reinterpret its K/V arguments in the selected base declaration's frame.
 +"name":"DerivedPasser","kind":"class"
 ?any(.[] | .types[] | select(.name=="DerivedPasser") | .methods[] | select(ir_matches({"params":[{"name":"value","type":{"t":"fqn","name":"object"}}],"ret":{"t":"fqn","name":"object"}})) | .body[] | select(.k=="return") | .value | ir_call_operands; .method=="pass" and .args[0].name=="value")
-?any(.[] | .. | objects; ir_matches({"ownerType":{"t":"fqn","name":"PassBase","args":[{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":1}]}]}]},"virtual":true,"recv":{"k":"this"},"method":"pass"}))
+?any(.[] | .. | objects; ir_matches({"ownerType":{"t":"fqn","name":"PassBase","args":[{"t":"fqn","name":"System.Tuple\u00601","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":1}]}],"assembly":"System.Runtime"}]},"virtual":true,"recv":{"k":"this"},"method":"pass"}))
 ?any(.[] | .. | objects | ir_call_operands; ir_matches({"dynRet":{"t":"fqn","name":"object"},"ret":{"t":"fqn","name":"object"},"args":[{"k":"local","name":"value"}]}))
 -"ret":{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"fqn","name":"System.Tuple"

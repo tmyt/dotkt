@@ -26,6 +26,9 @@ static partial class MemberCallSubstitution
             BirCallStatic Effect(string name, TypeNode result) => new() { Method = name, Ret = result, Sty = result };
             void Require(bool condition, string message)
             { if (!condition) throw new InvalidOperationException("Typed member calls: " + message); }
+            // kotc scopes every classifier the fixture reference declares.
+            static TypeNode.Fqn Probe(string name, TypeNode[] args = null) =>
+                new(name, args) { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };
 
             _localDeclarationIds = new HashSet<string> { "local-clear", "local-contains" };
             foreach (var (member, physical, signature) in new[] {
@@ -39,7 +42,7 @@ static partial class MemberCallSubstitution
                     DeclarationId = identity == null ? default : OptionalField<string>.Of(identity), Sig = signature,
                     Args = signature.Select(_ => (IBirExpression)new BirConstant {
                         Type = integer, Value = new BirLiteral.IntegerLiteral(7) }).ToArray(),
-                    Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+                    Overrides = new[] { new BirOverride { Owner = Probe("Probe.Collection", new TypeNode[] { integer }),
                         Member = member, Kind = "method", Arity = signature.Length, DeclarationId = "native-" + member } },
                 };
                 foreach (var identity in new[] { "local-" + member, "referenced-" + member })
@@ -174,7 +177,7 @@ static partial class MemberCallSubstitution
                 Method.Value: "TryParse", ArgTypes.Value: [_, TypeNode.ByRef { Of: TypeNode.Fqn { Name: "kotlin.Int" } }]
             } && TransformCall(selectedLocal, refs, context, localIntrinsics) == null,
                 "retain a local intrinsic's binding and byref vector only for its selected declaration");
-            var explicitIntrinsic = selected with { OwnerType = new TypeNode.Fqn("Probe.Functions") };
+            var explicitIntrinsic = selected with { OwnerType = Probe("Probe.Functions") };
             Require(TransformCall(explicitIntrinsic, refs, context) is BirNativeStatic { Method.Value: "TryParse" },
                 "an exact declaration intrinsic must remain authoritative with an explicit semantic owner");
             var open = new TypeNode.Tv("method", 0);
@@ -188,8 +191,8 @@ static partial class MemberCallSubstitution
                 && shaped.Args.Value.Single() is BirCallStatic { Method.Value: "ArgumentOnce" },
                 "explicit owners must keep their construction frame and promote generic shape without re-evaluating arguments");
 
-            var receiver = Effect("CompanionOnce", new TypeNode.Fqn("Probe.Companion"));
-            var property = new BirCallInstance { OwnerType = new TypeNode.Fqn("Probe.Companion"), Recv = receiver,
+            var receiver = Effect("CompanionOnce", Probe("Probe.Companion"));
+            var property = new BirCallInstance { OwnerType = Probe("Probe.Companion"), Recv = receiver,
                 Method = "pi", DeclarationId = "selected-pi", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = real };
             var propertyResult = TransformCall(property, refs, context);
             Require(propertyResult is BirValueBlock block
@@ -199,7 +202,7 @@ static partial class MemberCallSubstitution
                 && block.Result.Value is BirPropertyGet { Name.Value: "PI", Static.Value: true, Ret.Value: TypeNode.Fqn { Name: "kotlin.Double" } },
                 "mapping a companion must preserve its unread receiver before the native property read");
 
-            var slice = new BirCallInstance { OwnerType = new TypeNode.Fqn("Probe.String"), Recv = Effect("ReceiverOnce", text),
+            var slice = new BirCallInstance { OwnerType = Probe("Probe.String"), Recv = Effect("ReceiverOnce", text),
                 Method = "slice", DeclarationId = "selected-slice", Sig = new TypeNode[] { integer, integer }, Ret = text,
                 Args = new IBirExpression[] { Effect("StartOnce", integer), Effect("EndOnce", integer) } };
             var adapted = TransformCall(slice, refs, context);
@@ -222,26 +225,26 @@ static partial class MemberCallSubstitution
             var variable = new TypeNode.Tv("method", 0);
             context.Variables["destination"] = variable;
             context.Constraints["method:0"] = new() {
-                new TypeNode.Fqn("Probe.Comparable", new TypeNode[] { text }),
-                new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
-                new TypeNode.Fqn("Probe.RawComparable"),
+                Probe("Probe.Comparable", new TypeNode[] { text }),
+                Probe("Probe.Collection", new TypeNode[] { integer }),
+                Probe("Probe.RawComparable"),
             };
             var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
                 Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
-            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall constrained
+            Require(Constrainify(nativeClear, source, refs, context, Probe("Probe.Collection")) is BirConstrainedCall constrained
                 && constrained.RecvType.Value == variable
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
                 "local generic receivers must use the selected interface's constraint frame, not the first generic interface bound");
             source = new SourceCall(new BirCallInstance { Recv = new BirCallInstance { Ret = variable, Method = "Read" } });
-            Require(Constrainify(nativeClear, source, refs, context, new TypeNode.Fqn("Probe.Collection")) is BirConstrainedCall,
+            Require(Constrainify(nativeClear, source, refs, context, Probe("Probe.Collection")) is BirConstrainedCall,
                 "an expression receiver with the same proven constraint must use the same dispatch policy");
             var compare = nativeClear with { Method = "CompareTo", Type = new TypeNode.Fqn("System.IComparable`1", new TypeNode[] { variable }) };
-            Require(Constrainify(compare, source, refs, context, new TypeNode.Fqn("Probe.Comparable")) is BirConstrainedCall comparison
+            Require(Constrainify(compare, source, refs, context, Probe("Probe.Comparable")) is BirConstrainedCall comparison
                 && ((TypeNode.Fqn)comparison.Iface.Value).Args.Single() == text,
                 "comparison dispatch must use the selected bound's actual argument, not the receiver variable");
             var rawCompare = compare with { Type = new TypeNode.Fqn("System.IComparable") };
-            Require(Constrainify(rawCompare, source, refs, context, new TypeNode.Fqn("Probe.RawComparable")) is BirConstrainedCall rawComparison
+            Require(Constrainify(rawCompare, source, refs, context, Probe("Probe.RawComparable")) is BirConstrainedCall rawComparison
                 && rawComparison.Iface.Value is TypeNode.Fqn { Name: "System.IComparable", Args: null },
                 "a nongeneric comparable bound must not gain a CLR type argument");
 

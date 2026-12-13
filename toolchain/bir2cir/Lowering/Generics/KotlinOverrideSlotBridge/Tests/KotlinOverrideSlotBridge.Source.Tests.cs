@@ -73,10 +73,16 @@ static partial class KotlinOverrideSlotBridge
             throw new InvalidOperationException("Nullable object query slots lost their concrete implementation bridge");
         var local = new BirInterfaceDefinition { Name="LocalSlot",Kind="interface",Methods=Array.Empty<BirFunctionDeclaration>() };
         var inventory = SupertypeGraph.CollectSource(new[] { new BirFileDeclaration { Types=new IBirTypeDeclaration[] { local } } });
-        if (IsNativeSlotOwner("LocalSlot",inventory,_=>false)
-            || IsNativeSlotOwner("ReferencedSlot",inventory,name=>name=="ReferencedSlot")
-            || !IsNativeSlotOwner("NativeSlot",inventory,_=>false))
-            throw new InvalidOperationException("Physical-only slot capture admitted a selected Kotlin declaration");
+        using (var slotReferences = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location })
+                   .WithFixtureReference("slots", new ReferenceDotKtMetadata().Declare("ReferencedSlot", kind: "interface", kotlin: true)))
+        {
+            var core = typeof(object).Assembly.GetName().Name;
+            // A local definition is unscoped; a referenced Kotlin owner and a native CLR owner each carry their assembly.
+            if (IsNativeSlotOwner(new TypeNode.Fqn("LocalSlot"), inventory, slotReferences)
+                || IsNativeSlotOwner(new TypeNode.Fqn("ReferencedSlot") { KotlinAssembly = "slots" }, inventory, slotReferences)
+                || !IsNativeSlotOwner(new TypeNode.Fqn("System.IDisposable") { Assembly = core }, inventory, slotReferences))
+                throw new InvalidOperationException("Physical-only slot capture admitted a selected Kotlin declaration");
+        }
         var variable = new TypeNode.Tv("type",0);
         var constructed = new BirFunctionDeclaration { Name="accept",Vis="public",
             Params=new[] { new BirParameter { Name="value",Type=new TypeNode.Fqn("ElementBox",new TypeNode[] { variable }) } },

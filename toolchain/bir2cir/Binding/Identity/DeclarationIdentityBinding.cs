@@ -266,7 +266,7 @@ static partial class DeclarationIdentityBinding
         // A TypeRef can reach a forwarded TypeDef. Normalize the actual
         // definition, not the referring assembly's name. Genuine primitive
         // signatures agree with the emitter's canonical stack/CLI tokens.
-        if (refs?.CallerDefinition(type) is { } definition)
+        if (refs?.DefinitionOf(type) is { } definition)
         {
             if (type.Args == null && refs.IsCoreSignaturePrimitive(definition)) return definition.FullName;
             var definingAssembly = definition.Assembly.GetName().Name;

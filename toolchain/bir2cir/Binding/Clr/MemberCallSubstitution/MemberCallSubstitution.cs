@@ -125,7 +125,7 @@ static partial class MemberCallSubstitution
             new SupertypeGraph.Def { Base = owner }, definitions, references, sourceFrames))
         {
             // An alias's source declaration is implemented through its native face, not a Kotlin MethodDef.
-            var alias = aliases != null && aliases.TryGetValue(candidate.Name, out var target) ? target : null;
+            var alias = aliases != null && aliases.TryGetOwner(candidate, out var target) ? target : null;
             if (references != null)
             {
                 var faces = references.EnumerableFaces(candidate);
@@ -200,7 +200,7 @@ static partial class MemberCallSubstitution
     {
         if (!IsKotlinSpelledMember(member)
             || !refs.TryDeclaresAccessibleInstanceMethod(
-                ownerFqn, ownerFqnNode?.Args?.Length ?? 0, member, out var declares)
+                ownerFqnNode ?? new TypeNode.Fqn(ownerFqn), member, out var declares)
             || declares)
             return;
         throw new InvalidOperationException(
@@ -294,7 +294,7 @@ static partial class MemberCallSubstitution
 
     static MapPreferencePlan SelectMapPreference(TypeNode.Fqn owner, ReferenceMetadataIndex refs, CollectionOperationPhase phase)
     {
-        var arguments = CollectionPreferenceArguments(owner.Args, refs?.Unscoped.NullableFrames.GetValueOrDefault(owner.Name), phase);
+        var arguments = CollectionPreferenceArguments(owner.Args, refs?.Vocabulary.NullableFrames.GetOwnerOrDefault(owner), phase);
         if (arguments is not { Length: 2 }) return default;
         MapPreferenceArgument Argument(TypeNode argument, int variance)
         {
@@ -658,7 +658,7 @@ static partial class MemberCallSubstitution
             var face = new TypeNode.Fqn(head, args);
             return head != ownerFqn.Name && binding?.Assembly != null ? refs.BindAliasTarget(face, binding) : face;
         }
-        var arity = refs.OwnerArity(ownerFqn.Name);
+        var arity = refs.OwnerArity(ownerFqn);
         if (ownerFqn.Args != null || arity > 0)
         {
             // Pad a PARTIALLY-erased arg list to the alias's declared arity (a star-projection `Map<K, *>` reaches here
@@ -671,7 +671,7 @@ static partial class MemberCallSubstitution
             // arguments by the explicit frame correspondence, not by truncating to the CLR arity.
             // A deferred semantic head still owns its complete frame until type lowering selects its head.
             var ownerArguments = head != ownerFqn.Name
-                && refs.Unscoped.NullableFrames.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(ownerFqn.Name), out var frame)
+                && refs.Vocabulary.NullableFrames.TryGetOwner(OwnerFactViews.BareSpelling(ownerFqn), out var frame)
                     ? frame.OrdinaryArguments(kept) : kept.ToArray();
             if (ownerArguments.Length > 0) return PhysicalHead(ownerArguments);
         }
@@ -683,7 +683,7 @@ static partial class MemberCallSubstitution
     internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string target)
     {
         var frame = owner.KotlinAssembly != null ? refs.SelectedKotlinType(owner).Frame
-            : refs.Unscoped.NullableFrames.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name));
+            : refs.Vocabulary.NullableFrames.GetOwnerOrDefault(OwnerFactViews.BareSpelling(owner));
         return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, target, owner.Args, selectedFrame: frame),
             refs.DeclaredClrAlias(owner));
     }

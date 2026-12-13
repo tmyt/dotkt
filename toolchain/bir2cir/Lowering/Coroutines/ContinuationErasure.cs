@@ -24,7 +24,7 @@ static partial class ContinuationErasure
     // paired with a physical Continuation<object> edge when a DLL is imported again.
     public static BirFileDeclaration[] PreserveSourceSupertypes(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
-        SetTypeNames(refs.Unscoped.PhysicalTypeNames);
+        SetTypeNames(refs.Vocabulary.PhysicalTypeNames);
         return roots.Select(root => (BirFileDeclaration)root.Rewrite(CaptureSupertypes)).ToArray();
     }
 
@@ -213,6 +213,16 @@ static partial class ContinuationErasure
         _ => null,
     };
 
+    // The lexical owner and an enclosing receiver are this module's own declarations, so a scoped (referenced)
+    // node is never one of them; only unscoped spellings compare through the recorded physical names.
+    static bool SameDeclaration(TypeNode.Fqn left, string localOwner) =>
+        left.DeclarationAssembly == null && SameDeclaration(left.Name, localOwner);
+
+    static bool SameDeclaration(TypeNode.Fqn left, TypeNode.Fqn right) =>
+        left.DeclarationAssembly != null || right.DeclarationAssembly != null
+            ? left.Name == right.Name && left.Assembly == right.Assembly && left.KotlinAssembly == right.KotlinAssembly
+            : SameDeclaration(left.Name, right.Name);
+
     static bool SameDeclaration(string left, string right) => left == right
         || right != null && _physicalTypeNames.TryGetValue(right, out var physicalRight) && left == physicalRight
         || left != null && _physicalTypeNames.TryGetValue(left, out var physicalLeft) && right == physicalLeft;
@@ -224,14 +234,14 @@ static partial class ContinuationErasure
         {
             var selected = Head(type);
             if (selected != null && receiverThis
-                && SameDeclaration(selected.Name, lexicalOwner)) return true;
+                && SameDeclaration(selected, lexicalOwner)) return true;
             // An enclosing receiver's own declaration, not an inherited/interface edge on that receiver.
             if (selected != null && receiverOuter && Head(receiverType) is { } enclosing
-                && SameDeclaration(selected.Name, enclosing.Name)
+                && SameDeclaration(selected, enclosing)
                 && (selected.Args ?? Array.Empty<TypeNode>()).SequenceEqual(enclosing.Args ?? Array.Empty<TypeNode>())) return true;
         }
         return key is "type" or "sty" or "memberType" or "ret" or "ownerType"
-            && (exactOuter || self && Head(type) is { } selfType && SameDeclaration(selfType.Name, lexicalOwner));
+            && (exactOuter || self && Head(type) is { } selfType && SameDeclaration(selfType, lexicalOwner));
     }
 
     // Erase Continuation + constructed Result to their monomorphic `<kotlin.Any>` form, recursively through a

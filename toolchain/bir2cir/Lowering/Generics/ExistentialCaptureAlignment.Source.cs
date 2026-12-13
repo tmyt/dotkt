@@ -27,7 +27,7 @@ static partial class ExistentialCaptureAlignment
         foreach (var file in files)
             foreach (var type in file.Types.OrEmpty())
                 if (type.Name.HasValue) definitions[type.Name.Value] = type;
-        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Vocabulary.NullableFrames);
         foreach (var (name, definition) in definitions)
             if (NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame is { } frame) frames[name] = frame;
         foreach (var file in files) Apply(file, semanticByPhysical, refs, definitions, frames, isValue, policy, recordStorage);
@@ -63,7 +63,7 @@ static partial class ExistentialCaptureAlignment
         TypeNode Current(CaptureUse use)
         {
             var current = PhysicalType(use.Expression, new Dictionary<string, TypeNode>());
-            return IsObject(current) || current is TypeNode.Fqn named && TrySemanticOwner(named.Name, semanticByPhysical, refs, out _)
+            return IsObject(current) || current is TypeNode.Fqn named && TrySemanticOwner(named, semanticByPhysical, refs, out _)
                 ? current : use.InitialType;
         }
         var pending = new HashSet<(string Closure, int Position)>(uses.Keys);
@@ -76,7 +76,7 @@ static partial class ExistentialCaptureAlignment
             var types = captureUses.Select(Current).ToArray();
             var erased = types.Any(IsObject);
             var carriers = types.OfType<TypeNode.Fqn>()
-                .Where(type => TrySemanticOwner(type.Name, semanticByPhysical, refs, out _)).Distinct().ToArray();
+                .Where(type => TrySemanticOwner(type, semanticByPhysical, refs, out _)).Distinct().ToArray();
             if (!erased && carriers.Length == 0) continue;
             if (!erased && carriers.Length != 1)
                 throw new InvalidOperationException($"bir2cir: generated closure '{closureName}' capture {position} has conflicting existential carriers");
@@ -90,7 +90,7 @@ static partial class ExistentialCaptureAlignment
             var raw = erased && fieldType is TypeNode.Tv;
             var carrier = raw ? new TypeNode.Fqn("object") : carriers.FirstOrDefault();
             if (carrier == null || fieldType.Equals(carrier)) continue;
-            if (!raw && (!TrySemanticOwner(carrier.Name, semanticByPhysical, refs, out semanticOwner)
+            if (!raw && (!TrySemanticOwner(carrier, semanticByPhysical, refs, out semanticOwner)
                 || fieldType is not TypeNode.Fqn { Args.Length: > 0 } logical || logical.Name != semanticOwner)) continue;
             if (closure.Ctors.OrEmpty() is not [var constructor] || position >= constructor.Params.OrEmpty().Length
                 || constructor.Params.Value[position] is not { } parameter || parameter.Name.OrDefault() != fieldName)
@@ -206,7 +206,7 @@ static partial class ExistentialCaptureAlignment
                 capture.Type = declared = new TypeNode.Fqn("object");
                 rawChanged = true;
             }
-            else if (physical is TypeNode.Fqn carrier && TrySemanticOwner(carrier.Name, semanticByPhysical, refs, out var semanticOwner)
+            else if (physical is TypeNode.Fqn carrier && TrySemanticOwner(carrier, semanticByPhysical, refs, out var semanticOwner)
                 && declared is TypeNode.Fqn { Args.Length: > 0 } logical && logical.Name == semanticOwner)
             {
                 capture.Type = declared = carrier;

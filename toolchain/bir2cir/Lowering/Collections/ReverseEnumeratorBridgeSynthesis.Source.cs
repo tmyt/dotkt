@@ -213,7 +213,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && Bare(result.Name) == IEnumeratorT && ClrMemberResolution.SameInterfaceSlotType(face.Args[0], result.Args[0]))
             .DistinctBy(d => d.Owner.Value).ToArray();
         if (generic.Length != 1) return null;
-        string PhysicalName(TypeNode.Fqn spec) => Bare(refs.ExactReflectedOwner(spec.Name, spec.Args?.Length ?? 0) ?? spec.Name);
+        string PhysicalName(TypeNode.Fqn spec) => Bare(refs.PhysicalOwnerNode(spec).Name);
         if (definition.Base != null && SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = definition.Base }, definitions, refs)
             .Any(e => e.isInterface && PhysicalName(e.spec) is IEnumerable or IEnumerableT)) return null;
         if (type.Methods.Value.Any(m => m.Name.OrDefault() == GetEnumeratorName && !m.Static.OrDefault()
@@ -224,7 +224,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var definitionType = ClrMemberResolution.ResolveOwnerType(interfaceSlot, refs);
         if (definitionType == null || definitionType != refs.CoreType(IEnumerableT + "`1")) return null;
         return RawBridge(ClrMemberResolution.CompilerCoreInstanceCall(refs,
-            new TypeNode.Fqn(definitionType.FullName, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []), refs);
+            refs.ScopedTypeNode(definitionType, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []), refs);
     }
 
     static OptionalField<IBirExpression> E(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);

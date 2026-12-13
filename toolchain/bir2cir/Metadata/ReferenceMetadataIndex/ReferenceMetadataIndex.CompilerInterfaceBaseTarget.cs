@@ -23,7 +23,7 @@ sealed partial class ReferenceMetadataIndex
         {
             var definition = current.IsConstructedGenericType ? current.GetGenericTypeDefinition() : current;
             var spec = current == start ? owner :
-                (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(NativeDeclarationType(current), owner.Args ?? []);
+                (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(SelectedDeclarationTypeNode(current, this, nominalDelegates: true), owner.Args ?? []);
             var provider = MetadataInterfaceRoot(definition, spec.Args ?? []);
             var body = DeclaredNativeSlotBody(provider, contract)
                 ?? (shippedContract is { } physical ? DeclaredNativeSlotBody(provider, physical) : null);

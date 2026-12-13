@@ -48,14 +48,14 @@ static partial class FBoundStarProjectionErasure
         }
 
         bool ExactNative(TypeNode.Fqn bound) => !IsReferenceRoot(bound, references) && !ContainsUseSiteProjection(bound)
-            && (bound.DeclarationAssembly != null || !definitions.ContainsKey(bound.Name) && !references.HasDotKtOwner(bound.Name))
+            && (bound.DeclarationAssembly != null || !definitions.ContainsKey(bound.Name) && !references.HasDotKtOwner(bound))
             && references.ResolveForeignProjectionType(bound) != null;
 
         bool ExactPhysicalProof(TypeNode.Fqn bound) => !IsReferenceRoot(bound, references, physicalTypes: true) && !ContainsUseSiteProjection(bound)
             && !references.IsExistentialPhysicalOwner(bound) && ProofType(bound) != null;
 
         Type ProofType(TypeNode.Fqn bound) => references.ResolveForeignProjectionType(bound)
-            ?? references.ResolveRefType(bound);
+            ?? references.DefinitionOf(bound);
 
         TypeNode.Fqn NativeIdentity(TypeNode.Fqn bound)
         {

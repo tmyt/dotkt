@@ -8,8 +8,8 @@ static partial class OpaqueCarrierTypeBinding
     static TypeNode.Fqn BindSourceClassifier(TypeNode.Fqn type, IReadOnlyDictionary<string, string> localPhysical,
         ReferenceMetadataIndex refs)
     {
-        if (localPhysical.TryGetValue(type.Name, out var local)) return type with { Name = local };
-        return refs.TryExactPhysicalTypeName(type.Name, type.Args?.Length ?? 0, out var exact)
+        if (type.DeclarationAssembly == null && localPhysical.TryGetValue(type.Name, out var local)) return type with { Name = local };
+        return refs.TryExactPhysicalTypeName(type, out var exact)
             && exact != null && exact.Contains('+') ? type with { Name = exact } : type;
     }
 }

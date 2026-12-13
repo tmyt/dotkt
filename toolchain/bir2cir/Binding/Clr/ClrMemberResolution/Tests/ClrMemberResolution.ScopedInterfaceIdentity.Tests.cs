@@ -13,6 +13,8 @@ static partial class ClrMemberResolution
     {
         var folder = Path.Combine(Path.GetTempPath(), "dotkt-scoped-interfaces-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
+        // A referenced classifier reaches bir2cir scoped to its defining assembly.
+        static TypeNode.Fqn Join(string name) => new(name) { Assembly = "ScopedJoin" };
         try
         {
             var a = Path.Combine(folder, "ScopedValueA.dll");
@@ -73,13 +75,13 @@ static partial class ClrMemberResolution
                 var selected = Resolve("IOnlyA", metadata);
                 if (selected.Owner.Value != hiddenA.Owner || selected.Member.Value != "Ping")
                     throw new InvalidOperationException("An unused same-name peer rejected a unique interface slot");
-                if (!TryResolveAliasedInterfaceSlotByShape(null, refs, new TypeNode.Fqn("IOnlyA"), "Ping", 0, [], null,
-                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner with { Assembly = null })
-                    throw new InvalidOperationException("Ordinary unique selection changed its existing public owner shape");
+                if (!TryResolveAliasedInterfaceSlotByShape(null, refs, Join("IOnlyA"), "Ping", 0, [], null,
+                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner)
+                    throw new InvalidOperationException("Ordinary unique selection lost its selected owner's assembly");
                 foreach (var owner in new[] { "IDirect", "IJoin" })
                 {
                     try {
-                        TryResolveAliasedInterfaceSlotByShape(null, refs, new TypeNode.Fqn(owner), "Ping", 0, [], null,
+                        TryResolveAliasedInterfaceSlotByShape(null, refs, Join(owner), "Ping", 0, [], null,
                             out _, out _, out _, out _);
                         throw new Exception("Expected ordinary scoped ambiguity");
                     } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { }
@@ -93,20 +95,21 @@ static partial class ClrMemberResolution
             var baseRaw = refs.MetadataInterfaceOwners(parent).Single(row => row.Definition.Name == "IRaw`1");
             if (!directRaw.Equals(baseRaw))
                 throw new InvalidOperationException("A constructed base lost its decoded argument's defining assembly");
-            var rawTarget = refs.RawEnumeratorBaseTarget(new TypeNode.Fqn("ScopedDerived"));
+            var rawTarget = refs.RawEnumeratorBaseTarget(Join("ScopedDerived"));
             if (rawTarget.Method.DeclaringType != directRaw.Definition || rawTarget.Owner != directRaw.Owner)
                 throw new InvalidOperationException("The same default cursor body through a constructed base became ambiguous");
             var inheritedReference = ClrMemberReferences.MemberRefOf(refs, null, rawTarget.Method,
                 MemberRefNode.Kinds.Method, inherited.Definition, []);
             if (((TypeNode.Fqn)inheritedReference.DeclaringType).Args is not [TypeNode.Fqn { Name: "N.Value", Assembly: "ScopedValueA" }])
                 throw new InvalidOperationException("The reflected inherited MemberRef lost the selected generic argument");
-            var comparable = refs.ResolveRefType("System.IComparable", 1);
+            var comparable = refs.PlatformDefinition("System.IComparable`1");
             var shorthand = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("object")]).First();
             var explicitCore = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("System.Object")]).First();
             if (!shorthand.Equals(explicitCore))
                 throw new InvalidOperationException("A physical caller shorthand split the same core construction");
             var tv = new TypeNode.Tv("type", 0);
-            TypeNode.Fqn[] separate = [new("ISlot`1", [new TypeNode.Array(tv)]), new("ISlot`1", [tv])];
+            TypeNode.Fqn[] separate = [new("ISlot`1", [new TypeNode.Array(tv)]) { Assembly = "ScopedJoin" },
+                new("ISlot`1", [tv]) { Assembly = "ScopedJoin" }];
             foreach (var metadata in new[] { false, true })
             {
                 var derived = new BirClassDefinition { Name = "GenericReimplementation", Base = new TypeNode.Fqn("System.Object"),
@@ -134,7 +137,7 @@ static partial class ClrMemberResolution
             SameArgument(function, selectedDelegate);
             if (!SameDelegate(function, selectedDelegate, refs) || SameDelegate(function, fake, refs))
                 throw new InvalidOperationException("Function slot comparison lost the canonical delegate's scope");
-            var i4 = refs.ResolveRefType("System.Int32");
+            var i4 = refs.PlatformDefinition("System.Int32");
             var canonicalCallback = refs.CanonicalDelegateDefinition("System.Func`2", wide: false).MakeGenericType(i4, i4);
             var shadowCallback = refs.ResolveRefTypeIn("System.Func`2", "ScopedValueA").MakeGenericType(i4, i4);
             if (!ClrDeclarationMatching.DeclaredSlotMatches(refs, function, canonicalCallback)
@@ -151,8 +154,8 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("A partial caller frame lost the open declaration parameter");
             using (var local = ReferenceMetadataIndex.Build([core, a]))
             {
-                var generic = local.ResolveRefType("System.IComparable", 1);
-                var external = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value")]).First();
+                var generic = local.PlatformDefinition("System.IComparable`1");
+                var external = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueA" }]).First();
                 local.SetLocalEmittedTypes(new HashSet<string> { "N.Value" });
                 var authored = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value")]).First();
                 if (external.Equals(authored) || !authored.Signature.Origins.Contains(default))
@@ -172,16 +175,16 @@ static partial class ClrMemberResolution
             foreach (var metadata in new[] { false, true })
             {
                 var derived = new BirClassDefinition { Name = "ScopedReimplementation",
-                    Base = new TypeNode.Fqn("ScopedCollisionBase"), Interfaces = new TypeNode[] { new TypeNode.Fqn("IClosedA") },
+                    Base = Join("ScopedCollisionBase"), Interfaces = new TypeNode[] { Join("IClosedA") },
                     Methods = new[] { new BirFunctionDeclaration { Name = "replacement", ClrInterfaceImpls = new[] {
-                        new BirMethodImpl { Owner = new TypeNode.Fqn("IClosedB"), Member = "Ping", Arity = 0,
+                        new BirMethodImpl { Owner = Join("IClosedB"), Member = "Ping", Arity = 0,
                             Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } } } };
                 var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } };
                 ResolveInterfaceSlots(null, [root], refs, metadataBuild: metadata);
                 if (root.Types.Value is not [_, BirInterfaceDefinition bridge]
                     || !bridge.Interfaces.Value.SequenceEqual(new TypeNode[] { second.Owner })
                     || !derived.Interfaces.Value.SequenceEqual(new TypeNode[] {
-                        new TypeNode.Fqn("IClosedA"), new TypeNode.Fqn(bridge.Name.Value) }))
+                        Join("IClosedA"), new TypeNode.Fqn(bridge.Name.Value) }))
                     throw new InvalidOperationException("A different scoped argument covered the selected inherited interface slot");
             }
             var original = new TypeNode.Fqn("UnboundCaller", [new TypeNode.Tv("type", 0)]);
@@ -210,7 +213,7 @@ static partial class ClrMemberResolution
 
             BirMethodImpl Resolve(string owner, bool metadata)
             {
-                var descriptor = new BirMethodImpl { Owner = new TypeNode.Fqn(owner), Member = "Ping", Arity = 0,
+                var descriptor = new BirMethodImpl { Owner = Join(owner), Member = "Ping", Arity = 0,
                     Params = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Void") };
                 var type = new BirClassDefinition { Name = "ScopedConsumer", Methods = new[] {
                     new BirFunctionDeclaration { Name = "body", ClrInterfaceImpls = new[] { descriptor } } } };

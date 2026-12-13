@@ -121,9 +121,8 @@ static partial class KotlinMapStorageSynthesis
         const string name = "System.Collections.Generic.EqualityComparer`1";
         // Runtime metadata defines this in the core library; the targeting
         // pack exposes it from the System.Collections contract.
-        var definition = refs.CoreType(name) ?? refs.ResolveRefTypeIn(name, "System.Collections")
-            ?? throw new InvalidOperationException("The target framework has no EqualityComparer<T> declaration");
-        var owner = new TypeNode.Fqn(definition.FullName, [V]);
+        var definition = refs.PlatformDefinition(name);
+        var owner = refs.ScopedTypeNode(definition, [V]);
         const BindingFlags declared = BindingFlags.Public | BindingFlags.DeclaredOnly;
         var @default = definition.GetProperty("Default", declared | BindingFlags.Static).GetMethod;
         var slot = definition.GetGenericArguments().Single();

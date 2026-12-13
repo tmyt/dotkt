@@ -97,7 +97,7 @@ static partial class GenericArrayStorageLowering
                     type => type.Name == "System.Int32", references: refs);
             else
             {
-                var values = GenericRepresentationPolicy.CreateSource(sources, refs.Unscoped.Aliases, refs);
+                var values = GenericRepresentationPolicy.CreateSource(sources, refs.Vocabulary.Aliases, refs);
                 var declarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(sources, values, out var preparation);
                 var proofs = FBoundStarProjectionErasure.PrepareNativeProofs(declarations, refs, values);
                 var surface = FBoundStarProjectionErasure.PrepareCarrierSurface(preparation, proofs, refs, values);

@@ -38,7 +38,7 @@ static partial class ExactMutableViewDispatch
 
     static bool IsInvariant(TypeNode.Fqn view, ReferenceMetadataIndex refs) =>
         view.Args is { Length: 1 } args && !HasProjection(args[0])
-        && refs.ResolveNetType(view.Name, 1) is { IsInterface: true } native
+        && refs.PhysicalOwnerDefinition(view) is { IsInterface: true } native
         && native.GetGenericArguments().All(parameter =>
             (parameter.GenericParameterAttributes & GenericParameterAttributes.VarianceMask) == GenericParameterAttributes.None);
 

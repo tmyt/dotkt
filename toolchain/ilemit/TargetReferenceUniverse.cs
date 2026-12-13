@@ -9,9 +9,8 @@ sealed class TargetReferenceUniverse : IDisposable
 {
     readonly MetadataLoadContext _context;
     readonly Assembly[] _assemblies;
-    readonly MetadataTypeCandidates _typeCandidates;
     readonly HashSet<Assembly> _assemblySet;
-    readonly Dictionary<string, Type> _types = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Type> _coreTypes = new(StringComparer.Ordinal);
     readonly Dictionary<(string type, string assembly), Type> _ownedTypes = new();
 
     public Assembly CoreAssembly => _context.CoreAssembly;
@@ -28,12 +27,6 @@ sealed class TargetReferenceUniverse : IDisposable
         ReferencePaths = catalog.Paths.ToArray();
         _assemblies = catalog.Paths.Select(LoadExact).ToArray();
         _assemblySet = new HashSet<Assembly>(_assemblies);
-        try { _typeCandidates = new MetadataTypeCandidates(_assemblies); }
-        catch
-        {
-            _context.Dispose();
-            throw;
-        }
 
         // MetadataLoadContext accepts a core assembly name before any type is requested. Force the fundamental
         // identity now so a malformed/incomplete target set fails at the CLI boundary, not halfway through emit.
@@ -52,66 +45,17 @@ sealed class TargetReferenceUniverse : IDisposable
         }
     }
 
-    // Resolve a target identity by exact full name. A forwarded type is de-duplicated by its defining Assembly;
-    // two genuine definers are a malformed target set and must never degrade to first-match behavior.
-    public Type ResolveType(string fullName)
+    // A type the emitter itself must name (a metadata obligation of the output format, an ECMA primitive token,
+    // System.Nullable`1 for a value-nullable slot) is selected from the core assembly, never searched for across
+    // the compile set. Every other external type reaches the emitter with its assembly (ResolveType(name, assembly)).
+    public Type CoreType(string fullName)
     {
-        // An unscoped ECMA primitive token names a canonical core slot. A scoped
-        // nominal TypeRef of the same spelling goes through the scoped overload.
-        if (ExactReferenceTypeName.IsPrimitiveName(fullName))
-            return CoreAssembly.GetType(fullName, throwOnError: true, ignoreCase: false);
-        if (_types.TryGetValue(fullName, out var cached)) return cached;
-        var matches = new List<Type>();
-        foreach (var assembly in _typeCandidates.For(fullName))
-        {
-            Type type;
-            try { type = ExactReferenceTypeName.Find(assembly, fullName); }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException(
-                    $"ilemit target: could not resolve type '{fullName}' from compile reference " +
-                    $"'{assembly.GetName().FullName}': {ex.GetType().Name}: {ex.Message}", ex);
-            }
-            if (type != null && matches.All(candidate => candidate.Assembly != type.Assembly)) matches.Add(type);
-        }
-        if (matches.Count == 0)
-        {
-            // CIR writes source-style dotted nested names while CLR reflection uses '+'. Walk one separator at a
-            // time, matching the existing runtime resolver without adding any assembly or TPA fallback.
-            var dot = fullName.LastIndexOf('.');
-            if (dot > 0)
-            {
-                try
-                {
-                    var type = ResolveType(fullName[..dot] + "+" + fullName[(dot + 1)..]);
-                    _types[fullName] = type;
-                    return type;
-                }
-                catch (NotSupportedException) { }
-            }
-            throw new NotSupportedException(
-                $"target type '{fullName}' is absent from the exact compile reference set");
-        }
-        if (matches.Count > 1)
-        {
-            // Only the catalog's explicit reference/implementation relationship can unify different definers.
-            // Copy-local is a deployment fact and cannot identify a declaration.
-            var linkNames = matches.Select(t => ManagedReferenceCatalog.PhysicalAssemblyName(t.Assembly.GetName().Name))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            if (linkNames is [var linkName] &&
-                matches.SingleOrDefault(t => string.Equals(t.Assembly.GetName().Name, linkName, StringComparison.OrdinalIgnoreCase))
-                    is { } implementation)
-            {
-                _types[fullName] = implementation;
-                return implementation;
-            }
-            throw new InvalidOperationException(
-                $"target type '{fullName}' is defined by multiple compile references: " +
-                string.Join(", ", matches.Select(t => t.Assembly.GetName().FullName)
-                    .OrderBy(x => x, StringComparer.Ordinal)));
-        }
-        _types[fullName] = matches[0];
-        return matches[0];
+        if (_coreTypes.TryGetValue(fullName, out var cached)) return cached;
+        var type = CoreAssembly.GetType(fullName, throwOnError: false, ignoreCase: false)
+            ?? throw new InvalidOperationException(
+                $"ilemit target: the core assembly '{CoreAssembly.GetName().Name}' does not define '{fullName}'");
+        _coreTypes[fullName] = type;
+        return type;
     }
 
     // Resolve a CIR-carried physical owner exactly. This is required for declarations such as NullableAttribute:

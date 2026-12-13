@@ -82,9 +82,15 @@ sealed partial class ReferenceMetadataIndex
                     out var selected, out _)
                     ? selected.GetParameters()[0].ParameterType.GetElementType().Assembly.GetName().Name : null;
             }
+            // An unscoped parameter spelling here names only declarations of other references: its scope was dropped.
+            bool Dropped(string method)
+            {
+                try { Select(method, null); return false; }
+                catch (InvalidOperationException error) when (error.Message.Contains("the producer dropped its assembly scope")) { return true; }
+            }
             if (Select("Choose", leftScope) != leftScope || Select("Choose", rightScope) != rightScope
-                || Select("Choose", null) != null || Select("LeftOnly", rightScope) != null
-                || Select("LeftOnly", null) != null || Select("ParentOnly", leftScope) != null
+                || !Dropped("Choose") || Select("LeftOnly", rightScope) != null
+                || !Dropped("LeftOnly") || Select("ParentOnly", leftScope) != null
                 || Select("NamesakeOnly", leftScope) != null)
                 throw new InvalidOperationException("Generated method lookup conflated scoped CLR parameter definitions");
             TypeNode[] exactParameter = [new TypeNode.Array(new TypeNode.Fqn(argumentName) { Assembly = rightScope })];

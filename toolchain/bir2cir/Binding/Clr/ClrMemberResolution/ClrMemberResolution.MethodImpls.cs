@@ -103,7 +103,7 @@ static partial class ClrMemberResolution
             var args = head.Args?.Select(Compare).ToArray();
             if (ownerIndex?.LocalCanonicalDelegate(head) != null)
                 return head with { Args = args, Classifier = null };
-            if ((linkedDefinition ? ownerIndex?.LinkedSlotDefinition(head) : ownerIndex?.CallerDefinition(head)) is { } definition)
+            if ((linkedDefinition ? ownerIndex?.LinkedSlotDefinition(head) : ownerIndex?.DefinitionOf(head)) is { } definition)
             {
                 var scope = definition.Assembly.GetName().Name;
                 return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), args) {

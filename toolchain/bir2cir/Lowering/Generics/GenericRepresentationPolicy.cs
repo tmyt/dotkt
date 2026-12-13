@@ -50,13 +50,15 @@ sealed partial class GenericRepresentationPolicy
         foreach (var (name, target) in aliases) _aliasOverrides[name] = target;
     }
 
-    internal string BindingAlias(string owner) => owner == null ? null
+    // The alias of an unscoped owner spelling: a local declaration or compiler vocabulary. A scoped owner node reads
+    // its selected declaration through BindingAlias(TypeNode.Fqn).
+    string UnscopedBindingAlias(string owner) => owner == null ? null
         : _aliasOverrides.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(owner), out var local) ? local
         : _referenceAliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner));
 
     internal string BindingAlias(TypeNode.Fqn owner) => owner switch {
         { Assembly: null, KotlinAssembly: not null, ProducerRelative: not true } => _references?.SelectedKotlinType(owner).Alias,
-        { DeclarationAssembly: null, ProducerRelative: not true } => BindingAlias(owner.Name),
+        { DeclarationAssembly: null, ProducerRelative: not true } => UnscopedBindingAlias(owner.Name),
         _ => null,
     };
 
@@ -97,15 +99,10 @@ sealed partial class GenericRepresentationPolicy
     }
 
 
-    internal bool OwnsValueSlots(string owner) => owner != null && UnscopedStorageOwner(owner).KotlinSlots;
-
-    internal bool IsBindingAlias(string owner) => owner != null
-        && BindingAlias(owner) != null;
 
     internal bool UsesLocalNativeSlots(string owner) => owner != null && _localNativeSlotOwners.Contains(owner);
     internal bool HasLocalNativeSlots => _localNativeSlotOwners.Count != 0;
 
-    internal bool UsesNativeOwnerSlots(string owner) => owner != null && UnscopedStorageOwner(owner).NativeSlots;
 
     readonly record struct StorageOwnerFacts(bool KotlinSlots, bool NativeSlots, bool Local, Type Definition, string Alias);
 
@@ -129,7 +126,7 @@ sealed partial class GenericRepresentationPolicy
     StorageOwnerFacts UnscopedStorageOwner(string name)
     {
         var localOwner = _localOwners.Contains(name);
-        var physical = BindingAlias(name);
+        var physical = UnscopedBindingAlias(name);
         if (physical == null && _references?.TryResolveClrOwner(new TypeNode.Fqn(name), out var target, out _) == true)
             physical = target;
         var nativeSlots = UsesLocalNativeSlots(name) || physical != null;
@@ -315,9 +312,6 @@ sealed partial class GenericRepresentationPolicy
         IsMutableListStorage(binding) || binding == "System.Collections.ObjectModel.ReadOnlyCollection";
     internal bool UsesElementArguments(TypeNode.Fqn owner) => IsElementStorageBinding(BindingAlias(owner));
 
-    public NullableRepresentationFrame.Role ApplicationRole(string owner, NullableRepresentationFrame.Role role) =>
-        ApplicationRoleFor(BindingAlias(owner), role);
-
     internal NullableRepresentationFrame.Role ApplicationRole(TypeNode.Fqn owner, NullableRepresentationFrame.Role role) =>
         ApplicationRoleFor(BindingAlias(owner), role);
 
@@ -474,15 +468,14 @@ sealed partial class GenericRepresentationPolicy
             ["MutableStorage"] = "System.Collections.Generic.List",
             ["ReadOnlyStorage"] = "System.Collections.ObjectModel.ReadOnlyCollection",
         });
-        if (!policy.UsesNativeOwnerSlots("kotlin.collections.Map`2")
-            || !policy.UsesNativeOwnerSlots("kotlin.collections.Collection`1")
-            || policy.UsesNativeOwnerSlots("Unrelated`1"))
+        if (!policy.UsesNativeOwnerSlots(new TypeNode.Fqn("kotlin.collections.Map`2"))
+            || !policy.UsesNativeOwnerSlots(new TypeNode.Fqn("kotlin.collections.Collection`1"))
+            || policy.UsesNativeOwnerSlots(new TypeNode.Fqn("Unrelated`1")))
             throw new InvalidOperationException("Native owner roles must use the selected alias identity, including exact metadata owners");
-        if (!policy.UsesElementArguments(new TypeNode.Fqn("MutableStorage"))
-            || !policy.UsesElementArguments(new TypeNode.Fqn("ReadOnlyStorage"))
+        if (!policy.UsesElementArguments(new TypeNode.Fqn("MutableStorage")) || !policy.UsesElementArguments(new TypeNode.Fqn("ReadOnlyStorage"))
             || policy.UsesElementArguments(new TypeNode.Fqn("kotlin.collections.Collection"))
-            || policy.ApplicationRole("ReadOnlyStorage", NullableRepresentationFrame.Role.Ordinary) != NullableRepresentationFrame.Role.Element
-            || policy.ApplicationRole("ReadOnlyStorage", NullableRepresentationFrame.Role.Nullable) != NullableRepresentationFrame.Role.NullableElement)
+            || policy.ApplicationRole(new TypeNode.Fqn("ReadOnlyStorage"), NullableRepresentationFrame.Role.Ordinary) != NullableRepresentationFrame.Role.Element
+            || policy.ApplicationRole(new TypeNode.Fqn("ReadOnlyStorage"), NullableRepresentationFrame.Role.Nullable) != NullableRepresentationFrame.Role.NullableElement)
             throw new InvalidOperationException("Mutable and readonly native list storage must share element frames, not all collection interfaces");
         var arrayBacked = new ReferenceDotKtMetadata().Declare("Probe.Buffer`1", arity: 1, kotlin: true,
             sourceName: "Probe.Buffer", alias: "System.Collections.Generic.List");
@@ -490,7 +483,7 @@ sealed partial class GenericRepresentationPolicy
             sourceName: "Probe.Buffer");
         using (var refs = ReferenceMetadataIndex.CatalogTestIndex(("ArrayBacked", arrayBacked), ("Nominal", nominal)))
         {
-            var scopedPolicy = new GenericRepresentationPolicy(refs.Unscoped.Aliases, refs);
+            var scopedPolicy = new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs);
             var buffer = new TypeNode.Fqn("Probe.Buffer", [new TypeNode.Fqn("System.String")]);
             var selected = buffer with { KotlinAssembly = "ArrayBacked" };
             if (!scopedPolicy.UsesElementArguments(selected)

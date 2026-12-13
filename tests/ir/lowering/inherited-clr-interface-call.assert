@@ -1,6 +1,6 @@
 # The class reference surface keeps close(), but its runtime implementation satisfies IDisposable.Dispose.
 # bir2cir must bind the exact inherited interface slot and hand ilemit a resolved memberRef.
-+"type":{"t":"fqn","name":"System.IDisposable"},"method":"Dispose"
++"type":{"t":"fqn","name":"System.IDisposable","assembly":"System.Runtime"},"method":"Dispose"
 +"declaringType":{"t":"fqn","name":"System.IDisposable"},"name":"Dispose"
 
 # The Kotlin collection remains opaque with ArrayDeque<String> in its declaration-slot metadata. Its two-argument add
@@ -16,6 +16,6 @@
 # A local subclass with no declaration of its own still selects the inherited external interface slot.
 # Its opaque Kotlin collection receiver carries the selected open CLR method and reached construction.
 +"method":"starProjectionInvokeUnit"
-+"k":"classRef","type":{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.Int32"}]}
++"k":"classRef","type":{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.Int32"}],"assembly":"System.Runtime"}
 ?any(.[] | .. | objects; ir_matches({"k":"methodDefinition","memberRef":{"name":"Clear","declaringType":{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"tv","scope":"type","i":0}]}}}))
 -"method":"clrCollAdd"

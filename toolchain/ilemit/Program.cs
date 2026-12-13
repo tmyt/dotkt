@@ -205,7 +205,7 @@ sealed partial class Emitter
     readonly string _referenceAssemblyPath;
     // #335/#336: the exact compile-reference MetadataLoadContext is the sole source of external metadata identity.
     readonly TargetReferenceUniverse _target;
-    Type Bcl(string fullName) => _target.ResolveType(fullName);
+    Type Bcl(string fullName) => _target.CoreType(fullName);
     // bir2cir's RoundtripMetadata supplies ordinary CIR attrs/type-decls, including runtime declaration linkage and
     // representation associations. CompleteMetadata selectively filters compile-time-only carriers in runtime builds
     // while retaining user annotations. ilemit stamps the supplied CIR attrs without build-mode metadata policy.

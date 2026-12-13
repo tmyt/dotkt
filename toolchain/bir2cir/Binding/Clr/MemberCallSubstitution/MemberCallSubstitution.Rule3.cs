@@ -18,7 +18,7 @@ static partial class MemberCallSubstitution
     {
         var ownerName = owner.Name;
         var hasInstance = instance && hasReceiver;
-        var arity = refs.OwnerArity(ownerName);
+        var arity = refs.OwnerArity(owner);
         var classArguments = (owner.Args ?? Array.Empty<TypeNode>()).Where(type => type != null).ToList();
         while (classArguments.Count < arity) classArguments.Add(ObjType);
         var typeArguments = classArguments.Concat(methodTypeArgs ?? Array.Empty<TypeNode>()).ToArray();
@@ -26,9 +26,9 @@ static partial class MemberCallSubstitution
         var opaqueReceiver = false;
         if (hasInstance)
         {
-            var frame = refs.Unscoped.NullableFrames.TryGetValue(ownerName, out var recorded)
-                ? recorded : new NullableRepresentationFrame(arity, Array.Empty<int>());
-            var receiver = AliasHelperHoist.ReceiverType(ownerName, frame, representations);
+            var frame = refs.TypeFact(owner, null, refs.NullableFrameOf)
+                ?? new NullableRepresentationFrame(arity, Array.Empty<int>());
+            var receiver = AliasHelperHoist.ReceiverType(owner, frame, representations);
             signature.Add(AliasHelperHoist.RebindRule3Type(receiver, arity));
             var binding = representations.BindingAlias(owner);
             opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)

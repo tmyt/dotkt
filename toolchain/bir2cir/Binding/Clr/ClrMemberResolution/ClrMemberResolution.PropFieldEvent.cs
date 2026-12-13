@@ -114,7 +114,7 @@ static partial class ClrMemberResolution
         var field = refs.ReadPublishedField(open, publishedId, isStatic);
         var declaration = ClrMemberReferences.OpenFieldDeclarationOf(field);
         ownerParameters = declaration.DeclaringType.GetGenericArguments()
-            .Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray();
+            .Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray();
         isPublic = declaration.IsPublic;
         return ClrMemberReferences.FieldRefOf(refs, null, field, open, owner.Args);
     }

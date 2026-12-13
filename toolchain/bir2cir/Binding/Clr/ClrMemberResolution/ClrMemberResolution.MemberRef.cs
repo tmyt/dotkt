@@ -77,7 +77,7 @@ static partial class ClrMemberResolution
     internal static ArrayStorageCall PlanArrayStorageCall(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, string name, string[] parameters,
         string ownerName = "System.Array", bool isStatic = false)
     {
-        var owner = refs.ResolveRefType(ownerName);
+        var owner = refs.PlatformDefinition(ownerName);
         var method = owner.GetMethods((isStatic ? BindingFlags.Static : BindingFlags.Instance)
                 | BindingFlags.Public | BindingFlags.DeclaredOnly)
             .Single(m => m.Name == name && m.GetParameters().Select(p => p.ParameterType.FullName)

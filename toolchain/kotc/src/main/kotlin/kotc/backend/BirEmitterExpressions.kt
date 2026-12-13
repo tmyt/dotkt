@@ -458,7 +458,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	is IrGetField -> {
 		val staticOwner = staticBackingFieldOwner(node.symbol.owner)
 		val ownerClass = node.symbol.owner.parent as? IrClass
-		val clr = ownerClass?.let { clrName(it) }
+		val projectedOwner = ownerClass?.let(::importedTypeHead)
 		val recvJson = node.receiver?.let { expr(it) } ?: kotc.bir.BirThis()
 		val fldName = node.symbol.owner.name.asString()
 		val property = node.symbol.owner.correspondingPropertySymbol?.owner
@@ -479,10 +479,10 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		}
 		// A backing-field read on a projected owner names the selected FieldDef through its projected field key, on the
 		// scoped owner that published it. Without that key there is no selected storage to read.
-		else if (clr != null) {
+		else if (projectedOwner != null) {
 			val key = node.symbol.owner.correspondingPropertySymbol?.owner?.let { nativeDeclarationKey(it, "fieldKey") }
 				?: return invariantBroken(node, "a projected backing-field read has no selected FieldDef")
-			kotc.bir.BirFieldGet(ownerType = importedTypeHead(ownerClass)!!, recv = recvJson, name = fldName, nativeFieldKey = key)
+			kotc.bir.BirFieldGet(ownerType = projectedOwner, recv = recvJson, name = fldName, nativeFieldKey = key)
 		}
 		// A `lateinit var` backing-field read -> throw if still uninitialized (null) — proper lateinit semantics.
 		else if (node.symbol.owner.correspondingPropertySymbol?.owner?.let { isLateinitProperty(it) } == true)

@@ -36,9 +36,9 @@ static partial class NetInteropBinding
             native = ClrMemberResolution.ResolveOwnerType(owner, refs);
         Type emitted = selected ?? (reflectedOwner.KotlinAssembly != null ? refs.ResolveSelectedType(reflectedOwner) : null);
         if (emitted == null && native == null && companionStatic != null)
-            emitted = refs.ResolveRefType(reflectedOwner);
+            emitted = refs.DefinitionOf(reflectedOwner);
         else if (emitted == null && native == null && refs.HasDotKtOwner(bare))
-            emitted = refs.ResolveRefType(reflectedOwner);
+            emitted = refs.DefinitionOf(reflectedOwner);
         if (companionCall && companionStatic == null && method != null
             && ReferenceMetadataIndex.KotlinRichEnumStaticApi(emitted ?? native, method, declarationArgs.Count) is { } enumMethod)
             return new(ownerType, enumMethod.DeclaringType, enumMethod.Name, true, NativeCallKind.Method, EnumApi: enumMethod);
@@ -47,7 +47,7 @@ static partial class NetInteropBinding
         if (companionStatic == false) return null;
         if (companionStatic != null)
         {
-            native = emitted ?? native ?? refs.ResolveRefType(reflectedOwner)
+            native = emitted ?? native ?? refs.DefinitionOf(reflectedOwner)
                 ?? throw new InvalidOperationException($"companion call owner '{bare}' is absent from the selected references");
             if (metadataCarrier != null && ownerType is TypeNode.Fqn direct)
                 ownerType = metadataCarrier with { Args = direct.Args };

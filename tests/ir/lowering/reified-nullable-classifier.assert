@@ -1,7 +1,7 @@
 # A nullable value's generic storage is Object, but its classifier token is Int32.
 +"typeArgs":[{"t":"fqn","name":"object"}]
 +"k":"classRef","type":{"t":"fqn","name":"System.Int32"}
-+"name":"System.ValueTuple"
++"name":"System.ValueTuple\u00604"
 +"method":"IsInstanceOfType"
 +"method":"get_IsGenericTypeDefinition"
 +"method":"starProjectionHasView"

@@ -54,14 +54,17 @@ static partial class ExistentialSharedCellAlignment
             if (node is BirNew construction) value = construction.Args.Value[slot.ConstructorParameter];
             if (Core(declared) is not TypeNode.Fqn { Args: { Length: > 0 } } logical
                 || Core(BirNodeType.Of(value as BirGraphNode)) is not TypeNode.Fqn physical
-                || !(carriers.Contains(physical.Name) || refs.IsExistentialPhysicalOwner(physical.Name))) return;
-            var carrier = localCarriers.GetValueOrDefault(logical.Name);
-            if (carrier == null) refs.TryExistentialPhysicalOwner(logical.Name, out carrier);
-            if (carrier != null && SupertypeGraph.Reaches(physical, new TypeNode.Fqn(carrier), types, refs))
+                || !(physical.DeclarationAssembly == null && carriers.Contains(physical.Name)
+                    || refs.IsExistentialPhysicalOwner(physical))) return;
+            // A local carrier is named by its spelling; a referenced one keeps the scope its declaration selected.
+            var carrier = logical.DeclarationAssembly == null && localCarriers.GetValueOrDefault(logical.Name) is { } local
+                ? new TypeNode.Fqn(local)
+                : refs.TryReferenceExistentialCarrier(logical, out var selected) ? selected : null;
+            if (carrier != null && SupertypeGraph.Reaches(physical, carrier, types, refs))
                 projected[owner.Name] = declared switch {
-                    TypeNode.Nullable => new TypeNode.Nullable(new TypeNode.Fqn(carrier)),
-                    TypeNode.Oblivious => new TypeNode.Oblivious(new TypeNode.Fqn(carrier)),
-                    _ => new TypeNode.Fqn(carrier),
+                    TypeNode.Nullable => new TypeNode.Nullable(carrier),
+                    TypeNode.Oblivious => new TypeNode.Oblivious(carrier),
+                    _ => carrier,
                 };
         }
 

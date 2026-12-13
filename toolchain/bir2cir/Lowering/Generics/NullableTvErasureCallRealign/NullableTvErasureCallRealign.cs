@@ -769,7 +769,7 @@ static partial class NullableTvErasureCallRealign
         {
             if (left.Name == right.Name && left.Assembly == right.Assembly && left.KotlinAssembly == right.KotlinAssembly)
                 return true;
-            return refs?.CallerDefinition(left) is { } definition && refs.CallerDefinition(right) == definition;
+            return refs?.DefinitionOf(left) is { } definition && refs.DefinitionOf(right) == definition;
         }
         if (left.Name == right.Name) return true;
         if (refs == null) return false;

@@ -14,11 +14,11 @@ static partial class ClrMemberResolution
         {
             foreach (var references in new[] { first, second, first })
             {
-                var integer = references.ResolveRefType("System.Int32");
-                var nullable = references.ResolveRefType("System.Nullable", 1).MakeGenericType(integer);
+                var integer = references.PlatformDefinition("System.Int32");
+                var nullable = references.PlatformDefinition("System.Nullable`1").MakeGenericType(integer);
                 if (!ClrDeclarationMatching.DeclaredSlotMatches(references, new TypeNode.Nullable(new TypeNode.Fqn("System.Int32")), nullable))
                     throw new InvalidOperationException("Native nullable selection retained another reference universe's Type handle");
-                if (ClrDeclarationMatching.SystemArrayMlc(references) != references.ResolveRefType("System.Array"))
+                if (ClrDeclarationMatching.SystemArrayMlc(references) != references.PlatformDefinition("System.Array"))
                     throw new InvalidOperationException("Native array selection retained another reference universe's Type handle");
             }
         }
@@ -38,8 +38,8 @@ static partial class ClrMemberResolution
             var inputs = new[] { typeof(object).Assembly.Location, path };
             using var first = ReferenceMetadataIndex.Build(inputs);
             using var second = ReferenceMetadataIndex.Build(inputs);
-            var method = first.ResolveRefType("NativeSignatureSubject").GetMethod("Pointer");
-            var secondMethod = second.ResolveRefType("NativeSignatureSubject").GetMethod("Pointer");
+            var method = first.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
+            var secondMethod = second.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
             var signature = first.NativeMethodSignature(method);
             var independent = second.NativeMethodSignature(secondMethod);
             var scanned = first.Assemblies.Single(assembly => assembly.Path == path)

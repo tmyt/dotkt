@@ -39,7 +39,7 @@ static partial class OwnerConstrainedMethodLowering
         var root = new BirFileDeclaration { FileClass = "ConstraintStatics", Types = new IBirTypeDeclaration[] { owner, marker },
             Methods = new[] { captured } };
         var roots = new[] { root };
-        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Vocabulary.Aliases, refs);
         var bindings = FBoundStarProjectionErasure.PrepareCurrentDeclarations(roots, values, out var preparation);
         var proofs = FBoundStarProjectionErasure.PrepareNativeProofs(bindings, refs, values);
         var surface = FBoundStarProjectionErasure.PrepareCarrierSurface(preparation, proofs, refs, values);
@@ -130,7 +130,7 @@ static partial class OwnerConstrainedMethodLowering
         FBoundStarProjectionErasure.CarrierRealizationContext Context(BirFileDeclaration file)
         {
             var roots = new[] { file };
-            var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
+            var values = GenericRepresentationPolicy.CreateSource(roots, refs.Vocabulary.Aliases, refs);
             var bindings = FBoundStarProjectionErasure.PrepareCurrentDeclarations(roots, values, out var preparation);
             var proofs = FBoundStarProjectionErasure.PrepareNativeProofs(bindings, refs, values);
             var surface = FBoundStarProjectionErasure.PrepareCarrierSurface(preparation, proofs, refs, values);

@@ -101,9 +101,9 @@ static partial class CapturedGenericInvocation
                 site.Owner is TypeNode.Fqn { Args: { } applied }) m.DeclaringType = declared with { Args = applied };
             var args = wrapper.Args.Value[1..];
             site = new Invocation(accessed.Static
-                ? new BirCallStatic { Owner = m.DeclaringType, Method = m.Name, TypeArgs = wrapper.TypeArgs,
+                ? new BirCallStatic { Owner = m.SelectedOwner(), Method = m.Name, TypeArgs = wrapper.TypeArgs,
                     Args = args, MemberRef = m, Ret = wrapper.Ret }
-                : new BirCallInstance { OwnerType = m.DeclaringType, Method = m.Name, TypeArgs = wrapper.TypeArgs,
+                : new BirCallInstance { OwnerType = m.SelectedOwner(), Method = m.Name, TypeArgs = wrapper.TypeArgs,
                     Args = args, Recv = OptionalField<IBirExpression>.Of(wrapper.Args.Value[0]), MemberRef = m, Ret = wrapper.Ret });
         }
         return site;

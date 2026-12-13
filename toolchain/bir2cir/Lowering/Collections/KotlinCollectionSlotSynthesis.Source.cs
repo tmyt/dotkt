@@ -169,7 +169,7 @@ static partial class KotlinCollectionSlotSynthesis
                 && (parameter.KotlinType.OrDefault() ?? parameter.NullableGeneric.OrDefault()) is { } semantic
                 && GenericQueryBound(semantic, SourceMethodBounds(target.Method), SourceOwnerBounds(definition),
                     type => type is TypeNode.Fqn named && (definitions.TryGetValue(named.Name, out var local)
-                        ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Unscoped.NullableFrames) is { } bound)
+                        ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames) is { } bound)
                 return InCaller(bound);
             return InCaller(QueryGuardType(declared[index], target.QueryBounds?.ElementAtOrDefault(index), parameter.NullableFlags.OrDefault()));
         }
@@ -206,7 +206,7 @@ static partial class KotlinCollectionSlotSynthesis
         var targetReturn = InCaller(target.Method.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Boolean"));
         var slotReturn = slot.EraseReturn ? slot.NullableReturn
             ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) : (TypeNode)new TypeNode.Fqn("kotlin.Any")
-            : selected.Signature(definitions.GetValueOrDefault(contract.Name)?.Methods ?? []).Return
+            : selected.Signature(definitions.GetValueOrDefault(contract.Name)?.Methods ?? [], refs).Return
                 ?? throw new InvalidOperationException($"Missing result for collection slot '{slot.SlotInterface}.{slot.SlotMember}'");
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.Owner), Virtual = true, ClrOwnerResolved = true,
             Recv = new BirThis(), Method = target.Method.ExplicitClrName.OrDefault() ?? target.Method.Name.OrDefault(),

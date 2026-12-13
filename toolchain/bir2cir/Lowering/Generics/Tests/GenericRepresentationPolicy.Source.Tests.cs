@@ -55,7 +55,7 @@ sealed partial class GenericRepresentationPolicy
             throw new InvalidOperationException("Owning source policy changed native storage selection or companion field identity");
         var sourceApplication = new TypeNode.Fqn("SourceFrame", new TypeNode[] { text });
         var generatedApplication = new TypeNode.Fqn("GeneratedFrame", new TypeNode[] { text });
-        if (!policy.OwnsValueSlots("SourceFrame") || !policy.OwnsValueSlots("SourceCell")
+        if (!policy.OwnsValueSlots(new TypeNode.Fqn("SourceFrame")) || !policy.OwnsValueSlots(new TypeNode.Fqn("SourceCell"))
             || policy.ProjectArgumentHead(sourceApplication, true, null) is not TypeNode.Fqn { Args: [TypeNode.Star] }
             || policy.ProjectArgumentHead(generatedApplication, true, null) != generatedApplication)
             throw new InvalidOperationException("Owning source policy changed original generic eligibility");
@@ -92,7 +92,7 @@ sealed partial class GenericRepresentationPolicy
             || !ReferenceEquals(actualCell.Fields.Value[0], materializedCell)
             || !policy.IsNativeField(materializedCell) || !materializedCell._nativeLocation.OrDefault()
             || !policy.IsNativeField(addressed) || !policy.IsNativeField(lateField)
-            || !policy.OwnsValueSlots("LatePhysical") || policy.ProjectArgumentHead(lateApplication, true, null) != lateApplication)
+            || !policy.OwnsValueSlots(new TypeNode.Fqn("LatePhysical")) || policy.ProjectArgumentHead(lateApplication, true, null) != lateApplication)
             throw new InvalidOperationException("Native storage completion lost an actual materialized field or changed fixed source eligibility");
         var refused = false;
         try { policy.CompleteSourceContinuation(new[] { root }, null, custody); }

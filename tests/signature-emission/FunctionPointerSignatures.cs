@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 // They do not use the compiler's TypeNode reader or a generic argument containing a pointer.
 internal static unsafe class FunctionPointerSignatures
 {
+    // Only primitives are named here; they stay unscoped as bir2cir writes them.
     static JsonObject Named(string name) => new() { ["t"] = "fqn", ["name"] = name };
     static JsonObject Variable(string scope) => new() { ["t"] = "tv", ["scope"] = scope, ["i"] = 0 };
     static JsonObject Pointer(int convention, JsonNode result, params JsonNode[] parameters) => new() {
@@ -25,7 +26,8 @@ internal static unsafe class FunctionPointerSignatures
         var typePointer = Pointer(0, Variable("type"), Variable("type"));
         var methodPointer = Pointer(0, Variable("method"), Variable("type"), Variable("method"));
         var cdecl = Pointer(1, Named("System.Int32"), Named("System.Int32"));
-        JsonObject List(JsonNode element) => new() { ["t"] = "fqn", ["name"] = "System.Collections.Generic.List",
+        JsonObject List(JsonNode element) => new() { ["t"] = "fqn", ["name"] = "System.Collections.Generic.List`1",
+            ["assembly"] = "System.Collections",
             ["args"] = new JsonArray(element.DeepClone()) };
         var listPointer = Pointer(0, List(Variable("method")), List(Variable("type")));
         var echo = Method("Echo", methodPointer,

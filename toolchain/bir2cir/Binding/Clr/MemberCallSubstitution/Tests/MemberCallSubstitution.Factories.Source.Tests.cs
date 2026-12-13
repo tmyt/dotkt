@@ -29,7 +29,7 @@ static partial class MemberCallSubstitution
                 sourceName: "kotlin.collections.ArrayList", alias: "System.Collections.Generic.List");
         var builderAssembly = typeof(System.Text.StringBuilder).Assembly;
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, [builderAssembly.Location])
-            .WithFixtureReference("stdlib-aliases", aliases);
+            .WithFixtureReference("stdlib-aliases", aliases).AsFixtureCompileStdlib("stdlib-aliases");
         var previousFactories = _localFactories;
         var previousOracle = _isValue;
         try
@@ -41,8 +41,11 @@ static partial class MemberCallSubstitution
                 ["sized"] = new("sized", null, null),
             };
             var context = new CollectionHelperBinding.CollectionSourceContext();
-            var copy = new BirNew { Type = new TypeNode.Fqn("kotlin.collections.ArrayList", new TypeNode[] { integer }),
-                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IReadOnlyCollection", new TypeNode[] { integer }) },
+            // kotc scopes each aliased classifier to the reference that declares it.
+            TypeNode.Fqn Aliased(string name, TypeNode[] args = null) => new(name, args) { KotlinAssembly = "stdlib-aliases" };
+            var copy = new BirNew { Type = Aliased("kotlin.collections.ArrayList", new TypeNode[] { integer }),
+                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] {
+                    ClrMemberResolution.CoreOwner(refs, "System.Collections.Generic.IEnumerable`1", new TypeNode[] { integer }) },
                 Args = new IBirExpression[] { new BirLocal { Name = "source" } } };
             Require(TransformNew(copy, refs) is BirNewClr { KotlinCollectionCopy.HasValue: true, KotlinCollectionCopy.Value: true },
                 "selected Kotlin collection-copy custody was lost at alias substitution");
@@ -57,7 +60,7 @@ static partial class MemberCallSubstitution
 
             var capacity = Effect("capacity", integer);
             var loadFactor = Effect("loadFactor", single);
-            var constructor = new BirNew { Type = new TypeNode.Fqn("kotlin.collections.HashSet", new TypeNode[] { integer }),
+            var constructor = new BirNew { Type = Aliased("kotlin.collections.HashSet", new TypeNode[] { integer }),
                 ArgTypes = new TypeNode[] { integer, single }, Args = new IBirExpression[] { capacity, loadFactor } };
             var mapped = (BirValueBlock)TransformNew(constructor, refs);
             Require(mapped.Stmts.Value.Length == 2
@@ -72,7 +75,7 @@ static partial class MemberCallSubstitution
             constructor.Args = new IBirExpression[] { Number(16), new BirConstant { Type = single, Value = new Float32Literal(BitConverter.SingleToInt32Bits(0.75f)) } };
             Require(TransformNew(constructor, refs) is BirNewClr { Args.Value.Length: 1 },
                 "droppable load-factor literal introduced a dead evaluation block");
-            var stringBuilder = new BirNew { Type = new TypeNode.Fqn("kotlin.text.StringBuilder"),
+            var stringBuilder = new BirNew { Type = Aliased("kotlin.text.StringBuilder"),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.CharSequence") }, Args = new IBirExpression[] { Effect("content", text) } };
             Require(TransformNew(stringBuilder, refs) is BirNewClr ctor
                 && ctor.ArgTypes.Value.Single() == text && ctor.Args.Value.Single() is BirCallStatic {

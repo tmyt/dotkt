@@ -7,7 +7,7 @@ sealed partial class ReferenceMetadataIndex
     // An imported inner frame read through an unscoped spelling still has its own producer. Its outer need not be
     // unambiguous across references; project it through the catalog that declared the inner TypeDef.
     internal (ReferenceDotKtMetadata Catalog, string Exact)? UnscopedInnerFrameCatalog(string name, NullableRepresentationFrame frame) =>
-        Unscoped.Fact<(ReferenceDotKtMetadata, string)?>(name, null, key =>
+        Vocabulary.Fact<(ReferenceDotKtMetadata, string)?>(name, null, key =>
             Catalog(key).InnerCapturedCount.ContainsKey(key.MetadataName) && ReferenceEquals(frame, NullableFrameOf(key))
                 ? (Catalog(key), key.MetadataName) : null);
 
@@ -43,7 +43,7 @@ sealed partial class ReferenceMetadataIndex
         // on its emitted GenericParam still names a real CLR TypeDef: read it
         // from that row without stripping its own scope (or nested identity).
         var rows = kotlin ? parameters.Select((parameter, index) => {
-            var row = ReferenceMetadataReader.GenericParamDeclaration(parameter, native: false,
+            var row = ReferenceMetadataReader.GenericParamDeclaration(parameter,
                 projectConstraint: type => ReferenceMetadataReader.SelectedDeclarationTypeNode(type, this));
             if (sourceRows != null) row.Variance = sourceRows[index].Variance;
             return row;
@@ -62,7 +62,7 @@ sealed partial class ReferenceMetadataIndex
         // An already-physical CLR head does not acquire a Kotlin frame from a
         // namesake declaration. That head already has its physical arguments.
         if (owner.Assembly != null) return null;
-        return (constructor ? Unscoped.ConstructorFrames : Unscoped.NullableFrames).GetValueOrDefault(owner.Name);
+        return (constructor ? Vocabulary.ConstructorFrames : Vocabulary.NullableFrames).GetValueOrDefault(owner.Name);
     }
 
     // The physical construction witness may come from a Kotlin producer.

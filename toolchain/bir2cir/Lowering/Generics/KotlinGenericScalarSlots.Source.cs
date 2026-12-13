@@ -46,7 +46,7 @@ static partial class KotlinGenericScalarSlots
             .Select(method => method.DeclarationId.Value).ToHashSet();
         var declarations = new Dictionary<string, BirFunctionDeclaration>();
         var projection = new Projection(new Dictionary<string, int[]>(), new HashSet<string>(), policy, intrinsics, references);
-        foreach (var owner in owners.Where(owner => !policy.IsBindingAlias(owner.Name)))
+        foreach (var owner in owners.Where(owner => !policy.IsBindingAlias(new TypeNode.Fqn(owner.Name))))
         {
             foreach (var method in owner.Methods)
             {

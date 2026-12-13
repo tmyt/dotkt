@@ -37,7 +37,7 @@ static partial class TypeOwnershipLowering
             var name = classifier.Name;
             var source = sourceName(name);
             hasNestedClassifier |= (classifier.Classifier != null && !name.Contains('+')) || source != name
-                || (refs?.TryInnerCapturedCount(name, out var count) == true && count > 0);
+                || (refs?.TryInnerCapturedCount(classifier, out var count) == true && count > 0);
             return classifier.Classifier == null && source != name ? classifier with { Name = source } : classifier;
         });
         return hasNestedClassifier ? captured : null;

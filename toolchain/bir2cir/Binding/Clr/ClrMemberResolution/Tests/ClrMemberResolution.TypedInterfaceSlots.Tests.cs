@@ -132,14 +132,16 @@ static partial class ClrMemberResolution
 
     static void MetadataConstructedSlotsSelfTest()
     {
-        var owner = new TypeNode.Fqn(typeof(IMetadataPair).FullName);
+        // A CLR TypeDef reaches bir2cir scoped to its defining assembly.
+        static TypeNode.Fqn Clr(Type type, TypeNode[] args = null) => new(type.FullName, args) { Assembly = type.Assembly.GetName().Name };
+        var owner = Clr(typeof(IMetadataPair));
         var text = new TypeNode.Fqn("System.String");
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, typeof(IMetadataPair).Assembly.Location]);
         foreach (var inheritedFirst in new[] { false, true })
         {
-            var argument = new TypeNode.Fqn(typeof(MetadataBase).FullName);
-            var directOwner = new TypeNode.Fqn(typeof(IMetadataSlot<>).FullName, [argument]);
-            var inheritedOwner = new TypeNode.Fqn(typeof(ISameConstructedSlot).FullName);
+            var argument = Clr(typeof(MetadataBase));
+            var directOwner = Clr(typeof(IMetadataSlot<>), [argument]);
+            var inheritedOwner = Clr(typeof(ISameConstructedSlot));
             var directSlot = new BirMethodImpl { Owner = directOwner, Member = "Ping", Arity = 0,
                 Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void };
             var inheritedSlot = new BirMethodImpl { Owner = inheritedOwner, Member = "Put", Arity = 0,
@@ -149,7 +151,7 @@ static partial class ClrMemberResolution
                     ClrInterfaceImpls = inheritedFirst ? new[] { inheritedSlot, directSlot } : new[] { directSlot, inheritedSlot } } } };
             ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation } }], refs);
             var linkedArgument = argument with { Assembly = typeof(MetadataBase).Assembly.GetName().Name };
-            var expected = directOwner with { Args = [linkedArgument] };
+            var expected = directOwner with { Args = [linkedArgument], Assembly = null };
             var exactOwner = expected with { Assembly = linkedArgument.Assembly };
             if (directSlot.Owner.Value != exactOwner || inheritedSlot.Owner.Value != exactOwner
                 || directSlot.MemberRef.Value.DeclaringType.Value != expected || inheritedSlot.MemberRef.Value.DeclaringType.Value != expected
@@ -173,15 +175,15 @@ static partial class ClrMemberResolution
         catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { ambiguous = true; }
         if (!ambiguous) throw new InvalidOperationException("Ordinary Ping selected one of two indistinguishable constructed slots");
         var number = new TypeNode.Fqn("System.Int32");
-        if (!TryResolveAliasedInterfaceSlotByShape(null, refs, new TypeNode.Fqn(typeof(IMixed<>).FullName, [text]),
+        if (!TryResolveAliasedInterfaceSlotByShape(null, refs, Clr(typeof(IMixed<>), [text]),
                 "Put", 0, [new TypeNode.Array(text)], null, out var emitted, out _, out var formals, out _,
                 emittedOwnerArgs: [number]) || emitted.Args is not [TypeNode.Array { Elem: var element }]
                 || element != number || formals is not [TypeNode.Array { Elem: var formal }] || formal != number)
             throw new InvalidOperationException("Ordinary selection and emission did not follow the same constructed interface edge");
         var arguments = new TypeNode[] { text, new TypeNode.Fqn("System.Int32") };
-        var direct = new TypeNode.Fqn(typeof(MetadataOuter<>.IFace<>).FullName, arguments);
-        var required = new TypeNode.Fqn(typeof(MetadataOuter.IFace<,>).FullName, arguments);
-        var derived = new BirClassDefinition { Name = "Fixture.Derived", Base = new TypeNode.Fqn(typeof(MetadataBase).FullName),
+        var direct = Clr(typeof(MetadataOuter<>.IFace<>), arguments);
+        var required = Clr(typeof(MetadataOuter.IFace<,>), arguments);
+        var derived = new BirClassDefinition { Name = "Fixture.Derived", Base = Clr(typeof(MetadataBase)),
             Interfaces = new TypeNode[] { direct }, Methods = new[] { new BirFunctionDeclaration { Name = "replacement",
                 ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = required, Member = "Ping", Arity = 0,
                     Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } } } };
@@ -201,31 +203,31 @@ static partial class ClrMemberResolution
             ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { cls } }], refs, metadataBuild: metadata);
             return descriptor;
         }
-        var nestedPair = new TypeNode.Fqn(typeof(INestedPair).FullName);
+        var nestedPair = Clr(typeof(INestedPair));
         foreach (var argument in new[] { direct, required })
             if (Resolve(false, nestedPair, "Put", argument).Owner.Value is not TypeNode.Fqn { Args: [var exact] }
                 || exact != Linked(argument))
                 throw new InvalidOperationException("Nested generic TypeDefs with different declaring arities selected the same slot");
         var nullable = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
         var nestedArray = new TypeNode.Array(nullable);
-        if (Resolve(false, new TypeNode.Fqn(typeof(IMixed<>).FullName, [nullable]), "Put", nestedArray).Owner.Value
+        if (Resolve(false, Clr(typeof(IMixed<>), [nullable]), "Put", nestedArray).Owner.Value
             is not TypeNode.Fqn { Args: [var array] } || array != nestedArray)
             throw new InvalidOperationException("Final MethodImpl slot re-lowered a physical nullable owner argument");
         foreach (var metadata in new[] { false, true })
         {
-            var hidingOwner = new TypeNode.Fqn(typeof(IHideInt).FullName);
-            var closed = new TypeNode.Fqn(typeof(IHideArray<>).FullName, [text]);
-            if (Resolve(metadata, new TypeNode.Fqn(typeof(IDiamond<>).FullName, [text]), "Ping").Owner.Value != Linked(closed))
+            var hidingOwner = Clr(typeof(IHideInt));
+            var closed = Clr(typeof(IHideArray<>), [text]);
+            if (Resolve(metadata, Clr(typeof(IDiamond<>), [text]), "Ping").Owner.Value != Linked(closed))
                 throw new InvalidOperationException("Diamond paths did not converge on the same constructed ancestor");
             if (Resolve(metadata, hidingOwner, "Ping").Owner.Value != Linked(hidingOwner))
                 throw new InvalidOperationException("A redeclaration did not hide its own constructed ancestor");
             try {
-                Resolve(metadata, new TypeNode.Fqn(typeof(IShadow).FullName), "Ping");
+                Resolve(metadata, Clr(typeof(IShadow)), "Ping");
                 throw new InvalidOperationException("A redeclaration hid an unrelated construction of its ancestor");
             } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { }
             var selectedOwner = Resolve(metadata, owner, "Put", text).Owner.Value;
             if (selectedOwner is not TypeNode.Fqn { Args: [var selected] } || selected != text
-                || metadata && selectedOwner != Linked(new TypeNode.Fqn(typeof(IMetadataSlot<>).FullName, [text])))
+                || metadata && selectedOwner != Linked(Clr(typeof(IMetadataSlot<>), [text])))
                 throw new InvalidOperationException("MethodImpl did not select the constructed string declaration");
             try { Resolve(metadata, owner, "Ping"); }
             catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { continue; }
@@ -237,12 +239,15 @@ static partial class ClrMemberResolution
     {
         var generic = typeof(ClrMemberResolution).GetMethod(nameof(TypedInterfaceConstraintProbe), BindingFlags.Static | BindingFlags.NonPublic)
             .GetGenericArguments().Single();
-        var reflected = ReferenceMetadataReader.GenericParamSourceDeclaration(generic);
-        var nativeBound = ReferenceMetadataReader.GenericParamDeclaration(generic, native: true).Constraints.Value.Single();
+        var scan = ReferenceMetadataReader.ScanScope.Defining(typeof(object).Assembly);
+        var reflected = ReferenceMetadataReader.GenericParamSourceDeclaration(generic, scan);
+        var nativeBound = ReferenceMetadataReader.GenericParamDeclaration(generic, native: true, scan).Constraints.Value.Single();
         if (nativeBound is not TypeNode.Fqn { Name: "System.IComparable`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] })
             throw new InvalidOperationException("Native interface constraint lost the reflected TypeDef or method argument");
         var descriptor = new BirTypeParameter { Name = "DifferentSourceName",
-            Constraints = new TypeNode[] { new TypeNode.Fqn("System.IComparable", new TypeNode[] { new TypeNode.Tv("method", 0) }) },
+            // A descriptor names the constraint's exact TypeDef with its assembly, as kotc does.
+            Constraints = new TypeNode[] { new TypeNode.Fqn("System.IComparable`1", new TypeNode[] { new TypeNode.Tv("method", 0) }) {
+                Assembly = typeof(object).Assembly.GetName().Name } },
             SpecialConstraints = new[] { "class", "new" } };
         var reflectedShape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(new[] { reflected }, Array.Empty<TypeNode>());
         if (reflectedShape != KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(new[] { descriptor }, Array.Empty<TypeNode>())

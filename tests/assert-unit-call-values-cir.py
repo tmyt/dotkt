@@ -3,8 +3,11 @@
 import json
 import sys
 
-UNIT_VALUE = {"t": "fqn", "name": "kotlin.Unit"}
-UNIT_STORAGE_OWNER = {**UNIT_VALUE, "assembly": "DotKt.Stdlib"}
+# A memberRef keeps its declaring head unscoped on the wire, beside its `assembly`; every CIR type node carries
+# the vocabulary's defining assembly.
+UNIT_HEAD = {"t": "fqn", "name": "kotlin.Unit"}
+UNIT_VALUE = {**UNIT_HEAD, "assembly": "DotKt.Stdlib"}
+UNIT_STORAGE_OWNER = UNIT_VALUE
 
 
 def objects(value):
@@ -49,7 +52,7 @@ for block in blocks:
     field = block["result"]["fieldRef"]
     assert field["kind"] == "field" and field["name"] == "INSTANCE", field
     assert field["assembly"] == "DotKt.Stdlib", field
-    assert field["declaringType"] == UNIT_VALUE, field
+    assert field["declaringType"] == UNIT_HEAD, field
     assert field["returnType"] == UNIT_STORAGE_OWNER, field
 
 if lane == "basic":
@@ -71,7 +74,7 @@ if lane == "basic":
         assert calls[0]["virtual"] is True and calls[0]["recv"]["type"] == carrier, calls
     projections = [node for node in objects(constrained)
                    if node.get("k") == "cast" and node.get("e") is calls[0]]
-    assert len(projections) == 1 and projections[0]["type"] == {"t": "fqn", "name": "kotlin.Unit"}, projections
+    assert len(projections) == 1 and projections[0]["type"] == UNIT_VALUE, projections
 elif lane == "consumer":
     returned = executable(methods["referencedUnitReturn"]["body"])[0]["value"]
     assert returned in blocks, returned

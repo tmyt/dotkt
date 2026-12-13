@@ -80,7 +80,7 @@ static partial class InheritedMemberOwnerBinding
             // Resolve each side independently: a reference that is ambiguous without a scope cannot borrow
             // one from a namesake. A forwarder is still equal when it reaches the same TypeDef.
             Type Definition(TypeNode.Fqn owner) => owner.DeclarationAssembly != null
-                ? refs.FindSelectedType(owner) : refs.CallerDefinition(owner);
+                ? refs.FindSelectedType(owner) : refs.DefinitionOf(owner);
             return Definition(candidate) is { } definition && Definition(selected) == definition;
         }
         return candidate.Name == selected.Name
