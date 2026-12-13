@@ -175,8 +175,10 @@ static partial class FBoundStarProjectionErasure
             return Align(EraseOwnerTv(declarationResult, state.Owners, refs), declarationResult, OwnerArguments(declaring.Name));
         }
         if (call.NativeIdentity != null) return node;
-        // An id-less use of an inherited member selects the view's inherited projection of the closure it carries.
-        if (selectedIdentity == null && inheritedClosure is { Length: > 0 }
+        // An id-less use selects a published projection on its view before resolving any inherited declaration.
+        // Even one inherited edge can name a logical contract (e.g. a function shape), not a CLR declaring view.
+        if (inheritedClosure is { Length: > 0 } && node.LocalMethodDefinition == null
+            && node is BirCallInstance projectedView && !projectedView.Overrides.Value.Any(edge => edge.SelectedPublicDeclaration.OrDefault())
             && refs.TryStarProjectionMember(owner, accessor, arity, count, null, inheritedClosure,
                 out var projectedOwner, out var projectedMethod, out var projectedSignature, out var projectedDeclaration,
                 out var projectedPhysical, out var projectedSelection))
