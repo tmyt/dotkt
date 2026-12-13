@@ -91,10 +91,11 @@ static partial class KotlinOverrideSlotBridge
                         new CovariantInterfaceReturnBridge.SourceBridgedSlot(implementation.Source,
                             CovariantInterfaceReturnBridge.DescriptorKey(slot.DescriptorSpec, slot.DescriptorMember,
                             implementation.Arity, slot.Parameters, slot.Return, refs, isValue))) == true,
-                    hasClassifier, refBuild: refBuild);
+                    hasClassifier, slotDeclaredParameters: slot.DeclaredParameters,
+                    slotDeclaredReturn: slot.DeclaredReturn, refBuild: refBuild);
                 if (fit == null) return;
                 ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
-                    Phase.SuspendValueBridges, isValue, AnnotationArguments);
+                    Phase.SuspendValueBridges, isValue, AnnotationArguments, slot.DeclaredReturn);
                 var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
                 var needsProperty = slot.IsInterface && slot.PropertyAccessor != null
                     && slot.DescriptorMember != implementation.Name

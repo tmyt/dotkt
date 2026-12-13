@@ -6,13 +6,19 @@ package kotc.frontend
 import org.jetbrains.kotlin.fir.backend.Fir2IrComponents
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.fir.declarations.*
+import org.jetbrains.kotlin.fir.lazy.Fir2IrLazyClass
+import org.jetbrains.kotlin.fir.lazy.Fir2IrLazyProperty
+import org.jetbrains.kotlin.fir.lazy.Fir2IrLazySimpleFunction
 import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
 import org.jetbrains.kotlin.fir.scopes.*
 import org.jetbrains.kotlin.fir.scopes.impl.FirClassSubstitutionScope
+import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.types.*
 import org.jetbrains.kotlin.fir.unwrapSubstitutionOverrides
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.types.IrType
 
@@ -21,14 +27,22 @@ import org.jetbrains.kotlin.ir.types.IrType
 internal class FirOverrideConstructions(private val components: Fir2IrComponents) {
     data class Entry(val declaration: IrSimpleFunction, val owner: IrType)
     private val repeated = mutableMapOf<FirClass, Set<ConeClassLikeType>>()
-    private val selections = mutableMapOf<IrSimpleFunction, List<Entry>>()
+    private val selections = mutableMapOf<Pair<IrSimpleFunction, Boolean>, List<Entry>>()
 
-    fun forMethod(fn: IrSimpleFunction): List<Entry> = selections.getOrPut(fn) { select(fn) }
+    fun forMethod(fn: IrSimpleFunction): List<Entry> = selections.getOrPut(fn to false) { select(fn, inherited = false) }
+    fun forInheritedView(fn: IrSimpleFunction): List<Entry> =
+        selections.getOrPut(fn to true) { select(fn, inherited = true) }
 
-    private fun select(fn: IrSimpleFunction): List<Entry> {
-        val source = (fn.metadata as? FirMetadataSource.Function)?.fir as? FirNamedFunction ?: return emptyList()
-        if (!source.status.isOverride) return emptyList()
-        val owner = ((fn.parent as? IrClass)?.metadata as? FirMetadataSource.Class)?.fir ?: return emptyList()
+    private fun select(fn: IrSimpleFunction, inherited: Boolean): List<Entry> {
+        val property = fn.correspondingPropertySymbol?.owner
+        val source = if (property == null) ((fn.metadata as? FirMetadataSource.Function)?.fir as? FirNamedFunction
+            ?: (fn as? Fir2IrLazySimpleFunction)?.fir)?.symbol
+        else ((property.metadata as? FirMetadataSource.Property)?.fir
+            ?: (property as? Fir2IrLazyProperty)?.fir)?.symbol
+        if (source == null || !source.fir.status.isOverride && !inherited) return emptyList()
+        val parent = fn.parent as? IrClass ?: return emptyList()
+        val owner = ((parent.metadata as? FirMetadataSource.Class)?.fir
+            ?: (parent as? Fir2IrLazyClass)?.fir) ?: return emptyList()
         val session = owner.moduleData.session
         val constructions = repeated.getOrPut(owner) {
             lookupSuperTypes(owner, lookupInterfaces = true, deep = true, useSiteSession = session, substituteTypes = true)
@@ -37,24 +51,48 @@ internal class FirOverrideConstructions(private val components: Fir2IrComponents
         }
         if (constructions.isEmpty()) return emptyList()
         val scope = owner.unsubstitutedScope(session, components.scopeSession, false, FirResolvePhase.BODY_RESOLVE)
-        scope.processFunctionsByName(fn.name) { }
-        val seen = mutableSetOf<Pair<FirNamedFunctionSymbol, FirTypeScope>>()
-        val selected = mutableSetOf<Pair<FirNamedFunctionSymbol, ConeKotlinType>>()
-        fun visit(symbol: FirNamedFunctionSymbol, at: FirTypeScope) {
+        val owningSymbols = linkedSetOf<FirCallableSymbol<*>>()
+        // Lazy IR can store a declaration-site copy rather than the
+        // exact symbol owned by the use-site scope's override graph.
+        if (property == null) scope.processFunctionsByName(fn.name) {
+            if (it === source || inherited &&
+                    components.declarationStorage.getCachedIrFunctionSymbol(it.fir, owner.symbol.toLookupTag()) === fn.symbol)
+                owningSymbols.add(it)
+        } else scope.processPropertiesByName(property.name) {
+            if (it is FirPropertySymbol && (it === source || inherited &&
+                    components.declarationStorage.getCachedIrPropertySymbol(it.fir, owner.symbol.toLookupTag()) === property.symbol))
+                owningSymbols.add(it)
+        }
+        val seen = mutableSetOf<Pair<FirCallableSymbol<*>, FirTypeScope>>()
+        val selected = mutableSetOf<Pair<FirCallableSymbol<*>, ConeKotlinType>>()
+        fun visit(symbol: FirCallableSymbol<*>, at: FirTypeScope) {
             if (!seen.add(symbol to at)) return
             if (at is FirClassSubstitutionScope) {
                 val original = symbol.unwrapSubstitutionOverrides()
                 val applied = original.fir.dispatchReceiverType?.let { at.substitutor.substituteOrSelf(it) }
                 if (applied != null && applied in constructions) selected += original to applied
             }
-            at.processDirectOverriddenFunctionsWithBaseScope(symbol) { next, nextScope ->
-                visit(next, nextScope); ProcessorAction.NEXT
+            when (symbol) {
+                is FirNamedFunctionSymbol -> at.processDirectOverriddenFunctionsWithBaseScope(symbol) { next, nextScope ->
+                    visit(next, nextScope); ProcessorAction.NEXT
+                }
+                is FirPropertySymbol -> at.processDirectOverriddenPropertiesWithBaseScope(symbol) { next, nextScope ->
+                    visit(next, nextScope); ProcessorAction.NEXT
+                }
+                else -> Unit
             }
         }
-        visit(source.symbol, scope)
-        return selected.map { (original, application) ->
-            Entry(components.declarationStorage.getIrFunctionSymbol(original).owner as IrSimpleFunction,
-                with(components.typeConverter) { application.toIrType() })
+        if (inherited) owningSymbols.forEach { visit(it, scope) }
+        else visit(source, scope)
+        return selected.mapNotNull { (original, application) ->
+            val declaration = when (original) {
+                is FirNamedFunctionSymbol -> components.declarationStorage.getIrFunctionSymbol(original).owner as IrSimpleFunction
+                is FirPropertySymbol -> (components.declarationStorage.getIrPropertySymbol(original).owner as? IrProperty)?.let {
+                    if (property?.getter === fn) it.getter else it.setter
+                }
+                else -> null
+            }
+            declaration?.let { Entry(it, with(components.typeConverter) { application.toIrType() }) }
         }
     }
 }

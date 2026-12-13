@@ -420,8 +420,8 @@ sealed partial class ReferenceMetadataIndex
                         (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
                     var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
                     if (!index.TrySelectedInheritedNativeDeclaration(scope, member, key, out var selected)
-                        || selected.MethodDefinition is not { } definition || definition.Token != method.MetadataToken
-                        || definition.ModuleVersionId != method.Module.ModuleVersionId
+                        || selected.MethodDefinition?.MetadataToken != method.MetadataToken
+                        || selected.MethodDefinition.Module != method.Module
                         || selected.PhysicalReturn is not TypeNode.Fqn result || result.Name != method.ReturnType.FullName
                         || selected.PhysicalParameters is not [TypeNode.Fqn parameter]
                         || parameter.Name != method.GetParameters()[0].ParameterType.FullName)
@@ -920,11 +920,10 @@ sealed partial class ReferenceMetadataIndex
                 using var slots = Build([typeof(object).Assembly.Location, .. order]);
                 var declaringSlot = new TypeNode.Fqn("CarrierScanSubject") { KotlinAssembly = "InheritedProvider" };
                 var otherOwner = declaringSlot with { KotlinAssembly = "InheritedNamesake" };
-                if (!slots.TrySelectedSourceMethodDeclaration(declaringSlot, "notTheMetadataName", 0, [], null, [], [], [],
-                        out var inheritedMethod, selectedDeclarationId: "inherited-provider")
+                if (!slots.TrySelectedSourceMethodDeclaration(declaringSlot, "inherited-provider", 0, [], [], [],
+                        out var inheritedMethod)
                     || inheritedMethod.PhysicalMember != "ReadSelected"
-                    || slots.TrySelectedSourceMethodDeclaration(otherOwner, "originalRead", 0, [], null, [], [], [],
-                        out _, selectedDeclarationId: "inherited-provider"))
+                    || slots.TrySelectedSourceMethodDeclaration(otherOwner, "inherited-provider", 0, [], [], [], out _))
                     throw new InvalidOperationException("Inherited declaration identity was replaced by a method or owner spelling");
             }
             var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);

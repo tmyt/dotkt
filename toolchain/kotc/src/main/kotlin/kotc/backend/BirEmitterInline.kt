@@ -303,12 +303,8 @@ internal fun BirEmitter.correspondingSupertypeInstantiation(
 	allowCapturedArguments: Boolean = false,
 	requireUnique: Boolean = false,
 ): IrType? {
-	val recvSimple = recvType as? IrSimpleType ?: return null
-	val builtIns = irBuiltIns ?: return null
-	val ctx = IrTypeSystemContextImpl(builtIns)
-	val state = ctx.newTypeCheckerState(errorTypesEqualToAnything = true, stubTypesEqualToAnything = true)
-	val candidates = AbstractTypeChecker.findCorrespondingSupertypes(state, recvSimple, ownerClass.symbol)
-	val superType = (if (requireUnique) candidates.distinct().singleOrNull() else candidates.firstOrNull()) as? IrSimpleType ?: return null
+	val candidates = correspondingSupertypeApplications(recvType, ownerClass)
+	val superType = (if (requireUnique) candidates.singleOrNull() else candidates.firstOrNull()) ?: return null
 	// findCorrespondingSupertypes CAPTURES a projected/star owner arg (`Derived<*> : Base<E>` -> `Base<captured>`,
 	// or a star-projected BOUND `S : Slot<*>` -> `Slot<captured>`). Generic-argument rendering preserves the original
 	// projection, but F2A cannot use a top-level existential argument as an invariant dispatch frame. Its callers
@@ -319,6 +315,15 @@ internal fun BirEmitter.correspondingSupertypeInstantiation(
 	if (!allowCapturedArguments &&
 		superType.arguments.any { it !is IrTypeProjection || it.type is IrCapturedType }) return null
 	return superType
+}
+
+internal fun BirEmitter.correspondingSupertypeApplications(recvType: IrType, ownerClass: IrClass): List<IrSimpleType> {
+	val recvSimple = recvType as? IrSimpleType ?: return emptyList()
+	val builtIns = irBuiltIns ?: return emptyList()
+	val ctx = IrTypeSystemContextImpl(builtIns)
+	val state = ctx.newTypeCheckerState(errorTypesEqualToAnything = true, stubTypesEqualToAnything = true)
+	return AbstractTypeChecker.findCorrespondingSupertypes(state, recvSimple, ownerClass.symbol)
+		.filterIsInstance<IrSimpleType>().distinct()
 }
 
 /** Emit a projected top-level inline call with its known file facade (scoped to its defining assembly) and receiver

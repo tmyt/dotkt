@@ -116,6 +116,13 @@ sealed partial class ReferenceMetadataIndex
                 (MetadataMethodSlot Contract, MetadataMethodSlot Body)? Select(TypeNode.Fqn selectedProvider, BirOverride edge) =>
                     index.SelectedNativeDefaultAccessor(selectedProvider, edge.Member.Value, edge.Kind.Value == "getter" ? "get" : "set",
                         edge.NativeMethodKey.Value, [edge]);
+                (MetadataMethodSlot Contract, MetadataMethodSlot Body)? SelectThroughView(TypeNode.Fqn selectedProvider, BirOverride edge,
+                    TypeNode.Fqn declaring, bool indirect = false) =>
+                    index.SelectedNativeDefaultAccessor(selectedProvider, edge.Member.Value, edge.Kind.Value == "getter" ? "get" : "set",
+                        edge.NativeMethodKey.Value, [edge with { Owner = selectedProvider, NativeMethodKey = default,
+                            InheritedTargets = new[] { new BirInheritedOverrideTarget {
+                                Owner = declaring, NativeMethodKey = edge.NativeMethodKey, Indirect = indirect,
+                            } } }]);
                 Verify(leftArgument, 0);
                 Verify(rightArgument, 1);
                 Verify(new TypeNode.Array(leftArgument), 2);
@@ -130,6 +137,9 @@ sealed partial class ReferenceMetadataIndex
                 if (Select(applied, frameEdge) is not { Contract: var frameSlot }
                     || frameSlot.Owner.Owner.Args is not [var argument]
                     || argument != leftArgument || frameSlot.Method.MetadataToken != contract.FrameGetter.MetadataToken
+                    || SelectThroughView(applied, frameEdge, frameOwner)?.Contract != frameSlot
+                    || SelectThroughView(applied, frameEdge, frameOwner, indirect: true) != null
+                    || SelectThroughView(applied, frameEdge, frameOwner with { Args = [rightArgument] }) != null
                     || Select(applied, frameEdge with { Owner = frameOwner with { Args = [rightArgument] } }) != null)
                     throw new InvalidOperationException("Native default accessor lost the selected declaring type arguments");
                 VerifyBridge(rightArgument);
@@ -144,7 +154,7 @@ sealed partial class ReferenceMetadataIndex
                 var constraintMethod = index.DefinitionOf(constraintOwner).GetMethod("Describe");
                 var disposable = ClrDefinitionType(typeof(IDisposable));
                 var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
-                if (!index.TrySelectedNullableGenericSlotByShape(constraintOwner, "Describe", false, 0, 1, [], result,
+                if (!index.TrySelectedNullableGenericSlot(constraintOwner, false, 0, 1,
                         [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
                         out _, out _, out _, out _, out var selectedBounds, out _, out _, out _,
                         semanticConstraints: true, selectedNativeSlot: constraintMethod)
@@ -156,6 +166,7 @@ sealed partial class ReferenceMetadataIndex
                 if (!index.DeclaredMethodImpls(index.DefinitionOf(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
                     || Select(write, writeEdge) is not { Contract: var writeSlot }
                     || writeSlot.Owner.Owner.Name != setterRoot || writeSlot.Owner.Owner.Assembly != providerScope
+                    || SelectThroughView(write, writeEdge, (TypeNode.Fqn)writeEdge.Owner.Value)?.Contract != writeSlot
                     || index.DescribeSelectedNativeAccessor(writeSlot).ReturnsValue || writeSlot.Method.MetadataToken != setter.MetadataToken)
                     throw new InvalidOperationException("Native default setter did not retain its same-module MethodDef");
 
@@ -219,6 +230,9 @@ sealed partial class ReferenceMetadataIndex
                     var right = Target(rightSlot);
                     var closed = Target(closedSlot, leftArgument);
                     var defaultTarget = Target(defaultSlot);
+                    // The index reads the saved image; select the same MethodDef row there.
+                    MethodInfo LoadedBody(TypeNode.Fqn owner, MethodInfo built) => index.DefinitionOf(owner)
+                        .GetMethods(DeclaredInstanceSlots).Single(method => method.MetadataToken == built.MetadataToken);
                     var classMethod = index.DefinitionOf(baseOwner).GetMethods(DeclaredInstanceSlots)
                         .Single(method => method.MetadataToken == implicitBody.MetadataToken);
                     var classRow = index.SelectedInheritedNativeClassAccessor(derived, "projectedItem", "get",
@@ -236,20 +250,20 @@ sealed partial class ReferenceMetadataIndex
                         || !index.HasInheritedNativeInterfaceMap(derived, right)
                         || index.HasInheritedNativeInterfaceMap(derived, right, explicitOnly: true)
                         || index.HasInheritedNativeInterfaceMap(derived, Target(decoySlot))
-                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, explicitBody.MetadataToken, left)
-                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, right)
-                        || index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, left)
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, LoadedBody(baseOwner, explicitBody), left)
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, LoadedBody(baseOwner, implicitBody), right)
+                        || index.InheritsNativeInterfaceBody(derived, baseOwner, LoadedBody(baseOwner, implicitBody), left)
                         || index.HasInheritedNativeInterfaceMap(unmappedOwner, left)
-                        || !index.InheritsNativeInterfaceBody(genericOwner, genericOwner, genericBody.MetadataToken,
+                        || !index.InheritsNativeInterfaceBody(genericOwner, genericOwner, LoadedBody(genericOwner, genericBody),
                             closed)
                         || index.HasInheritedNativeInterfaceMap(genericOwner, Target(closedSlot, rightArgument))
-                        || !index.InheritsNativeInterfaceBody(redeclaredOwner, baseOwner, explicitBody.MetadataToken, left)
+                        || !index.InheritsNativeInterfaceBody(redeclaredOwner, baseOwner, LoadedBody(baseOwner, explicitBody), left)
                         || index.InheritsNativeInterfaceBody(redeclaredOwner, Scoped("ScopedAccessor.HiddenMap", providerScope),
-                            hiddenBody.MetadataToken, left)
+                            LoadedBody(Scoped("ScopedAccessor.HiddenMap", providerScope), hiddenBody), left)
                         || index.HasInheritedNativeInterfaceMap(shadowOwner, defaultTarget)
-                        || index.InheritsNativeInterfaceBody(shadowOwner, shadowOwner, shadowBody.MetadataToken, defaultTarget)
+                        || index.InheritsNativeInterfaceBody(shadowOwner, shadowOwner, LoadedBody(shadowOwner, shadowBody), defaultTarget)
                         || !index.UsesInheritedNativeBodyForNewInterface(unmappedOwner, unmappedOwner,
-                            newFaceBody.MetadataToken, Scoped(root, rootScope), leftSlot))
+                            LoadedBody(unmappedOwner, newFaceBody), Scoped(root, rootScope), leftSlot))
                         throw new InvalidOperationException("Exact inherited interface map selected another slot or body");
                 }
             }

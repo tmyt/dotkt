@@ -40,10 +40,10 @@ static partial class InheritedDefaultFakeOverrideElision
                     && method.TypeParams.OrEmpty().Length != 0
                     && method.Overrides.OrEmpty() is { Length: > 0 } edges
                     && edges.All(edge => edge.Kind.OrDefault() == "method" && !edge.NativeMethodKey.HasValue
-                        && (edge.DeclarationId.HasValue || edge.InheritedTargets.OrEmpty().Length != 0))
+                        && (edge.DeclarationId.HasValue || RoundtripMetadata.InheritedKotlinTargetIds(edge).Length != 0))
                     && edges.SelectMany(edge => edge.DeclarationId.HasValue
                         ? new[] { edge.DeclarationId.Value }
-                        : edge.InheritedTargets.OrEmpty().Select(target => target.DeclarationId.Value))
+                        : RoundtripMetadata.InheritedKotlinTargetIds(edge))
                         .Distinct(StringComparer.Ordinal).Take(2).Count() == 1;
                 if (!method.InheritedImplementation.HasValue && !inheritedProperty && !inheritedMethod)
                     continue;

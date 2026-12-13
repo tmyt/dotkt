@@ -29,10 +29,15 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var integer = new TypeNode.Fqn("System.Int32"); var text = new TypeNode.Fqn("System.String");
         var ownerT = new TypeNode.Tv("type", 0); var ownerU = new TypeNode.Tv("type", 1);
         BirFunctionDeclaration Iterator(string name, TypeNode semantic, bool abstractMethod = false) => new() {
-            Name = name, DeclarationSourceName = IteratorMember, Static = false, Params = Array.Empty<BirParameter>(),
+            Name = name, DeclarationSourceName = IteratorMember, DeclarationId = "iterator-declaration-" + name,
+            Static = false, Params = Array.Empty<BirParameter>(),
             Ret = BirGraphValue.CopyType(carrier), RetKotlinType = semantic, Vis = "public", Abstract = abstractMethod,
             Body = abstractMethod ? default : OptionalField<IBirStatement[]>.Of(Array.Empty<IBirStatement>()),
         };
+        // kotc's frontend selection of a class's iterator() implementation, named by declaration identity.
+        BirInheritedImplementation Selects(string owner, BirFunctionDeclaration method) => new() {
+            Owner = new TypeNode.Fqn(owner), Member = IteratorMember, Kind = "method", Arity = 0,
+            TypeParams = Array.Empty<BirTypeParameter>(), DeclarationId = method.DeclarationId.Value };
         var cursor = new BirClassDefinition { Kind = "class", Name = "Cursor",
             TypeParams = new[] { new BirTypeParameter { Name = "Unrelated" }, new BirTypeParameter { Name = "Element" } },
             Interfaces = new TypeNode[] { Constructed(KotlinIterator, ownerU) }, Methods = Array.Empty<BirFunctionDeclaration>() };
@@ -42,13 +47,14 @@ static partial class ReverseEnumeratorBridgeSynthesis
             Body = Array.Empty<IBirStatement>(), Vis = "public" };
         var bag = new BirClassDefinition { Kind = "class", Name = "Bag", CapturedTypeParams = new[] { new BirTypeParameter { Name = "Outer" } },
             TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
-            Interfaces = new TypeNode[] { Constructed(IEnumerableT, ownerU), new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) }, Methods = new[] { selectedIterator, occupied } };
+            Interfaces = new TypeNode[] { Constructed(IEnumerableT, ownerU), new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) }, Methods = new[] { selectedIterator, occupied },
+            IteratorImplementation = Selects("Bag", selectedIterator) };
         var defaultIterator = Iterator("defaultIterator", Constructed(KotlinIterator, ownerT));
         var defaultOwner = new BirInterfaceDefinition { Kind = "interface", Name = "IteratorDefault",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { defaultIterator } };
         var fromDefault = new BirClassDefinition { Kind = "class", Name = "DefaultBag",
             Interfaces = new TypeNode[] { Constructed("IteratorDefault", text), Constructed(IEnumerableT, text), new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) },
-            Methods = Array.Empty<BirFunctionDeclaration>() };
+            Methods = Array.Empty<BirFunctionDeclaration>(), IteratorImplementation = Selects("IteratorDefault", defaultIterator) };
         var firstBridge = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { defaultOwner, bag } };
         var laterBridge = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { fromDefault } };
         var roots = new[] { empty, firstBridge, laterBridge };
@@ -160,13 +166,17 @@ static partial class ReverseEnumeratorBridgeSynthesis
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Interfaces = new TypeNode[] { Constructed("IteratorDefault", ownerT) },
             Methods = new[] { Iterator("abstractIterator", Constructed(KotlinIterator, ownerT), true) } };
+        var abstractIterator = abstractOwner.Methods.Value.Single();
         var secondDefault = new BirInterfaceDefinition { Kind = "interface", Name = "SecondDefault",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Iterator("otherIterator", Constructed(KotlinIterator, ownerT)) } };
         BirClassDefinition NoProvider(string name, params TypeNode[] interfaces) => new() {
             Kind = "class", Name = name, Methods = Array.Empty<BirFunctionDeclaration>(),
             Interfaces = interfaces.Append(Constructed(IEnumerableT, text)).ToArray(),
         };
+        // A most-specific abstract redeclaration is the frontend's selection and provides no body; conflicting
+        // unrelated defaults are a frontend error, so that class carries no selection at all.
         var abstractBag = NoProvider("AbstractBag", Constructed("AbstractIterator", text));
+        abstractBag.IteratorImplementation = Selects("AbstractIterator", abstractIterator);
         var ambiguousBag = NoProvider("AmbiguousBag", Constructed("IteratorDefault", text), Constructed("SecondDefault", text));
         var refusedRoot = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { defaultOwner, abstractOwner, secondDefault, abstractBag, ambiguousBag } };
         var definitions = SupertypeGraph.CollectSource(new[] { refusedRoot });
@@ -181,6 +191,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var selectedFace = Constructed(genericOwner.Name.Value, cursorType);
         var repeated = NoProvider("RepeatedBag", Constructed(genericOwner.Name.Value, text), selectedFace);
         repeated.Interfaces = repeated.Interfaces.OrEmpty().Append(new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity)).ToArray();
+        repeated.IteratorImplementation = Selects(genericOwner.Name.Value, genericDefault);
         var repeatedRoot = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { genericOwner, repeated } };
         var repeatedSlots = new Dictionary<string, SlotReservation>();
         var repeatedGraph = SupertypeGraph.CollectSource(new[] { repeatedRoot });
@@ -195,6 +206,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var bottomMethod = Iterator("never", new TypeNode.Fqn("kotlin.Nothing"));
         var mixed = NoProvider("Mixed", Constructed(IEnumerableT, integer), Constructed("kotlin.collections.Iterable", text));
         mixed.Methods = new[] { bottomMethod };
+        mixed.IteratorImplementation = Selects("Mixed", bottomMethod);
         var bottomRoot = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { mixed } };
         var bottomRoots = new[] { bottomRoot };
         var slots = new Dictionary<string, SlotReservation>();
@@ -203,6 +215,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             "bottom override reserved the delegated native element instead of the Kotlin iterable element");
         bottomMethod.Name = "relocated";
         var namesake = Iterator("never", new TypeNode.Fqn("kotlin.Nothing"));
+        namesake.DeclarationId = "iterator-declaration-namesake";
         mixed.Methods = new[] { namesake, bottomMethod };
         bottomMethod.RetKotlinType = default;
         var noAdapter = ApplyAll(bottomRoots, refs, (_, _, _) => {}, (_, _) => {}, protocol, slots);
