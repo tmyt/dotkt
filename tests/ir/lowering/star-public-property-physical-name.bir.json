@@ -15,6 +15,7 @@
       "methods": [
         {
           "name": "label", "propertyName": "label", "propertyAccessor": "get",
+          "declarationId": "public-star-label-get",
           "propertyAssociation": "public-star-label", "static": false, "override": false,
           "virtual": true, "abstract": true, "vis": "public", "params": [],
           "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [], "attrs": []
@@ -52,6 +53,7 @@
               "value": null
             },
             "method": "label", "prop": "get", "sig": [],
+            "declarationId": "public-star-label-get",
             "ret": { "t": "fqn", "name": "kotlin.String" }, "args": []
           }
         }

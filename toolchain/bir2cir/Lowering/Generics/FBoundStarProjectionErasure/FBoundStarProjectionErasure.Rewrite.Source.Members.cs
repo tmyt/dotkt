@@ -232,9 +232,17 @@ static partial class FBoundStarProjectionErasure
             && refs.SelectedReferenceMemberOwner(selectedId) is { } declaringOwner
             && refs.TryInheritedStarSlot(carrier, selectedId, arity, count, out var slotOwner, out var referenceSlot, out var sourceResult))
         {
+            var declaringType = refs.SelectedTypeKey(declaringOwner)
+                ?? throw new InvalidOperationException($"Selected declaration '{selectedId}' has no referenced declaring TypeDef");
             var frames = SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = owner },
                 context.Preparation.SourceSupertypes, refs, sourceFrames: true, physicalSourceApplications: true)
-                .Where(edge => SupertypeGraph.SameDeclaration(edge.spec, declaringOwner, refs))
+                // Source applications can have fewer arguments than their
+                // physical TypeDefs. Resolve their keys without changing their
+                // argument vectors, and compare the configured stdlib twins
+                // by the same scanned TypeDef rather than their scope spelling.
+                .Where(edge => edge.spec.DeclarationAssembly != null
+                    ? refs.SelectedTypeKey(edge.spec) == declaringType
+                    : SupertypeGraph.SameDeclaration(edge.spec, declaringOwner, refs))
                 .Select(edge => edge.spec).Take(2).ToArray();
             // The selected declaration's owner must have exactly one application in the receiver's frame.
             if (frames.Length != 1)
