@@ -8,7 +8,10 @@ static partial class ForInLowering
 {
     internal static void SelfTestTypedRangePrefix()
     {
-        bool SelectsStdlibRanges(string id) => id == "stdlib-range-overload";
+        // Each test identity names one stdlib facade declaration; only `downTo` itself is the descending factory.
+        bool SelectsStdlibRanges(string id, string owner, string name, int parameters, bool isStatic) =>
+            owner == RangesFacade && parameters == 2 && isStatic
+            && (id, name) is ("stdlib-range-overload", "downTo") or ("stdlib-range-step", "step");
         TypeNode.Fqn SelectsStdlibType(TypeNode.Fqn type) => type.DeclarationAssembly is null or "DotKt.Private.Stdlib"
             ? type with { KotlinAssembly = "DotKt.Private.Stdlib" } : null;
         TypeNode.Fqn SelectedProgression() => new(IntProgressionFqn) { KotlinAssembly = "DotKt.Private.Stdlib" };
@@ -112,6 +115,12 @@ static partial class ForInLowering
         if (!ReferenceEquals(shadowedFile.Methods.Value[0].Body.Value[0], shadowed.Fallback.Value))
             throw new InvalidOperationException("A same-named external progression factory lost its authored iterator path");
 
+        var otherFacadeMember = DownTo("other", "stdlib-range-step");
+        var otherFacadeFile = File(otherFacadeMember);
+        Apply(otherFacadeFile, false, SelectsStdlibRanges, SelectsStdlibType);
+        if (!ReferenceEquals(otherFacadeFile.Methods.Value[0].Body.Value[0], otherFacadeMember.Fallback.Value))
+            throw new InvalidOperationException("A different selected ranges-facade member spelled downTo became a descending loop");
+
         var namesake = Loop(IntRangeFqn);
         namesake.SrcType = new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" };
         var namesakeFile = File(namesake);
@@ -127,7 +136,8 @@ static partial class ForInLowering
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         var longType = new TypeNode.Fqn("kotlin.Long");
-        bool SelectsMember(string id, string owner) => id == "stdlib-member:" + owner;
+        bool SelectsMember(string id, string owner, string name, int parameters, bool isStatic) =>
+            id == "stdlib-member:" + owner + "." + name + "/" + parameters + (isStatic ? "s" : "");
         bool SelectsType(TypeNode.Fqn owner) => owner.DeclarationAssembly is null or "DotKt.Private.Stdlib";
         BirCallInstance Bounds(string method, TypeNode primitive, IBirExpression lo, IBirExpression hi) => new() {
             OwnerType = primitive, Method = method, Sig = new[] { primitive },
@@ -135,7 +145,7 @@ static partial class ForInLowering
         };
         BirCallInstance Membership(IBirExpression range, IBirExpression subject, TypeNode primitive, string rangeName) => new() {
             OwnerType = new TypeNode.Fqn(rangeName), Method = "contains", Sig = new[] { primitive },
-            DeclarationId = "stdlib-member:" + rangeName,
+            DeclarationId = "stdlib-member:" + rangeName + ".contains/1",
             Recv = OptionalField<IBirExpression>.Of(range), Args = new[] { subject },
         };
         var lo = new BirCallStatic { Method = "lo", Owner = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>() };
@@ -165,7 +175,7 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(declaredStatement.Expr.Value, declaredMembership))
             throw new InvalidOperationException("A different selected primitive rangeTo was treated as a stdlib member");
-        declaredBounds.DeclarationId = "stdlib-member:kotlin.Int";
+        declaredBounds.DeclarationId = "stdlib-member:kotlin.Int.rangeTo/1";
         RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
         if (declaredStatement.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("A rangeTo with its stdlib source declaration ID did not expand");
@@ -177,7 +187,7 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(shadowedStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(shadowedStatement.Expr.Value, shadowedContains))
             throw new InvalidOperationException("A different selected until was treated as a range intrinsic");
-        until.DeclarationId = "stdlib-member:" + RangesFacade;
+        until.DeclarationId = "stdlib-member:" + RangesFacade + ".until/2s";
         var selectedUntil = new BirExpressionStatement { Expr = shadowedContains };
         RangeMembershipLowering.Apply(File(selectedUntil), SelectsMember, SelectsType);
         if (selectedUntil.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<" } })
@@ -198,6 +208,22 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(unresolvedMembership), SelectsMember, SelectsType);
         if (!ReferenceEquals(unresolvedMembership.Expr.Value, namedLikeContains))
             throw new InvalidOperationException("A different selected contains was treated as a range intrinsic");
+
+        var otherMember = Membership(Bounds("rangeTo", integer, Integer(1), Integer(3)), Integer(2), integer, IntRangeFqn);
+        otherMember.DeclarationId = "stdlib-member:" + IntRangeFqn + ".containsAll/1";
+        var otherStatement = new BirExpressionStatement { Expr = otherMember };
+        RangeMembershipLowering.Apply(File(otherStatement), SelectsMember, SelectsType);
+        if (!ReferenceEquals(otherStatement.Expr.Value, otherMember))
+            throw new InvalidOperationException("A different selected range member spelled like contains was expanded");
+        var mixed = new BirCallInstance { OwnerType = integer, Method = "rangeTo", Sig = new[] { longType },
+            Recv = OptionalField<IBirExpression>.Of(lo), Args = new[] { hi } };
+        var mixedStatement = new BirExpressionStatement { Expr = mixed };
+        RangeConstructionLowering.Apply(File(mixedStatement),
+            name => (new TypeNode.Fqn(name) { KotlinAssembly = "DotKt.Private.Stdlib" }, "selected-range-ctor"));
+        if (mixedStatement.Expr.Value is not BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.ranges.LongRange" },
+                Args.Value: [BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Long" }, E.Value: var widened }, var longEnd] }
+            || !ReferenceEquals(widened, lo) || !ReferenceEquals(longEnd, hi))
+            throw new InvalidOperationException("Int.rangeTo(Long) did not build the LongRange its selected overload returns");
 
         var construction = new BirExpressionStatement { Expr = Bounds("rangeUntil", longType, lo, hi) };
         var user = Bounds("rangeTo", new TypeNode.Fqn("UserRange"), Integer(0), Integer(1));

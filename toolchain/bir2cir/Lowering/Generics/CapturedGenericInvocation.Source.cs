@@ -742,7 +742,7 @@ static partial class CapturedGenericInvocation
         _ => false,
     };
 
-    static bool IsVoid(TypeNode type) => type is TypeNode.Fqn { Name: "void" or "System.Void" };
+    static bool IsVoid(TypeNode type) => SignatureValueTypes.IsVoid(type);
     static IBirStatement[] Body(BirGraphValue call, bool unit, bool objectResult) => unit
         ? new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)call) } }
         : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(objectResult ? Cast(Object, (IBirExpression)call) : (IBirExpression)call) } };

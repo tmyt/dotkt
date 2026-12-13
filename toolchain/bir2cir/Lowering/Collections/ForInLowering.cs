@@ -13,7 +13,7 @@ static partial class ForInLowering
 
     internal const string RangesFacade = "kotlin.ranges._RangesKt";
 
-    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, Func<string, bool> selectsStdlibRanges,
+    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges,
         Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         Walk(root);
@@ -31,7 +31,7 @@ static partial class ForInLowering
         }
     }
 
-    static BirGraphValue Rewrite(BirForIn loop, bool stdlibBuild, Func<string, bool> selectsStdlibRanges,
+    static BirGraphValue Rewrite(BirForIn loop, bool stdlibBuild, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges,
         Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         var type = loop.SrcType.OrDefault();
@@ -46,14 +46,15 @@ static partial class ForInLowering
         return loop.Fallback.HasValue ? loop.Fallback.Value : loop;
     }
 
-    static BirBlock TryBuildDownTo(BirForIn loop, Func<string, bool> selectsStdlibRanges, Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
+    static BirBlock TryBuildDownTo(BirForIn loop, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges, Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         // The counter is Int32, so wider progressions keep their authored loop.
         if (loop.SrcType.OrDefault() is not TypeNode.Fqn { Name: IntProgressionFqn } owner || selectStdlibType(owner) == null
             || loop.Src.OrDefault() is not BirCallStatic source
-            || source.Method.OrDefault() != "downTo" || source.Args.OrDefault() is not { Length: 2 } args
+            || source.Args.OrDefault() is not { Length: 2 } args
             || source.Sig.OrDefault() is not { Length: 2 } sig
-            || source.DeclarationId.OrDefault() is not { } selected || !selectsStdlibRanges(selected))
+            // The selected stdlib `downTo` decides the loop shape; a same-named extension is an ordinary call.
+            || source.DeclarationId.OrDefault() is not { } selected || !selectsStdlibRanges(selected, RangesFacade, "downTo", 2, true))
             return null;
         var id = System.Threading.Interlocked.Increment(ref _tmp);
         var from = "$downTo$" + id + "$from";

@@ -196,7 +196,7 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
             left == right ? e : Apply(Mapper(left, right, env), left, right, e);
         var (ra, pa, _) = Signature(a); var (rb, pb, _) = Signature(b);
         var call = Call(a, Field(invokerSelf, sourceDelegate), pa.Select((t, i) => Convert(Local(P(i)), pb[i], t)).ToArray());
-        var body = rb is TypeNode.Fqn { Name: "void" or "System.Void" } ? new IBirStatement[] {
+        var body = SignatureValueTypes.IsVoid(rb) ? new IBirStatement[] {
             new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }, new BirReturn() } :
             [Return(SignatureValueTypes.Of(rb) is TypeNode.ByRef ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(call) }
                 : Convert(call,ra,rb))];

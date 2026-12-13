@@ -51,6 +51,20 @@ import java.util.Base64
 
 private const val STRING_TABLE_CODEC = "dotkt_string_table_codec"
 private const val UTF16_STRING_TABLE_CODEC = "utf16le-base64-indexed"
+private const val CORE_LIBRARY = "dotkt_core_library"
+
+/** A compiler-authored platform type belongs to the library that declares the core types,
+ * not to the claimant of its ordinary Kotlin source name. */
+internal fun FirSession.coreClassifierId(logical: ClassId): ClassId? {
+    fun find(provider: FirSymbolProvider): Sequence<ClassId> = when (provider) {
+        is ClrKlibSymbolProvider -> sequenceOf(provider.coreClassifierId(logical)).filterNotNull()
+        is FirCachingCompositeSymbolProvider -> provider.providers.asSequence().flatMap(::find)
+        else -> emptySequence()
+    }
+    val matches = find(symbolProvider).distinct().take(2).toList()
+    check(matches.size <= 1) { "Multiple core declarations for $logical in the compile references" }
+    return matches.singleOrNull()
+}
 
 internal fun packagesWithAncestors(declared: Set<String>): Set<String> = buildSet {
     for (name in declared) {
@@ -300,6 +314,15 @@ private class ClrKlibSymbolProvider(
         return key
     }
 
+    fun coreClassifierId(logical: ClassId): ClassId? {
+        val entries = classifierIndex(logical.packageFqName)[logical].orEmpty().filter {
+            it.klass != null && it.part.library.manifestProperties.getProperty(CORE_LIBRARY) == "true"
+        }
+        check(entries.size <= 1) { "Multiple core declarations for $logical in the compile references" }
+        val assembly = entries.singleOrNull()?.part?.scopes?.assembly ?: return null
+        return referenceId(logical, assembly)
+    }
+
     private fun declarationId(logical: ClassId, entry: ClassifierEntry): ClassId =
         entry.part.scopes?.assembly?.let { referenceId(logical, it) } ?: logical.also { bindEntry(it, entry) }
 
@@ -393,6 +416,7 @@ private class ClrKlibSymbolProvider(
                 KlibMetadataSerializerProtocol, parentContext, part.source,
                 origin = defaultDeserializationOrigin, deserializeNestedClass = this::getClass,
                 deserializeNestedTypeAlias = this::getTypeAlias)
+            if (isClrArray(logical)) coreClassifierId(nativeArrayBase)?.let { symbol.fir.addClrArrayBase(it) }
             symbol.fir.klibSourceFile = sourceFile(part, proto, KlibMetadataProtoBuf.classFile)
             symbol.fir.isNewPlaceForBodyGeneration = false
             val annotations = fileAnnotations(part)

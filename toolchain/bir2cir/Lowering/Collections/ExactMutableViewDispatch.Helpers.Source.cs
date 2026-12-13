@@ -100,7 +100,7 @@ static partial class ExactMutableViewDispatch
             _ => null,
         };
         var helperResult = HelperSlot(SignatureValueTypes.Of(helperReturn));
-        var resultType = helperResult is TypeNode.Fqn { Name: "void" or "System.Void" }
+        var resultType = SignatureValueTypes.IsVoid(helperResult)
             ? helperResult : call.Ret.OrDefault() ?? helperResult;
         var dispatch = Wrap(refs, captured[0], view, 6, resultType,
             receiver => {

@@ -684,7 +684,7 @@ static partial class FBoundStarProjectionErasure
     };
 
     internal static bool IsVoidResult(TypeNode type) =>
-        type is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" or "void" or "System.Void" };
+        (SignatureValueTypes.IsVoid(type) || type is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" });
 
 
     static TypeNode RewriteType(TypeNode type, CarrierProjectionContext context, bool boundDeclaration = false,

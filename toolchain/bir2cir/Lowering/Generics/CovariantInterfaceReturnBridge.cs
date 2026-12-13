@@ -56,5 +56,5 @@ static partial class CovariantInterfaceReturnBridge
 
     static string TypeKey(TypeNode type) => TypeJson.Write(type).ToJsonString();
     static string SafeName(string name) => new(name.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
-    static bool IsUnit(TypeNode type) => type is TypeNode.Fqn { Name: "kotlin.Unit" or "Unit" or "void" or "System.Void", Args: null };
+    static bool IsUnit(TypeNode type) => (SignatureValueTypes.IsVoid(type) || type is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" or "Unit" });
 }

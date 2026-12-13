@@ -320,8 +320,8 @@ static partial class MemberCallSubstitution
             if (AliasHelperHoist.UsesNativeArrayObjectSlot(owner.Name, node.Instance.AnySlot.OrDefault()))
                 return new BirObjectMethod { Method = node.Method, Recv = CopyCallExpression(node.Receiver.OrDefault()),
                     Arg = companionArguments.Length == 1 ? CopyCallExpression(companionArguments[0]) : default };
-            if (refs.IsRule3Member(owner, node.Method.OrDefault()))
-                return Rule3HelperCall(node, refs, owner, node.Method.OrDefault(), companionArguments, true);
+            if (refs.TryRule3Declaration(selectedId, owner, out var nativeHelper))
+                return Rule3HelperCall(node, refs, owner, nativeHelper, companionArguments, true);
         }
         if (!refs.TryResolveClrOwner(owner, out _, out var ownerKind))
         {
@@ -377,33 +377,50 @@ static partial class MemberCallSubstitution
                 name, arguments, staticProperty, mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
         { BindAuthoredHelper(mutation, refs, context); return mutation; }
-        if (instance && name == "compareTo" && arguments.Length == 1
-            && (CompareToBclTarget(ownerName) ?? (context?.Receiver(node.Receiver.OrDefault(), true) is TypeNode.Fqn receiver
-                ? CompareToBclTarget(receiver.Name) : null)) is string primitive)
-            return ClrMemberResolution.Authored(refs, new BirNativeInstance { Type = new TypeNode.Fqn(primitive), Method = "CompareTo",
-                ArgTypes = new TypeNode[] { new TypeNode.Fqn(primitive) }, Ret = new TypeNode.Fqn("System.Int32"),
-                Recv = CopyCallExpression(node.Receiver.OrDefault()), Args = CloneCallExpressions(arguments) });
+        if (instance && arguments.Length == 1 && PrimitiveComparisonDomain(node.Instance) is { } domain
+            && CompareToBclTarget(domain) is { } primitive)
+        {
+            var comparisonOwner = ClrMemberResolution.CoreOwner(refs, primitive);
+            var receiverValue = ComparisonOperand(CloneCallExpression(node.Receiver.OrDefault()),
+                node.Instance.OwnerType.Value, domain);
+            var argumentValue = ComparisonOperand(CloneCallExpressions(arguments)[0], node.Sig.Value[0], domain);
+            return ClrMemberResolution.Authored(refs, new BirNativeInstance {
+                Type = comparisonOwner, Method = "CompareTo", ArgTypes = new TypeNode[] { comparisonOwner },
+                Ret = new TypeNode.Fqn("System.Int32"), Recv = OptionalField<IBirExpression>.Of(receiverValue), Args = new[] { argumentValue },
+            });
+        }
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
         if (hasExact && bindingExact.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, instance, bindingExact, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
-        if (ownerKind != "interface" && node.HasIdentity(out var rule3Property, out var rule3Kind)
-            && refs.TryRule3PropertyAccessor(memberOwner, rule3Property, rule3Kind, out var helperAccessor))
-            return Rule3HelperCall(node, refs, owner, helperAccessor, arguments, instance);
-        if (ownerKind != "interface" && refs.IsRule3Member(memberOwner, name)) return Rule3HelperCall(node, refs, owner, name, arguments, instance);
-        if (ownerKind != "interface" && instance)
-            foreach (var candidate in node.Overrides)
-                if (candidate.Owner.OrDefault() is TypeNode.Fqn ancestor && candidate.Member.HasValue
-                    && refs.TryResolveClrOwner(ancestor, out _, out var ancestorKind) && ancestorKind != "interface")
-                {
-                    var accessorKind = candidate.Kind.OrDefault() switch { "getter" => "get", "setter" => "set", _ => null };
-                    if (accessorKind != null && refs.TryRule3PropertyAccessor(ancestor, candidate.Member.Value, accessorKind, out var inheritedAccessor))
-                        return Rule3HelperCall(node, refs, ancestor with { Args = null }, inheritedAccessor, arguments, true);
-                    if (accessorKind == null && refs.IsRule3Member(ancestor, candidate.Member.Value))
-                        return Rule3HelperCall(node, refs, ancestor with { Args = null }, candidate.Member.Value, arguments, true);
-                }
+        // The selected declaration, or the nearest class declaration it overrides, owns the rule-3 role.
+        if (ownerKind != "interface" && refs.TryRule3Declaration(selectedId, owner, out var helperMember))
+            return Rule3HelperCall(node, refs, owner, helperMember, arguments, instance);
+        if (ownerKind != "interface" && instance
+            && !IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
+        {
+            var inheritedHelpers = new HashSet<(TypeNode.Fqn Owner, string Id, string Member)>();
+            foreach (var candidate in SelectedInheritedAliasEdges(node.Instance.Overrides.OrEmpty()))
+            {
+                if (candidate.Owner.OrDefault() is not TypeNode.Fqn ancestor
+                    || candidate.DeclarationId.OrDefault() is not { } id) continue;
+                var application = candidate.SelectedPublicDeclaration.OrDefault() ? ancestor
+                    : ancestor with { Args = ancestor.Args?.Select(type =>
+                        SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? [])).ToArray() };
+                if (refs.TryResolveClrOwner(application, out _, out var ancestorKind) && ancestorKind != "interface"
+                    && refs.TryRule3Declaration(id, application, out var inheritedMember))
+                    inheritedHelpers.Add((application, id, inheritedMember));
+            }
+            if (inheritedHelpers.Count > 1)
+                throw new InvalidOperationException($"bir2cir: '{owner.Name}.{name}' has multiple selected alias-helper applications");
+            if (inheritedHelpers.Count == 1)
+            {
+                var selected = inheritedHelpers.Single();
+                return Rule3HelperCall(node, refs, selected.Owner, selected.Member, arguments, true, selected.Id);
+            }
+        }
         if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
         {
             var helper = MapDefaultHelper(name, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length,
@@ -537,7 +554,7 @@ static partial class MemberCallSubstitution
     }
 
     static BirCallStatic Rule3HelperCall(SourceCall node, ReferenceMetadataIndex refs, TypeNode.Fqn owner,
-        string member, IBirExpression[] arguments, bool instance)
+        string member, IBirExpression[] arguments, bool instance, string selectedId = null)
     {
         var operands = new List<IBirExpression>();
         if (instance && node.Receiver.HasValue) operands.Add(CloneCallExpression(node.Receiver.Value));
@@ -546,7 +563,7 @@ static partial class MemberCallSubstitution
         var projectedReturn = knownReturn;
         if (instance && ForeignStarProjectionBinding.IsForeignStarType(owner, refs))
             projectedReturn ??= BirNodeType.Of(node.Graph as BirGraphNode);
-        var plan = PlanRule3Helper(refs, owner, member, node.DeclarationId.OrDefault(), instance, node.Receiver.HasValue,
+        var plan = PlanRule3Helper(refs, owner, member, selectedId ?? node.DeclarationId.OrDefault(), instance, node.Receiver.HasValue,
             arguments.Length, node.Sig.OrDefault(), node.TypeArgs.OrDefault(), knownReturn, projectedReturn,
             _localDeclarationIds, _representations);
         return RenderRule3HelperCall(plan, operands.ToArray(), refs);

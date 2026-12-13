@@ -162,19 +162,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         && BareOwnerFqn(binding.Owner) == BareOwnerFqn(ownerName)
         && binding.Intrinsic == null && binding.PropertyName == null && !binding.Conv;
 
-    internal (string Name, TypeNode[] Parameters, TypeNode Return) AliasHelperSourceSignature(string id, string ownerName)
+    internal (string Name, TypeNode[] Parameters, TypeNode Return, MethodInfo Definition) SelectAliasHelperSource(
+        TypeNode.Fqn owner, string id)
     {
-        if (!_declarationById.TryGetValue(id, out var binding) || binding.IsStatic
-            || BareOwnerFqn(binding.Owner) != BareOwnerFqn(ownerName))
-            throw new InvalidOperationException($"Alias helper source '{id}' does not select an instance declaration on '{ownerName}'");
+        if (!TrySelectedMethodInDeclaringFrame(owner, id, out var binding) || binding.IsStatic
+            || SelectedReferenceMethod(binding) is not { } definition)
+            throw new InvalidOperationException($"Alias helper source '{id}' does not select an instance declaration on '{owner.Name}'");
         var signature = PhysicalDeclarationSignature(binding);
-        return (binding.Name, signature.Parameters, signature.Return);
+        return (binding.Name, signature.Parameters, signature.Return, definition);
     }
 
-    internal MethodInfo SelectedPhysicalAliasHelper(string id)
+    internal MethodInfo SelectedPhysicalAliasHelper(MethodInfo source, string id)
     {
-        var source = SelectedReferenceMethod(id)
-            ?? throw new InvalidOperationException($"Alias helper source '{id}' has no selected reference declaration");
         var producer = source.Module.Assembly.GetName().Name;
         var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(producer);
         var module = assembly == producer ? source.Module : _universe.PhysicalStdlib?.ManifestModule;
@@ -1857,7 +1856,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             selectedDeclaration = matches[0];
             declaringView = owner with { Assembly = selectedReference.Assembly.Value };
             declarationReturn = SignatureValueTypes.Of(selectedReference.ReturnType.Value);
-            returnsVoid = selectedDeclaration.ReturnType.FullName == "System.Void";
+            returnsVoid = SignatureValueTypes.IsVoid(declarationReturn);
             return true;
         }
 
@@ -1967,9 +1966,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (openDeclaration == null) return false;
         selectedDeclaration = openDeclaration;
         declarationReturn = ClrDeclarationMatching.RefTypeOf(this, null, selected.ReturnType, scoped: true);
-        // `selected` belongs to MetadataLoadContext. Its System.Void Type is not reference/equality-compatible
-        // with the runtime's typeof(void), even though both have the same CLR identity; compare metadata names.
-        returnsVoid = selected.ReturnType.FullName == "System.Void";
+        returnsVoid = IsCoreTypeDefinition(selected.ReturnType, "System.Void");
         return true;
     }
 
@@ -2281,7 +2278,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Whether a reflected definition is the configured core assembly's TypeDef `coreMetadataName`.
     internal bool IsCoreTypeDefinition(Type definition, string coreMetadataName) =>
-        _universe.CoreType(coreMetadataName) is { } core && (definition == core
+        definition?.FullName == coreMetadataName
+        && _universe.CoreType(coreMetadataName) is { } core && (definition == core
             || definition.Module.ModuleVersionId == core.Module.ModuleVersionId && definition.MetadataToken == core.MetadataToken);
 
     internal bool IsCoreSignaturePrimitive(Type type) =>
@@ -3338,7 +3336,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     ? carriers[index]
                     : type).ToArray(),
             match.NullableGenericRet ?? match.KotlinReturnType ?? match.ReturnTypeNode,
-            CloneReferencedTypeParameters(match.MethodTypeParams), match.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
+            CloneReferencedTypeParameters(match.MethodTypeParams), !SignatureValueTypes.IsVoid(match.ReturnTypeNode),
             match.IsVirtual, match.ParamTypeNodes, match.ReturnTypeNode, match.NullableFrame,
             PhysicalDeclarationSignature(match).Parameters, match.DeclarationId)
         { MethodDefinition = SelectedReferenceMethod(match), ParameterNullableFlags = match.ParameterNullableFlags,
@@ -3510,7 +3508,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             selectedSuspend
                 ? match.SuspendReturnType
                 : match.NullableGenericRet ?? match.KotlinReturnType ?? match.ReturnTypeNode,
-            CloneReferencedTypeParameters(match.MethodTypeParams), match.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
+            CloneReferencedTypeParameters(match.MethodTypeParams), !SignatureValueTypes.IsVoid(match.ReturnTypeNode),
             match.IsVirtual, physical.Parameters, physical.Return, match.NullableFrame,
             signatureParameters, match.DeclarationId)
         { MethodDefinition = selectedMethod ?? SelectedReferenceMethod(match), PhysicalDeclaration = selectedMethod, IsFinal = match.IsFinal,
@@ -4065,7 +4063,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         new(member.Name, CloneReferencedTypeParameters(semanticConstraints
                 ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams),
             member.ReturnTypeNode != null
-                && member.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
+                && !SignatureValueTypes.IsVoid(member.ReturnTypeNode),
             member.SignatureParameters, member);
 
     static IEnumerable<TypeNode.Fqn> Supertypes(ReferenceTypeShape shape)
@@ -4204,29 +4202,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool IsInlineValueClass(string ownerFqn) => Vocabulary.Fact(ownerFqn, null, key => InlineBackingOf(key) != null);
     public bool IsInlineValueClass(TypeNode.Fqn owner) => TypeFact(owner, null, key => InlineBackingOf(key) != null);
 
-    // A rule-3 hoist candidate: owner.member exists, is concrete (non-abstract) and carries NEITHER @ClrIntrinsic NOR
-    // @ClrProperty, so its real Kotlin body is hoisted by bir2cir's AliasHelperHoist to the static helper `dotkt$ClrH_<owner>`. A @ClrProperty
-    // accessor (setLength/capacity/nativeSetCapacity/ticks) is a BOUND stub — its call substitutes to clrPropGet/clrPropSet
-    // (Rule 2p) — so it must NOT hoist its throwing TODO body into the helper (the same exclusion @ClrIntrinsic gets).
-    public bool IsRule3Member(TypeNode.Fqn owner, string memberName) => IsRule3Member(TryMembersByBirOwner(owner, out var list), list, memberName);
-    public bool IsRule3Member(string ownerFqn, string memberName) => IsRule3Member(TryMembersByBirOwner(ownerFqn, out var list), list, memberName);
-    static bool IsRule3Member(bool found, List<MemberBinding> list, string memberName) => found &&
-        list.Any(m => m.Name == memberName && m.Intrinsic == null && m.PropertyName == null && !m.Conv && !m.IsAbstract);
-
-    public bool TryRule3PropertyAccessor(TypeNode.Fqn owner, string propertyName, string accessorKind,
-        out string physicalMethodName)
+    // A rule-3 declaration: the selected declaration on the alias owner is concrete and carries NEITHER @ClrIntrinsic
+    // NOR @ClrProperty NOR a conversion, so its real Kotlin body is hoisted by bir2cir's AliasHelperHoist to the static
+    // helper `dotkt$ClrH_<owner>`. A @ClrProperty accessor (setLength/capacity/nativeSetCapacity/ticks) is a BOUND stub —
+    // its call substitutes to clrPropGet/clrPropSet (Rule 2p) — so it must NOT hoist its throwing TODO body into the
+    // helper (the same exclusion @ClrIntrinsic gets). The role belongs to the selected declaration identity: a homonym
+    // overload or accessor on the same owner says nothing about it. `physicalName` is the declaration's helper member.
+    public bool TryRule3Declaration(string id, TypeNode.Fqn owner, out string physicalName)
     {
-        physicalMethodName = null;
-        if (!TryMembersByBirOwner(owner, out var list)) return false;
-        var candidates = list.Where(member => member.SourcePropertyName == propertyName
-            && !member.IsPropertyBridge && member.AccessorKind == accessorKind
-            && member.Intrinsic == null && member.PropertyName == null
-            && !member.Conv && !member.IsAbstract).Select(member => member.Name)
-            .Distinct(StringComparer.Ordinal).ToList();
-        if (candidates.Count != 1) return false;
-        physicalMethodName = candidates[0];
+        physicalName = null;
+        if (owner == null || !TrySelectedMethodInDeclaringFrame(owner, id, out var binding)
+            || binding.IsPropertyBridge || binding.Intrinsic != null || binding.PropertyName != null
+            || binding.Conv || binding.IsAbstract)
+            return false;
+        physicalName = binding.Name;
         return true;
     }
+
+    public bool IsRule3Declaration(string id, TypeNode.Fqn owner) => TryRule3Declaration(id, owner, out _);
 
     // A referenced DotKt interface can carry a private exact MethodImpl bridge from its dedicated Kotlin accessor to
     // a foreign CLR property slot. The frontend-selected fake-override fact identifies the Kotlin declaration; this

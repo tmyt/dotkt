@@ -130,6 +130,14 @@ enum class EnumExplicitULong(value: ULong) {
 
 // ---- il-enum : basic enum + `when` over enum -----------------------------------------------------------------
 enum class EnumWhenColor { RED, GREEN, BLUE }
+
+private enum class EnumAccessorSpelling {
+    VALUE;
+
+    val String.name: String get() = "extension:" + this
+
+    fun rendered(): String = "sample".name + "|" + name + "|" + ordinal
+}
 fun enumColorName(c: EnumWhenColor): String = when (c) {
     EnumWhenColor.RED -> "red"
     EnumWhenColor.GREEN -> "green"
@@ -384,6 +392,11 @@ enum class EnumSuperRendered {
 }
 
 class EnumTests {
+    @TestAttribute
+    fun enumAccessorRoleDoesNotCaptureAMemberExtension() {
+        assertEquals("extension:sample|VALUE|0", EnumAccessorSpelling.VALUE.rendered())
+    }
+
     @TestAttribute
     fun explicitClrValuesPreserveKotlinOrder() {
         assertTrue(Type.GetType("EnumPrivateVisibility")!!.IsNotPublic)

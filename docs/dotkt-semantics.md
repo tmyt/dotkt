@@ -284,6 +284,10 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   Kotlin-produced APIs. Explicit native `System.IComparable` declarations, native generic interfaces, overrides and
   managed-reference locations retain their exact CLR signatures. Kotlin comparable classifiers accept either the
   non-generic or any generic comparison face, without choosing one closure merely to test or cast a value.
+  A Kotlin class that declares a `Comparable<T>.compareTo` override also implements non-generic `System.IComparable`
+  through an explicit (private) interface implementation forwarding to that override, so C# sees
+  `((IComparable)x).CompareTo(o)` rather than a public `CompareTo(object)` member. An ordinary Kotlin member that
+  happens to be spelled `CompareTo(Any)` is unrelated to that slot.
   Erased stdlib comparisons (`compareValues`) preserve non-generic CLR
   `IComparable` dispatch when available. A foreign value implementing only generic `IComparable<T>` uses the
   unique interface whose argument type accepts the right-hand value. With no such interface, or more than one
@@ -950,6 +954,11 @@ hash overrides and nonvirtual `super.hashCode()` retain their targets. Arrays ke
 and string hashes remain CLR-native. Collection contents are read on each call, not cached by object history.
 Consequently, the same native `List<int>` can have a structural hash through Kotlin `hashCode()` while C#
 `Object.GetHashCode()` still returns its native identity hash.
+
+`override fun toString()`, `hashCode()`, and `equals(Any?)` bind to the selected CLR `System.Object` slots.
+If an override collides with an otherwise movable declaration in the same type after CLR projection,
+the base slot takes priority in physical name allocation. The displaced member keeps its Kotlin identity
+and any interface slot it implements. A non-colliding declaration keeps its physical name.
 
 Kotlin `HashMap` and `LinkedHashMap` use private non-null hash keys that retain Kotlin equality and hashing,
 including the null key. `HashSet`, set factories and explicit native map copies install a native `IEqualityComparer`

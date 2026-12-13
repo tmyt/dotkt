@@ -44,10 +44,15 @@ static partial class DeclarationRename
         var propertyCall = (BirCallInstance)call.DeepClone();
         propertyCall.PropertyName = "value"; propertyCall.PropertyAccessor = "get";
         var aliasCall = (BirCallInstance)call.DeepClone(); aliasCall.OwnerType = new TypeNode.Fqn("AliasClass") { KotlinAssembly = "declaration-rename" };
+        // The same spelling on the alias owner is a different declaration: only the selected rule-3 one keeps its name.
+        var homonymAliasCall = (BirCallInstance)aliasCall.DeepClone();
+        aliasCall.DeclarationId = "AliasClass-rule3";
         var interfaceCall = (BirCallInstance)aliasCall.DeepClone(); interfaceCall.OwnerType = new TypeNode.Fqn("AliasInterface") { KotlinAssembly = "declaration-rename" };
+        interfaceCall.DeclarationId = "AliasInterface-rule3";
         ordinary.Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = propertyCall },
             new BirExpressionStatement { Expr = aliasCall }, new BirExpressionStatement { Expr = interfaceCall },
+            new BirExpressionStatement { Expr = homonymAliasCall },
         };
         var interfaceMethod = Method("source");
         var missingFlags = Method("source"); missingFlags.Override = default; missingFlags.Vis = default;
@@ -96,6 +101,7 @@ static partial class DeclarationRename
         Check(ordinary.RoundtripMemberOrigin.OrDefault() is { Name.Value: "source", SourceDeclaration.HasValue: false },
             "renaming must retain the selected source spelling without inferring it from the new name");
         Check(call.Method.Value == "Physical" && propertyCall.Method.Value == "source" && aliasCall.Method.Value == "source"
+            && homonymAliasCall.Method.Value == "Physical"
             && interfaceCall.Method.Value == "Physical" && interfaceMethod.Name.Value == "Physical"
             && !interfaceMethod.Override.Value && interfaceMethod.Vis.Value == "protected"
             && !missingFlags.Override.IsPresent && !missingFlags.Vis.IsPresent
@@ -136,12 +142,14 @@ sealed partial class ReferenceMetadataIndex
             .Member("FrameSlots", new("FrameSlots", "source", 1, "FramePhysical", true, false, ParamTypeNodes: new TypeNode[] { logical }));
         foreach (var owner in new[] { "AliasClass", "AliasInterface" })
             catalog.Declare(owner, kind: owner == "AliasInterface" ? "interface" : "class", kotlin: true, alias: "System.String")
-                .Member(owner, new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }));
+                .Member(owner, new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }, DeclarationId: owner + "-rule3"));
         index.WithFixtureReference("declaration-rename", catalog);
         var slots = catalog.MemberBindings.Single(member => member.Owner == "Slots");
         index._declarationById["bound-slot"] = slots;
         index._declarationById["unbound-slot"] = slots with { Intrinsic = null };
         index._declarationById["frame-slot"] = catalog.MemberBindings.Single(member => member.Owner == "FrameSlots");
+        foreach (var helper in catalog.MemberBindings.Where(member => member.DeclarationId != null))
+            index._declarationById.Add(helper.DeclarationId, helper);
         // The scanned System.Exception.get_Message row, carrying the Kotlin property association of its source surface.
         var message = index.SemanticMembersOf(index.TypeKeyOf(typeof(Exception)).Value)
             .Single(member => member.Name == "get_Message");

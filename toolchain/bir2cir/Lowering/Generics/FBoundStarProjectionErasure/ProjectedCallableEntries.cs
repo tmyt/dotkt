@@ -854,7 +854,7 @@ sealed partial class ProjectedCallableEntries
         var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(implementation.Ret.Value, ownerType.Args ?? [], arguments);
         var adapted = adaptResult ? StringCharSequenceBridge.AdaptPhysicalSlotReturn(call, result, exact.Ret.Value) : null;
         if (adapted != null) call.Ret = result;
-        return exact.Ret.Value is TypeNode.Fqn { Name: "void" or "System.Void" }
+        return SignatureValueTypes.IsVoid(exact.Ret.Value)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }, new BirReturn() }
             : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(adapted ?? call) } };
     }

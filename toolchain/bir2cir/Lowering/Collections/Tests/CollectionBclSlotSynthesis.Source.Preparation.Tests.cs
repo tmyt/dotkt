@@ -43,7 +43,7 @@ static partial class CollectionBclSlotSynthesis
         Check(stored.Args[0] is TypeNode.Tv { I: 1 }, "input mutation changed captured contract");
         direct.Args[0] = own;
         var frozen = childContract.FrozenText;
-        ContinuationErasure.Apply(first, refs); ContinuationErasure.Apply(second, refs);
+        ContinuationErasure.Apply(first, refs, (_, _, _, _, _) => false); ContinuationErasure.Apply(second, refs, (_, _, _, _, _) => false);
         Check(((TypeNode.Fqn)((TypeNode.Fqn)child.Base.Value).Args[1]).Args[0] is TypeNode.Fqn { Name: "kotlin.Any" }
             && ReferenceEquals(child.DotktKotlinMutableCollectionContract.Value, childContract) && childContract.FrozenText == frozen
             && ((TypeNode.Fqn)((TypeNode.Fqn)childContract.Types[0]).Args[0]).Args[0] is TypeNode.Tv { I: 0 },

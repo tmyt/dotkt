@@ -115,7 +115,7 @@ static class ClrMemberReferences
             DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
             Name: ctor != null ? MemberRefNode.CtorName : shipped.Name,
             GenericArity: shipped.IsGenericMethod ? shipped.GetGenericArguments().Length : 0,
-            ReturnType: ctor != null || exact.Return is TypeNode.Fqn { Name: "System.Void", DeclarationAssembly: null }
+            ReturnType: ctor != null || SignatureValueTypes.IsVoid(exact.Return)
                 ? MemberRefNode.Void
                 : exact.Return,
             CallingConvention: ConventionOf(shipped),
@@ -329,7 +329,7 @@ static class ClrMemberReferences
         // `void` is the canonical spelling of System.Void and nothing else. A member that genuinely returns
         // kotlin.Unit returns a CLASS, and normalizing it here would erase the very distinction a return type
         // is carried to make.
-        var node = ret == null || ret == typeof(void) || ret.FullName == "System.Void"
+        var node = ret == null || references.IsCoreTypeDefinition(ret, "System.Void")
             ? MemberRefNode.Void
             : ClrDeclarationMatching.RefTypeOf(references, localTypes, ret, scoped);
         var rp = method.ReturnParameter;

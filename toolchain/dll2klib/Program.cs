@@ -27,7 +27,7 @@ internal sealed record Dll2KlibProjectionInput(
 
 internal static class Program
 {
-    private const int ProjectionStateVersion = 7;
+    private const int ProjectionStateVersion = 8;
 
     public static async Task<int> Main(string[] args)
     {
@@ -327,7 +327,7 @@ internal static class Program
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                Write(zip, "default/manifest", Manifest(uniqueName, hasEncodedStringTables));
+                Write(zip, "default/manifest", Manifest(uniqueName, hasEncodedStringTables, publicTypeCatalog.DefinesCoreLibrary(md)));
                 // The manifest owns the ordinary unique name. KlibMetadataProtoBuf.Header carries Kotlin's Name
                 // spelling instead, and the standard loader requires a special name (`<...>`) for a module.
                 var header = new Header { ModuleName = $"<{uniqueName}>" };
@@ -352,7 +352,7 @@ internal static class Program
         Console.WriteLine($"{Path.GetFileName(input)} -> {Path.GetFileName(output)}: {fragments.Sum(x => x.Message.Class.Count)} public class(es)");
     }
 
-    private static byte[] Manifest(string uniqueName, bool hasEncodedStringTables) =>
+    private static byte[] Manifest(string uniqueName, bool hasEncodedStringTables, bool definesCoreLibrary) =>
         System.Text.Encoding.UTF8.GetBytes(
             "abi_version=2.4.0\n" +
             "compiler_version=2.4.21\n" +
@@ -360,6 +360,7 @@ internal static class Program
             "metadata_version=2.4.0\n" +
             $"unique_name={uniqueName}\n" +
             "dotkt_clr_projection=true\n" +
+            (definesCoreLibrary ? "dotkt_core_library=true\n" : "") +
             (hasEncodedStringTables ? $"{KlibStringTables.ManifestProperty}={KlibStringTables.Codec}\n" : ""));
 
     private sealed record InputMetadata(
@@ -1336,12 +1337,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         ValidateKotlinExtensionReceiverCarriers();
         _arityNames = arityNames;
         _hiddenAnnotationDependencies = _sourceMetadata.HiddenAnnotationDependencies(md, KotlinDefinitionPath);
-        _externalSignatureDecoders = new ExternalSignatureDecoderCache(inheritedArityClashes);
+        _externalSignatureDecoders = new ExternalSignatureDecoderCache(inheritedArityClashes, publicTypeCatalog);
         _delegateCatalog = delegateCatalog;
         _companionCatalog = companionCatalog;
         _innerCatalog = innerCatalog;
         _publicTypeCatalog = publicTypeCatalog;
-        _signatureSeeds = SignatureDecoderSeeds.Discover(md, arityNames);
+        _signatureSeeds = SignatureDecoderSeeds.Discover(md, arityNames, publicTypeCatalog);
         _csharp14Extensions = CSharp14ExtensionCatalog.Discover(pe, md, _attrs);
         var semanticTypeRows = md.TypeDefinitions
             .Select(handle => (
@@ -4359,9 +4360,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         new(owner, reader.GetString(reader.GetMethodDefinition(handle).Name), RawSignatureTypeProvider.MethodKey(reader, handle));
 
     private bool IsCoreLibraryDefinition(ResolvedTypeDefinition selected) =>
-        selected.DefinitionPath is { } path &&
-        _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(selected.Reader), "System.Object") is { } core &&
-        core.DefinitionPath == path && PublicTypeCatalog.IsHierarchyRoot(core);
+        _publicTypeCatalog.DefinesCoreLibrary(selected.Reader);
 
     // A pseudo-custom attribute projected from ImplMap metadata names well-known platform declarations.
     private int WellKnownClass(NameTable names, string name)
@@ -7264,12 +7263,13 @@ internal sealed partial class AssemblyScanner : IDisposable
     private bool IsSystemType(EntityHandle handle, string ns, string name)
     {
         if (handle.IsNil) return false;
-        return handle.Kind switch
+        var named = handle.Kind switch
         {
             HandleKind.TypeReference => IsReference(_md.GetTypeReference((TypeReferenceHandle)handle)),
             HandleKind.TypeDefinition => IsDefinition(_md.GetTypeDefinition((TypeDefinitionHandle)handle)),
             _ => false,
         };
+        return named && _publicTypeCatalog.IsCoreType(_md, handle, $"{ns}.{name}");
         bool IsReference(TypeReference t) => _md.GetString(t.Namespace) == ns && _md.GetString(t.Name) == name;
         bool IsDefinition(TypeDefinition t) => _md.GetString(t.Namespace) == ns && _md.GetString(t.Name) == name;
     }
@@ -7389,26 +7389,13 @@ internal sealed partial class AssemblyScanner : IDisposable
     // csc emits them as rows alongside struct/enum constraints; exposing the rows as KLIB upper bounds makes every
     // otherwise-legal Kotlin value fail frontend checking. bir2cir validates these rows together with the associated
     // GenericParameterAttributes against the actual physical TypeSpec.
-    private static bool IsClrPhysicalOnlyConstraint(MetadataReader reader, EntityHandle handle)
-    {
-        if (handle.IsNil) return false;
-        return handle.Kind switch
-        {
-            HandleKind.TypeReference => MatchReference(reader.GetTypeReference((TypeReferenceHandle)handle)),
-            HandleKind.TypeDefinition => MatchDefinition(reader.GetTypeDefinition((TypeDefinitionHandle)handle)),
-            HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle)
-                .DecodeProjectedSignature(ClrPhysicalConstraintTypeProvider.Instance, genericContext: null),
-            _ => false,
-        };
-        bool MatchReference(TypeReference type) => reader.GetString(type.Namespace) == "System" &&
-            reader.GetString(type.Name) is "ValueType" or "Enum";
-        bool MatchDefinition(TypeDefinition type) => reader.GetString(type.Namespace) == "System" &&
-            reader.GetString(type.Name) is "ValueType" or "Enum";
-    }
+    private bool IsClrPhysicalOnlyConstraint(MetadataReader reader, EntityHandle handle) =>
+        _publicTypeCatalog.IsCoreType(reader, handle, "System.ValueType")
+        || _publicTypeCatalog.IsCoreType(reader, handle, "System.Enum");
 
     // One projection policy for class parameters and every callable/accessor path: only Kotlin-nominal rows enter
     // KLIB bounds. CLR-only rows stay authoritative in the DLL and are validated by bir2cir at constructed uses.
-    private static IEnumerable<GenericParameterConstraint> KotlinNominalConstraints(
+    private IEnumerable<GenericParameterConstraint> KotlinNominalConstraints(
         MetadataReader reader, GenericParameter parameter)
     {
         foreach (var handle in parameter.GetConstraints())
@@ -7564,37 +7551,6 @@ internal sealed class NameTable
     }
 }
 
-// A generic-constraint row may wrap its physical root in custom modifiers (`unmanaged` is encoded as
-// `System.ValueType modreq(IsUnmanagedAttribute)`). Decode only enough of a TypeSpec to identify that root; every
-// composite form remains nominal, and a modifier preserves the answer of the type it annotates.
-internal sealed class ClrPhysicalConstraintTypeProvider : ISignatureTypeProvider<bool, object?>
-{
-    public static ClrPhysicalConstraintTypeProvider Instance { get; } = new();
-
-    public bool GetArrayType(bool elementType, ArrayShape shape) => false;
-    public bool GetByReferenceType(bool elementType) => false;
-    public bool GetFunctionPointerType(MethodSignature<bool> signature) => false;
-    public bool GetGenericInstantiation(bool genericType, ImmutableArray<bool> typeArguments) => false;
-    public bool GetGenericMethodParameter(object? genericContext, int index) => false;
-    public bool GetGenericTypeParameter(object? genericContext, int index) => false;
-    public bool GetModifiedType(bool modifier, bool unmodifiedType, bool isRequired) => unmodifiedType;
-    public bool GetPinnedType(bool elementType) => false;
-    public bool GetPointerType(bool elementType) => false;
-    public bool GetPrimitiveType(PrimitiveTypeCode typeCode) => false;
-    public bool GetSZArrayType(bool elementType) => false;
-    public bool GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) =>
-        Match(reader.GetString(reader.GetTypeDefinition(handle).Namespace),
-            reader.GetString(reader.GetTypeDefinition(handle).Name));
-    public bool GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) =>
-        Match(reader.GetString(reader.GetTypeReference(handle).Namespace),
-            reader.GetString(reader.GetTypeReference(handle).Name));
-    public bool GetTypeFromSpecification(MetadataReader reader, object? genericContext,
-        TypeSpecificationHandle handle, byte rawTypeKind) =>
-        reader.GetTypeSpecification(handle).DecodeProjectedSignature(this, genericContext);
-
-    static bool Match(string ns, string name) => ns == "System" && name is "ValueType" or "Enum";
-}
-
 internal sealed record GenericContext(
     TypeDefinitionHandle Type,
     MethodDefinitionHandle Method,
@@ -7667,7 +7623,7 @@ internal sealed record SignatureDecoderSeeds(
         "System.IntPtr", "System.UIntPtr",
     ];
 
-    internal static SignatureDecoderSeeds Discover(MetadataReader md, ArityNames arityNames)
+    internal static SignatureDecoderSeeds Discover(MetadataReader md, ArityNames arityNames, PublicTypeCatalog catalog)
     {
         var delegates = ImmutableDictionary.CreateBuilder<string, TypeDefinitionHandle>(StringComparer.Ordinal);
         var valueTypes = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
@@ -7675,10 +7631,10 @@ internal sealed record SignatureDecoderSeeds(
         foreach (var handle in md.TypeDefinitions)
         {
             var definition = md.GetTypeDefinition(handle);
-            if (IsSystemType(md, definition.BaseType, "System", "MulticastDelegate"))
+            if (catalog.IsCoreType(md, definition.BaseType, "System.MulticastDelegate"))
                 delegates[DefinitionKotlinName(md, arityNames, handle)] = handle;
-            else if (IsSystemType(md, definition.BaseType, "System", "ValueType") ||
-                     IsSystemType(md, definition.BaseType, "System", "Enum"))
+            else if (catalog.IsCoreType(md, definition.BaseType, "System.ValueType") ||
+                     catalog.IsCoreType(md, definition.BaseType, "System.Enum"))
                 valueTypes.Add(arityNames.Full(
                     md.GetString(definition.Namespace), md.GetString(definition.Name)));
         }
@@ -7758,20 +7714,6 @@ internal sealed record SignatureDecoderSeeds(
         return string.Join(".", names.Prepend(package).Where(x => !string.IsNullOrEmpty(x)));
     }
 
-    private static bool IsSystemType(MetadataReader md, EntityHandle handle, string ns, string name)
-    {
-        if (handle.IsNil) return false;
-        return handle.Kind switch
-        {
-            HandleKind.TypeReference => MatchReference(md.GetTypeReference((TypeReferenceHandle)handle)),
-            HandleKind.TypeDefinition => MatchDefinition(md.GetTypeDefinition((TypeDefinitionHandle)handle)),
-            _ => false,
-        };
-        bool MatchReference(TypeReference type) =>
-            md.GetString(type.Namespace) == ns && md.GetString(type.Name) == name;
-        bool MatchDefinition(TypeDefinition type) =>
-            md.GetString(type.Namespace) == ns && md.GetString(type.Name) == name;
-    }
 }
 
 // An AssemblyScanner projects every visible namespace with a distinct NameTable, but all of those package-local
@@ -7781,15 +7723,16 @@ internal sealed class ExternalSignatureDecoderCache : IDisposable
 {
     private readonly ConcurrentDictionary<string, Lazy<Source>> _sources = new(StringComparer.Ordinal);
     private readonly string? _inheritedArityClashes;
+    private readonly PublicTypeCatalog _catalog;
 
-    internal ExternalSignatureDecoderCache(string? inheritedArityClashes) =>
-        _inheritedArityClashes = inheritedArityClashes;
+    internal ExternalSignatureDecoderCache(string? inheritedArityClashes, PublicTypeCatalog catalog) =>
+        (_inheritedArityClashes, _catalog) = (inheritedArityClashes, catalog);
 
     internal Source Get(string path)
     {
         var fullPath = Path.GetFullPath(path);
         return _sources.GetOrAdd(fullPath,
-            key => new Lazy<Source>(() => new Source(key, _inheritedArityClashes))).Value;
+            key => new Lazy<Source>(() => new Source(key, _inheritedArityClashes, _catalog))).Value;
     }
 
     internal Source Get(string path, MetadataReader reader)
@@ -7798,7 +7741,7 @@ internal sealed class ExternalSignatureDecoderCache : IDisposable
         // PublicTypeCatalog owns this reader until after AssemblyScanner is disposed. A direct delegate lookup
         // may instead have populated an owned source; only the winning lazy may open an owned PE.
         return _sources.GetOrAdd(fullPath,
-            _ => new Lazy<Source>(() => new Source(reader, _inheritedArityClashes))).Value;
+            _ => new Lazy<Source>(() => new Source(reader, _inheritedArityClashes, _catalog))).Value;
     }
 
     public void Dispose()
@@ -7813,15 +7756,15 @@ internal sealed class ExternalSignatureDecoderCache : IDisposable
         private readonly FileStream? _file;
         private readonly PEReader? _pe;
 
-        internal Source(MetadataReader reader, string? inheritedArityClashes)
+        internal Source(MetadataReader reader, string? inheritedArityClashes, PublicTypeCatalog catalog)
         {
             Reader = reader;
             ArityNames = ArityNames.Create(Reader, inheritedArityClashes);
             Attributes = new MetadataAttributes(Reader);
-            Seeds = SignatureDecoderSeeds.Discover(Reader, ArityNames);
+            Seeds = SignatureDecoderSeeds.Discover(Reader, ArityNames, catalog);
         }
 
-        internal Source(string path, string? inheritedArityClashes)
+        internal Source(string path, string? inheritedArityClashes, PublicTypeCatalog catalog)
         {
             _file = File.OpenRead(path);
             PEReader? pe = null;
@@ -7835,7 +7778,7 @@ internal sealed class ExternalSignatureDecoderCache : IDisposable
                 Reader = pe.GetMetadataReader();
                 ArityNames = ArityNames.Create(Reader, inheritedArityClashes);
                 Attributes = new MetadataAttributes(Reader);
-                Seeds = SignatureDecoderSeeds.Discover(Reader, ArityNames);
+                Seeds = SignatureDecoderSeeds.Discover(Reader, ArityNames, catalog);
             }
             catch
             {
@@ -8236,14 +8179,16 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             RememberExternalNullableFrame(reader, handle, marker);
             return marker;
         }
-        if (_restoreKotlinCollections && KotlinCollection(full) is string collection)
+        if (_restoreKotlinCollections && KotlinCollection(full) is string collection
+            && _publicTypeCatalog.IsCoreType(reader, handle, metadataFull))
             return Platform(_names.Class(collection, declaringAssembly: MetadataAttributes.StdlibClassifierAssembly));
-        if (_restoreKotlinCollections && metadataFull == "System.IComparable")
+        if (_restoreKotlinCollections && metadataFull == "System.IComparable"
+            && _publicTypeCatalog.IsCoreType(reader, handle, metadataFull))
             return Named(_names.Class("kotlin.Comparable", declaringAssembly: MetadataAttributes.StdlibClassifierAssembly));
-        var result = full switch
+        var result = metadataFull switch
         {
-            "System.String" => Platform("kotlin.String"),
-            "System.Object" => Platform("kotlin.Any"),
+            "System.String" when _publicTypeCatalog.IsCoreType(reader, handle, metadataFull) => Platform("kotlin.String"),
+            "System.Object" when _publicTypeCatalog.IsCoreType(reader, handle, metadataFull) => Platform("kotlin.Any"),
             _ => rawTypeKind == (byte)SignatureTypeKind.Class ? Platform(className) : MarkValueTypeIfStated(rawTypeKind, Named(className)),
         };
         RememberExternalNullableFrame(reader, handle, result);
@@ -8828,13 +8773,15 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         // Semantic BCL projections intentionally replace the physical class path. Otherwise preserve the exact nested
         // NameTable path assembled above: an arity-disambiguated display name can differ from metadataFull without
         // being a semantic projection, and reparsing it would turn its last declaring-type segment into a package.
-        if (_restoreKotlinCollections && KotlinCollection(name) is string collection)
+        if (_restoreKotlinCollections && KotlinCollection(name) is string collection
+            && _publicTypeCatalog.IsCoreType(_md, handle, metadataFull))
             return KotlinStdlib(collection);
-        if (_restoreKotlinCollections && metadataFull == "System.IComparable")
+        if (_restoreKotlinCollections && metadataFull == "System.IComparable"
+            && _publicTypeCatalog.IsCoreType(_md, handle, metadataFull))
             return KotlinStdlib("kotlin.Comparable");
-        if (metadataFull == "System.String")
+        if (metadataFull == "System.String" && _publicTypeCatalog.IsCoreType(_md, handle, metadataFull))
             return platform ? Platform("kotlin.String") : Named("kotlin.String");
-        if (metadataFull == "System.Object")
+        if (metadataFull == "System.Object" && _publicTypeCatalog.IsCoreType(_md, handle, metadataFull))
             return platform ? Platform("kotlin.Any") : Named("kotlin.Any");
         return platform ? Platform(className) : Named(className);
 

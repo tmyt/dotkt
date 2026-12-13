@@ -56,7 +56,7 @@ static partial class UncheckedGenericCastReturnErasure
         type is TypeNode.Fqn f && f.Name is "System.Object" or "object" or "kotlin.Any";
 
     static bool IsUnit(TypeNode type) =>
-        type is TypeNode.Fqn f && f.Name is "kotlin.Unit" or "void" or "System.Void";
+        SignatureValueTypes.IsVoid(type) || type is TypeNode.Fqn { Name: "kotlin.Unit" };
 
     static bool TryResolve(string kind, string identity, TypeNode instanceOwner, TypeNode[] staticOwners,
         TypeNode[] methodArguments, DeclIndex index, out TypeNode logicalReturn)

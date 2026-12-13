@@ -56,9 +56,9 @@ static class ValueJoinNullWidening
     // Constructed structs follow the same oracle as ordinary value types.
     // Unit/void and bottom joins never produce a slot that can hold null.
     static TypeNode Widen(TypeNode type, ValueTypeOracle isValue) =>
-        type is TypeNode.Fqn named && isValue(named) && !IsVoidish(named.Name)
+        type is TypeNode.Fqn named && isValue(named) && !IsVoidish(named)
             ? new TypeNode.Nullable(named) : type;
 
-    static bool IsVoidish(string name) =>
-        name is "kotlin.Unit" or "void" or "System.Void" or "kotlin.Nothing";
+    static bool IsVoidish(TypeNode.Fqn type) =>
+        SignatureValueTypes.IsVoid(type) || type.Name is "kotlin.Unit" or "kotlin.Nothing";
 }

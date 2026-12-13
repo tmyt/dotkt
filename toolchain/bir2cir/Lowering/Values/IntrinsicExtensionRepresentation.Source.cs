@@ -23,7 +23,7 @@ static partial class IntrinsicExtensionRepresentation
         var logical = call.Ret.OrDefault();
         call.Ret = BirGraphValue.CopyType(result);
         if (call.Sty.HasValue) call.Sty = BirGraphValue.CopyType(result);
-        return logical != null && logical != result && result is not TypeNode.Fqn { Name: "System.Void" or "void" }
+        return logical != null && logical != result && !SignatureValueTypes.IsVoid(result)
             ? new BirCast { Type = BirGraphValue.CopyType(logical), E = call } : call;
     }
 }

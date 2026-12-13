@@ -47,19 +47,22 @@ static class KClassMemberBinding
         }
     }
 
-    public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs = null)
+    public static void Apply(BirFileDeclaration root, Func<string, string, string, int, bool, bool> selectsStdlib,
+        ReferenceMetadataIndex refs = null)
     {
         var locals = root.Types.OrEmpty().OfType<BirClassDefinition>().Where(type => type.LocalClassifierName.HasValue)
             .Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload or BirAttribute) return node;
-            if (node is BirCallInstance call && call.OwnerType.OrDefault() is TypeNode.Fqn { Name: "kotlin.reflect.KClass" }
-                && call.Prop.OrDefault() == "get" && call.Method.OrDefault() is "simpleName" or "qualifiedName"
+            // The selected KClass getter decides the fold; a property merely spelled like it is not that getter.
+            if (node is BirCallInstance call && call.Prop.OrDefault() == "get" && call.DeclarationId.OrDefault() is { } id
+                && (selectsStdlib(id, "kotlin.reflect.KClass", "simpleName", 0, false) ? "simpleName"
+                    : selectsStdlib(id, "kotlin.reflect.KClass", "qualifiedName", 0, false) ? "qualifiedName" : null) is { } member
                 && call.Recv.OrDefault() is IBirExpression receiver && StaticKotlinFqn(receiver, refs) is string name
                 && !locals.Contains(name))
                 return new BirConstant { Type = new TypeNode.Fqn("kotlin.String"),
-                    Value = new BirLiteral.TextLiteral(call.Method.Value == "simpleName" ? SimpleOf(name) : name) };
+                    Value = new BirLiteral.TextLiteral(member == "simpleName" ? SimpleOf(name) : name) };
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             if (node is BirClassReference source) {
                 ReflectedKotlinType.BindKnownLiteral(source, refs);
@@ -119,18 +122,24 @@ static class KClassMemberBinding
     internal static void SelfTest()
     {
         BirCallInstance Name(IBirExpression receiver) => new() { OwnerType = new TypeNode.Fqn("kotlin.reflect.KClass"),
-            Method = "simpleName", Prop = "get", Recv = OptionalField<IBirExpression>.Of(receiver) };
+            Method = "simpleName", Prop = "get", DeclarationId = "stdlib-kclass-simpleName", Recv = OptionalField<IBirExpression>.Of(receiver) };
+        bool Selects(string id, string owner, string name, int parameters, bool isStatic) =>
+            id == "stdlib-kclass-" + name && owner == "kotlin.reflect.KClass" && parameters == 0 && !isStatic;
+        // A same-spelled getter that is not the selected KClass declaration is never folded.
+        var homonym = Name(new BirClassReference { Type = new TypeNode.Fqn("Probe.Outer.Inner") });
+        homonym.DeclarationId = "user-simpleName";
         var effect = Name(new BirRuntimeClass { E = new BirCallStatic { Method = "effect", Sty = new TypeNode.Fqn("kotlin.String") } });
         var token = Name(new BirRuntimeClass { E = new BirClassReference { Type = new TypeNode.Fqn("kotlin.Int") } });
         var statements = new[] {
             new BirExpressionStatement { Expr = Name(new BirClassReference { Type = new TypeNode.Nullable(new TypeNode.Fqn("Probe.Outer.Inner")) }) },
             new BirExpressionStatement { Expr = Name(new BirRuntimeClass { E = new BirLocal { Name = "n", Sty = new TypeNode.Fqn("kotlin.Int") } }) },
             new BirExpressionStatement { Expr = effect }, new BirExpressionStatement { Expr = token },
+            new BirExpressionStatement { Expr = homonym },
         };
         var method = new BirFunctionDeclaration { Name = "use", Body = statements.Cast<IBirStatement>().ToArray() };
         var root = new BirFileDeclaration { Methods = new[] { method } };
-        Apply(root);
-        if (!ReferenceEquals(root.Methods.Value[0], method)
+        Apply(root, Selects);
+        if (!ReferenceEquals(root.Methods.Value[0], method) || !ReferenceEquals(statements[4].Expr.Value, homonym)
             || statements[0].Expr.Value is not BirConstant { Value.Value: BirLiteral.TextLiteral { Value: "Inner" } }
             || statements[1].Expr.Value is not BirConstant { Value.Value: BirLiteral.TextLiteral { Value: "Int" } }
             || !ReferenceEquals(statements[2].Expr.Value, effect) || !ReferenceEquals(statements[3].Expr.Value, token))

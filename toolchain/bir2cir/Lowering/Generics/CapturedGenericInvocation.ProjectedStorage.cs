@@ -138,7 +138,7 @@ static partial class CapturedGenericInvocation
         var application = BindFixedWitnesses(target.MethodFrame, member.ParameterTypes.Value, owner.Args ?? [], arguments, [], candidates, ownerScope, methodScope, refs, fixedAddresses);
         if (application.Facets.Length == 0 && fixedAddresses == null) return call;
         bool typed = (receiver != null && target.ValueOwner) || target.TypedParameters.Contains(true) || target.TypedResult;
-        var unit = selected.ReturnType.FullName == "System.Void";
+        var unit = SignatureValueTypes.IsVoid(SignatureValueTypes.Of(member.ReturnType.Value));
         LexicalTarget lexicalTarget = null;
         if (access == null && (site.Super || typed && !selected.IsPublic))
         {

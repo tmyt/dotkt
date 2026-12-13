@@ -86,7 +86,7 @@ static partial class CirDeclarationProjection
         {
             var enumCall = new JsonObject {
                 ["k"] = "callInstance", ["ownerType"] = TypeJson.Fqn("SampleEnum"), ["method"] = method,
-                ["recv"] = Local("receiver"),
+                ["recv"] = Local("receiver"), ["anySlot"] = true,
                 ["args"] = method == "Equals" ? new JsonArray(Local("other")) : new JsonArray(),
                 ["argTypes"] = method == "Equals" ? new JsonArray(TypeJson.Fqn("System.Object")) : new JsonArray(),
             };
@@ -96,7 +96,9 @@ static partial class CirDeclarationProjection
             var enumFile = new BirFileDeclaration { Methods = new[] {
                 new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { statement } },
             } };
-            EnumMemberBinding.Apply(enumFile, new HashSet<string> { "SampleEnum" });
+            EnumMemberBinding.Apply(enumFile, new HashSet<string> { "SampleEnum" }, (_, _, _, _, _) => false);
+            // The selected Any-slot fact is retained for the later equality/Object-slot consumer.
+            ((BirObjectMethod)statement.Expr.Value).AnySlot = default;
             var enumSlot = (CirObjectMethod)ReadCirNode(((BirGraphValue)statement.Expr.Value).ToDom());
             if (enumSlot.Method != method || enumSlot.Recv is not CirLocal { Name: "receiver" }
                 || (method == "Equals" && enumSlot.Arg.Value is not CirLocal { Name: "other" }))

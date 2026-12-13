@@ -25,7 +25,7 @@ static partial class ExactMutableViewDispatch
         var condition = family is int interfaceFamily ? render.Binary("&&", render.NonNull(Local()),
             render.Binary("&&", render.Eligible(Local(), view, interfaceFamily), native)) : native;
         condition = render.CaptureCondition(condition);
-        var isVoid = result is TypeNode.Fqn { Name: "kotlin.Unit" or "void" or "System.Void" };
+        var isVoid = (SignatureValueTypes.IsVoid(result) || result is TypeNode.Fqn { Name: "kotlin.Unit" });
         return render.Finish(name, receiver, condition, result, isVoid, direct(Local()), fallback(Local()));
     }
 

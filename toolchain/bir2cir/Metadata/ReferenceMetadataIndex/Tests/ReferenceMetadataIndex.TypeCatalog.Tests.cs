@@ -32,7 +32,6 @@ sealed partial class ReferenceMetadataIndex
             Require(Dropped(() => index.TryResolveClrOwner("N.Foo", out _, out _)), "an alias was read from one of two TypeDefs");
             Require(Dropped(() => _ = index.Vocabulary.Aliases.ContainsKey("N.Foo")), "a dropped alias spelling read as absent");
             Require(Dropped(() => index.IsValueType(unscoped)), "a value-type question was answered from one of two TypeDefs");
-            Require(Dropped(() => index.IsRule3Member("N.Foo", "left")), "member rows of two TypeDefs were merged");
             var scopedLeft = unscoped with { KotlinAssembly = "Left" };
             var scopedRight = unscoped with { KotlinAssembly = "Right" };
             var selectedLeft = index.SelectedTypeKey(scopedLeft).Value;

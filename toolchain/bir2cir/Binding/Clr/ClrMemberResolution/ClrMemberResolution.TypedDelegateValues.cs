@@ -201,15 +201,14 @@ static partial class ClrMemberResolution
         slot = null;
         // Scalar-only focused passes do not need a reference universe. A value
         // that cannot be a function seam must not manufacture that dependency.
-        if (source is TypeNode.Fn sourceFunction && sourceFunction.Ret is not
-                TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }
+        if (source is TypeNode.Fn sourceFunction && !SignatureValueTypes.IsVoid(sourceFunction.Ret)
             || target is TypeNode.Fn targetFunction && targetFunction.Ret is not
                 TypeNode.Fqn { Args: null, Name: "kotlin.Unit" or "object" or "System.Object" })
             return null;
         if (references == null && (source is not TypeNode.Fn || target is not TypeNode.Fn)) return null;
         references = references ?? throw new ArgumentNullException(nameof(references));
-        if (PhysicalFunctionShape(references, source) is not TypeNode.Fn {
-                Ret: TypeNode.Fqn { Name: "void" or "System.Void", Args: null } } natural
+        if (PhysicalFunctionShape(references, source) is not TypeNode.Fn natural
+            || !SignatureValueTypes.IsVoid(natural.Ret)
             || PhysicalFunctionShape(references, target) is not TypeNode.Fn {
                 Ret: TypeNode.Fqn { Name: "kotlin.Unit" or "object" or "System.Object", Args: null } } wanted)
             return null;

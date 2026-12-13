@@ -6,7 +6,8 @@ static partial class EnumValueLowering
 {
     internal static bool Apply(BirFileDeclaration file, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> localRichFields, ISet<string> localBasicEnums,
-        IReadOnlyDictionary<string, BasicEnumMetadata> localExplicitEnums, IReadOnlyDictionary<string, BasicEnumMetadata> localParseEnums)
+        IReadOnlyDictionary<string, BasicEnumMetadata> localExplicitEnums, IReadOnlyDictionary<string, BasicEnumMetadata> localParseEnums,
+        Func<string, string, string, int, bool, bool> selectsStdlib)
     {
         var runtimeLookup = false;
         Walk(file);
@@ -21,11 +22,11 @@ static partial class EnumValueLowering
         }
         BirGraphValue Rewrite(BirGraphValue node)
         {
+            // The selected kotlin.Enum getter decides the role; a property merely spelled `name`/`ordinal` is not it.
             if (node is BirCallInstance call && call.Prop.OrDefault() == "get"
-                && call.Method.OrDefault() is "name" or "ordinal"
+                && SelectedEnumProperty(call, selectsStdlib) is { } member
                 && call.Args.HasValue && call.Args.Value.Length == 0 && call.Recv.HasValue && call.OwnerType.HasValue)
             {
-                var member = call.Method.Value;
                 var declaration = DeclaringEnumForProperty(call, member);
                 var owner = declaration ?? call.OwnerType.Value;
                 if (member == "name" && declaration != null)
@@ -92,6 +93,11 @@ static partial class EnumValueLowering
     }
 
     static IBirExpression Copy(IBirExpression value) => (IBirExpression)((BirGraphValue)value).DeepClone();
+
+    internal static string SelectedEnumProperty(BirCallInstance call, Func<string, string, string, int, bool, bool> selectsStdlib)
+        => call.DeclarationId.OrDefault() is not { } id ? null
+            : selectsStdlib(id, "kotlin.Enum", "name", 0, false) ? "name"
+            : selectsStdlib(id, "kotlin.Enum", "ordinal", 0, false) ? "ordinal" : null;
 
     static TypeNode DeclaringEnumForProperty(BirCallInstance call, string member)
     {
