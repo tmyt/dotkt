@@ -61,6 +61,8 @@ import roundtrip.propertytypes.PropertyHolder
 import roundtrip.defaultpropertyslot.ReferencedDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedKotlinDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedGenericDefaultPropertySlot
+import roundtrip.defaultpropertyslot.ReferencedNativePropertyStorage
+import roundtrip.defaultpropertyslot.ReferencedNativePropertyView
 import roundtrip.defaultpropertyslot.ReferencedPropertySlotBase
 import roundtrip.covariantdefaultpropertyslot.ReferencedCovariantDefaultPropertySlot
 import roundtrip.covariantdefaultpropertyslot.IndirectCovariantDefaultPropertySlot
@@ -173,6 +175,11 @@ private class ReferencedGenericSuperDerived : ReferencedGenericSuperMiddle() {
     override val inheritedProperty: String get() = "derived>" + super.inheritedProperty
 }
 
+internal interface LocalNativePropertyView<T> : ReferencedNativePropertyView<T>
+
+// Linking a use on a local child must find the selected accessor on its referenced view.
+internal fun readLocalNativePropertyView(view: LocalNativePropertyView<*>) = view.value
+
 class RoundtripSurfaceTests {
     @TestAttribute
     fun referencedClassSuperCallsBindTheExactConstructedDeclaration() {
@@ -218,6 +225,13 @@ class RoundtripSurfaceTests {
         genericProperty.value = "generic-property"
         genericImplementation.set_value("generic-function")
         ClassicAssert.AreEqual("generic-function", genericImplementation.get_value())
+
+        val storage = ReferencedNativePropertyStorage("original")
+        val nativeView: ReferencedNativePropertyView<String> = storage
+        val existentialView: ReferencedNativePropertyView<*> = nativeView
+        ClassicAssert.AreEqual("original", existentialView.value)
+        nativeView.value = "written"
+        ClassicAssert.AreEqual("written", existentialView.value)
 
         val covariantImplementation = ReferencedCovariantDefaultPropertyWithFunctionCollision()
         val covariantProperty: RoundtripPropertyInterop.IReadOnlyNominalPropertySlot = covariantImplementation

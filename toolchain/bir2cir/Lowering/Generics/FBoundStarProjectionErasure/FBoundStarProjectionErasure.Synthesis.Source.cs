@@ -39,12 +39,17 @@ static partial class FBoundStarProjectionErasure
                     owner.Name, context);
                 var original = context.Bindings.GetCapturedSource(method);
                 var row = new SourceSlot(original, slot, context.Surface.Signatures.GetSourceSignature(original));
-                // Keep selection rows even for a duplicate proposal. Only a
-                // slot actually attached below becomes an owning declaration.
-                context.Declarations.Add(owner, row);
-                var key = SourceMethodKey(slot);
-                if (key == null || !seen.Add(key)) continue;
-                if (CreateReferenceContractSource(owner, method.Params.OrEmpty(), method.DeclarationId,
+                // Every row is a selection target: a declaration whose slot is not attached would leave its uses
+                // without a target. Source collisions are renamed above, so two rows never share one erased slot.
+                context.Declarations.Add(owner, row, context.References);
+                var key = SourceMethodKey(slot)
+                    ?? throw new InvalidOperationException($"bir2cir: existential slot for '{owner.Name}' has no name");
+                if (!seen.Add(key))
+                    throw new InvalidOperationException($"bir2cir: two declarations of '{owner.Name}' erase to the existential slot '{key}'");
+                PublishNativeCarrierSlot(method, slot, owner.Name);
+                var selectedId = method.DeclarationId.OrDefault()
+                    ?? method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
+                if (CreateReferenceContractSource(owner, method.Params.OrEmpty(), selectedId,
                     slot, context) is { } reference)
                 {
                     row.ReferenceContract = reference; row.EmittedSlot = slot;

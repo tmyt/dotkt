@@ -37,6 +37,8 @@ class CollectionOperationsTests {
         assertEquals("c", d.removeAt(1))    // MutableList.removeAt -> IList.RemoveAt (E->void bridge): c        [A]
         assertEquals(1, d.size)             // 1
         assertEquals("A", d.first())        // A
+        val projected: ArrayDeque<*> = d
+        assertEquals("A", projected.iterator().next())
     }
 
     @TestAttribute

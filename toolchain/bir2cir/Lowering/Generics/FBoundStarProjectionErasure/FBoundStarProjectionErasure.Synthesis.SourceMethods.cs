@@ -56,6 +56,27 @@ static partial class FBoundStarProjectionErasure
         return slot;
     }
 
+    // The retained fake override is a public CLR view, not a new Kotlin declaration.
+    // Publish both exact MethodDefs from the same selected override applications.
+    static void PublishNativeCarrierSlot(BirFunctionDeclaration view, BirFunctionDeclaration slot, string owner)
+    {
+        if (!view.FakeOverride.OrDefault() || !view.Abstract.OrDefault() || view.DeclarationId.HasValue
+            || view.RoundtripDeclarationIdentity.HasValue || slot.RoundtripDeclarationIdentity.HasValue) return;
+        var applications = view.Overrides.OrEmpty()
+            .Where(edge => edge.NativeMethodKey.HasValue
+                && edge.Owner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: not null })
+            .Select(edge => {
+                var key = edge.NativeMethodKey.Value;
+                return key.Length + ":" + key + SupertypeGraph.TypeKey(edge.Owner.Value);
+            }).Distinct(StringComparer.Ordinal).OrderBy(key => key, StringComparer.Ordinal).ToArray();
+        if (applications.Length == 0) return;
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            owner.Length + ":" + owner + string.Concat(applications.Select(application => application.Length + ":" + application))));
+        var identity = DeclarationIdentityBinding.PhysicalOnlyId(Convert.ToHexString(hash), DeclarationIdentityBinding.NativeViewRole);
+        RoundtripMetadata.PublishPhysicalMethodDefinition(view, identity);
+        RoundtripMetadata.PublishPhysicalMethodDefinition(slot, ExistentialSlotIdentity(identity, owner));
+    }
+
     static BirFunctionDeclaration BridgeMethodSource(Owner owner, BirFunctionDeclaration method,
         BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName = null,
         TypeNode.Fqn callOwner = null, string slotMemberName = null, SourceReferenceContract referenceContract = null)

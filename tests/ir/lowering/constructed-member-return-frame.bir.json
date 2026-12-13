@@ -6,7 +6,7 @@
     "name": "LocalResultBox", "kind": "interface", "typeParams": [{ "name": "T" }],
     "base": null, "interfaces": [], "fields": [], "ctors": [], "properties": [], "attrs": [],
     "methods": [{
-      "name": "read", "static": false, "override": false, "virtual": true,
+      "name": "read", "declarationId": "constructed-result-read", "static": false, "override": false, "virtual": true,
       "abstract": true, "vis": "public", "params": [],
       "ret": { "t": "tv", "scope": "type", "i": 0 }, "body": []
     }]
@@ -36,7 +36,7 @@
             "t": "fqn", "name": "LocalResultBox",
             "args": [{ "t": "fqn", "name": "System.Tuple", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] }]
           },
-          "method": "read", "sig": [],
+          "method": "read", "declarationId": "constructed-result-read", "sig": [],
           "sty": { "t": "fqn", "name": "System.Tuple", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
           "ret": { "t": "fqn", "name": "System.Tuple", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
           "dynRet": { "t": "fqn", "name": "System.Tuple", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
@@ -54,7 +54,7 @@
           { "t": "fqn", "name": "System.Tuple", "args": [{ "t": "fqn", "name": "Pairish", "args": [
             { "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }
           ] }] }
-        ] }, "method": "read", "sig": [], "args": [], "recv": { "k": "this" },
+        ] }, "method": "read", "declarationId": "constructed-result-read", "sig": [], "args": [], "recv": { "k": "this" },
         "sty": { "t": "fqn", "name": "System.Tuple", "args": [{ "t": "fqn", "name": "Pairish", "args": [
           { "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }
         ] }] },

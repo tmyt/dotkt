@@ -6,7 +6,8 @@ static partial class ExistentialReceiverBinding
 {
     internal static Index Collect(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> sourceDeclarations = null,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy = null)
+        IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy = null,
+        IReadOnlyDictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> nativeAccessors = null)
     {
         var index = new Index { SourceHierarchy = sourceHierarchy ?? SupertypeGraph.CollectSource(roots) };
         if (sourceDeclarations != null) index.SourceDeclarations = sourceDeclarations;
@@ -29,13 +30,14 @@ static partial class ExistentialReceiverBinding
                     if (method.Static.OrDefault() || !method.Name.HasValue) continue;
                     var property = KotlinPropertyAccessors.TryIdentity(method, out var propertyName, out var accessor);
                     var identity = method.DeclarationId.OrDefault();
+                    var definition = RuntimeMethodDefinitions.IdentityOf(method);
                     members.Add(new(method.Name.Value, property ? propertyName : method.ExistentialSourceMember.OrDefault() ?? method.Name.Value,
                         property ? accessor : null, method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault())
                             .Where(type => type != null).Select(BirGraphValue.CopyType).ToArray(),
                         BirGraphValue.CopyType(method.Ret.OrDefault()), method.TypeParams.OrEmpty().Length, identity,
                         method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
                         identity == null ? null : index.SourceDeclarations.GetValueOrDefault(identity),
-                        RuntimeMethodDefinitions.IdentityOf(method)));
+                        definition, nativeAccessors?.GetValueOrDefault(definition)));
                 }
                 index.Members[name] = members;
                 index.SemanticOwnerByPhysical[name] = semantic;
@@ -141,17 +143,21 @@ static partial class ExistentialReceiverBinding
             && TypeNodeDataEquality.Equal(ClrMemberResolution.SelectedPhysicalSlotKey(declaring, refs, linkedDefinition: true),
                 ClrMemberResolution.SelectedPhysicalSlotKey(physicalReceiver, refs, linkedDefinition: true))) return node;
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
-        if (signature?.Any(type => type == null) == true) signature = null;
+        ReferenceMetadataIndex.MetadataMethodSlot? nativeAccessor = node switch {
+            BirPropertyGet read => ClrMemberResolution.SelectedPropertySlot(refs, read.MemberRef.OrDefault()),
+            BirPropertySet write => ClrMemberResolution.SelectedPropertySlot(refs, write.MemberRef.OrDefault()),
+            _ => null,
+        };
         SlotSelection Select(string identity, TypeNode.Fqn selectedSourceOwner = null) =>
             SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
-                accessor, count, methodArguments.Length, signature, identity,
-                authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, selectedSourceOwner);
-        var selectedId = node.DeclarationIdentityFact.OrDefault();
+                accessor, count, methodArguments.Length, identity,
+                authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, selectedSourceOwner, nativeAccessor);
+        var selectedId = FBoundStarProjectionErasure.SelectedSourceDeclaration(node);
         var referencedReceiver = physicalReceiver.DeclarationAssembly != null
             || !index.SemanticOwnerByPhysical.ContainsKey(physicalReceiver.Name);
-        var inherited = selectedId == null && node.LocalMethodDefinition == null && node is BirCallInstance callWithEdges
+        var inherited = !node.DeclarationIdentityFact.HasValue && node.LocalMethodDefinition == null && node is BirCallInstance callWithEdges
             ? SelectedInheritedReferenceTargets(callWithEdges.Overrides.OrEmpty(), referencedReceiver ? refs : null)
-                .Distinct().ToArray() : [];
+                .Where(target => selectedId == null || target.Identity == selectedId).Distinct().ToArray() : [];
         var selected = inherited.Length == 0 ? Select(selectedId) : null;
         if (inherited.Length != 0)
         {
@@ -162,13 +168,14 @@ static partial class ExistentialReceiverBinding
                 .Where(slot => slot is { Identity: not null })
                 .DistinctBy(slot => (slot.Owner, slot.Identity)).Take(2).ToArray();
             if (slots is [var only]) selected = only;
+            else if (slots.Length > 1) throw new InvalidOperationException($"bir2cir: existential member '{method}' selects multiple inherited carrier slots");
         }
         if (selected == null)
         {
             // When the base and subclass come from different compilations there need not be a
             // forwarding slot. The selected non-generic class is itself a valid receiver for
             // every instantiation of the Kotlin subclass; never guess a closed generic owner.
-            if (receiver == null || refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) is not { } target)
+            if (receiver == null || refs.SelectedReferenceMemberOwner(selectedId) is not { } target)
                 return node;
             if (!refs.TryReferenceTypeShape(target, out var arity, out var shape, out _, out _)
                 || arity != 0 || shape != "class") return node;

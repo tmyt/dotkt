@@ -240,7 +240,8 @@ static partial class MemberCallSubstitution
             // override reaches) is recognized before any external ancestor PropertyInfo is considered, notably a
             // Kotlin newslot overriding a non-virtual CLR property. Its physical name is consumed only after the
             // declaration rename passes have run.
-            if (ReferenceMetadataIndex.DeclaredPropertyChain(selectedId, node.Overrides, localKind == "set" ? "setter" : "getter")
+            if (node.Instance.LocalMethodDefinition != null
+                || ReferenceMetadataIndex.DeclaredPropertyChain(selectedId, node.Overrides, localKind == "set" ? "setter" : "getter")
                     .Any(_localPropertyAccessors.ContainsKey))
                 return null;
             if (selectedId == null && owner.KotlinAssembly != null && !node.Instance.NativeMethodKey.HasValue

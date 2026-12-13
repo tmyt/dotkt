@@ -36,6 +36,15 @@ static partial class ForeignStarProjectionBinding
             var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, 0, signature, refs);
             Need(selectedAccessor is ForeignMethod { Method.IsSpecialName: true } accessor && accessor.Method.Name == access + "_Item",
                 "constrained property did not select the actual CLR accessor");
+            var item = typeof(IList<>).GetProperty("Item")!;
+            var method = (access == "get" ? item.GetMethod : item.SetMethod)!;
+            using var metadata = new PEReader(File.OpenRead(method.Module.FullyQualifiedName));
+            var key = RawSignatureTypeProvider<object>.MethodKey(metadata.GetMetadataReader(),
+                (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
+            Need(refs.TryForeignStarMethod(projectedList, "projectedItem", access, 0, signature,
+                    out _, out _, out _, out var boundAccessor, nativeKey: key)
+                && boundAccessor.MetadataToken == method.MetadataToken,
+                "a foreign property display name displaced the selected accessor");
         }
         RequireRuntimeFallback();
         var ingredients = new HashSet<BirClosureDefinition>(ReferenceEqualityComparer.Instance);

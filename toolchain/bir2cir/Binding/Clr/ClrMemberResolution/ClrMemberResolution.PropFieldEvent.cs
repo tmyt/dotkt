@@ -70,6 +70,32 @@ static partial class ClrMemberResolution
         else WriteNativeStorage((BirPropertySet)node, selected);
     }
 
+    // Carrier views match the selected accessor and its closed declaring application. A bound
+    // field is not an accessor and a mapped-but-unbound CLR property has no selected MethodDef yet.
+    internal static ReferenceMetadataIndex.MetadataMethodSlot? SelectedPropertySlot(ReferenceMetadataIndex refs,
+        BirMemberReference reference)
+    {
+        if (reference?.Kind.OrDefault() != MemberRefNode.Kinds.PropertyAccessor) return null;
+        var accessor = refs.ResolveSelectedMethod(reference) ?? throw new InvalidOperationException(
+            $"bir2cir: linked property accessor '{reference.Name.OrDefault()}' has no selected MethodDef");
+        return PropertySlot(refs, accessor, ExactDeclaringOwner(reference));
+    }
+
+    internal static ReferenceMetadataIndex.MetadataMethodSlot SelectedPropertyOverrideSlot(
+        ReferenceMetadataIndex refs, BirOverride edge)
+    {
+        var owner = (TypeNode.Fqn)edge.Owner.Value;
+        var definition = refs.ResolveSelectedType(owner);
+        var accessor = refs.SelectedNativePropertyAccessor(definition, edge.Kind.Value == "setter" ? "set" : "get",
+            edge.NativeMethodKey.Value, out _);
+        var application = (TypeNode.Fqn)PhysicalBindingSignature(refs, new TypeNode[] { owner }, currentFrames: true)[0];
+        return PropertySlot(refs, accessor, application);
+    }
+
+    static ReferenceMetadataIndex.MetadataMethodSlot PropertySlot(ReferenceMetadataIndex refs,
+        MethodInfo accessor, TypeNode.Fqn application) => new(
+            refs.MetadataInterfaceRoot(ClrDeclarationMatching.SafeDef(accessor.DeclaringType), application.Args ?? []), accessor);
+
     internal static (Type Open, MethodInfo Accessor) SelectedEventAccessor(ReferenceMetadataIndex refs, TypeNode declaringOwner,
         bool isStatic, string key)
     {

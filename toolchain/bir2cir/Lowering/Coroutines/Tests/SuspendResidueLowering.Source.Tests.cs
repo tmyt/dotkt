@@ -42,6 +42,7 @@ static partial class SuspendResidueLowering
         var retired = new List<BirGraphValue>(); var seen = new List<BirGraphValue>();
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         ReferenceMetadataIndex.AddPrimitiveTestAliases(references);
+        references.AsFixtureCompileStdlib("test-primitive-aliases");
         ApplyAll(files, references, appBuild: false, discarded => {
             Check(ReferenceEquals(top.Body.Value, oldBody)
                 || ReferenceEquals(discarded, memberStatement), "a discarded forest was reported after detachment");

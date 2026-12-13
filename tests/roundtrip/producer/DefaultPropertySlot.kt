@@ -27,6 +27,12 @@ interface ReferencedGenericDefaultPropertySlot<T> : IGenericPropertySlot<T> {
     fun defaultValue(): T
 }
 
+// There is no authored Kotlin accessor on this view. Its CLR accessor and
+// existential counterpart still have to be related across the assembly boundary.
+interface ReferencedNativePropertyView<T> : IGenericPropertySlot<T>
+
+class ReferencedNativePropertyStorage(override var value: String) : ReferencedNativePropertyView<String>
+
 // A downstream override must reuse the external MethodImpl already owned by this referenced base. Re-emitting the
 // same interface mapping on the derived accessor creates competing CoreCLR interface-map entries.
 open class ReferencedPropertySlotBase : IPropertySlot {

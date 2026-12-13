@@ -15,6 +15,27 @@ sealed partial class ReferenceMetadataIndex
             ?? throw new InvalidOperationException($"The selected stdlib does not uniquely declare '{sourceName}'/{arguments.Length}");
     }
 
+    // Initial selection for a compiler-authored protocol call: the configured stdlib owner (from
+    // SelectedStdlibKotlinType) declares or publishes exactly one non-generic instance method (or, with an accessor
+    // kind, property accessor) with this source name and parameter count. The result is that declaration's identity:
+    // its id, or the owner's published inherited projection.
+    internal string SelectedStdlibProtocolMethod(TypeNode.Fqn stdlibOwner, string sourceName, int parameterCount = 0,
+        string accessorKind = null)
+    {
+        if (stdlibOwner.KotlinAssembly == null || stdlibOwner.KotlinAssembly != CompileStdlibName)
+            throw new InvalidOperationException($"'{stdlibOwner.Name}' is not an owner from the configured stdlib");
+        if (!TryMembersByBirOwner(stdlibOwner, out var members))
+            throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' has no indexed members");
+        var selected = members.Where(member => !member.IsStatic && (accessorKind == null
+                ? member.SourcePropertyName == null && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceName
+                : !member.IsPropertyBridge && member.SourcePropertyName == sourceName && member.AccessorKind == accessorKind)
+            && member.ParamCount == parameterCount && member.MethodArity == 0
+            && (member.DeclarationId ?? member.PublishedPhysicalId) != null)
+            .DistinctBy(member => member.DeclarationId ?? member.PublishedPhysicalId).ToArray();
+        return selected is [var single] ? single.DeclarationId ?? single.PublishedPhysicalId
+            : throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' declares {selected.Length} '{sourceName}' protocol methods");
+    }
+
     TypeNode.Fqn FindSelectedStdlibKotlinType(TypeNode.Fqn type)
     {
         var scope = CompileStdlibName;

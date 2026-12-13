@@ -72,6 +72,7 @@ static partial class FBoundStarProjectionErasure
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceSlot>> slots = new();
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceInnerFactory>> factories = new();
         internal Dictionary<string, string> PhysicalDeclarationSources { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> NativeAccessorSlots { get; } = new();
 
         internal IReadOnlyDictionary<DeclarationBinding, SourceSlot> Slots(Owner owner) =>
             MutableSlots(owner);
@@ -88,12 +89,20 @@ static partial class FBoundStarProjectionErasure
             if (!factories.TryGetValue(owner, out var rows)) factories.Add(owner, rows = new());
             return rows;
         }
-        internal void Add(Owner owner, SourceSlot row)
+        internal void Add(Owner owner, SourceSlot row, ReferenceMetadataIndex refs)
         {
             MutableSlots(owner).Add(row.Original, row);
             if (owner.Needed && row.Declaration.DeclarationId.OrDefault() is string original
                 && row.Slot.DeclarationId.OrDefault() is string physical)
                 PhysicalDeclarationSources[physical] = original;
+            if (owner.Needed && KotlinPropertyAccessors.TryIdentity(row.Declaration, out _, out var accessor))
+            {
+                var kind = accessor == "get" ? "getter" : "setter";
+                var overrides = row.Declaration.Overrides.OrEmpty()
+                    .Where(edge => edge.NativeMethodKey.HasValue && edge.Kind.OrDefault() == kind)
+                    .Select(edge => ClrMemberResolution.SelectedPropertyOverrideSlot(refs, edge)).Distinct().ToArray();
+                if (overrides.Length != 0) NativeAccessorSlots.Add(RuntimeMethodDefinitions.IdentityOf(row.Slot), overrides);
+            }
         }
         internal void Add(Owner owner, SourceInnerFactory row) => MutableFactories(owner).Add(row.Constructor, row);
         internal void ReleaseSourceRows() { slots.Clear(); factories.Clear(); }
