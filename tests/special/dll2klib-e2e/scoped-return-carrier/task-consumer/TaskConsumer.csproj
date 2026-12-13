@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="ScopedReturnProducer"><HintPath>$(ScopedReturnProducer)</HintPath></Reference>
+    <Reference Include="ScopedReturnConsumer"><HintPath>$(ScopedReturnConsumer)</HintPath></Reference>
     <Reference Include="DotKt.Stdlib"><HintPath>$(DotKtRuntimeStdlib)</HintPath></Reference>
   </ItemGroup>
 </Project>

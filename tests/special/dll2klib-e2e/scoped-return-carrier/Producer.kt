@@ -45,6 +45,10 @@ interface NullableList : List<Int?>
 open class CompletionRoot
 class CompletionLeaf : CompletionRoot()
 
+interface OrdinaryCompletion {
+    suspend fun <U : CompletionRoot> copy(value: U): Any
+}
+
 interface CompletionInterface<T> {
     suspend fun <U : T> complete(value: U, pause: suspend () -> Unit): Any
 }

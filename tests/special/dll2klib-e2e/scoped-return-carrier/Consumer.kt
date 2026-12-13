@@ -1,6 +1,7 @@
 package scoped.returncarrier
 
 import producerText
+import System.Collections.Generic.List as NativeList
 
 interface Token<T : Element> {
     fun label(): String
@@ -20,19 +21,26 @@ class Container {
     }
 }
 
-private class InterfaceCompletion<T> : CompletionInterface<T> {
+class InterfaceCompletion<T> : CompletionInterface<T> {
     override suspend fun <U : T> complete(value: U, pause: suspend () -> Unit): String {
         pause()
         return "interface"
     }
 }
 
-private class ClassCompletion : CompletionClass<CompletionRoot>() {
+class ClassCompletion : CompletionClass<CompletionRoot>() {
     override suspend fun <U : CompletionRoot> complete(value: U, pause: suspend () -> Unit): String {
         pause()
         return "class"
     }
 }
+
+private class OrdinaryImplementation : OrdinaryCompletion {
+    override suspend fun <U : CompletionRoot> copy(value: U): NativeList<U> =
+        NativeList<U>().apply { Add(value) }
+}
+
+fun completionPause(): Any = suspend { }
 
 suspend fun main() {
     val local: Token<*> = Local
@@ -54,4 +62,7 @@ suspend fun main() {
     val throughClass: CompletionClass<CompletionRoot> = ClassCompletion()
     check(throughInterface.complete(CompletionLeaf()) {} == "interface")
     check(throughClass.complete(CompletionLeaf()) {} == "class")
+    val ordinary: OrdinaryCompletion = OrdinaryImplementation()
+    val leaf = CompletionLeaf()
+    check((ordinary.copy(leaf) as NativeList<CompletionLeaf>)[0] === leaf)
 }

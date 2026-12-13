@@ -34,6 +34,17 @@ sealed partial class ProjectedCallableEntries
     readonly CapturedGenericInvocation.PreparedInvocation invocations;
 
     internal static string EntryId(string id) => DeclarationIdentityBinding.PhysicalOnlyId(id, "constraint-call");
+
+    // Use the physical entry published for this declaration, or its ordinary
+    // interface MethodDef when it has no separate projected entry.
+    internal static bool TryReferencedOverrideSlot(ReferenceMetadataIndex references, string id,
+        out string slotId, out ReferencedDeclarationSlot slot)
+    {
+        slotId = EntryId(id);
+        if (references.TryDeclarationSignatureSlot(slotId, out slot)) return true;
+        slotId = id;
+        return references.TryDeclarationSignatureSlot(slotId, out slot) && slot.IsInterface;
+    }
     static string ConstrainedSlotId(string id) => DeclarationIdentityBinding.PhysicalOnlyId(id, "constraint-dispatch");
     readonly GenericRepresentationPolicy values;
 
@@ -124,10 +135,15 @@ sealed partial class ProjectedCallableEntries
             {
                 bool local = localSlots.TryGetValue(id, out var localSlot);
                 var slot = localSlot.Signature;
-                if (!local && !references.TryDeclarationSignatureSlot(EntryId(id), out slot))
+                if (!local)
                 {
-                    if (entry != null) DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, method, entry, id);
-                    continue;
+                    if (!TryReferencedOverrideSlot(references, id, out var slotId, out slot)) continue;
+                    if (slotId == id)
+                    {
+                        if (entry != null)
+                            DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, method, entry, id, ordinarySlot: slot);
+                        continue;
+                    }
                 }
                 if (entry == null && !slot.IsInterface) continue;
                 foreach (var constructed in SelectedConstructions(hierarchy, owner, method, id, slot.Owner, local ? null : EntryId(id)))

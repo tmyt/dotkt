@@ -51,9 +51,6 @@ verify_scoped_return_carrier() (
     mv "$out/with-scoped-parent.json" "$producer_cir"
     dotnet "$ILEMIT_DLL" "$out" ScopedReturnProducer --compile-refs "$frameworks" --runtime-refs "$STDLIB_RT_DLL" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/producer-cir/"*.cir.json
-    dotnet build "$fixture/task-consumer/TaskConsumer.csproj" -c Release -o "$out/task-consumer" -v:q \
-        -p:ScopedReturnProducer="$producer" -p:DotKtRuntimeStdlib="$STDLIB_RT_DLL"
-    dotnet "$out/task-consumer/TaskConsumer.dll"
 
     printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$producer" > "$out/refs.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 0 @"$out/refs.rsp"
@@ -106,5 +103,9 @@ verify_scoped_return_carrier() (
     cp "$STDLIB_RT_DLL" "$out/"
     write_runtimeconfig "$out" ScopedReturnConsumer
     dotnet "$out/ScopedReturnConsumer.dll"
+    dotnet build "$fixture/task-consumer/TaskConsumer.csproj" -c Release -o "$out/task-consumer" -v:q \
+        -p:ScopedReturnProducer="$producer" -p:ScopedReturnConsumer="$out/ScopedReturnConsumer.dll" \
+        -p:DotKtRuntimeStdlib="$STDLIB_RT_DLL"
+    dotnet "$out/task-consumer/TaskConsumer.dll"
     bash "$ROOT/tests/run-ilverify.sh" "$producer" "$out/ScopedReturnConsumer.dll"
 )

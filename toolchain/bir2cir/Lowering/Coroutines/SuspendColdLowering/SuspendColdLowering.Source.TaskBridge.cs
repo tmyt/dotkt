@@ -88,10 +88,9 @@ static partial class SuspendColdLowering
                     if (storage == null) continue;
                     result = local.Method.SuspendTaskResult.OrDefault() ?? storage;
                 }
-                // ProjectedCallableEntries wires this view to the projected virtual slot, not to the public
-                // method carrying the source declaration ID (which may be a non-virtual facade).
-                else if (_refs.TryDeclarationSignatureSlot(ProjectedCallableEntries.EntryId(id), out var slot,
-                        requireOverridable: true) &&
+                // Prepare the completion for exactly the slot that the
+                // projected forwarder will consume.
+                else if (ProjectedCallableEntries.TryReferencedOverrideSlot(_refs, id, out _, out var slot) &&
                     slot.Return is TypeNode.Fqn { Args: [var element] } task && DenotesSuspendTask(_refs, task))
                 {
                     declaringOwner = slot.Owner; result = element;
