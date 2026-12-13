@@ -90,9 +90,11 @@ static class ReferenceMetadataReader
 
     // The reflection walk has already resolved every edge and nested argument. Record those TypeDefs,
     // including for an entry whose starting type was written as an ECMA primitive token.
-    static TypeNode.Fqn SelectedHierarchyView(Type type, Assembly coreAssembly, bool nominalDelegates, Func<string, string> linkScope) =>
+    internal static TypeNode.Fqn SelectedHierarchyView(Type type, Assembly coreAssembly, Assembly stdlibAssembly,
+        bool nominalDelegates, Func<string, string> linkScope) =>
         DeclarationTypeNode(type, nominalDelegates, preserveNestedIdentity: true,
-            hierarchyCoreAssembly: coreAssembly, sourceHierarchy: !nominalDelegates, hierarchyLinkScope: linkScope) as TypeNode.Fqn;
+            hierarchyCoreAssembly: coreAssembly, hierarchyStdlibAssembly: stdlibAssembly,
+            sourceHierarchy: !nominalDelegates, hierarchyLinkScope: linkScope) as TypeNode.Fqn;
 
     internal static string CompanionExtensionKey(string owner, string receiverJson, string kind, string sourceName)
     {
@@ -209,7 +211,7 @@ static class ReferenceMetadataReader
     // skipped, never aborting the whole scan (the failure mode that left Assembly.LoadFrom's index empty).
     internal static ReferenceDotKtMetadata Read(string reference, MetadataLoadContext mlc,
         NativeSignatureReader signatures, bool metadataBuild, Func<ParameterInfo, TypeNode> signatureSlot,
-        Func<string, string> linkScope)
+        Func<string, string> linkScope, Assembly hierarchyStdlib)
     {
         var metadata = new ReferenceDotKtMetadata();
         try
@@ -411,8 +413,8 @@ static class ReferenceMetadataReader
                     var semanticTypeShape = new ReferenceTypeShape(
                         type.IsGenericType ? type.GetGenericArguments().Length : 0,
                         TypeKind(type),
-                        SelectedHierarchyView(type.BaseType, hierarchyCore, nominalDelegates: false, linkScope),
-                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, nominalDelegates: false, linkScope))
+                        SelectedHierarchyView(type.BaseType, hierarchyCore, hierarchyStdlib, nominalDelegates: false, linkScope),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, hierarchyStdlib, nominalDelegates: false, linkScope))
                             .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
                     metadata.TypeShapes.Add(exactPhysicalOwner, semanticTypeShape);
@@ -423,8 +425,8 @@ static class ReferenceMetadataReader
                     metadata.PhysicalTypeShapes[exactPhysicalOwner] = new ReferenceTypeShape(
                         semanticTypeShape.TypeParamCount,
                         semanticTypeShape.Kind,
-                        SelectedHierarchyView(type.BaseType, hierarchyCore, nominalDelegates: true, linkScope),
-                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, nominalDelegates: true, linkScope))
+                        SelectedHierarchyView(type.BaseType, hierarchyCore, hierarchyStdlib, nominalDelegates: true, linkScope),
+                        type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyCore, hierarchyStdlib, nominalDelegates: true, linkScope))
                             .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
                         NativeDeclaration: semanticTypeShape.NativeDeclaration);
                     if (type.IsGenericType)
@@ -2048,11 +2050,11 @@ static class ReferenceMetadataReader
             references: references, linkScopes: linkScopes);
 
     static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates, bool preserveNestedIdentity, bool nativeNames = false,
-        ReferenceMetadataIndex references = null, bool linkScopes = true, Assembly hierarchyCoreAssembly = null,
+        ReferenceMetadataIndex references = null, bool linkScopes = true, Assembly hierarchyCoreAssembly = null, Assembly hierarchyStdlibAssembly = null,
         bool sourceHierarchy = false, Func<string, string> hierarchyLinkScope = null)
     {
         TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames,
-            references, linkScopes, hierarchyCoreAssembly, sourceHierarchy, hierarchyLinkScope);
+            references, linkScopes, hierarchyCoreAssembly, hierarchyStdlibAssembly, sourceHierarchy, hierarchyLinkScope);
         string Name(Type def) => nativeNames || preserveNestedIdentity && def.IsNested ? ExactPhysicalMetadataName(def)
             : DottedFqn(StripGenericArity(def.FullName ?? def.Name));
         bool IsCorePrimitive(Type definition) => references != null ? references.IsCoreSignaturePrimitive(definition)
@@ -2074,6 +2076,9 @@ static class ReferenceMetadataReader
         bool IsCore(Type definition) => references != null ? references.ResolvesToCoreType(
             definition.FullName, definition.Assembly.GetName().Name)
             : hierarchyCoreAssembly == null || definition.Assembly == hierarchyCoreAssembly;
+        bool IsFunctionDelegate(Type definition) => definition.Namespace == "System" ? IsCore(definition)
+            : references != null ? definition == references.ResolveRefTypeIn(definition.FullName, references.CompileStdlibName)
+            : hierarchyCoreAssembly == null || definition.Assembly == hierarchyStdlibAssembly;
         if (type == null) return null;
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer)
@@ -2089,9 +2094,7 @@ static class ReferenceMetadataReader
         // Unknown/custom CLR delegates stay nominal FQNs below; shape-projecting them would lose their identity.
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
         var delegateFamily = DelegateFamily(definition);
-        if (delegateFamily != null && !nominalDelegates && (references == null
-            || (definition.Namespace == "System" ? IsCore(definition)
-                : definition == references.ResolveRefTypeIn(definition.FullName, references.CompileStdlibName))))
+        if (delegateFamily != null && !nominalDelegates && IsFunctionDelegate(definition))
         {
             var invoke = type.GetMethod("Invoke");
             if (invoke == null) return null;

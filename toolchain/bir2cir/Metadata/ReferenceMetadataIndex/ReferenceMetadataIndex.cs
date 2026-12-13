@@ -5240,6 +5240,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var nativeSignatures = new NativeSignatureReader();
         if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
+        var hierarchyStdlib = catalog.CompileStdlibName is { } compileStdlib
+            && catalog.TryGet(new AssemblyName(compileStdlib), out var stdlibEntry)
+            ? mlc.LoadFromAssemblyPath(stdlibEntry.Path) : null;
         foreach (var entry in catalog.Entries)
         {
             var reference = entry.Path;
@@ -5250,7 +5253,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 identity.Version?.ToString() ?? "",
                 ReferenceMetadataReader.Read(reference, mlc, nativeSignatures, metadataBuild,
                     parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures),
-                    defining => LinkAssemblyName(catalog, metadataBuild, defining))));
+                    defining => LinkAssemblyName(catalog, metadataBuild, defining), hierarchyStdlib)));
         }
 
         return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);

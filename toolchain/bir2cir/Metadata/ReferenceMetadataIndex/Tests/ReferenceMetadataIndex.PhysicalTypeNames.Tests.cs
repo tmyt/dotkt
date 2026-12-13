@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using DotKt.Bir;
 using DotKt.Toolchain;
 
@@ -17,6 +20,7 @@ sealed partial class ReferenceMetadataIndex
 
     static void SelfTestPhysicalTypeNameSnapshots()
     {
+        SelfTestHierarchyDelegateNamesake();
         var firstMetadata = new ReferenceDotKtMetadata();
         Publish(firstMetadata, "Published.Collision", "Physical.Collision`1", 1);
         Publish(firstMetadata, "Published.Outer.Inner", "Physical.Outer`1+Inner`1", 2);
@@ -131,5 +135,32 @@ sealed partial class ReferenceMetadataIndex
             }
             catch (InvalidOperationException error) when (error.Message.Contains("No definition for selected Kotlin classifier")) { }
         }
+    }
+
+    static void SelfTestHierarchyDelegateNamesake()
+    {
+        var scratch = Directory.CreateTempSubdirectory("dotkt-hierarchy-delegate-");
+        try
+        {
+            const string foreignName = "HierarchyDelegateNamesake";
+            var writer = new PersistedAssemblyBuilder(new AssemblyName(foreignName), typeof(object).Assembly);
+            var module = writer.DefineDynamicModule(foreignName);
+            module.DefineType("System.Action", TypeAttributes.Public).CreateType();
+            var path = Path.Combine(scratch.FullName, foreignName + ".dll");
+            writer.Save(path);
+            var catalog = ManagedReferenceCatalog.Create([typeof(object).Assembly.Location, path], "bir2cir");
+            using var context = catalog.CreateMetadataLoadContext();
+            var core = context.CoreAssembly;
+            var foreign = context.LoadFromAssemblyPath(path).GetType("System.Action", throwOnError: true);
+            var genuine = core.GetType("System.Action", throwOnError: true);
+            var interfaceDefinition = core.GetType("System.Collections.Generic.IEnumerable`1", throwOnError: true);
+            TypeNode Project(Type argument, bool nominal) => ReferenceMetadataReader.SelectedHierarchyView(
+                interfaceDefinition.MakeGenericType(argument), core, null, nominalDelegates: nominal, scope => scope).Args.Single();
+            if (Project(foreign, nominal: false) != new TypeNode.Fqn("System.Action") { Assembly = foreignName }
+                || Project(genuine, nominal: false) is not TypeNode.Fn { Clr: "System.Action" }
+                || Project(genuine, nominal: true) != new TypeNode.Fqn("System.Action") { Assembly = core.GetName().Name })
+                throw new InvalidOperationException("Hierarchy delegate projection ignored the selected TypeDef");
+        }
+        finally { scratch.Delete(recursive: true); }
     }
 }
