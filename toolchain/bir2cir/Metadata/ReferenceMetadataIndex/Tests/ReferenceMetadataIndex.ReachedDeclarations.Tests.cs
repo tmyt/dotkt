@@ -39,7 +39,8 @@ sealed partial class ReferenceMetadataIndex
 
         TypeNode Read(TypeNode.Fqn queried, string accessor, params string[] declarations) =>
             index.TryNullableSlotsOfReachedDeclaration(queried, declarations, accessor, false, 0, 0, true, false,
-                out var declared, out _, out _, out var selected) && selected != null ? declared : null;
+                out var declared, out _, out _, out var selected) && declared != null
+                ? SupertypeGraph.SubstOwnerTvs(declared, selected.AppliedArguments(queried.Args) ?? []) : null;
         if (!TypeNodeDataEquality.Equal(Read(leaf, null, "base-read"), new TypeNode.Nullable(Box(text))))
             throw new InvalidOperationException("Reached declaration lost the frame composed along its supertype path");
         if (!TypeNodeDataEquality.Equal(Read(new TypeNode.Fqn(midName, [owner0]), null, "base-read"),
@@ -60,15 +61,20 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("A nearer namesake answered for the selected declaration");
         if (Read(leaf, null, "unknown-declaration") != null)
             throw new InvalidOperationException("An unindexed declaration was answered");
-        // An override edge to a fake override selects its inherited declarations; the override-slot reader names the
-        // one the queried owner reaches first, with its MethodDef identity.
-        string Override(params string[] declarations) =>
-            index.TrySelectedNullableGenericSlot(leaf, false, 0, 0, [], null, out _, out _, out _,
-                out var physical, out _, out _, out _, out var method, reachedDeclarations: declarations)
-                ? physical + "/" + method?.DeclarationId : null;
-        if (Override("base-read") != "Read/base-read" || Override("base-read", "mid-read") != "Read/mid-read"
-            || Override("mid-read", "other-read") != null)
-            throw new InvalidOperationException("The override-slot reader did not select the reached declaration");
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        const string closedName = "probe.ClosedIntView";
+        Shape(closedName, 0, "interface", new TypeNode.Fqn(baseName, [integer]));
+        const string exchangeId = "base-exchange";
+        index._declarationById[exchangeId] = new MemberBinding(baseName, "Exchange", 1, null, true, false,
+            ParamTypeNodes: [owner0], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
+            NullableGenericParams: [new TypeNode.Nullable(owner0)], DeclarationId: exchangeId, DeclarationPhysicalOwner: baseName);
+        index.ReindexFixtureReference("Probe");
+        if (!index.TryNullableSlotsOfReachedDeclaration(new TypeNode.Fqn(closedName), [exchangeId], null, false,
+                1, 0, false, true, out var exchangeReturn, out var exchangeParameters, out _, out var exchangeOwner)
+            || exchangeReturn != new TypeNode.Nullable(owner0)
+            || exchangeParameters is not [TypeNode.Nullable { Of: TypeNode.Tv { Scope: "type", I: 0 } }]
+            || exchangeOwner.AppliedArguments([]) is not [TypeNode.Fqn { Name: "kotlin.Int" }])
+            throw new InvalidOperationException("A reached nullable slot was closed before erasure in its declaring frame");
         // A Kotlin TypeDef that owns a physical MethodDef for a declaration it only inherits publishes it under the
         // projection identity of that selection on that owner. The walk reaches it before the source declaration.
         const string viewName = "probe.View`1", viewLeafName = "probe.ViewLeaf";
@@ -84,54 +90,30 @@ sealed partial class ReferenceMetadataIndex
         var viewLeaf = new TypeNode.Fqn(viewLeafName);
         if (!TypeNodeDataEquality.Equal(Read(viewLeaf, null, "base-read"), new TypeNode.Nullable(text)))
             throw new InvalidOperationException("A published inherited projection was passed over for its source declaration");
-        if (!index.TrySelectedNullableGenericSlot(viewLeaf, false, 0, 0, [], null, out _, out _, out _,
-                out _, out _, out _, out _, out var projected, reachedDeclarations: ["base-read"])
-            || projected.PublishedPhysicalId != projectionId)
-            throw new InvalidOperationException("The override-slot reader did not select the published inherited projection");
         if (!TypeNodeDataEquality.Equal(Read(viewLeaf, null, "base-read", "other-read"), new TypeNode.Nullable(Box(text))))
             throw new InvalidOperationException("A projection published for one selection answered for another");
-        // Suspend lowering gives a declaration and each published projection of it a cold MethodDef, identified by
-        // the Task entry's identity plus `|cold`. A cold selection reaches exactly those; the Task entry with the same
-        // source declaration is not its slot, and a cold selection never falls back to it.
-        Declare(baseName, "base-run", "Run");
-        Declare(baseName, "base-run|cold", "Run$dotkt_suspend");
-        Declare(baseName, "base-await", "Await");
-        MemberBinding Projection(string id, string name)
-        {
-            var binding = new MemberBinding(viewName, name, 0, null, true, false,
-                ParamTypeNodes: [], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
-                DeclarationPhysicalOwner: viewName, IsVirtual: true)
-                { SignatureParameters = [], PublishedPhysicalId = id };
-            index._publishedMethodById[id] = new() { [new DeclaringReference("Probe", viewName, Guid.Empty)] = binding };
-            return binding;
-        }
-        var runProjection = DeclarationIdentityBinding.InheritedProjectionId(viewName, ["base-run"]);
-        Projection(runProjection, "Run");
-        Projection(runProjection + "|cold", "Run$dotkt_suspend");
-        string Entry(TypeNode.Fqn queried, bool cold, params string[] declarations) =>
-            index.TrySelectedNullableGenericSlot(queried, false, 0, 0, [], null, out _, out _, out _,
-                out _, out _, out _, out _, out var method, reachedDeclarations: declarations,
-                coldReachedDeclarations: cold)
-                ? method.PublishedPhysicalId ?? method.DeclarationId : null;
-        if (Entry(viewLeaf, cold: true, "base-run") != runProjection + "|cold"
-            || Entry(viewLeaf, cold: false, "base-run") != runProjection)
-            throw new InvalidOperationException("A suspend entry reached the other entry's published projection");
-        if (Entry(leaf, cold: true, "base-run") != "base-run|cold" || Entry(leaf, cold: false, "base-run") != "base-run")
-            throw new InvalidOperationException("A suspend entry reached the other entry of its source declaration");
-        if (Entry(leaf, cold: true, "base-await") != null)
-            throw new InvalidOperationException("A cold selection fell back to a declaration without a cold entry");
-        try
-        {
-            Override();
-            throw new InvalidOperationException("An override edge naming no selected declaration was answered");
-        }
-        catch (InvalidOperationException error) when (error.Message.Contains("has no selected declaration")) { }
+        var stdlibView = new DeclaringReference("Probe", viewName, Guid.Empty);
+        var decoyView = new DeclaringReference("DecoyProbe", viewName, Guid.Empty);
+        var namesake = new ReferenceDotKtMetadata();
+        namesake.Declare(viewName, arity: 1, kind: "interface", kotlin: true, shape: new(1, "interface", null, []));
+        index.WithFixtureReference("DecoyProbe", namesake);
+        var stdlibProjection = projection with { DeclaringReference = stdlibView };
+        var decoyProjection = projection with { DeclaringReference = decoyView, Name = "NamesakeRead" };
+        index._publishedMethodById[projectionId][stdlibView] = stdlibProjection;
+        index._publishedMethodById[projectionId][decoyView] = decoyProjection;
+        var vocabularyView = new TypeNode.Fqn(viewName, [text]);
+        if (index.FindReachedDeclaration(vocabularyView, ["base-read"], out var vocabularySlot) != SlotLookup.Declared
+            || !ReferenceEquals(vocabularySlot.Declaration, stdlibProjection))
+            throw new InvalidOperationException("A namesake assembly displaced the selected stdlib's inherited projection");
+        if (index.InheritedProjectionsOn(vocabularyView with { KotlinAssembly = "DecoyProbe" }, ["base-read"])
+                is not [var decoySlot] || !ReferenceEquals(decoySlot, decoyProjection))
+            throw new InvalidOperationException("A scoped view could not read its own published projection");
         try
         {
             index.FindReachedDeclaration(leaf, Array.Empty<string>(), out _);
             throw new InvalidOperationException("A lookup naming no selected declaration was answered");
         }
         catch (InvalidOperationException error) when (error.Message.Contains("names no selected declaration")) { }
-        Console.WriteLine("[reached declarations] self-test OK (frame composition, override dominance, conflicts, role, namesake, override slot, published projection, cold entries, missing identity)");
+        Console.WriteLine("[reached declarations] self-test OK (frame composition, override dominance, conflicts, role, namesake, scoped published projection, missing identity)");
     }
 }

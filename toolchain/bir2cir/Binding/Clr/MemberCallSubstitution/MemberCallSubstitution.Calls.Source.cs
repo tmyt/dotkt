@@ -301,9 +301,7 @@ static partial class MemberCallSubstitution
                             && refs.TryDeclaredPropertyAccessor(propertyOwner, Array.Empty<TypeNode>(), edgeChain, kind,
                                 out var bclPropertyOwner, out var physicalProperty, out var accessor))
                         {
-                            var target = accessor != null ? bclPropertyOwner :
-                                ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, propertyOwner) ?? bclPropertyOwner;
-                            return SelectedProperty(node, target, physicalProperty, access,
+                            return SelectedProperty(node, bclPropertyOwner, physicalProperty, access,
                                 propertyMember, companionArguments, kind, refs, accessor, bclPropertyOwner);
                         }
             }

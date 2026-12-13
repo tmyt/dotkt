@@ -344,7 +344,6 @@ static partial class KotlinOverrideSlotBridge
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 var nativeKey = o.Row?.NativeMethodKey.OrDefault();
-                var reachedDeclarations = o.Row == null ? [] : RoundtripMetadata.InheritedKotlinTargetIds(o.Row);
                 // The cold entry of a suspend override implements the cold MethodDef of the selected declaration.
                 var coldEntry = impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false;
                 // Source-owned stdlib vocabulary does not include a scope.
@@ -366,11 +365,11 @@ static partial class KotlinOverrideSlotBridge
                         && selectedInterfaceApplication?.Invoke(app, spec) != true) continue;
                     owner = inheritedViewOwner;
                 }
-                // Only a selected declaration identity names a slot. A view without one (an inherited view, an
-                // imported field/iteration view, an event edge) selects nothing; its real ancestors are visited separately.
+                // A view only contributes a MethodImpl if it publishes a MethodDef of its own. Its reached
+                // declarations already participate through their own edges and constructed owner applications in
+                // the flattened closure. Binding those MethodDefs a second time on the view changes the slot.
                 if (nativeKey == null && o.PhysicalDeclarationId == null && o.DeclarationId == null
                     && inheritedAliasTarget == null && inheritedProjectionId == null
-                    && reachedDeclarations.Length == 0
                     && !DeclarationIdentityBinding.SelectsMethodDefinition(o.Row))
                     continue;
                 if (nativeKey != null && supIsInterface && owner.Assembly != null
@@ -653,8 +652,7 @@ static partial class KotlinOverrideSlotBridge
                             phase == Phase.DeclarationMoves,
                             // Suspend lowering supplied the physical MethodDef and preserved the unchanged source
                             // override marker; its cold/Task projection reads the selected declaration's physical signature.
-                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot,
-                            reachedDeclarations: reachedDeclarations, coldReachedDeclarations: coldEntry);
+                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot);
                     if (!foundSlot) continue;
                     hasSelectedBody = (discovered ?? selectedAccessor) is { IsPublic: true, IsAbstract: false, IsStatic: false };
                     if (phase == Phase.PhysicalBridges && discovered != null)

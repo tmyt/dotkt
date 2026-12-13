@@ -24,9 +24,12 @@ sealed partial class ReferenceMetadataIndex
         {
             var mapped = binding.Intrinsic ?? ((binding.PropertyAccess & required) != 0 ? binding.PropertyName : null);
             if (mapped == null) continue;
-            if (DeclaredClrAlias(useOwner, out _) is not { } alias) return false;
-            physicalOwner = BindAliasTarget(BirTypeLowering.PhysicalHead(useOwner.Name, alias.Name, useOwner.Args,
-                selectedFrame: OwnerRepresentationFrame(useOwner)), alias);
+            if (FindReachedDeclaration(useOwner, [binding], out var mappedDeclaration) != SlotLookup.Declared)
+                return false;
+            var aliasOwner = mappedDeclaration.Declarer with { Args = mappedDeclaration.AppliedArguments(useOwner.Args) };
+            if (DeclaredClrAlias(aliasOwner, out _) is not { } alias) return false;
+            physicalOwner = BindAliasTarget(BirTypeLowering.PhysicalHead(aliasOwner.Name, alias.Name, aliasOwner.Args,
+                selectedFrame: OwnerRepresentationFrame(aliasOwner)), alias);
             property = mapped;
             return physicalOwner != null;
         }
@@ -34,9 +37,7 @@ sealed partial class ReferenceMetadataIndex
             || FindReachedDeclaration(useOwner, bindings, out var reached) != SlotLookup.Declared
             || reached.Declaration.AssociatedPropertyName is not { } associated
             || SelectedReferenceMethod(reached.Declaration) is not { } selected) return false;
-        var arguments = reached.Frame == null ? useOwner.Args : reached.Frame
-            .Select(argument => SupertypeGraph.SubstOwnerTvs(argument, useOwner.Args ?? [])).ToArray();
-        physicalOwner = ClrDefinitionType(selected.DeclaringType) with { Args = arguments };
+        physicalOwner = ClrDefinitionType(selected.DeclaringType) with { Args = reached.AppliedArguments(useOwner.Args) };
         property = associated;
         accessor = selected;
         return true;

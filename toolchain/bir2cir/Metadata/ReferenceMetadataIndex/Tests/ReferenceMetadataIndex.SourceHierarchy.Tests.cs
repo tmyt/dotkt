@@ -165,10 +165,12 @@ sealed partial class ReferenceMetadataIndex
             ParamTypeNodes: [parameter], ReturnTypeNode: result, DeclarationId: "slots-read", DeclarationPhysicalOwner: slotOwner)
             { SignatureParameters = [parameter] };
         if (!index.TryNullableSlotsOfReachedDeclaration(new TypeNode.Fqn(inheritedOwner), ["slots-read"], null, false, 1, 1,
-                includeClosedPropertyReturn: false, includeUnchanged: true, out var returned, out var parameters, out var refusals, out _)
-            || !TypeNodeDataEquality.Equal(returned, TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2))
+                includeClosedPropertyReturn: false, includeUnchanged: true, out var returned, out var parameters, out var refusals, out var slot)
+            || !TypeNodeDataEquality.Equal(SupertypeGraph.SubstOwnerTvs(returned, slot.AppliedArguments([])),
+                TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2))
             || parameters is not [var input]
-            || !TypeNodeDataEquality.Equal(input, TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2))
+            || !TypeNodeDataEquality.Equal(SupertypeGraph.SubstOwnerTvs(input, slot.AppliedArguments([])),
+                TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2))
             || refusals is not [false])
             throw new InvalidOperationException("Inheritance substitution lost declaration scope, array shape or the method frame");
         var reflective = new TypeNode.Fn(false, new TypeNode.Tv("type", 0), [methodVariable]) { Reflective = true };

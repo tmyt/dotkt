@@ -80,6 +80,8 @@ sealed partial class ReferenceMetadataIndex
     internal class NativePropertyMiddle : NativePropertyClass { public new int P => 2; }
     internal class NativePropertyMiddle<T> { }
     internal interface AliasCollectionProbe<T> { }
+    internal class AliasNativeBaseProbe { }
+    internal class AliasNativeMiddleProbe : AliasNativeBaseProbe { }
 
     static void NativePropertyAssociationSelfTest()
     {
@@ -151,6 +153,22 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("A declared alias property did not bind its nearest stated CLR property");
         if (index.TryDeclaredPropertyAccessor(aliased, aliased.Args, ["alias-row"], "get", out _, out _, out _))
             throw new InvalidOperationException("A Kotlin alias's reference Property row was bound as a CLR property");
+        var aliasBaseDef = typeof(AliasNativeBaseProbe);
+        var aliasMiddleDef = typeof(AliasNativeMiddleProbe);
+        var baseAlias = new TypeNode.Fqn(aliasBaseDef.FullName) { KotlinAssembly = scope };
+        var middleAlias = new TypeNode.Fqn(aliasMiddleDef.FullName) { KotlinAssembly = scope };
+        native.Declare(baseAlias.Name, kotlin: true)
+            .Declare(middleAlias.Name, kotlin: true, shape: new(0, "class", baseAlias, []));
+        native.AliasesByTypeDef[baseAlias.Name] = new(NativeClass, scope);
+        native.AliasesByTypeDef[middleAlias.Name] = new(Middle, scope);
+        const string baseMapping = "mapped-base-p";
+        index._declarationById[baseMapping] = new MemberBinding(baseAlias.Name, "get_size", 0, "P", true, false,
+            ParamTypeNodes: [], SourcePropertyName: "size", AccessorKind: "get", DeclarationId: baseMapping,
+            DeclarationPhysicalOwner: baseAlias.Name) { DeclaringReference = DeclaringReference.Of(aliasBaseDef) };
+        index.ReindexFixtureReference(scope);
+        if (!index.TryDeclaredPropertyAccessor(middleAlias, null, [baseMapping], "get",
+                out var mappedOwner, out var mappedProperty, out _) || mappedOwner.Name != NativeClass || mappedProperty != "P")
+            throw new InvalidOperationException("An inherited CLR property mapping was rebound on the alias hiding the selected owner's property");
     }
 
     static void SelectedSourceConstraintShapeSelfTest()

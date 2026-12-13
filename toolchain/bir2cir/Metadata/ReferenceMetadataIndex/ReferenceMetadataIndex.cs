@@ -4010,8 +4010,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out string physicalMember, out BirTypeParameter[] declarationTypeParams, out bool returnsValue,
         out TypeNode[] signatureParameters, out MemberBinding selectedMethod,
         bool semanticConstraints = false, string selectedPhysicalMember = null, string selectedDeclarationId = null,
-        MethodInfo selectedNativeSlot = null, IReadOnlyList<string> reachedDeclarations = null,
-        bool coldReachedDeclarations = false)
+        MethodInfo selectedNativeSlot = null)
     {
         declaredRet = null;
         declaredParams = null;
@@ -4022,40 +4021,30 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         signatureParameters = null;
         selectedMethod = null;
         if (owner == null) return false;
-        if (selectedDeclarationId == null && selectedNativeSlot == null && reachedDeclarations is not { Count: > 0 })
+        if (selectedDeclarationId == null && selectedNativeSlot == null)
             throw new InvalidOperationException($"bir2cir: override slot on '{owner.Name}' has no selected declaration");
-        SlotFact ret;
-        SlotFact[] parameters;
-        MethodSlotIdentity declaration;
-        if (selectedDeclarationId != null || selectedNativeSlot != null)
+        MemberBinding selected;
+        if (selectedNativeSlot != null)
         {
-            MemberBinding selected;
-            if (selectedNativeSlot != null)
-            {
-                selected = BindingOfMethodDef(selectedNativeSlot);
-                if (selected?.ParamTypeNodes?.Length != argCount || selected.IsStatic != isStatic
-                    || selected.MethodArity != methodArity) return false;
-            }
-            else if (!TrySelectedNullableDeclaration(owner, selectedDeclarationId, null, isStatic, argCount, methodArity,
-                out selected)) return false;
-            // A native MethodDef key already selected the declaration and its scope.
-            // Comparing a source-shaped bound vector would discard its exact physical constraints.
-            if (!semanticConstraints && (!selected.IsVirtual || selected.IsFinal)
-                || selectedNativeSlot == null && selectedShape != null && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                    semanticConstraints ? selected.SemanticMethodTypeParams ?? selected.MethodTypeParams : selected.MethodTypeParams,
-                    ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) != selectedShape) return false;
-            (ret, parameters) = ReadNullableSlots(selected, property: false, null, includeClosedPropertyReturn: false,
-                includeUnchangedMethod: true, includeUnchangedMethodReturn: true,
-                physicalSignature: selectedPhysicalMember != null, physicalOverride: !semanticConstraints);
-            declaration = NullableMethodSlot(selected, semanticConstraints);
-            if (selectedNativeSlot != null)
-                declaration = declaration with { TypeParams = selectedNativeSlot.GetGenericArguments()
-                    .Select(SelectedNativeTypeParameter).ToArray() };
+            selected = BindingOfMethodDef(selectedNativeSlot);
+            if (selected?.ParamTypeNodes?.Length != argCount || selected.IsStatic != isStatic
+                || selected.MethodArity != methodArity) return false;
         }
-        else if (!TryReachedOverrideSlot(owner, reachedDeclarations, isStatic, argCount, methodArity,
-                     ownerTypeArguments, selectedShape, semanticConstraints, selectedPhysicalMember,
-                     coldReachedDeclarations, out ret, out parameters, out declaration))
-            return false;
+        else if (!TrySelectedNullableDeclaration(owner, selectedDeclarationId, null, isStatic, argCount, methodArity,
+            out selected)) return false;
+        // A native MethodDef key already selected the declaration and its scope.
+        // Comparing a source-shaped bound vector would discard its exact physical constraints.
+        if (!semanticConstraints && (!selected.IsVirtual || selected.IsFinal)
+            || selectedNativeSlot == null && selectedShape != null && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                semanticConstraints ? selected.SemanticMethodTypeParams ?? selected.MethodTypeParams : selected.MethodTypeParams,
+                ownerTypeArguments, semanticConstraints ? null : PhysicalConstraintType) != selectedShape) return false;
+        var (ret, parameters) = ReadNullableSlots(selected, property: false, null, includeClosedPropertyReturn: false,
+            includeUnchangedMethod: true, includeUnchangedMethodReturn: true,
+            physicalSignature: selectedPhysicalMember != null, physicalOverride: !semanticConstraints);
+        var declaration = NullableMethodSlot(selected, semanticConstraints);
+        if (selectedNativeSlot != null)
+            declaration = declaration with { TypeParams = selectedNativeSlot.GetGenericArguments()
+                .Select(SelectedNativeTypeParameter).ToArray() };
         declaredRet = ret.Node;
         declaredParams = parameters.Select(parameter => parameter.Node).ToArray();
         paramsRefused = parameters.Select(parameter => parameter.Refused).ToArray();
@@ -4105,11 +4094,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (shape.Base != null) yield return shape.Base;
         foreach (var i in shape.Interfaces ?? Array.Empty<TypeNode.Fqn>()) yield return i;
     }
-
-    // Substitute only the supertype's owner frame. The selected nominal
-    // declarations, physical shapes, method frame, and refusal are unchanged.
-    static SlotFact MapThroughSupertype(SlotFact f, TypeNode[] superArgs)
-        => new(SupertypeGraph.SubstOwnerTvs(f.Node, superArgs ?? Array.Empty<TypeNode>()), f.Refused);
 
     // ONE slot's declaration. Still a SlotFact rather than a bare TypeNode, because a REFUSAL is a fact of its own and
     // has to travel as one: the physical declaration is not a substitute for a refused carrier — that is the same
@@ -4371,28 +4355,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (!AccessorDeclarationDescribesCall(declared, signature[i])) return false;
         }
         return true;
-    }
-
-    bool MethodSignatureMatches(MemberBinding member, IReadOnlyList<TypeNode> signature,
-        TypeNode resolvedReturn, TypeNode[] ownerTypeArguments, bool kotlinParameters = false)
-    {
-        if (!AccessorSignatureMatches(member, signature, ownerTypeArguments, kotlinParameters)) return false;
-        if (resolvedReturn == null) return true;
-        var declared = member.NullableGenericRet ?? member.KotlinReturnType ?? member.ReturnTypeNode;
-        if (declared == null) return false;
-        if (ownerTypeArguments != null)
-            declared = SupertypeGraph.SubstOwnerTvs(declared, ownerTypeArguments);
-        // This comparison consumes a Kotlin method-return fact, not a physical value type. CLR void projects
-        // to non-null Unit here; do not restore that equivalence in parameter keys or delegate result types.
-        if (declared is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }
-            && resolvedReturn is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" })
-            return true;
-        return AccessorDeclarationDescribesCall(declared, resolvedReturn)
-            // The inherited implementation fact can already carry a projected
-            // classifier. The producer's recorded correspondence, not an
-            // arbitrary return-type wildcard, relates it to the Kotlin getter.
-            || declared is TypeNode.Fqn && resolvedReturn is TypeNode.Fqn
-                && SemanticDeclarationDescribesCall(declared, resolvedReturn);
     }
 
     internal static bool AccessorDeclarationDescribesCall(TypeNode declaration, TypeNode call)

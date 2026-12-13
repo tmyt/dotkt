@@ -6,7 +6,7 @@ static partial class NullableTvErasureCallRealign
 {
     static TypeNode[] SourceRealignArguments(BirGraphValue call, TypeNode[] declarations, bool[] refusals,
         TypeNode[] ownerArguments, TypeNode[] methodArguments, Ctx context, bool exactProperty = false,
-        TypeNode[] fixedSlots = null)
+        TypeNode[] fixedSlots = null, TypeNode[] declarationOwnerArguments = null)
     {
         var arguments = SourceArguments(call);
         if (arguments == null) return null;
@@ -35,7 +35,8 @@ static partial class NullableTvErasureCallRealign
         {
             var refused = haveRefusals && refusals[index];
             var target = !refused && haveDeclaration && declarations[index] != null
-                ? Subst(NullableGenericErasure.EraseNullableTv(declarations[index], _isValue), ownerArguments, methodArguments) : null;
+                ? Subst(NullableGenericErasure.EraseNullableTv(declarations[index], _isValue),
+                    declarationOwnerArguments ?? ownerArguments, methodArguments) : null;
             if (haveFixedSlots) target = Subst(fixedSlots[index], ownerArguments, methodArguments);
             SourceRetypeConstruction(arguments[index], target);
             arguments[index] = (IBirExpression)SourceUseEval((BirGraphValue)arguments[index], context, out types[index]);

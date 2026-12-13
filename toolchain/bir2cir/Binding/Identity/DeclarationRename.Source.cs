@@ -107,11 +107,11 @@ static partial class DeclarationRename
         foreach (var marker in overrides)
         {
             var owner = marker.Owner;
-            if (refs.ResolveNetType(owner) is not { IsClass: true } native) continue;
+            if (refs.ResolveNetType(owner) is not { IsClass: true }) continue;
             if (!callable.Declaration || callable.Signature == null
-                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey, marker.InheritedTargets,
-                    out _, out var property, out var accessor, out var result, out var selected)
-                || owner.Assembly == null && !HasOverridableAccessor(native, property, marker.Kind)) continue;
+                || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner,
+                    marker.Kind, marker.DeclarationId, marker.NativeMethodKey, out var accessor, out var result, out var selected)
+                || selected is not { IsVirtual: true, IsFinal: false }) continue;
             return (owner, accessor, result, selected);
         }
         // A Kotlin alias class reaches its actual BCL base through the same
@@ -121,10 +121,9 @@ static partial class DeclarationRename
             var owner = marker.Owner;
             if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true } native
                 && callable.Declaration && callable.Signature != null
-                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey, marker.InheritedTargets,
-                    out _, out var property, out var accessor, out var result, out var selected)
-                // Exact alias selection has already checked the selected MethodDef.
-                && (marker.DeclarationId != null || HasOverridableAccessor(native, property, marker.Kind)))
+                && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner,
+                    marker.Kind, marker.DeclarationId, marker.NativeMethodKey, out var accessor, out var result, out var selected)
+                && selected is { IsVirtual: true, IsFinal: false })
             {
                 return (ReferenceMetadataIndex.ClrDefinitionType(native) with { Args = owner.Args }, accessor, result, selected);
             }

@@ -32,7 +32,11 @@ static partial class NullableTvErasureCallRealign
         internal bool Property => AccessorKind != null;
     }
 
-    readonly record struct SelectedUse(DeclSig Declaration, bool ExactProperty, TypeNode[] OwnerArguments, bool Local = false);
+    readonly record struct SelectedUse(DeclSig Declaration, bool ExactProperty, TypeNode[] OwnerArguments,
+        bool Local = false, TypeNode[] DeclaringArguments = null)
+    {
+        internal TypeNode[] SlotArguments => DeclaringArguments ?? OwnerArguments;
+    }
 
     // Read only the declaration the operand selected. Without a selection,
     // nullable flow can still visit the operands but has no declaration facts.
@@ -57,8 +61,7 @@ static partial class NullableTvErasureCallRealign
                 : LookupReferencedDeclaration(selection, owner, isStatic, argumentCount, methodArity));
             return new(declaration, selection.Property && declaration != null, OwnerArguments(owner), Local: local != null);
         }
-        var referenced = LookupReferencedDecl(selection, owner, isStatic, argumentCount, methodArity);
-        return new(referenced, selection.Property && referenced != null, OwnerArguments(owner));
+        return SelectReachedUse(selection, owner, isStatic, argumentCount, methodArity);
     }
 
     static (TypeNode[] Parameters, TypeNode[] OwnerArguments) SelectConstructorUse(TypeNode.Fqn owner,

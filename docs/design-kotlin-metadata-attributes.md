@@ -462,9 +462,11 @@ The reader's discipline, in order:
   is stated in the queried owner's own frame. A Kotlin TypeDef on the way that owns a physical MethodDef for the
   selected declarations it only inherits (`KProperty1.invoke(Object)` for `Function1.invoke`) published it under
   their inherited-projection identity on that owner, and the walk stops at it: that MethodDef is the slot the owner
-  supplies. The cold entry of a suspend override seeks the cold MethodDef of the same selection — the declaration's
-  or the projection's identity plus `|cold` — and never the Task entry. Paths that reach the declaration must agree on its frame; an
-  overridden declaration met on a transitive interface path yields to its override; unrelated selections are refused.
+  supplies. For MethodImpls, an unpublished inherited view adds no slot: the flattened override edges already name
+  its declarations in their own applications. Only a published projection contributes a MethodDef on that view.
+  A suspend override selects the cold entry by its physical identity, never by the Task entry. Call paths that
+  reach a declaration must agree on its frame; a transitive base yields to its override; unrelated selections
+  are refused. Erase the open slot in its declaring frame before applying the constructed owner arguments.
 - **a refusal is not a fallback.** Where the carrier is refused the slot yields nothing; the physical declaration is
   not substituted for it, because it is the same erasure spelled without the evidence that it was one.
 - **an `Array<X?>` slot is served like any other (#86 D2).** It used to be refused, because it was the one position

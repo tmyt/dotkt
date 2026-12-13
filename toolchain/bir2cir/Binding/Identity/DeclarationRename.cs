@@ -16,24 +16,11 @@ static partial class DeclarationRename
     // never recover it from the physical spelling or an override hierarchy.
     internal const string SourceMemberKey = "kotlinSourceMember";
 
-    static bool HasOverridableAccessor(Type owner, string propertyName, string overrideKind)
-    {
-        try
-        {
-            var p = owner.GetProperty(propertyName,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-            var accessor = overrideKind == "setter" ? p?.GetSetMethod(true) : p?.GetGetMethod(true);
-            return accessor?.IsVirtual == true && !accessor.IsFinal;
-        }
-        catch { return false; }
-    }
-
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string member, string overrideKind, string selectedDeclarationId, string nativeMethodKey,
-        BirInheritedOverrideTarget[] inheritedTargets, out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn,
-        out MethodInfo selectedNativeMethod)
+        TypeNode.Fqn owner, string overrideKind, string selectedDeclarationId, string nativeMethodKey,
+        out string physicalMethod, out TypeNode slotReturn, out MethodInfo selectedNativeMethod)
     {
-        physicalOwner = physicalProperty = physicalMethod = null;
+        physicalMethod = null;
         slotReturn = null;
         selectedNativeMethod = null;
         if (overrideKind is not ("getter" or "setter")) return false;
@@ -41,10 +28,8 @@ static partial class DeclarationRename
         {
             var native = refs.ResolveNetType(owner);
             var selected = refs.SelectedNativePropertyOverride(native,
-                overrideKind == "setter" ? "set" : "get", nativeMethodKey, out var property);
+                overrideKind == "setter" ? "set" : "get", nativeMethodKey, out _);
             if (selected == null) return false;
-            physicalOwner = native.FullName;
-            physicalProperty = property.Name;
             physicalMethod = selected.Name;
             selectedNativeMethod = selected;
             slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(selected, required: true).Return, owner.Args ?? []);
@@ -56,10 +41,8 @@ static partial class DeclarationRename
                     false, signature.Length, methodArity, out var selected)) return false;
             if (refs.IsAliasedOwner(owner))
             {
-                if (refs.SelectAliasedPropertyOverride(owner, owner, selected, out var nativeOwner, out var property)
+                if (refs.SelectAliasedPropertyOverride(owner, owner, selected, out var nativeOwner, out _)
                         is not { } nativeAccessor) return false;
-                physicalOwner = nativeOwner.Name;
-                physicalProperty = property.Name;
                 physicalMethod = nativeAccessor.Name;
                 selectedNativeMethod = nativeAccessor;
                 slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(nativeAccessor, required: true).Return,
@@ -70,8 +53,6 @@ static partial class DeclarationRename
                 || !refs.NullableSlotsOfSelectedDeclaration(selected, property: true, includeClosedPropertyReturn: true,
                     out var result, out _, out var refusals) || result == null || refusals?.Any(value => value) == true)
                 return false;
-            physicalOwner = selected.DeclaringReference?.MetadataName ?? selected.DeclarationPhysicalOwner;
-            physicalProperty = selected.AssociatedPropertyName;
             physicalMethod = selected.Name;
             slotReturn = SupertypeGraph.SubstOwnerTvs(result, owner.Args ?? []);
             return true;

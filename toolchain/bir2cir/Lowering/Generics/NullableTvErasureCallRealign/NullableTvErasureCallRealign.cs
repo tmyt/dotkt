@@ -371,23 +371,26 @@ static partial class NullableTvErasureCallRealign
                 ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused } : null;
 
     // Fake override edges and native MethodDef keys are exact selections, too.
-    static DeclSig LookupReferencedDecl(UseSelection selection, TypeNode.Fqn owner, bool isStatic, int argCount,
+    static SelectedUse SelectReachedUse(UseSelection selection, TypeNode.Fqn owner, bool isStatic, int argCount,
         int methodArity)
     {
-        if (_refs == null || owner == null) return null;
+        var ownerArguments = OwnerArguments(owner);
+        if (_refs == null || owner == null) return new(null, false, ownerArguments);
         TypeNode ret = null;
         TypeNode[] ps = null;
         bool[] refused = null;
+        ReferenceMetadataIndex.ReachedDeclaration declaring = null;
         var found = selection.NativeKey != null
             ? _refs.TryNullableSlotsOfNativeDeclaration(owner, selection.NativeKey, selection.AccessorKind, isStatic,
                 argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
-                out ret, out ps, out refused, out _)
+                out ret, out ps, out refused, out declaring)
             : selection.Reached is { Length: > 0 } reached
                 ? _refs.TryNullableSlotsOfReachedDeclaration(owner, reached, selection.AccessorKind, isStatic,
                     argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
-                    out ret, out ps, out refused, out _)
+                    out ret, out ps, out refused, out declaring)
                 : false;
-        return found ? new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused } : null;
+        return found ? new(new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused }, selection.Property, ownerArguments,
+            DeclaringArguments: declaring.AppliedArguments(ownerArguments)) : new(null, false, ownerArguments);
     }
 
     // Substitute class-scope `tv{type,i}` with `typeArgs[i]` and method-scope `tv{method,i}` with `methodArgs[i]`,
