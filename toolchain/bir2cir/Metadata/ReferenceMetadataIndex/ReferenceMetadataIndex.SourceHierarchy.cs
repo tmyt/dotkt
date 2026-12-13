@@ -153,42 +153,56 @@ sealed partial class ReferenceMetadataIndex
             : TryResolveClrOwner(owner.Name, out target, out kind);
     }
 
-    internal ClrAliasBinding DeclaredClrAlias(TypeNode.Fqn owner)
+    // The @ClrTypeAlias declaration an owner names: its binding (target name plus provider) as its metadata carries
+    // it. This is the only authority an alias target is selected from.
+    internal ClrAliasBinding DeclaredClrAlias(TypeNode.Fqn owner) => DeclaredClrAlias(owner, out _);
+
+    // `arity` is the declaration's Kotlin ordinary arity, which no single use's argument list changes.
+    internal ClrAliasBinding DeclaredClrAlias(TypeNode.Fqn owner, out int arity)
     {
+        arity = 0;
         if (owner.Assembly != null || owner.ProducerRelative == true) return null;
-        if (owner.KotlinAssembly is { } scope) return ReadAlias(ScopedOwnerMetadata(scope), owner, out _);
-        if (TryGetLocalAliasBinding(owner, out var local, out _)) return local;
+        if (owner.KotlinAssembly is { } scope) return ReadAlias(ScopedOwnerMetadata(scope), owner, out _, out arity);
+        if (TryGetLocalAliasBinding(owner, out var local, out _, out arity)) return local;
         // Unscoped compiler vocabulary can name the selected stdlib declaration.
         // It cannot acquire a binding from a same-named unrelated DLL.
-        return CompileStdlibName is { } stdlib ? ReadAlias(ScopedOwnerMetadata(stdlib), owner, out _) : null;
+        return (CompileStdlibName is { } stdlib ? ReadAlias(ScopedOwnerMetadata(stdlib), owner, out _, out arity) : null)
+            ?? (FoundationalReferenceAlias(BareOwnerFqn(owner.Name)) is { } foundational ? new ClrAliasBinding(foundational) : null);
     }
 
     // True means the owner is local even if the selected declaration has no alias.
     internal bool TryGetLocalTypeAlias(TypeNode.Fqn owner, out string target, out string kind)
     {
-        var local = TryGetLocalAliasBinding(owner, out var binding, out kind);
+        var local = TryGetLocalAliasBinding(owner, out var binding, out kind, out _);
         target = binding?.Name;
         return local;
     }
 
-    bool TryGetLocalAliasBinding(TypeNode.Fqn owner, out ClrAliasBinding target, out string kind)
+    bool TryGetLocalAliasBinding(TypeNode.Fqn owner, out ClrAliasBinding target, out string kind, out int arity)
     {
         target = null;
         kind = null;
+        arity = 0;
         if (owner.DeclarationAssembly != null || owner.ProducerRelative == true || !IsLocalEmittedType(owner.Name)) return false;
         if (_compilerSourceAliases?.TryGetValue(owner.Name, out var declared) == true)
-            (target, kind) = declared;
+            (target, kind, arity) = declared;
         else if (CompilesStdlib && CompileStdlibName is { } scope)
-            target = ReadAlias(ScopedOwnerMetadata(scope), owner, out kind);
+            target = ReadAlias(ScopedOwnerMetadata(scope), owner, out kind, out arity);
         return true;
     }
 
-    static ClrAliasBinding ReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string kind)
+    static ClrAliasBinding ReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string kind) =>
+        ReadAlias(metadata, owner, out kind, out _);
+
+    static ClrAliasBinding ReadAlias(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner, out string kind, out int arity)
     {
         kind = null;
+        arity = 0;
         var definition = KotlinMetadataName(metadata, owner);
         if (definition == null || !metadata.AliasesByTypeDef.TryGetValue(definition, out var binding)) return null;
         kind = metadata.PhysicalTypeKinds[definition];
+        arity = metadata.NullableFrames.GetValueOrDefault(definition)?.SourceArity
+            ?? (metadata.PhysicalTypeShapes.TryGetValue(definition, out var shape) ? shape.TypeParamCount : 0);
         return binding;
     }
 

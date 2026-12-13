@@ -166,6 +166,7 @@ static partial class FBoundStarProjectionErasure
                 Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"), Args = new IBirAttributeValue[] {
                     new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("System.Collections.Generic.IReadOnlyCollection") } } } } };
             var aliasFile = new BirFileDeclaration { FileClass = "LateAliasTests", Types = new IBirTypeDeclaration[] { alias } };
+            references.WithFixtureLocalAliases(alias);
             var aliasValues = GenericRepresentationPolicy.CreateSource(new[] { aliasFile },
                 new Dictionary<string, string> { ["RetainedAlias"] = "System.Collections.Generic.IReadOnlyCollection" }, references);
             aliasValues.PrepareSourceLocations(new[] { aliasFile });

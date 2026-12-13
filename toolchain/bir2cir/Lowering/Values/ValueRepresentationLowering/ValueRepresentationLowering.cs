@@ -117,7 +117,7 @@ sealed partial class ValueRepresentationLowering
         while (type is TypeNode.Nullable or TypeNode.Oblivious)
             type = type is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)type).Of;
         return type is TypeNode.Fqn application && AliasVarianceRepresentation.RequiresErasureFromSource(application, refs,
-            localParameters.GetValueOrDefault(application.Name), aliases.GetOwnerOrDefault(application));
+            localParameters.GetValueOrDefault(application.Name));
     }
 
     // The predicate owns logical membership; the token describes only the admitted

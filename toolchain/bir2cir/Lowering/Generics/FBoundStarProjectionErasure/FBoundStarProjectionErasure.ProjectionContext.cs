@@ -783,8 +783,7 @@ static partial class FBoundStarProjectionErasure
             if (application.DeclarationAssembly != null)
                 return AliasVarianceRepresentation.RequiresErasure(application, References);
             var local = LocalDeclaration(application.Name);
-            return AliasVarianceRepresentation.RequiresErasureFromSource(application, References, local?.Variances,
-                Values?.BindingAlias(application) ?? LocalClrAliases?.GetValueOrDefault(application.Name), local?.Frame);
+            return AliasVarianceRepresentation.RequiresErasureFromSource(application, References, local?.Variances, local?.Frame);
         }
 
         internal bool RequiresKotlinValueCarrier(TypeNode.Fqn application)

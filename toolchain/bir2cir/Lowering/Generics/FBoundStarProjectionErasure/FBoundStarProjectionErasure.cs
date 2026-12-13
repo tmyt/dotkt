@@ -853,8 +853,9 @@ static partial class FBoundStarProjectionErasure
             return refs.ResolveForeignProjectionType(type) is { } selected
                 && ReferenceMetadataReader.IsByRefLikeType(selected);
         if (refs.IsByRefLikeFqn(type)) return true;
-        return localClrAliases != null && localClrAliases.TryGetOwner(type, out var physical)
-            && refs.IsByRefLikeFqn(new TypeNode.Fqn(physical, type.Args));
+        // A local alias's CLR target is the TypeDef its declaration selects, never its spelling read elsewhere.
+        return localClrAliases != null && localClrAliases.TryGetOwner(type, out _)
+            && refs.PhysicalOwnerDefinition(type) is { } aliasTarget && ReferenceMetadataReader.IsByRefLikeType(aliasTarget);
     }
 
     static bool ContainsOwnerPrefixTv(TypeNode t, int count) => t switch

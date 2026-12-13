@@ -69,7 +69,8 @@ sealed partial class ReferenceMetadataIndex
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
 
     HashSet<string> _compilerRuntimeSourceTypes;
-    Dictionary<string, (ClrAliasBinding Target, string Kind)> _compilerSourceAliases;
+    // A local @ClrTypeAlias declaration of the compile stdlib: its binding, kind and Kotlin ordinary arity.
+    Dictionary<string, (ClrAliasBinding Target, string Kind, int Arity)> _compilerSourceAliases;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
     readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters, bool Getter);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
@@ -110,7 +111,7 @@ sealed partial class ReferenceMetadataIndex
                 Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic",
             });
             if (ClrAliasBinding.ReadSource(attribute) is { } alias)
-                _compilerSourceAliases.Add(owner.Name.Value, (alias, owner.Kind.OrDefault() ?? "class"));
+                _compilerSourceAliases.Add(owner.Name.Value, (alias, owner.Kind.OrDefault() ?? "class", owner.TypeParams.OrEmpty().Length));
         }
         _compilerRuntimeSourceConstructors = types
             .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
