@@ -24,7 +24,7 @@ static partial class ContinuationErasure
     // paired with a physical Continuation<object> edge when a DLL is imported again.
     public static BirFileDeclaration[] PreserveSourceSupertypes(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
-        SetTypeNames(refs.PhysicalTypeNames);
+        SetTypeNames(refs.Unscoped.PhysicalTypeNames);
         return roots.Select(root => (BirFileDeclaration)root.Rewrite(CaptureSupertypes)).ToArray();
     }
 

@@ -23,7 +23,7 @@ static partial class KotlinOverrideSlotBridge
         internal Action<BirFileDeclaration> NeedNativeCursor;
         internal Action CursorDemand(IBirTypeDeclaration owner) => NeedNativeCursor == null ? null : () => NeedNativeCursor(files[owner]);
         readonly IReadOnlyDictionary<string, string> carriers;
-        readonly Dictionary<string, NullableRepresentationFrame> applications;
+        readonly IReadOnlyDictionary<string, NullableRepresentationFrame> applications;
         readonly Dictionary<IBirTypeDeclaration, BirFileDeclaration> files = new(ReferenceEqualityComparer.Instance);
         readonly Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized;
         internal readonly Dictionary<BirFunctionDeclaration, string> ExactSources = new(ReferenceEqualityComparer.Instance);
@@ -48,7 +48,7 @@ static partial class KotlinOverrideSlotBridge
             this.materialized = materialized;
             foreach (var file in roots)
                 foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
-            var frames = references.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var frames = new SpellingOverlay<NullableRepresentationFrame>(references.Unscoped.NullableFrames);
             foreach (var definition in Index.Definitions.Values)
                 if (Views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
             applications = new InnerApplicationFrames(roots, references).Project(frames, retainPhysicalOrder: true);

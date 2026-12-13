@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     static bool ContainsGenericAlias(TypeNode type, GenericRepresentationPolicy values) => type switch {
-        TypeNode.Fqn { Args: { } arguments } named => values?.IsBindingAlias(named.Name) == true
+        TypeNode.Fqn { Args: { } arguments } named => values?.IsBindingAlias(named) == true
             || arguments.Any(argument => ContainsGenericAlias(argument, values)),
         TypeNode.Nullable value => ContainsGenericAlias(value.Of, values),
         TypeNode.Oblivious value => ContainsGenericAlias(value.Of, values),

@@ -46,7 +46,7 @@ sealed class InnerApplicationFrames
         }
     }
 
-    public Dictionary<string, NullableRepresentationFrame> Project(
+    public IReadOnlyDictionary<string, NullableRepresentationFrame> Project(
         IReadOnlyDictionary<string, NullableRepresentationFrame> declarations, bool retainPhysicalOrder = false,
         string selectedOwner = null, ReferenceDotKtMetadata selectedReference = null)
     {
@@ -55,15 +55,14 @@ sealed class InnerApplicationFrames
         NullableRepresentationFrame Frame(string name)
         {
             if (selectedReference != null)
-                name = selectedReference.PhysicalTypeBySemanticName.GetValueOrDefault(name) ?? name;
+                name = selectedReference.PhysicalTypeShapes.ContainsKey(name) ? name
+                    : selectedReference.ResolveTypeDef(name, null, semanticOnly: true) ?? name;
             else if (!_locals.ContainsKey(name)) name = _references?.RecordedPhysicalTypeName(name) ?? name;
             if (declarations.TryGetValue(name, out var frame)) return frame;
             if (selectedReference != null)
             {
                 if (selectedReference.PhysicalTypeShapes.TryGetValue(name, out var selectedShape))
                     return new NullableRepresentationFrame(selectedShape.TypeParamCount, Array.Empty<int>());
-                if (selectedReference.TypeArity.TryGetValue(name, out var selectedArity))
-                    return new NullableRepresentationFrame(selectedArity, Array.Empty<int>());
                 throw new InvalidOperationException($"Referenced inner semantic owner '{name}' has no declaration frame in its assembly");
             }
             if (_locals.TryGetValue(name, out var local))
@@ -81,8 +80,7 @@ sealed class InnerApplicationFrames
                 string parent = null;
                 var offset = 0;
                 if (selectedReference != null)
-                    selectedReference.InnerSemanticOwner.TryGetValue(
-                        ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(name)), out parent);
+                    selectedReference.InnerSemanticOwner.TryGetValue(name, out parent);
                 else if (_locals.TryGetValue(name, out var local))
                 {
                     if (local.Inner)
@@ -114,18 +112,55 @@ sealed class InnerApplicationFrames
             }
             finally { visiting.Remove(name); }
         }
-        var selected = selectedOwner == null ? declarations.AsEnumerable()
-            : new[] { new KeyValuePair<string, NullableRepresentationFrame>(selectedOwner, declarations[selectedOwner]) };
-        return selected.ToDictionary(pair => pair.Key, pair => {
+        NullableRepresentationFrame Projected(string name, NullableRepresentationFrame frame)
+        {
             // An unambiguous imported inner frame still has its own producer. Its outer need not be
             // unambiguous in the aggregate view; project through the catalog that declared the inner.
-            if (selectedReference == null && !_locals.ContainsKey(pair.Key)
-                && _references?.UnscopedInnerFrameCatalog(pair.Key, pair.Value) is { } catalog)
-                return Project(catalog.NullableFrames, retainPhysicalOrder, pair.Key, catalog)[pair.Key];
-            var order = Order(pair.Key, pair.Value);
-            return pair.Value.ForApplication(order.Sources, retainPhysicalOrder
-                ? Enumerable.Range(0, pair.Value.PhysicalArity).ToArray() : order.Physical);
-        }, StringComparer.Ordinal);
+            if (selectedReference == null && !_locals.ContainsKey(name)
+                && _references?.UnscopedInnerFrameCatalog(name, frame) is { } producer)
+                return Project(producer.Catalog.NullableFrames, retainPhysicalOrder, producer.Exact, producer.Catalog)[producer.Exact];
+            var order = Order(name, frame);
+            return frame.ForApplication(order.Sources, retainPhysicalOrder
+                ? Enumerable.Range(0, frame.PhysicalArity).ToArray() : order.Physical);
+        }
+        if (selectedOwner != null)
+            return new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal) {
+                [selectedOwner] = Projected(selectedOwner, declarations[selectedOwner]),
+            };
+        // Projected per key on demand: the declaration table may be a reference spelling view whose unrelated
+        // ambiguous spellings must fail only when they are read.
+        return new ProjectedFrames(declarations, Projected);
+    }
+
+    sealed class ProjectedFrames(IReadOnlyDictionary<string, NullableRepresentationFrame> declarations,
+        Func<string, NullableRepresentationFrame, NullableRepresentationFrame> project)
+        : IReadOnlyDictionary<string, NullableRepresentationFrame>
+    {
+        readonly Dictionary<string, NullableRepresentationFrame> projected = new(StringComparer.Ordinal);
+
+        public bool TryGetValue(string key, out NullableRepresentationFrame value)
+        {
+            if (projected.TryGetValue(key, out value)) return true;
+            if (!declarations.TryGetValue(key, out var declaration)) return false;
+            projected[key] = value = project(key, declaration);
+            return true;
+        }
+
+        public NullableRepresentationFrame this[string key] =>
+            TryGetValue(key, out var value) ? value : throw new KeyNotFoundException(key);
+
+        public bool ContainsKey(string key) => declarations.ContainsKey(key);
+
+        public IEnumerable<string> Keys => declarations.Keys;
+
+        public IEnumerable<NullableRepresentationFrame> Values => Keys.Select(key => this[key]);
+
+        public int Count => declarations.Count;
+
+        public IEnumerator<KeyValuePair<string, NullableRepresentationFrame>> GetEnumerator() =>
+            Keys.Select(key => new KeyValuePair<string, NullableRepresentationFrame>(key, this[key])).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     static string Text(JsonNode node) => node?.GetValue<string>();

@@ -5,7 +5,7 @@ sealed partial class ProjectedCallableEntries
 {
     internal static void ScopedReferenceBoundsSelfTest(ReferenceMetadataIndex refs, string assembly)
     {
-        var entries = new ProjectedCallableEntries([], refs, false, null, null, new(refs.Aliases, refs), []);
+        var entries = new ProjectedCallableEntries([], refs, false, null, null, new(refs.Unscoped.Aliases, refs), []);
         var ordinary = new TypeNode.Tv("type", 0);
         var frame = new NullableRepresentationFrame(1, [0]);
         var nullable = frame.NullableVariable(ordinary);

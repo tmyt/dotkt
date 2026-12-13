@@ -96,7 +96,7 @@ sealed partial class ReferenceMetadataIndex
         return true;
     }
 
-    string SourceHierarchyName(string name) => _physicalTypeBySemanticName.GetValueOrDefault(name) ?? name;
+    string SourceHierarchyName(string name) => Unscoped.SemanticTypeDefs.TryGetValue(name, out var exact) ? exact : name;
 
     string SourceHierarchyName(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope
@@ -105,11 +105,17 @@ sealed partial class ReferenceMetadataIndex
 
     // Each index belongs to the selected producer. Public definitions that do not carry a
     // Kotlin ABI shape still have a producer TypeDef entry, including nested classifier names.
-    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner) =>
-        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(owner.Name)
-        ?? (metadata?.PhysicalTypeShapes.ContainsKey(owner.Name) == true ? owner.Name
-            : metadata?.ExactPhysicalTypeByDottedName.GetValueOrDefault(
-                ReferenceMetadataReader.OwnerIdentity(owner.Name, owner.Args?.Length ?? 0)));
+    // Decode a spelling inside one selected assembly: its DotKt declaration when the spelling is a Kotlin source
+    // name, otherwise the TypeDef it names. The assembly is already chosen; ambiguity inside it is an error.
+    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner)
+    {
+        if (metadata == null) return null;
+        if (metadata.PhysicalTypeShapes.ContainsKey(owner.Name)
+            && (HasExactOwnerPunctuation(owner.Name) || owner.Args is not { Length: > 0 }))
+            return owner.Name;
+        return metadata.ResolveTypeDef(owner.Name, owner.Args?.Length, semanticOnly: true)
+            ?? metadata.ResolveTypeDef(owner.Name, owner.Args?.Length ?? 0);
+    }
 
     internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
     {
@@ -186,20 +192,21 @@ sealed partial class ReferenceMetadataIndex
         return binding;
     }
 
-    NullableRepresentationFrame SourceHierarchyFrame(string name)
+    NullableRepresentationFrame SourceHierarchyFrame(string name) =>
+        Unscoped.Fact(SourceHierarchyName(name), null, SourceHierarchyFrame);
+
+    NullableRepresentationFrame SourceHierarchyFrame(ReferenceTypeKey key)
     {
-        name = SourceHierarchyName(name);
-        if (_ownerNullableFrames.ContainsKey(name))
+        var name = key.ToString();
+        if (NullableFrameOf(key) != null)
             return new InnerApplicationFrames(Array.Empty<JsonNode>(), this)
-                .Project(_ownerNullableFrames, retainPhysicalOrder: true, selectedOwner: name)[name];
-        if (!TryInnerCapturedCount(name, out var captured) || captured == 0) return null;
-        if (!TryInnerSemanticOwner(name, out var outerName)
-            || !TryReferenceTypeShapeValue(new TypeNode.Fqn(name), out var inner)
-            || !TryReferenceTypeShapeValue(new TypeNode.Fqn(SourceHierarchyName(outerName)), out var outer))
+                .Project(Catalog(key).NullableFrames, retainPhysicalOrder: true, key.MetadataName, Catalog(key))[key.MetadataName];
+        if (!TryInnerCapture(key, out var captured, out var outerKey) || captured == 0) return null;
+        if (PhysicalShapeOf(key) is not { } inner || PhysicalShapeOf(outerKey) is not { } outer)
             throw new InvalidOperationException($"Referenced inner type '{name}' has no declaring owner shape");
         // The recorded inner width owns capture membership even without representation companions.
         // Recurse through its declared owner to preserve multi-level [own..., outer...] ordering.
-        var enclosing = SourceHierarchyFrame(outerName)
+        var enclosing = SourceHierarchyFrame(outerKey)
             ?? new NullableRepresentationFrame(outer.TypeParamCount, Array.Empty<int>());
         if (enclosing.SourceArity != captured)
             throw new InvalidOperationException($"Referenced inner type '{name}' has an inconsistent captured frame");

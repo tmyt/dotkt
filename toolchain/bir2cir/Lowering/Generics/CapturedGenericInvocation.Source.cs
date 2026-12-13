@@ -601,7 +601,7 @@ static partial class CapturedGenericInvocation
                         var open = new TypeNode.Fqn(receiver.Name, frame.Length == 0 ? null : Enumerable.Range(0, frame.Length)
                             .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
                         var declaring = SupertypeGraph.ReachableFromClass(open, classGraph.Value, refs)
-                            .First(e => !e.isInterface && SupertypeGraph.SameDeclaration(e.spec,owner,refs.PhysicalTypeNames)).spec;
+                            .First(e => !e.isInterface && SupertypeGraph.SameDeclaration(e.spec,owner,refs.Unscoped.PhysicalTypeNames)).spec;
                         lexical = LexicalAdapter(call, target, declaring, receiver.Name, frame, false, true, definition) with { Owner = receiver };
                     }
                     else lexical = LexicalAdapter(call, target, owner, lexicalOwner, ownerFrame, false, true);

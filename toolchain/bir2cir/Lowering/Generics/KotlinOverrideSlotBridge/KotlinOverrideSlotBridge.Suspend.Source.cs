@@ -17,7 +17,7 @@ static partial class KotlinOverrideSlotBridge
         var files = new Dictionary<IBirTypeDeclaration, BirFileDeclaration>(ReferenceEqualityComparer.Instance);
         foreach (var file in roots)
             foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
-        var frames = refs.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
         foreach (var definition in index.Definitions.Values)
             if (views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
         var applications = new InnerApplicationFrames(roots, refs).Project(frames, retainPhysicalOrder: true);

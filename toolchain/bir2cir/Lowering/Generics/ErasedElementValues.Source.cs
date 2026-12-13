@@ -25,8 +25,7 @@ static partial class ErasedElementValues
         ValueTypeOracle isValue, GenericRepresentationPolicy policy, Func<BirGraphValue, TypeNode.Tv> scalarResults)
     {
         var interfaces = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var frames = references?.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value,
-            StringComparer.Ordinal) ?? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(references?.Unscoped.NullableFrames);
         foreach (var type in file.Types.OrEmpty())
         {
             if (!type.Name.HasValue) continue;
@@ -50,8 +49,7 @@ static partial class ErasedElementValues
         ValueTypeOracle isValue = null, GenericRepresentationPolicy policy = null)
     {
         var interfaces = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var frames = references?.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value,
-            StringComparer.Ordinal) ?? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(references?.Unscoped.NullableFrames);
         foreach (var type in files.SelectMany(file => file.Types.OrEmpty()))
         {
             if (!type.Name.HasValue) continue;

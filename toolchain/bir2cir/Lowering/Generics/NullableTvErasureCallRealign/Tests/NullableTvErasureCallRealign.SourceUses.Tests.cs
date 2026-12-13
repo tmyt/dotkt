@@ -214,7 +214,7 @@ static partial class NullableTvErasureCallRealign
         var expected = new TypeNode.Fqn("Holder", new TypeNode[] { new TypeNode.Nullable(integer) });
         var physical = new TypeNode.Fqn("Holder", new TypeNode[] { erased });
         var metadata = new ReferenceDotKtMetadata();
-        metadata.MemberBindings.Add(new("Producer", "read", 0, null, false, true, MethodArity: 1,
+        metadata.Member("Producer", new("Producer", "read", 0, null, false, true, MethodArity: 1,
             ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: physical, NullableGenericRet: source,
             DeclarationId: "referenced-read"));
         var references = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);

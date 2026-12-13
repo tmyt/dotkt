@@ -177,29 +177,6 @@ static partial class ClrMemberResolution
         catch { return null; }
     }
 
-    // Find the UNIQUE method named `accName` with `argc` params on the owner (own members incl. inherited class members),
-    // else on its implemented/base interfaces (class GetMethods hides private explicit MethodImpl bodies under their
-    // qualified CLR names; interface GetMethods excludes base-interface slots). Most-derived-declaring-type wins
-    // (shared MostDerived), matching S2's Candidates. A >1 survivor set is AMBIGUOUS -> hard error (never a first-pick,
-    // the pass charter). null when absent.
-    static MethodInfo FindAccessorMethod(Type open, string accName, int argc, BindingFlags flags)
-    {
-        MethodInfo[] Named(Type t)
-        {
-            try
-            {
-                return t.GetMethods(flags).Where(m =>
-            m.Name == accName && m.GetParameters().Length == argc && IsPublicOrProtected(m)).ToArray();
-            }
-            catch { return Array.Empty<MethodInfo>(); }
-        }
-        var own = ClrDeclarationMatching.MostDerived(Named(open).ToList());
-        if (own.Count > 0) return UniqueAccessor(own, open, accName);
-        if ((flags & BindingFlags.Instance) == 0) return null;
-        var baseHits = ClrDeclarationMatching.MostDerived(ClrDeclarationMatching.SafeInterfaces(open).SelectMany(Named).GroupBy(m => (m.Module, m.MetadataToken)).Select(g => g.First()).ToList());
-        return baseHits.Count > 0 ? UniqueAccessor(baseHits, open, accName) : null;
-    }
-
     static MethodInfo UniqueAccessor(List<MethodInfo> hits, Type open, string accName)
     {
         if (hits.Count == 1) return hits[0];

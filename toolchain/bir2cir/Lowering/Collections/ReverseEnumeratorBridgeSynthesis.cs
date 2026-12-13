@@ -361,7 +361,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             kotlinIteration |= KotlinIterationProtocol(spec.Name) || spec.Name == KotlinCollectionIdentitySynthesis.IterableIdentity;
             // Reference declarations carry CLR arity; alias bindings use the Kotlin declaration owner.
             var aliasOwner = Bare(spec.Name);
-            var declaration = refs.Aliases.ContainsKey(aliasOwner) ? new TypeNode.Fqn(aliasOwner, spec.Args) : spec;
+            var declaration = refs.Unscoped.Aliases.ContainsKey(aliasOwner) ? new TypeNode.Fqn(aliasOwner, spec.Args) : spec;
             var physicalFace = BirTypeLowering.LowerPhysicalType(declaration,
                 new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames, includeFrames: false),
                 typeArg: false) as TypeNode.Fqn;

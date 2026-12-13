@@ -92,7 +92,7 @@ sealed partial class ValueRepresentationLowering
                 if (target == null && inheritedReference is { } mapped
                     && !ClrMemberResolution.IsPublicOrProtected(mapped.Method)) continue;
                 var selectedBodies = target == null && (inheritedOwner == null || inheritedAbstract)
-                    ? inheritedImplementations?.Where(selected => refs?.UsesObjectValueSlots(selected.Owner.Name) != true
+                    ? inheritedImplementations?.Where(selected => refs?.UsesObjectValueSlots(selected.Owner) != true
                         && Selects(selected.Overrides, sourceId)).ToArray() : null;
                 if (selectedBodies?.Length > 1) throw new InvalidOperationException("Ambiguous selected inherited value implementation");
                 var hasSelectedBody = selectedBodies?.Length == 1;

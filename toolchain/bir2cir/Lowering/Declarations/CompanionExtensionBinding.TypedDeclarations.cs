@@ -8,7 +8,7 @@ static partial class CompanionExtensionBinding
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs)
     {
         var local = localTypes.GetValueOrDefault(receiver);
-        var source = local == null ? refs.OwnerTypeParametersInPhysicalFrame(receiver)?.ToArray()
+        var source = local == null ? refs.CompanionClassifierTypeParameters(receiver)?.ToArray()
             : local.CapturedTypeParams.OrEmpty().Concat(local.TypeParams.OrEmpty()).ToArray();
         var expected = local == null ? refs.OwnerArity(receiver)
             : local.CapturedTypeParams.OrEmpty().Length + local.TypeParams.OrEmpty().Length;

@@ -226,16 +226,16 @@ sealed partial class ReferenceMetadataIndex
         var metadata = new ReferenceDotKtMetadata();
         const string semantic = "kotlin.collections.Iterator", physical = "test.IteratorPhysical";
         metadata.ExistentialPhysicalBySemanticOwner.Add(semantic, physical);
-        metadata.DotKtOwners.UnionWith(new[] { semantic, physical });
+        metadata.Declare(semantic, kind: "interface", kotlin: true).Declare(physical, kind: "interface", kotlin: true);
         foreach (var (source, target, logical, result) in new[] {
             ("hasNext", "physicalHasNext", (TypeNode)new TypeNode.Fqn("System.Boolean"), (TypeNode)new TypeNode.Fqn("System.Boolean")),
             ("next", "physicalNext", (TypeNode)new TypeNode.Tv("type", 0), (TypeNode)new TypeNode.Fqn("System.Object")),
         })
         {
             var identity = "iterator-" + source;
-            metadata.MemberBindings.Add(new MemberBinding(semantic, source, 0, null, true, false,
+            metadata.Member(semantic, new MemberBinding(semantic, source, 0, null, true, false,
                 ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: logical, DeclarationId: identity));
-            metadata.MemberBindings.Add(new MemberBinding(physical, target, 0, null, true, false,
+            metadata.Member(physical, new MemberBinding(physical, target, 0, null, true, false,
                 ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: result) { SourceMethodDeclaration = identity });
         }
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> {

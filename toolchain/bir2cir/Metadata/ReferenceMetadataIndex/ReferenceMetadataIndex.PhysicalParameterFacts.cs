@@ -111,12 +111,17 @@ sealed partial class ReferenceMetadataIndex
     // the actual shipped CLR TypeDef, including a required runtime twin. Source
     // metadata cannot supply a physical proof absent from that declaration.
     // Return independent records rather than exposing cached mutable facts.
-    internal BirTypeParameter[] PhysicalOwnerTypeParametersInPhysicalFrame(string owner) =>
-        SelectedPhysicalOwnerTypeParameters(PhysicalOwnerForParameterFacts(owner));
+    internal BirTypeParameter[] PhysicalOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner) =>
+        owner == null ? null : SelectedPhysicalOwnerTypeParameters(PhysicalOwnerForParameterFacts(owner.Name, StatedArity(owner)));
 
     internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner) =>
         SelectedPhysicalOwnerTypeParameters(owner.DeclarationAssembly != null
-            ? PhysicalTypeForProof(owner) : PhysicalOwnerForParameterFacts(owner.Name));
+            ? PhysicalTypeForProof(owner) : PhysicalOwnerForParameterFacts(owner.Name, StatedArity(owner)));
+
+    // The arity an owner spelling states: its type arguments, or none for a bare Kotlin/CLR name. An exact metadata
+    // spelling already names its TypeDef (`Foo`1`, `Outer+Leaf`), so it states no separate arity.
+    internal static int? StatedArity(TypeNode.Fqn owner) =>
+        owner.Args?.Length ?? (HasExactOwnerPunctuation(owner.Name) ? null : 0);
 
     internal BirTypeParameter[] SelectedPhysicalOwnerTypeParameters(System.Type definition) =>
         definition?.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray();

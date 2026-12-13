@@ -12,8 +12,8 @@ static partial class NullableRepresentationMaterialization
         GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null)
     {
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
-        var importedTypes = new Dictionary<string, NullableRepresentationFrame>(references?.NullableTypeFrames
-            ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
+        IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Unscoped.NullableFrames
+            ?? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         void FindCalls(BirGraphValue node)
         {
             if (node is BirAttribute or IBirExecutablePayload) return;
@@ -46,7 +46,7 @@ static partial class NullableRepresentationMaterialization
                 if (method.View.Body == null) RequireCovered(method.Body.Method, method.Frame, owner.View.Name + "." + method.View.Name + " (method)");
             }
         }
-        var types = new Dictionary<string, NullableRepresentationFrame>(importedTypes, StringComparer.Ordinal);
+        var types = new SpellingOverlay<NullableRepresentationFrame>(importedTypes);
         foreach (var owner in demands.Where(owner => owner.IsTypeDeclaration)) types[owner.View.Name] = owners[owner.Declaration];
         var methods = new Dictionary<string, NullableRepresentationFrame>(importedMethods, StringComparer.Ordinal);
         foreach (var method in demands.SelectMany(owner => owner.Methods))

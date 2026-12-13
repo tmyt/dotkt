@@ -27,7 +27,7 @@ static partial class ExistentialCaptureAlignment
         foreach (var file in files)
             foreach (var type in file.Types.OrEmpty())
                 if (type.Name.HasValue) definitions[type.Name.Value] = type;
-        var frames = refs.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Unscoped.NullableFrames);
         foreach (var (name, definition) in definitions)
             if (NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame is { } frame) frames[name] = frame;
         foreach (var file in files) Apply(file, semanticByPhysical, refs, definitions, frames, isValue, policy, recordStorage);

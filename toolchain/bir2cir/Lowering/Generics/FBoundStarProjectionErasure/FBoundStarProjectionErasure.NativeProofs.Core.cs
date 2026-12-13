@@ -114,7 +114,7 @@ static partial class FBoundStarProjectionErasure
                 if (definitions.TryGetValue(owner.Name, out var local)) return Rows(local);
                 if (!unscopedForeignTypes.TryGetValue(owner.Name, out var unscoped))
                     unscopedForeignTypes[owner.Name] = unscoped = ReadRows(
-                        references.PhysicalOwnerTypeParametersInPhysicalFrame(owner.Name), false,
+                        references.PhysicalOwnerTypeParametersInPhysicalFrame(owner), false,
                         references.OwnerRepresentationFrame(owner), physicalDeclaration: true);
                 return unscoped;
             }

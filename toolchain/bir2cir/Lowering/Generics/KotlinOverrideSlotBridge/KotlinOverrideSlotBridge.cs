@@ -270,7 +270,7 @@ static partial class KotlinOverrideSlotBridge
         TypeNode.Nullable n => LowersToObject(n.Of, refs),
         TypeNode.Fn f => f.Suspend,
         TypeNode.Fqn { Args: null } f => f.Name is "object" or "System.Object" or "kotlin.Any"
-            || refs?.Aliases.TryGetValue(f.Name, out var alias) == true && alias is "object" or "System.Object",
+            || refs?.Unscoped.Aliases.TryGetValue(f.Name, out var alias) == true && alias is "object" or "System.Object",
         _ => false,
         };
     }
@@ -369,13 +369,26 @@ static partial class KotlinOverrideSlotBridge
     {
         // A referenced graph is already in CLR vocabulary, while the selected owner may still carry Kotlin type
         // arguments. Compare both physical projections, retaining exact construction and excluding the base chain.
-        TypeNode Physical(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(
-            BirTypeLowering.LowerPhysicalType(type,
-                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
-                typeArg: false), refs);
-        var physicalSlot = Physical(slotOwner);
-        return SupertypeGraph.Reachable(new Def { Interfaces = cls.Interfaces }, defs, refs)
-            .Any(edge => edge.isInterface && Equals(Physical(edge.spec), physicalSlot));
+        var projection = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames);
+        TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: false);
+        TypeNode Key(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(type, refs);
+        var physicalSlot = Key(Project(slotOwner));
+        foreach (var (source, isInterface) in SupertypeGraph.Reachable(new Def { Interfaces = cls.Interfaces }, defs, refs))
+        {
+            if (!isInterface) continue;
+            var projected = Project(source);
+            if (Equals(Key(projected), physicalSlot)) return true;
+            if (projected is not TypeNode.Fqn face || face.Name == source.Name
+                || refs.DeclaredClrAlias(source) is not { } alias) continue;
+            if (face.DeclarationAssembly == null) face = refs.BindAliasTarget(face, alias);
+            // A projected CLR face may inherit interfaces that have no Kotlin
+            // alias (for example IReadOnlyList<T> inherits IReadOnlyCollection<T>).
+            // Only its selected TypeDef may supply those extra edges.
+            if (face.Assembly != null && refs.FindSelectedType(face) is { IsInterface: true } declaration
+                && refs.MetadataInterfaceOwners(declaration, face.Args ?? []).Any(edge => Equals(Key(edge.Owner), physicalSlot)))
+                return true;
+        }
+        return false;
     }
 
 

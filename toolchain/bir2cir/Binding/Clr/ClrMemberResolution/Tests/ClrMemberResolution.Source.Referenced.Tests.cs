@@ -251,16 +251,14 @@ sealed partial class ReferenceMetadataIndex
         // association to an ACTUAL parsed reference row. Keep its exact token,
         // physical owner, signature, staticness and virtual declaration facts.
         var getter = typeof(IList<>).GetProperty("Item")!.GetMethod!;
-        var source = index._membersByOwner["System.Collections.Generic.IList"]
+        var source = index.SemanticMembersOf(index.TypeKeyOf(typeof(IList<>)).Value)
             .Single(binding => binding.MetadataToken == getter.MetadataToken);
         selectedPropertyId = "selected-reference-property-test";
         var selected = source with { DeclarationId = selectedPropertyId,
             DeclarationSourceName = "element", SourcePropertyName = "element", AccessorKind = "get" };
         index._declarationById.Add(selectedPropertyId, selected);
         index._declarationFamilyCounts.Add(DeclarationFamilyOf(selected), 1);
-        foreach (var rows in new[] { index._membersByOwner["System.Collections.Generic.IList"],
-            index._membersByPhysicalOwner[getter.DeclaringType!.FullName!] })
-            rows[rows.FindIndex(binding => ReferenceEquals(binding, source))] = selected;
+        index.ReplaceFixtureMember(source, selected);
         return index;
     }
 }

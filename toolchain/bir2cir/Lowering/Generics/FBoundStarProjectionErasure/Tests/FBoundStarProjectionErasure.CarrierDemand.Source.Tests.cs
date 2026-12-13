@@ -62,7 +62,7 @@ static partial class FBoundStarProjectionErasure
                 Interfaces = new TypeNode[] { Use("Ancestor", text), new TypeNode.Fqn("System.IDisposable") },
                 Methods = new[] { ordinaryMethod, accessMethod, nativeMethod, generatedMethod, inheritedMethod } },
         } };
-        var values = GenericRepresentationPolicy.CreateSource(new[] { root }, refs.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(new[] { root }, refs.Unscoped.Aliases, refs);
         var bindings = PrepareCurrentDeclarations(new[] { root }, values, out var preparation);
         var proofs = PrepareNativeProofs(bindings, refs, values);
         var original = root.DeepClone();
@@ -102,7 +102,7 @@ static partial class FBoundStarProjectionErasure
         } };
         var arrays = new BirFileDeclaration { FileClass = "Arrays", Methods = new[] { initializerMethod },
             Types = new IBirTypeDeclaration[] { invariant, face, capturedFace, leaf } };
-        var arrayValues = GenericRepresentationPolicy.CreateSource(new[] { arrays }, refs.Aliases, refs);
+        var arrayValues = GenericRepresentationPolicy.CreateSource(new[] { arrays }, refs.Unscoped.Aliases, refs);
         PrepareCurrentDeclarations(new[] { arrays }, arrayValues, out var arrayPreparation);
         var context = CarrierTypeContext.ForSource(arrayPreparation, refs);
         var capturedOwner = new TypeNode.Fqn("CapturedFace");
@@ -143,7 +143,7 @@ static partial class FBoundStarProjectionErasure
         Require(((IBirTypeDeclaration)selectedOwner.DefinitionBinding.Source).Name.Value == "CurrentPhysicalName"
             && ReferenceEquals(plan.Owners["Exported"], selectedOwner), "continuation froze the actual declaration or changed its selected key");
         var isolatedRoot = new BirFileDeclaration { FileClass = "Other", Types = new IBirTypeDeclaration[] { Generic("Exported") } };
-        var isolatedValues = GenericRepresentationPolicy.CreateSource(new[] { isolatedRoot }, refs.Aliases, refs);
+        var isolatedValues = GenericRepresentationPolicy.CreateSource(new[] { isolatedRoot }, refs.Unscoped.Aliases, refs);
         var isolatedBindings = PrepareCurrentDeclarations(new[] { isolatedRoot }, isolatedValues, out var isolatedPreparation);
         var isolated = PrepareCarrierDemand(isolatedPreparation, PrepareNativeProofs(isolatedBindings, refs, isolatedValues), refs, isolatedValues);
         Require(isolated.Owners["Exported"].ErasedName == "Exported" + CarrierMark && !isolated.Owners["Exported"].Needed

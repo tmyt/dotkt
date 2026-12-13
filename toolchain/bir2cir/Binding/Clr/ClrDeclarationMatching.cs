@@ -257,8 +257,8 @@ static class ClrDeclarationMatching
         // Never reconstruct companion arguments from the source projection.
         TypeNode ProjectFrame(TypeNode type) => type switch {
             TypeNode.Fqn { Args: { } args } named => new TypeNode.Fqn(
-                references.PhysicalTypeNames.GetValueOrDefault(named.Name) ?? named.Name,
-                (references.NullableTypeFrames.TryGetValue(named.Name, out var frame)
+                references.Unscoped.PhysicalTypeNames.GetValueOrDefault(named.Name) ?? named.Name,
+                (references.Unscoped.NullableFrames.TryGetValue(named.Name, out var frame)
                     && args.Length == frame.PhysicalArity ? frame.OrdinaryArguments(args) : args)
                     .Select(ProjectFrame).ToArray()),
             TypeNode.ByRef reference => new TypeNode.ByRef(ProjectFrame(reference.Of)),
@@ -503,7 +503,7 @@ static class ClrDeclarationMatching
         // A current-format [ClrExternal] classifier may have a collision-free Kotlin source name while naming an
         // arity-bearing or nested CLR TypeDef (for example Foo1<T> -> Foo`1). The producer-authored mapping is the
         // identity; do not reconstruct the physical name from the semantic spelling and argument count.
-        if (references.PhysicalTypeNames.TryGetValue(bare, out var mapped))
+        if (references.Unscoped.PhysicalTypeNames.TryGetValue(bare, out var mapped))
             return references.ResolveRefType(mapped, 0);
         // A flattened nested identity needs each declaring segment's own metadata arity
         // (`Outer`1+Leaf`1`), not one suffix made from the flattened total (`Outer+Leaf`2`).

@@ -45,8 +45,8 @@ static partial class FBoundStarProjectionErasure
         if (shape.Type.Value != Shape(false) || opposite.Type.Value != oppositeBefore || invariant.Type.Value != invariantBefore
             || !ReferenceEquals(file.Fields.Value, fields) || !ReferenceEquals(frozen.Body.Value, body)
             || !ReferenceEquals(file.Fields.Value[0], shape) || !ReferenceEquals(call.MemberRef.Value, reference)
-            || reference.DeclaringType.Value != Applied(false, "Out", "out") || reference.ReturnType.Value != Applied(false, "Out", "out")
-            || reference.ParameterTypes.Value[0] != Applied(false, "Out", "out") || call.Sig.Value[0] != Applied(false, "Out", "out")
+            || reference.DeclaringType.Value != Applied(false, "Out", "out") || reference.ReturnType.Value != projected
+            || reference.ParameterTypes.Value[0] != projected || call.Sig.Value[0] != Applied(false, "Out", "out")
             || call.OwnerType.Value is not TypeNode.Fqn { Args: null } || !call.TypeArgs.IsNull
             || frozen.Ret.Value != Applied(false, "Out", "out")
             || !ReferenceEquals(frozen.NullableGenericRet.Value, projected) || !ReferenceEquals(frozen.RetKotlinType.Value, projected)

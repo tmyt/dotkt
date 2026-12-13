@@ -13,21 +13,23 @@ static partial class MemberCallSubstitution
         var text = new TypeNode.Fqn("kotlin.String");
         var any = new TypeNode.Fqn("object");
         var metadata = new ReferenceDotKtMetadata();
-        // Alias constructors are selected on the CLR types their Kotlin
-        // parameters become, as configured by the stdlib's own aliases.
-        metadata.Aliases["kotlin.Int"] = "System.Int32";
-        metadata.Aliases["kotlin.Float"] = "System.Single";
-        metadata.Aliases["kotlin.String"] = "System.String";
-        metadata.Aliases["kotlin.collections.HashSet"] = "System.Collections.Generic.HashSet";
-        metadata.TypeArity["kotlin.collections.HashSet"] = 1;
-        metadata.Aliases["kotlin.text.StringBuilder"] = "System.Text.StringBuilder";
-        metadata.Aliases["kotlin.collections.ArrayList"] = "System.Collections.Generic.List";
-        metadata.TypeArity["kotlin.collections.ArrayList"] = 1;
-        metadata.MemberBindings.Add(new MemberBinding("Producer", "selectedArray", 1, null, false, true,
-            ParamTypeNodes: new TypeNode[] { new TypeNode.Array(text) }, DeclarationId: "referenced-array",
-            ArrayFactoryKind: "vararg"));
+        metadata.Declare("Producer", kotlin: true)
+            .Member("Producer", new MemberBinding("Producer", "selectedArray", 1, null, false, true,
+                ParamTypeNodes: new TypeNode[] { new TypeNode.Array(text) }, DeclarationId: "referenced-array",
+                ArrayFactoryKind: "vararg"));
+        // The aliased stdlib classifiers live in another reference than the producer selected below.
+        var aliases = new ReferenceDotKtMetadata()
+            .Declare("kotlin.Int", kind: "struct", kotlin: true, alias: "System.Int32")
+            .Declare("kotlin.Float", kind: "struct", kotlin: true, alias: "System.Single")
+            .Declare("kotlin.String", kotlin: true, alias: "System.String")
+            .Declare("kotlin.collections.HashSet`1", arity: 1, kotlin: true,
+                sourceName: "kotlin.collections.HashSet", alias: "System.Collections.Generic.HashSet")
+            .Declare("kotlin.text.StringBuilder", kotlin: true, alias: "System.Text.StringBuilder")
+            .Declare("kotlin.collections.ArrayList`1", arity: 1, kotlin: true,
+                sourceName: "kotlin.collections.ArrayList", alias: "System.Collections.Generic.List");
         var builderAssembly = typeof(System.Text.StringBuilder).Assembly;
-        var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, [builderAssembly.Location]);
+        var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata, [builderAssembly.Location])
+            .WithFixtureReference("stdlib-aliases", aliases);
         var previousFactories = _localFactories;
         var previousOracle = _isValue;
         try
@@ -139,7 +141,8 @@ static partial class MemberCallSubstitution
             const string selectedTypeDef = "Fixture.SelectedBuilder";
             var importedOwner = localOwner with { KotlinAssembly = "default-demand" };
             var imported = allocation with { Type = importedOwner };
-            metadata.PhysicalTypeBySemanticName[namesake] = selectedTypeDef;
+            metadata.KotlinAbiTypeDefs.Add(selectedTypeDef);
+            metadata.AddTypeSpelling(namesake, selectedTypeDef, semantic: true);
             metadata.PhysicalTypeKinds[selectedTypeDef] = "class";
             Require(TransformNew(imported, refs) == null, "a scoped TypeDef without an alias used the global alias table");
             metadata.AliasesByTypeDef[selectedTypeDef] = new("System.Text.StringBuilder");

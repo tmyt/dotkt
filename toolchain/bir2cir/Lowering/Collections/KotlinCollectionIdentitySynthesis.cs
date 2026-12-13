@@ -73,7 +73,7 @@ static partial class KotlinCollectionIdentitySynthesis
                 if (local.Base != null) pending.Enqueue(local.Base);
                 foreach (var inherited in local.Interfaces) pending.Enqueue(inherited);
             }
-            else if (face.Assembly != null || !refs.HasDotKtOwner(face.Name))
+            else if (face.Assembly != null || !refs.HasDotKtOwner(face))
                 AddForeignClassifiers(face, names, refs);
             else names.Add(face.Name);
         }

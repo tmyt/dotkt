@@ -28,7 +28,7 @@ static partial class LocalFunctionLowering
 
         IBirTypeDeclaration TargetOwner(string semanticOwner, out string physicalOwner)
         {
-            if (semanticOwner == facade || refs.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(semanticOwner)))
+            if (semanticOwner == facade || refs.Unscoped.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(semanticOwner)))
             { physicalOwner = facade; return null; }
             if (!types.TryGetValue(semanticOwner, out var owner))
                 throw new InvalidOperationException($"local function has missing semantic source type '{semanticOwner}'");

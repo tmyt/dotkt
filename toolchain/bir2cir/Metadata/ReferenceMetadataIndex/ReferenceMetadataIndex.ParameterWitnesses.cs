@@ -32,7 +32,7 @@ sealed partial class ReferenceMetadataIndex
     NullableRepresentationTypes CaptureParameterTypes(MemberBinding binding,
         IReadOnlyDictionary<string, NullableRepresentationFrame> frames)
     {
-        var policy = new GenericRepresentationPolicy(_ownerAlias, this);
+        var policy = new GenericRepresentationPolicy(Unscoped.Aliases, this);
         return new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
             frames, IsValueType, policy: policy, nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)),
             retainPhysicalOrder: true);
@@ -45,9 +45,7 @@ sealed partial class ReferenceMetadataIndex
     {
         if (identity == null || !_declarationById.TryGetValue(identity, out var binding)) return physical.Select(t => (t, false)).ToArray();
         var frames = new InnerApplicationFrames(Array.Empty<JsonNode>(), this)
-            .Project(_ownerNullableFrames, retainPhysicalOrder: true);
-        foreach (var (semantic, named) in _physicalTypeBySemanticName)
-            if (frames.TryGetValue(named, out var frame)) frames[semantic] = frame;
+            .Project(Unscoped.NullableFrames, retainPhysicalOrder: true);
         var types = CaptureParameterTypes(binding, frames);
         TypeNode Core(TypeNode type) => type switch {
             TypeNode.Nullable nullable => Core(nullable.Of),

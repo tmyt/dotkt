@@ -89,7 +89,7 @@ static partial class FBoundStarProjectionErasure
             box, inner, owner, generatedOwner, aliasOwner, definition,
         } };
         var roots = new[] { file };
-        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs);
+        var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
         var bindings = PrepareCurrentDeclarations(roots, values, out var preparation);
         var demand = PrepareCarrierDemand(preparation, PrepareNativeProofs(bindings, refs, values), refs, values);
         var context = CarrierProjectionContext.ForSource(demand, refs);

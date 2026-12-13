@@ -51,7 +51,7 @@ static partial class OwnerConstrainedMethodLowering
                 Fields = new[] { new BirFieldDeclaration { Name = "field", Type = inputType } } };
             var root = new BirFileDeclaration { FileClass = "File", Methods = new[] { top }, Types = new IBirTypeDeclaration[] { definition } };
             var roots = new[] { root };
-            var values = GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs);
+            var values = GenericRepresentationPolicy.CreateSource(roots, refs.Unscoped.Aliases, refs);
             var bindings = FBoundStarProjectionErasure.PrepareCurrentDeclarations(roots, values, out var preparation);
             var proofs = FBoundStarProjectionErasure.PrepareNativeProofs(bindings, refs, values);
             FBoundStarProjectionErasure.PrepareMethodBounds(bindings, refs);

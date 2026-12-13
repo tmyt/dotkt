@@ -127,7 +127,7 @@ static partial class FBoundStarProjectionErasure
             Action<BirFileDeclaration, IBirTypeDeclaration> materializedType = null)
         {
             Surface = surface; Projection = projection; References = references;
-            var aliases = new Dictionary<string, string>(references.Aliases, StringComparer.Ordinal);
+            var aliases = new SpellingOverlay<string>(references.Unscoped.Aliases);
             foreach (var alias in Preparation.LocalClrAliases) aliases[alias.Key] = alias.Value;
             Aliases = aliases;
             this.materializedMethods = materializedMethods;

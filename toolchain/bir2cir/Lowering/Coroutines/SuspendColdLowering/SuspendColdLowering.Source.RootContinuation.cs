@@ -5,6 +5,8 @@ using DotKt.Cir;
 static partial class SuspendColdLowering
 {
     const string TextRootFqn = "kotlin.coroutines.clr.internal.CharSequenceRootContinuation";
+    // Each module synthesizes its own sinks; a producer's same-named internal copy is never this module's sink.
+    internal static IEnumerable<string> ModulePrivateTypes => [RootContinuationFqn, TextRootFqn];
 
     // The Task bridge and drain select the constructor that this synthesis owns.
     // A projected result may carry a richer classifier key at one use site;

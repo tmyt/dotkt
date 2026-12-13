@@ -71,14 +71,14 @@ sealed partial class ReferenceMetadataIndex
                         || array.Rank != 2 || array.SzArray || array.Elem is not TypeNode.Fqn { Name: "MethodImplScope.Argument" } element
                         || element.Assembly != scope)
                         throw new InvalidOperationException("The exact MethodImpl declaration or its constructed owner was lost");
-                    var binding = index._membersByPhysicalOwner[bodyOwner].Single(candidate =>
+                    var binding = index.DeclaredMembersOf(new ReferenceTypeKey(scope, bodyOwner)).Single(candidate =>
                         candidate.DeclaringReference == DeclaringReference.Of(selected.DeclaringType) && candidate.MetadataToken == selected.MetadataToken);
                     var constraints = index.ReferencedMethodImplRows(binding, [binding]).Single().TypeParams;
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
                     // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
-                    var generic = index._membersByPhysicalOwner.Values.SelectMany(bodies => bodies).Single(body =>
+                    var generic = index._membersByTypeDef.Values.SelectMany(bodies => bodies).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
                     var selectedGeneric = index.ReferencedMethodImplRows(generic, [generic]).Single();
                     var genericConstraints = selectedGeneric.TypeParams.Single().Constraints.Value;
@@ -89,7 +89,8 @@ sealed partial class ReferenceMetadataIndex
                         selectedGeneric.DeclarationOwner, selectedGeneric.Parameters, selectedGeneric.Return, selectedGeneric.TypeParams);
                     // Exercise the Kotlin-owned interface branch with the same
                     // two real PE TypeDefs. Carrier admission is tested separately.
-                    index._dotKtOwners.Add(StripGenericArity(genericContract));
+                    foreach (var declaring in index.Assemblies.Where(candidate => candidate.DotKt.PhysicalTypeShapes.ContainsKey(genericContract)))
+                        declaring.DotKt.KotlinAbiTypeDefs.Add(genericContract);
                     Stamp(new BirFunctionDeclaration { Name = "genericForward", ClrInterfaceImpls = new[] { descriptor } });
                     if (descriptor.MemberRef.Value.Assembly.Value != scope)
                         throw new InvalidOperationException("MethodImpl constraint verification lost the selected declaration");
@@ -106,7 +107,7 @@ sealed partial class ReferenceMetadataIndex
 
                 void VerifyClosedCollision(string scope)
                 {
-                    var source = index._membersByPhysicalOwner[collisionOwner].Single(body =>
+                    var source = index.DeclaredMembersOf(new ReferenceTypeKey(scope, collisionOwner)).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "BridgeBoth");
                     var rows = index.ReferencedMethodImplRows(source, [source]);
                     if (rows.Count != 3 || index.MethodImplRows(source).Count(row => row.DeclarationToken >> 24 == 0x06) != 1)

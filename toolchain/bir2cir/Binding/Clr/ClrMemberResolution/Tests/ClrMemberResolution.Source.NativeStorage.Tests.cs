@@ -363,5 +363,5 @@ interface INativeStorageAmbiguousEvents : INativeStorageEventLeft, INativeStorag
 sealed partial class ReferenceMetadataIndex
 {
     internal static void AddNativeStorageTestAlias(ReferenceMetadataIndex index, string source, string alias) =>
-        index._ownerAlias.Add(source, alias);
+        index.WithFixtureReference("native-storage-alias", new ReferenceDotKtMetadata().Declare(source, alias: alias));
 }

@@ -63,7 +63,7 @@ static partial class NullableRepresentationDemand
                 break;
             case TypeNode.Fqn { Args: { } arguments } named:
                 foreach (var item in arguments) Visit(item, true, result, frames, policy,
-                    policy?.UsesElementArguments(named.Name) == true);
+                    policy?.UsesElementArguments(named) == true);
                 if (frames(named) is { } frame)
                 {
                     if (arguments.Length != frame.SourceArity)

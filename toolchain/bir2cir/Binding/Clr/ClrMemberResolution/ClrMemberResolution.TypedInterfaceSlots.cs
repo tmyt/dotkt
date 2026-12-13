@@ -162,7 +162,7 @@ static partial class ClrMemberResolution
                         Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
                     candidates = candidates.Where(candidate => {
                         var declared = candidate.Method.GetGenericArguments().Select(gp =>
-                            descriptor.SelectedReferenceMethod == null && refs.HasDotKtOwner(iface.Name)
+                            descriptor.SelectedReferenceMethod == null && refs.HasDotKtOwner(iface)
                             ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp) : refs.SelectedNativeTypeParameter(gp)).ToArray();
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
                             refs.WitnessConstraintKey) == shape;

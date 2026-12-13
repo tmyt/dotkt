@@ -19,7 +19,7 @@ static partial class FBoundStarProjectionErasure
             OuterTypeParamCount = 1, TypeParams = new[] { captured, own } };
         var root = new BirFileDeclaration { FileClass = "NativeLayout", Types = new IBirTypeDeclaration[] { outer, inner } };
         var roots = new[] { root };
-        var values = GenericRepresentationPolicy.CreateSource(roots, references.Aliases, references);
+        var values = GenericRepresentationPolicy.CreateSource(roots, references.Unscoped.Aliases, references);
         var bindings = PrepareCurrentDeclarations(roots, values);
         var proofs = PrepareNativeProofs(bindings, references, values);
         var original = bindings.GetSource(inner);
