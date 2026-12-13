@@ -11,13 +11,7 @@ sealed partial class ReferenceMetadataIndex
             Catalog(key).InnerCapturedCount.ContainsKey(key.MetadataName) && ReferenceEquals(frame, NullableFrameOf(key))
                 ? (Catalog(key), key.MetadataName) : null);
 
-    ReferenceDotKtMetadata ScopedOwnerMetadata(string assembly)
-    {
-        if (_assembliesByName.TryGetValue(assembly, out var reference)) return reference.DotKt;
-        // The reference reader may have the compiler stdlib's reference twin.
-        return _compileRefs.TryGet(new AssemblyName { Name = assembly }, out var selected)
-            && _assembliesByName.TryGetValue(selected.Identity.Name, out reference) ? reference.DotKt : null;
-    }
+    ReferenceDotKtMetadata ScopedOwnerMetadata(string assembly) => ScopedReference(assembly)?.DotKt;
 
     internal readonly record struct SourceOwnerParameterFacts(IReadOnlyList<BirTypeParameter> Rows, NullableRepresentationFrame Frame);
     readonly Dictionary<(Type Definition, bool Kotlin), SourceOwnerParameterFacts> _selectedSourceOwnerParameters = new();

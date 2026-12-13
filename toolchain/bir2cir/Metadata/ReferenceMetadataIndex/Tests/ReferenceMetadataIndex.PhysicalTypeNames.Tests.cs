@@ -164,6 +164,16 @@ sealed partial class ReferenceMetadataIndex
                 || Project(genuine, nominal: false) is not TypeNode.Fn { Clr: "System.Action" }
                 || Project(genuine, nominal: true) != new TypeNode.Fqn("System.Action") { Assembly = core.GetName().Name })
                 throw new InvalidOperationException("Hierarchy delegate projection ignored the selected TypeDef");
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            var definitions = new Dictionary<string, SupertypeGraph.Def>();
+            var vocabulary = new TypeNode.Fqn("System.Action");
+            var selected = vocabulary with { Assembly = core.GetName().Name };
+            var namesake = vocabulary with { Assembly = foreignName };
+            if (!SupertypeGraph.ReachesClassDeclaration(vocabulary, selected, definitions, refs)
+                || !SupertypeGraph.ReachesClassDeclaration(selected, vocabulary, definitions, refs)
+                || SupertypeGraph.ReachesClassDeclaration(vocabulary, namesake, definitions, refs)
+                || SupertypeGraph.ReachesClassDeclaration(namesake, vocabulary, definitions, refs))
+                throw new InvalidOperationException("Hierarchy reachability confused platform vocabulary with a reference namesake");
         }
         finally { scratch.Delete(recursive: true); }
     }

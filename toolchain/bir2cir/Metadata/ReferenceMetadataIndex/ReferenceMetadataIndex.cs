@@ -859,13 +859,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // source that produced the local decl, so they agree; a genuinely divergent stale-dll is out of scope (source-wins
     // is still the right precedence there, matching Roslyn CS0436). Consumers of alias facts must use the typed owner
     // lookup so a referenced alias cannot replace a same-named local declaration.
-    IReadOnlySet<string> _localEmittedTypes = new HashSet<string>(StringComparer.Ordinal);
+    HashSet<string> _localEmittedTypes = new(StringComparer.Ordinal);
     IReadOnlyDictionary<string, string> _localCarrierBindings;
     public void SetLocalEmittedTypes(IReadOnlySet<string> fqns)
     {
         _localEmittedTypes = fqns.Select(fqn => DottedFqn(BareOwnerFqn(fqn)))
             .ToHashSet(StringComparer.Ordinal);
         // Unscoped spellings of local declarations stop naming reference namesakes.
+        _vocabulary = null;
+        _physicalTypeNamesSnapshot = null;
+    }
+    internal void RegisterLocalEmittedType(string name)
+    {
+        if (!_localEmittedTypes.Add(DottedFqn(BareOwnerFqn(name)))) return;
         _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
     }
@@ -929,7 +935,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
 
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
-        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false)
+        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false,
+        ReferenceMetadataUniverse universe = null)
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
@@ -937,7 +944,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _compileRefs = compileRefs;
         _metadataBuild = metadataBuild;
         _runtimeStdlibBuild = runtimeStdlibBuild;
-        _universe = new ReferenceMetadataUniverse(compileRefs);
+        _universe = universe ?? new ReferenceMetadataUniverse(compileRefs);
         TypeNode.Fqn LinkedType(string scope, string name)
         {
             if (ResolveRefTypeIn(name, scope) is not { } declaration)
@@ -5301,35 +5308,36 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Each scanned row names a referenced TypeDef by the assembly a consumer links it through.
         var scan = new ReferenceMetadataReader.ScanScope(mlc.CoreAssembly,
             name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName);
-        // A decoded native signature names its TypeRefs under the same rule: compiler vocabulary (the compile stdlib
-        // and the target platform beside the core assembly) keeps its spelling, and every other leaf keeps the
-        // assembly its blob scopes it to.
-        var coreDirectory = Path.GetDirectoryName(Path.GetFullPath(mlc.CoreAssembly.Location));
-        var platform = new HashSet<string>(catalog.Entries
-            .Where(entry => string.Equals(Path.GetDirectoryName(Path.GetFullPath(entry.Path)), coreDirectory, StringComparison.Ordinal))
-            .Select(entry => entry.Identity.Name), StringComparer.OrdinalIgnoreCase) { mlc.CoreAssembly.GetName().Name };
+        // A native signature already states its nominal scopes. Resolve forwarders only from that scope and keep
+        // the defining TypeDef; a reference beside the core assembly does not become unscoped vocabulary.
+        var universe = new ReferenceMetadataUniverse(catalog);
         var nativeSignatures = new NativeSignatureReader(nominal: (scope, name) =>
         {
-            var defining = scope.StartsWith("module:", StringComparison.Ordinal) ? null : new AssemblyName(scope).Name;
-            var link = defining == null ? null : scan.LinkName(defining);
-            var vocabulary = defining == null || platform.Contains(defining) || catalog.CompileStdlibName is { } stdlib
-                && string.Equals(ManagedReferenceCatalog.PhysicalAssemblyName(link),
-                    ManagedReferenceCatalog.PhysicalAssemblyName(scan.LinkName(stdlib)), StringComparison.OrdinalIgnoreCase);
-            return new TypeNode.Fqn(name) { Assembly = vocabulary ? null : link };
+            if (scope.StartsWith("module:", StringComparison.Ordinal)) return new TypeNode.Fqn(name);
+            var assembly = new AssemblyName(scope).Name;
+            var definition = universe.ResolveTypeIn(name, assembly);
+            if (definition != null) name = ExactPhysicalMetadataName(definition);
+            return new TypeNode.Fqn(name) {
+                Assembly = LinkAssemblyName(catalog, metadataBuild, definition?.Assembly.GetName().Name ?? assembly),
+            };
         });
-        foreach (var entry in catalog.Entries)
+        try
         {
-            var reference = entry.Path;
-            var identity = entry.Identity;
-            assemblies.Add(new ReferenceAssembly(
-                reference,
-                identity.Name ?? Path.GetFileNameWithoutExtension(reference),
-                identity.Version?.ToString() ?? "",
-                ReferenceMetadataReader.Read(reference, mlc, nativeSignatures, metadataBuild, scan,
-                    parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures, type => ScanTypeNode(type, scan)))));
-        }
+            foreach (var entry in catalog.Entries)
+            {
+                var reference = entry.Path;
+                var identity = entry.Identity;
+                assemblies.Add(new ReferenceAssembly(
+                    reference,
+                    identity.Name ?? Path.GetFileNameWithoutExtension(reference),
+                    identity.Version?.ToString() ?? "",
+                    ReferenceMetadataReader.Read(reference, mlc, nativeSignatures, metadataBuild, scan,
+                        parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures, type => ScanTypeNode(type, scan)))));
+            }
 
-        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
+            return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild, universe);
+        }
+        catch { universe.Dispose(); throw; }
     }
 
     internal Type FunctionSignatureDiscriminator(ParameterInfo parameter)

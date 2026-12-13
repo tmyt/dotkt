@@ -31,11 +31,15 @@ static partial class ClrMemberResolution
 
     internal static void NativeSignatureLifetimeSelfTest()
     {
-        var path = Path.Combine(Path.GetTempPath(), "dotkt-native-signatures-" + Guid.NewGuid().ToString("N") + ".dll");
+        var folder = Directory.CreateTempSubdirectory("dotkt-native-signatures-");
+        var path = Path.Combine(folder.FullName, "NativeSignatureOwner.dll");
         try
         {
             File.WriteAllBytes(path, NativeSignatureImage());
-            var inputs = new[] { typeof(object).Assembly.Location, path };
+            var coreSource = typeof(object).Assembly.Location;
+            var core = Path.Combine(folder.FullName, Path.GetFileName(coreSource));
+            File.Copy(coreSource, core);
+            var inputs = new[] { core, path };
             using var first = ReferenceMetadataIndex.Build(inputs);
             using var second = ReferenceMetadataIndex.Build(inputs);
             var method = first.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
@@ -45,6 +49,8 @@ static partial class ClrMemberResolution
             var scanned = first.Assemblies.Single(assembly => assembly.Path == path)
                 .DotKt.MemberBindings.Single(binding => binding.Name == "Pointer");
             if (signature == null || independent == null || ReferenceEquals(signature, independent)
+                || signature.Return is not TypeNode.FnPtr { Params: [TypeNode.Fqn {
+                    Name: "NativeSignatureSubject", Assembly: "NativeSignatureOwner" }] }
                 || !ReferenceEquals(signature.Return, scanned.SignatureReturn)
                 || !ReferenceEquals(signature.Return, first.DeclarationSignatureSlot(method.ReturnParameter))
                 || !ReferenceEquals(signature.Return, DeclaredMethodReturn(null, first, method)))
@@ -54,7 +60,7 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("Disposing one reference index changed another compilation's decoder");
             Console.WriteLine("[reference native signatures] self-test OK (shared scan/binding decoder and independent compilations)");
         }
-        finally { File.Delete(path); }
+        finally { folder.Delete(recursive: true); }
     }
 
     // A real function-pointer MethodDef exercises the raw decoder rather than
@@ -75,7 +81,7 @@ static partial class ClrMemberResolution
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract
             | MethodAttributes.NewSlot | MethodAttributes.HideBySig, MethodImplAttributes.IL, Text("Pointer"),
-            metadata.GetOrAddBlob(new byte[] { 0x20, 0, 0x1b, 0, 0, 1 }), -1, MetadataTokens.ParameterHandle(1));
+            metadata.GetOrAddBlob(new byte[] { 0x20, 0, 0x1b, 0, 1, 1, 0x12, 0x08 }), -1, MetadataTokens.ParameterHandle(1));
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
             new MetadataRootBuilder(metadata), new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);

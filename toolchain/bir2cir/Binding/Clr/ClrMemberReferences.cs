@@ -115,7 +115,7 @@ static class ClrMemberReferences
             DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
             Name: ctor != null ? MemberRefNode.CtorName : shipped.Name,
             GenericArity: shipped.IsGenericMethod ? shipped.GetGenericArguments().Length : 0,
-            ReturnType: ctor != null || exact.Return is TypeNode.Fqn { Name: "System.Void" }
+            ReturnType: ctor != null || exact.Return is TypeNode.Fqn { Name: "System.Void", DeclarationAssembly: null }
                 ? MemberRefNode.Void
                 : exact.Return,
             CallingConvention: ConventionOf(shipped),

@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class ClosureSynthesis
 {
-    internal static void Apply(BirFileDeclaration file, ReferenceMetadataIndex refs,
+    internal static IReadOnlyList<BirClassDefinition> Apply(BirFileDeclaration file, ReferenceMetadataIndex refs,
         Action<BirFunctionDeclaration, NullableRepresentationFrame> projectMethod)
     {
         var inputs = new List<MaterializedOccurrence>();
@@ -29,9 +29,10 @@ static partial class ClosureSynthesis
                 inputs.Add(new(new BirGraphSlot(() => (BirGraphValue)file.Types.Value[at], value => file.Types.Value[at] = (IBirTypeDeclaration)value),
                     SourceInputContext((BirGraphValue)file.Types.Value[at])));
             }
-        SynthesizeTyped(file, inputs, refs, projectMethod, null, skipAttributes: false);
+        var appended = SynthesizeTyped(file, inputs, refs, projectMethod, null, skipAttributes: false);
         foreach (var type in file.Types.OrEmpty())
             RejectDirectClrDelegateImplementation(type.Name.OrDefault(), type.Interfaces.OrEmpty(), refs);
+        return appended;
     }
 
     // Main inputs are themselves declarations even when they have no body. In particular, a field initializer

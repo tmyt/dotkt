@@ -230,7 +230,7 @@ static partial class ClrMemberResolution
     // declaring interface to be implemented here, not solely through the base class.
     // A selected signature identity names each nominal leaf by spelling and records the definition that selected it
     // in pre-order. Restore that scope on the leaf so comparison never re-resolves a referenced spelling.
-    static TypeNode ScopedIdentity(NativeSignatureReader.ScopedType selected)
+    static TypeNode ScopedIdentity(NativeSignatureReader.ScopedType selected, ReferenceMetadataIndex refs)
     {
         var origins = selected.Origins;
         var next = 0;
@@ -253,11 +253,16 @@ static partial class ClrMemberResolution
             if (next >= origins.Length) throw new InvalidOperationException($"Selected identity '{named.Name}' has no recorded origin");
             var origin = origins[next++];
             var args = named.Args?.Select(Visit).ToArray();
-            var scope = origin.Definition?.Assembly.GetName().Name
+            var definition = refs.LinkedSlotType(origin.Definition) ?? origin.Definition;
+            var scope = definition?.Assembly.GetName().Name
                 ?? (origin.UnresolvedScope is { } unresolved && !unresolved.StartsWith("module:", StringComparison.Ordinal)
                     ? new System.Reflection.AssemblyName(unresolved).Name : null);
-            return named with { Args = args, Assembly = named.DeclarationAssembly != null
-                || DotKt.Toolchain.ExactReferenceTypeName.IsPrimitiveName(named.Name) ? named.Assembly : scope };
+            return named with {
+                Name = definition == null ? named.Name : ClrDeclarationMatching.PhysicalTypeName(definition),
+                Args = args,
+                Assembly = definition != null && refs.IsCoreSignaturePrimitive(definition) ? null
+                    : scope ?? named.Assembly,
+            };
         }
         var scoped = Visit(selected.Identity);
         if (next != origins.Length) throw new InvalidOperationException("Selected identity and its origins disagree");
@@ -282,7 +287,8 @@ static partial class ClrMemberResolution
             // will actually link against. This applies to both direct and inherited
             // edges without resolving a fresh graph from emitted TypeSpecs.
             return new(refs.LinkedSlotType(external) ?? external,
-                MethodImplComparisonType(selected == null ? spec : ScopedIdentity(selected.Signature), refs),
+                PhysicalSlotIdentityKey(selected == null ? spec : ScopedIdentity(selected.Signature, refs), refs,
+                    linkedDefinition: true),
                 selected == null ? Array.Empty<NativeSignatureReader.NominalOrigin>() : selected.Signature.Origins
                     .Select(origin => origin with { Definition = refs.LinkedSlotType(origin.Definition) ?? origin.Definition }).ToArray());
         }
