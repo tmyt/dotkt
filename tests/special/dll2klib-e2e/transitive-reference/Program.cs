@@ -82,9 +82,14 @@ if (args is ["--closed-kotlin-slots", var contract, var kotlinRuntime, var refPa
 }
 
 var output = Path.GetFullPath(args[0]);
-var assembly = new PersistedAssemblyBuilder(
-    new AssemblyName("TransitiveSlotProbe"),
-    typeof(object).Assembly);
+using var transitiveReferences = new MetadataLoadContext(new PathAssemblyResolver(
+    Directory.EnumerateFiles(args[2], "*.dll")), "System.Runtime");
+var transitiveCore = transitiveReferences.CoreAssembly!;
+var transitiveInt = transitiveCore.GetType("System.Int32", throwOnError: true)!;
+var transitiveString = transitiveCore.GetType("System.String", throwOnError: true)!;
+var transitiveVoid = transitiveCore.GetType("System.Void", throwOnError: true)!;
+var transitiveEventHandler = transitiveCore.GetType("System.EventHandler", throwOnError: true)!;
+var assembly = new PersistedAssemblyBuilder(new AssemblyName("TransitiveSlotProbe"), transitiveCore);
 var module = assembly.DefineDynamicModule("TransitiveSlotProbe");
 
 var publicInterface = module.DefineType(
@@ -94,7 +99,7 @@ publicInterface.DefineMethod(
     "Read",
     MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual |
         MethodAttributes.NewSlot | MethodAttributes.HideBySig,
-    typeof(int),
+    transitiveInt,
     Type.EmptyTypes);
 var publicInterfaceType = publicInterface.CreateType();
 
@@ -113,7 +118,7 @@ var read = carrier.DefineMethod(
     "Read",
     MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot |
         MethodAttributes.HideBySig,
-    typeof(int),
+    transitiveInt,
     Type.EmptyTypes);
 var il = read.GetILGenerator();
 il.Emit(OpCodes.Ldc_I4, 97);
@@ -142,14 +147,14 @@ var hiddenGenericType = hiddenGeneric.CreateType();
 var genericCarrier = module.DefineType(
     "TransitiveSlotProbe.GenericCarrier",
     TypeAttributes.Public | TypeAttributes.Class);
-genericCarrier.AddInterfaceImplementation(hiddenGenericType.MakeGenericType(typeof(string)));
+genericCarrier.AddInterfaceImplementation(hiddenGenericType.MakeGenericType(transitiveString));
 genericCarrier.DefineDefaultConstructor(MethodAttributes.Public);
 var echo = genericCarrier.DefineMethod(
     "Echo",
     MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot |
         MethodAttributes.HideBySig,
-    typeof(string),
-    [typeof(string)]);
+    transitiveString,
+    [transitiveString]);
 var echoIl = echo.GetILGenerator();
 echoIl.Emit(OpCodes.Ldarg_1);
 echoIl.Emit(OpCodes.Ret);
@@ -162,7 +167,7 @@ publicExplicit.DefineMethod(
     "ReadExplicit",
     MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual |
         MethodAttributes.NewSlot | MethodAttributes.HideBySig,
-    typeof(int),
+    transitiveInt,
     Type.EmptyTypes);
 var publicExplicitType = publicExplicit.CreateType();
 
@@ -181,7 +186,7 @@ var explicitBody = explicitCarrier.DefineMethod(
     "TransitiveSlotProbe.IPublicExplicit.ReadExplicit",
     MethodAttributes.Private | MethodAttributes.Final | MethodAttributes.Virtual |
         MethodAttributes.NewSlot | MethodAttributes.HideBySig,
-    typeof(int),
+    transitiveInt,
     Type.EmptyTypes);
 var explicitIl = explicitBody.GetILGenerator();
 explicitIl.Emit(OpCodes.Ldc_I4, 98);
@@ -204,7 +209,7 @@ var publicDerivedBody = publicDerivedCarrier.DefineMethod(
     "TransitiveSlotProbe.IPublicExplicit.ReadExplicit",
     MethodAttributes.Private | MethodAttributes.Final | MethodAttributes.Virtual |
         MethodAttributes.NewSlot | MethodAttributes.HideBySig,
-    typeof(int),
+    transitiveInt,
     Type.EmptyTypes);
 var publicDerivedIl = publicDerivedBody.GetILGenerator();
 publicDerivedIl.Emit(OpCodes.Ldc_I4, 99);
@@ -225,11 +230,11 @@ foreach (var shape in new[] { ("IAllDefaultEvent", false, false), ("IAddAbstract
         var flags = MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot |
             MethodAttributes.SpecialName | MethodAttributes.HideBySig;
         if (isAbstract) flags |= MethodAttributes.Abstract;
-        var method = iface.DefineMethod(name, flags, typeof(void), [typeof(EventHandler)]);
+        var method = iface.DefineMethod(name, flags, transitiveVoid, [transitiveEventHandler]);
         if (!isAbstract) method.GetILGenerator().Emit(OpCodes.Ret);
         return method;
     }
-    var ev = iface.DefineEvent("Changed", EventAttributes.None, typeof(EventHandler));
+    var ev = iface.DefineEvent("Changed", EventAttributes.None, transitiveEventHandler);
     ev.SetAddOnMethod(Accessor("add_Changed", shape.Item2));
     ev.SetRemoveOnMethod(Accessor("remove_Changed", shape.Item3));
     iface.CreateType();

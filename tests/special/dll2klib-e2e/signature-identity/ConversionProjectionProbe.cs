@@ -21,7 +21,9 @@ internal static class ConversionProjectionProbe
             metadata.AddAssembly(S("ConversionShapes"), new Version(1, 0), default, default, 0, AssemblyHashAlgorithm.None);
             // Use the normal framework facade identity, not the generator
             // host's CoreLib definition universe, just as a C# producer does.
-            var runtime = AssemblyName.GetAssemblyName(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll"));
+            var corePath = typeof(object).Assembly.Location;
+            var runtimePath = Path.Combine(Path.GetDirectoryName(corePath)!, "System.Runtime.dll");
+            var runtime = AssemblyName.GetAssemblyName(runtimePath);
             var framework = metadata.AddAssemblyReference(S(runtime.Name!), runtime.Version!, default,
                 metadata.GetOrAddBlob(runtime.GetPublicKeyToken()!), 0, default);
             var objectType = metadata.AddTypeReference(framework, S("System"), S("Object"));
@@ -57,7 +59,7 @@ internal static class ConversionProjectionProbe
                 new MetadataRootBuilder(metadata), il, flags: CorFlags.ILOnly).Serialize(image);
             File.WriteAllBytes(path, image.ToArray());
             var response = Path.Combine(root, "references.rsp");
-            File.WriteAllLines(response, [path]);
+            File.WriteAllLines(response, [path, runtimePath, corePath]);
             var output = Path.Combine(root, "klib");
             var main = tool.GetType("Program", true)!.GetMethod("Main", BindingFlags.Public | BindingFlags.Static)!;
             var task = (Task<int>)main.Invoke(null, [new[] { "--out", output, "--jobs", "1", "@" + response }])!;

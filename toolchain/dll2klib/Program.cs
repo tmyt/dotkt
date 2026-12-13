@@ -8070,36 +8070,10 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return (package, names, assembly);
     }
 
-    string ReferenceKotlinName(MetadataReader reader, TypeReferenceHandle handle)
-    {
-        var (package, names, _) = ReferenceKotlinPath(reader, handle);
-        return string.Join(".", names.Prepend(package).Where(x => !string.IsNullOrEmpty(x)));
-    }
-
     int ReferenceKotlinClassName(MetadataReader reader, TypeReferenceHandle handle)
     {
         var (package, names, assembly) = ReferenceKotlinPath(reader, handle);
         return _names.Class(package, names, assembly);
-    }
-
-    string ReferenceMetadataName(MetadataReader reader, TypeReferenceHandle handle)
-    {
-        var names = new Stack<string>();
-        var current = handle;
-        var package = "";
-        while (!current.IsNil)
-        {
-            var reference = reader.GetTypeReference(current);
-            names.Push(StripArity(reader.GetString(reference.Name)));
-            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
-                current = (TypeReferenceHandle)reference.ResolutionScope;
-            else
-            {
-                package = reader.GetString(reference.Namespace);
-                break;
-            }
-        }
-        return string.Join(".", names.Prepend(package).Where(x => !string.IsNullOrEmpty(x)));
     }
 
     public KType GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
@@ -8152,10 +8126,8 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             return sourceType;
         var type = reader.GetTypeReference(handle);
         var metadataName = reader.GetString(type.Name);
-        var ns = reader.GetString(type.Namespace);
-        var full = ReferenceKotlinName(reader, handle);
         var className = ReferenceKotlinClassName(reader, handle);
-        var metadataFull = ReferenceMetadataName(reader, handle);
+        var metadataFull = NativeSignatureReader.NominalLeaf(reader, handle).Name;
         if (_delegateCatalog.TryResolve(reader, handle, out var externalDelegate))
         {
             if (!metadataName.Contains('`'))
@@ -8179,7 +8151,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             RememberExternalNullableFrame(reader, handle, marker);
             return marker;
         }
-        if (_restoreKotlinCollections && KotlinCollection(full) is string collection
+        if (_restoreKotlinCollections && KotlinCollection(metadataFull) is string collection
             && _publicTypeCatalog.IsCoreType(reader, handle, metadataFull))
             return Platform(_names.Class(collection, declaringAssembly: MetadataAttributes.StdlibClassifierAssembly));
         if (_restoreKotlinCollections && metadataFull == "System.IComparable"
@@ -8767,13 +8739,12 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             return ExternalCompanion(externalCompanion, platform);
         if (SourceTypeFromReference(_md, handle) is { } sourceType)
             return sourceType;
-        var name = ReferenceKotlinName(_md, handle);
         var className = ReferenceKotlinClassName(_md, handle);
-        var metadataFull = ReferenceMetadataName(_md, handle);
+        var metadataFull = NativeSignatureReader.NominalLeaf(_md, handle).Name;
         // Semantic BCL projections intentionally replace the physical class path. Otherwise preserve the exact nested
         // NameTable path assembled above: an arity-disambiguated display name can differ from metadataFull without
         // being a semantic projection, and reparsing it would turn its last declaring-type segment into a package.
-        if (_restoreKotlinCollections && KotlinCollection(name) is string collection
+        if (_restoreKotlinCollections && KotlinCollection(metadataFull) is string collection
             && _publicTypeCatalog.IsCoreType(_md, handle, metadataFull))
             return KotlinStdlib(collection);
         if (_restoreKotlinCollections && metadataFull == "System.IComparable"
@@ -8818,12 +8789,12 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
 
     private static string? KotlinCollection(string name) => name switch
     {
-        "System.Collections.Generic.IEnumerable" => "kotlin.collections.Iterable",
-        "System.Collections.Generic.IReadOnlyCollection" => "kotlin.collections.Collection",
-        "System.Collections.Generic.ICollection" => "kotlin.collections.MutableCollection",
-        "System.Collections.Generic.IReadOnlyList" => "kotlin.collections.List",
-        "System.Collections.Generic.IList" => "kotlin.collections.MutableList",
-        "System.Collections.Generic.IDictionary" => "kotlin.collections.Map",
+        "System.Collections.Generic.IEnumerable`1" => "kotlin.collections.Iterable",
+        "System.Collections.Generic.IReadOnlyCollection`1" => "kotlin.collections.Collection",
+        "System.Collections.Generic.ICollection`1" => "kotlin.collections.MutableCollection",
+        "System.Collections.Generic.IReadOnlyList`1" => "kotlin.collections.List",
+        "System.Collections.Generic.IList`1" => "kotlin.collections.MutableList",
+        "System.Collections.Generic.IDictionary`2" => "kotlin.collections.Map",
         _ => null,
     };
 
