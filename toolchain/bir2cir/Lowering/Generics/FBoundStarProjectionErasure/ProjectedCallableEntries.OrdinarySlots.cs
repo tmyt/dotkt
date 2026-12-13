@@ -92,7 +92,8 @@ sealed partial class ProjectedCallableEntries
     // keeping the nominal and material arguments in their selected positions.
     void DeclareOrdinaryInterfaceBridge(BirFileDeclaration[] files, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy,
         IBirTypeDeclaration owner, BirFunctionDeclaration target, Entry entry, string id,
-        ReferencedDeclarationSlot projectedSlot = null, ProjectedMethodPlan contract = null, TypeNode.Fqn selectedOwner = null)
+        ReferencedDeclarationSlot projectedSlot = null, ProjectedMethodPlan contract = null, TypeNode.Fqn selectedOwner = null,
+        ReferencedDeclarationSlot ordinarySlot = null)
     {
         ReferencedDeclarationSlot slot;
         BirTypeParameter[] rows;
@@ -108,7 +109,8 @@ sealed partial class ProjectedCallableEntries
         }
         else
         {
-            if (!references.TryDeclarationSignatureSlot(id, out slot) || !slot.IsInterface) return;
+            slot = ordinarySlot;
+            if (slot == null && (!references.TryDeclarationSignatureSlot(id, out slot) || !slot.IsInterface)) return;
             rows = references.PhysicalMethodTypeParametersInPhysicalFrame(id);
             // The physical entry supplies the slot, but the source declaration
             // owns the ordinary/nullable/storage frame shared by its entries.
@@ -119,7 +121,7 @@ sealed partial class ProjectedCallableEntries
         if (selectedOwner == null)
         {
             foreach (var application in SelectedConstructions(hierarchy, owner, target, id, slot.Owner, local.Method == null ? id : null))
-                DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, target, entry, id, projectedSlot, contract, application);
+                DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, target, entry, id, projectedSlot, contract, application, slot);
             return;
         }
         var physicalOwner = selectedOwner.Args ?? [];

@@ -596,8 +596,8 @@ static partial class KotlinOverrideSlotBridge
                     // The hot MethodDef states the completion type. Retain the logical result
                     // when it already has that representation (notably nullable Unit).
                     slotRet0 = suspendDeclaration.Return;
-                    if (suspendDeclaration.PhysicalReturn is TypeNode.Fqn { Args: [var completion] } task
-                        && ReferenceMetadataReader.StripGenericArity(task.Name) == "System.Threading.Tasks.Task"
+                    if (suspendDeclaration.PhysicalReturn is TypeNode.Fqn { Args: [var completion] }
+                        && SuspendColdLowering.ReturnsSuspendTask(refs, suspendDeclaration)
                         && !BirTypeLowering.SamePhysicalSlotType(slotRet0,
                             completion,
                             new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue),

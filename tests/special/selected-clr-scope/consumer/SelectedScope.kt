@@ -152,7 +152,9 @@ annotation class SelectedMarker
 fun selectedClassifier(type: KType): KClassifier? = type.classifier
 fun keepPointer(pointer: ClrPointer<Int>): ClrPointer<Int> = pointer
 
-fun main() {
+// A suspend main drains through the core Task<T> even though ScopeShadow defines Task namesakes.
+suspend fun main() {
+    check(LocalInheritedSink().load("drained") == "drained")
     scope.callbacks.checkSharedCallbacks()
     check(listOf(selectedStdlibRange(41))[0].first == 41)
     check(selectedRangeNamesake().Read() == -14)

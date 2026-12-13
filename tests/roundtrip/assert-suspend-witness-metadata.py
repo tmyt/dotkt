@@ -63,6 +63,7 @@ for method in declarations(document):
                     {"t": "fqn", "name": "System.Object"},
                 ],
             }
+        # The bridge's Task<T> is the core assembly's definition, carried scoped to it.
         assert method["ret"] == {
             "t": "fqn", "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
             "args": [{"t": "fqn", "name": "System.Boolean"}],
