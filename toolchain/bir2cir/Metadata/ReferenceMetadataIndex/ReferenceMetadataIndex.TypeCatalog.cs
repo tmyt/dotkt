@@ -364,6 +364,17 @@ interface IOwnerFactView<T>
 // through its selected TypeDef, so two references' namesakes never meet in one spelling.
 static class OwnerFactViews
 {
+    // A local declaration table owns unscoped module type occurrences only.
+    // A scoped reference or an occurrence still relative to its producer
+    // cannot get representation or slot facts from a same-named local.
+    internal static bool TryGetLocalOwner<T>(this IReadOnlyDictionary<string, T> locals, TypeNode.Fqn owner, out T value)
+    {
+        if (owner is { DeclarationAssembly: null, ProducerRelative: not true })
+            return locals.TryGetValue(owner.Name, out value);
+        value = default;
+        return false;
+    }
+
     internal static bool TryGetOwner<T>(this IReadOnlyDictionary<string, T> view, TypeNode.Fqn owner, out T value)
     {
         if (view is IOwnerFactView<T> facts) return facts.TryGetOwner(owner, out value);

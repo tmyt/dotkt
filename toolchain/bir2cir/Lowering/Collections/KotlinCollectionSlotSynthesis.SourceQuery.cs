@@ -14,7 +14,7 @@ static partial class KotlinCollectionSlotSynthesis
         foreach (var owner in KotlinGenericScalarSlots.SourceOwners(roots))
             if (owner.IsType && owner.Name != null) definitions[owner.Name] = owner;
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
-            && (definitions.TryGetValue(named.Name, out var owner) ? owner.Kind == "interface" : refs?.IsInterfaceType(named) == true);
+            && (definitions.TryGetLocalOwner(named, out var owner) ? owner.Kind == "interface" : refs?.IsInterfaceType(named) == true);
         foreach (var owner in definitions.Values.Where(owner => !aliases.ContainsKey(owner.Name)))
         {
             var ownerBounds = new ErasedElementValues.BoundDeclaration(owner.Facts?.NullableFrame,

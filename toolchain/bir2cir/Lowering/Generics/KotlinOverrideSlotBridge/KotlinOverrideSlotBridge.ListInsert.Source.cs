@@ -94,7 +94,7 @@ static partial class KotlinOverrideSlotBridge
     {
         for (var application = owner.Base.OrDefault() as TypeNode.Fqn; application != null;)
         {
-            if (context.Index.Declarations.TryGetValue(application.Name, out var parent))
+            if (context.Index.Declarations.TryGetLocalOwner(application, out var parent))
             {
                 if (providers.TryGetValue(parent, out var method))
                     return Invoke(application, method.Name.Value) with {

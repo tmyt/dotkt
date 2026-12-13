@@ -176,7 +176,7 @@ static partial class TypedPhysicalValueCoercion
                 && SupertypeGraph.Reaches(owner, target, types, References);
         }
         internal bool IsStackOnly(TypeNode type) => type is TypeNode.Fqn named
-            && !(types.TryGetValue(named.Name, out var local) && local.Arity == (named.Args?.Length ?? 0))
+            && !(types.TryGetLocalOwner(named, out var local) && local.Arity == (named.Args?.Length ?? 0))
             && References?.IsByRefLikeFqn(named) == true;
         internal bool HasDeclaredCarrier(TypeNode.Fqn target, TypeNode.Fqn source) =>
             (target.DeclarationAssembly == null && source.DeclarationAssembly == null && declaredCarriers.Contains((target.Name, source.Name)))

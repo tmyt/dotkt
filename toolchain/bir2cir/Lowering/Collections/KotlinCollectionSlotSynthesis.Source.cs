@@ -81,7 +81,7 @@ static partial class KotlinCollectionSlotSynthesis
         var seen = new HashSet<string>(StringComparer.Ordinal) { owner.Name };
         for (var application = owner.Base; application != null && seen.Add(application.Name);)
         {
-            if (!definitions.TryGetValue(application.Name, out var parent)) break;
+            if (!definitions.TryGetLocalOwner(application, out var parent)) break;
             foreach (var iface in parent.Interfaces)
                 if (SlotInterfaces.Contains(iface.Name)) result.Interfaces.Add(iface.Name);
             // A not-yet-visited base still answers from its current declarations.
@@ -132,7 +132,7 @@ static partial class KotlinCollectionSlotSynthesis
         Enqueue(owner, owner.OwnArguments);
         while (pending.TryDequeue(out var application))
         {
-            if (!seen.Add(application.Name) || !definitions.TryGetValue(application.Name, out var definition)) continue;
+            if (!definitions.TryGetLocalOwner(application, out var definition) || !seen.Add(application.Name)) continue;
             yield return (application, definition);
             var arguments = application.Args ?? Array.Empty<TypeNode>();
             if (arguments.Length == definition.Arity) Enqueue(definition, arguments);
@@ -165,10 +165,10 @@ static partial class KotlinCollectionSlotSynthesis
         {
             var parameter = parameters[index];
             if (!target.Closed && UsesErasedQueryCarrier(declared[index])
-                && definitions.TryGetValue(target.Owner.Name, out var definition)
+                && definitions.TryGetLocalOwner(target.Owner, out var definition)
                 && (parameter.KotlinType.OrDefault() ?? parameter.NullableGeneric.OrDefault()) is { } semantic
                 && GenericQueryBound(semantic, SourceMethodBounds(target.Method), SourceOwnerBounds(definition),
-                    type => type is TypeNode.Fqn named && (definitions.TryGetValue(named.Name, out var local)
+                    type => type is TypeNode.Fqn named && (definitions.TryGetLocalOwner(named, out var local)
                         ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames) is { } bound)
                 return InCaller(bound);
             return InCaller(QueryGuardType(declared[index], target.QueryBounds?.ElementAtOrDefault(index), parameter.NullableFlags.OrDefault()));

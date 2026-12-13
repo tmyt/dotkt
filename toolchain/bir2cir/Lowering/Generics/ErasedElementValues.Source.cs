@@ -34,7 +34,7 @@ static partial class ErasedElementValues
                 frames[type.Name.Value] = frame;
         }
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
-            && (interfaces.TryGetValue(named.Name, out var local) ? local : references?.IsInterfaceType(named) == true);
+            && (interfaces.TryGetLocalOwner(named, out var local) ? local : references?.IsInterfaceType(named) == true);
         foreach (var method in file.Methods.OrEmpty()) ProjectSource(method, null, IsInterface, frames, isValue, policy, scalarResults);
         foreach (var type in file.Types.OrEmpty())
         {
@@ -58,7 +58,7 @@ static partial class ErasedElementValues
                 frames[type.Name.Value] = frame;
         }
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
-            && (interfaces.TryGetValue(named.Name, out var local) ? local : references?.IsInterfaceType(named) == true);
+            && (interfaces.TryGetLocalOwner(named, out var local) ? local : references?.IsInterfaceType(named) == true);
         var iterators = new KotlinIteratorValueBinding(references);
         foreach (var file in files)
         {
