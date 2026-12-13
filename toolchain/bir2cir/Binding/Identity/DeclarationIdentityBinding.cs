@@ -32,6 +32,42 @@ static partial class DeclarationIdentityBinding
     internal static string PhysicalOnlyId(string declarationId, string role) =>
         declarationId + PhysicalOnlySuffix + "|" + role;
 
+    // Every override edge names the base declaration it selects (birOverride in docs/bir-cir.schema.json). An edge
+    // that names no Kotlin declaration and no imported MethodDef is an inherited view, an imported field or
+    // iteration or await view, or an event edge; it selects no method slot of its own, and the declarations it
+    // reaches are their own edges of the same closure. An edge naming nothing is a producer defect: no consumer may
+    // recover its base from the member's name or erased shape.
+    internal static bool SelectsMethodDefinition(BirOverride edge)
+    {
+        if (edge.DeclarationId.HasValue || edge.PhysicalDeclarationId.HasValue || edge.NativeMethodKey.HasValue) return true;
+        if (edge.InheritedTargets.OrEmpty().Length != 0 || edge.NativeFieldKey.HasValue || edge.IteratorProtocol.HasValue
+            || edge.AwaitBridge.OrDefault() || edge.NativeEvent.HasValue || edge.EventDeclarationId.HasValue) return false;
+        throw new InvalidOperationException($"bir2cir: override edge '{(edge.Owner.OrDefault() as TypeNode.Fqn)?.Name}."
+            + $"{edge.Member.OrDefault()}' ({edge.Kind.OrDefault()}) carries no declaration identity");
+    }
+
+    // A view carries selections in its nearest lineage, not on the view's
+    // owner. Keep each MethodDef key paired with its declaration application.
+    internal static IEnumerable<TypeNode.Fqn> SelectedMethodApplications(IEnumerable<BirOverride> edges,
+        string kind, string declarationId, string nativeMethodKey)
+    {
+        bool Matches(string sourceId, string physicalId, string nativeKey) => nativeMethodKey != null
+            ? nativeKey == nativeMethodKey
+            : declarationId != null && (sourceId == declarationId || physicalId == declarationId);
+        foreach (var edge in edges)
+        {
+            if (edge.Kind.OrDefault() != kind) continue;
+            if (Matches(edge.DeclarationId.OrDefault(), edge.PhysicalDeclarationId.OrDefault(), edge.NativeMethodKey.OrDefault())
+                && edge.Owner.OrDefault() is TypeNode.Fqn direct)
+                yield return direct;
+            foreach (var endpoint in edge.InheritedTargets.OrEmpty())
+                if (!endpoint.Indirect.OrDefault()
+                    && Matches(endpoint.DeclarationId.OrDefault(), null, endpoint.NativeMethodKey.OrDefault())
+                    && endpoint.Owner.OrDefault() is TypeNode.Fqn reached)
+                    yield return reached;
+        }
+    }
+
     internal static string InheritedProjectionId(string owner, IEnumerable<string> sourceIds)
     {
         var identities = sourceIds.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();

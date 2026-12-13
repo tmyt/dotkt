@@ -10,8 +10,12 @@ static partial class KotlinOverrideSlotBridge
         if (context.Index.Declarations[definition.Name] is not BirClassDefinition declaration || !declaration.Methods.HasValue) return;
         var bridges = new Dictionary<string,BirFunctionDeclaration>(StringComparer.Ordinal);
         var ordinal = 0;
+        // The same scoped TypeSpec can be reached through a source edge and
+        // through a reference assembly's physical hierarchy. Compare their
+        // selected physical identities, not the spelling of the two edges.
         var reachable = SupertypeGraph.Reachable(definition,context.Index.Definitions,context.References)
-            .Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
+            .Where(edge => edge.isInterface).Select(edge => edge.spec)
+            .DistinctBy(spec => context.InterfaceApplicationKey(spec)).ToArray();
         var selectedInterfaceApplication = context.SelectedInheritedInterfaceApplication(definition);
         foreach (var fact in declaration.InheritedDefaultAccessors.OrEmpty())
             RepairProperty(fact);
@@ -39,12 +43,34 @@ static partial class KotlinOverrideSlotBridge
             var parameters = implementation.TypeParams.OrDefault();
             if (arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
             var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
-            var identities = fact.Overrides.OrEmpty().Where(edge => edge.Owner.OrDefault() is TypeNode.Fqn owner
-                    && selectedOwner(owner) && edge.Member.OrDefault() == implementation.Member.Value)
-                .Select(edge => edge.DeclarationId.OrDefault()).Where(id => id != null).Distinct().ToArray();
-            var selectedId = implementation.DeclarationId.OrDefault() ?? (identities.Length == 1 ? identities[0] : null);
-            foreach (var spec in reachable.Where(selectedOwner)
-                         .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
+            // The fact names its implementation by Kotlin declaration ID or imported MethodDef key.
+            var selectedId = implementation.DeclarationId.OrDefault();
+            var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
+            if (selectedId == null && nativeMethodKey == null)
+                throw new InvalidOperationException($"bir2cir: inherited default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected declaration");
+            var candidates = reachable.Where(selectedOwner).ToArray();
+            // A MethodDef is shared by all instantiations of its declaring interface.
+            // Close the selected default in its own reached application, never in a sibling.
+            var selectedApplications = DeclarationIdentityBinding.SelectedMethodApplications(
+                fact.Overrides.OrEmpty(), "method", selectedId, nativeMethodKey).Where(selectedOwner).Distinct().ToArray();
+            if (selectedApplications.Length > 0)
+            {
+                // A view may select several distinct slots. Only a single
+                // selected application projecting to multiple slots is ambiguous.
+                var reached = new HashSet<TypeNode.Fqn>();
+                foreach (var application in selectedApplications)
+                {
+                    var matches = candidates.Where(spec => application == spec
+                        || selectedInterfaceApplication(application, spec)).Take(2).ToArray();
+                    if (matches.Length > 1)
+                        throw new InvalidOperationException($"bir2cir: inherited default '{implementationOwner.Name}.{implementation.Member.Value}' has multiple declaring interface applications for one selected edge");
+                    if (matches.Length == 1) reached.Add(matches[0]);
+                }
+                candidates = candidates.Where(reached.Contains).ToArray();
+            }
+            else if (candidates.Any(spec => spec.Args is { Length: > 0 }))
+                throw new InvalidOperationException($"bir2cir: inherited default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected interface application");
+            foreach (var spec in candidates)
             {
                 if (spec.DeclarationAssembly == null && context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
                 {
@@ -74,18 +100,14 @@ static partial class KotlinOverrideSlotBridge
                 var selectedArguments = spec.Args ?? [];
                 var semanticArguments = refs.SourceArgumentsOfPhysicalOwner(spec);
                 ReferencedMethodDeclaration selected;
-                var nativeMethodKey = implementation.NativeMethodKey.OrDefault();
-                if (implementationOwner.Assembly != null && selectedId == null && nativeMethodKey == null)
-                    throw new InvalidOperationException($"bir2cir: inherited CLR default '{implementationOwner.Name}.{implementation.Member.Value}' has no selected MethodDef");
                 var found = nativeMethodKey is { } key
                     ? refs.TrySelectedInheritedNativeDeclaration(spec,implementation.Member.Value,key,out selected)
                     : selectedId != null && spec.DeclarationAssembly != null
                     ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
                     : selectedId != null && refs.HasDotKtOwner(spec)
-                    ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,
-                        selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,out selected,
-                        selectedDeclarationId:selectedId)
-                    : refs.TrySelectedSourceMethodDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,
+                    ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,
+                        selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,selectedId,out selected)
+                    : refs.TrySelectedSourceMethodDeclaration(spec,selectedId,arity,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,out selected);
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var owner = spec.DeclarationAssembly != null ? spec
@@ -128,8 +150,7 @@ static partial class KotlinOverrideSlotBridge
             if (accessor == null || arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
             var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
             var selectedAccessorId = implementation.DeclarationId.OrDefault();
-            foreach (var spec in reachable.Where(selectedOwner)
-                         .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
+            foreach (var spec in reachable.Where(selectedOwner))
             {
                 if (spec.DeclarationAssembly == null && context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
                 {

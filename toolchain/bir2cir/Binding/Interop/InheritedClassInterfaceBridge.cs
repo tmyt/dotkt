@@ -36,7 +36,8 @@ static partial class InheritedClassInterfaceBridge
                 if (fact.InheritedImplementation.OrDefault() is not { } selected
                     || selected.Owner.OrDefault() is not TypeNode.Fqn selectedOwner
                     || selected.Member.OrDefault() is not { } member
-                    || !fact.Params.HasValue || !fact.Overrides.HasValue) continue;
+                    || !fact.Params.HasValue || !fact.Overrides.HasValue)
+                    throw new InvalidOperationException($"bir2cir: inherited class method fact on '{cls.Name}' has no selected implementation");
                 if (!suspend && (cls.Interfaces.Length == 0 || selected.TypeParams.OrEmpty().Length == 0)) continue;
                 if (selected.DeclarationId.OrDefault() is not string declarationId)
                 {
@@ -62,7 +63,9 @@ static partial class InheritedClassInterfaceBridge
                 var owners = SupertypeGraph.Reachable(cls, defs, refs)
                     .Where(edge => !edge.isInterface && ReachesSelectedOwner(edge.spec))
                     .Select(edge => edge.spec).Distinct().ToList();
-                if (owners.Count != 1) continue;
+                // A class reaches its selected implementation's declaring class exactly once along its base chain.
+                if (owners.Count != 1)
+                    throw new InvalidOperationException($"bir2cir: '{cls.Name}' reaches the selected implementation owner '{selectedOwner.Name}' {owners.Count} times");
                 var interfaceEdges = overrides.Where(edge =>
                     edge.Owner.OrDefault() is TypeNode.Fqn type
                     && (type.DeclarationAssembly == null

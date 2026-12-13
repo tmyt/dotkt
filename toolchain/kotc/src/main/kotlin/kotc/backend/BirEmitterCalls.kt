@@ -837,7 +837,7 @@ private sealed interface CallRendering {
 	val node: BirExpression
 
 	/** The node is the call of the selected declaration. [call] attaches the selected identity to it. */
-	class Selected(override val node: BirExpression) : CallRendering {
+	class Selected(override val node: BirExpression, val overrideFacts: (() -> List<BirOverride>?)?) : CallRendering {
 		init { require(node is BirCallStatic || node is BirCallInstance) { "a selected declaration renders as a call node" } }
 	}
 
@@ -845,15 +845,17 @@ private sealed interface CallRendering {
 	class Replacement(override val node: BirExpression) : CallRendering
 }
 
-private fun selected(node: BirExpression): CallRendering = CallRendering.Selected(node)
+private fun selected(node: BirExpression, overrideFacts: (() -> List<BirOverride>?)? = null): CallRendering =
+	CallRendering.Selected(node, overrideFacts)
 private fun replacement(node: BirExpression): CallRendering = CallRendering.Replacement(node)
 
 internal fun BirEmitter.call(call: IrCall): BirExpression {
 	localDelegates[call.symbol.owner]?.let { return localDelegateAccess(call, it) }
-	var rendered = when (val rendering = renderCall(call)) {
+	val selection = when (val rendering = renderCall(call)) {
 		is CallRendering.Replacement -> return rendering.node
-		is CallRendering.Selected -> rendering.node
+		is CallRendering.Selected -> rendering
 	}
+	var rendered = selection.node
 	// A fake-override view is not itself emitted. Carry the frontend-resolved real declaration's identity. A
 	// dll2klib-projected CLR static appears as a fake override on the semantic class, but its trusted identity
 	// annotation is the exact selected MethodDef and there need not be an overridden-symbol edge to resolve. Prefer
@@ -893,6 +895,10 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 			nativeMethodKey = projectedKey ?: rendered.nativeMethodKey,
 			overrides = rendered.overrides.takeUnless { projectedKey != null })
 	}
+	// Native projected operands have their selected MethodDef and owner.
+	// Only an inherited Kotlin view needs the lineage it will dispatch through.
+	if (rendered is BirCallInstance && rendered.nativeMethodKey == null && selection.overrideFacts != null)
+		rendered = rendered.copy(overrides = selection.overrideFacts.invoke())
 	// A reference-KLIB override can lack its own physical declaration identity while still selecting a valid method by
 	// name/signature. Its inherited default belongs to a different declaration and must be carried independently of
 	// whether the selected call itself can carry an identity. Attach that fact before the selected-ID early return.
@@ -1500,8 +1506,9 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 			// The selected operator supplies all indices, followed by the assigned value for set.
 			return selected(BirCallInstance(virtual = ixVirtual, ownerType = mt, method = name, prop = "index-$name",
 				sig = ixSignature, typeArgs = ixTypeArgs, argTypes = ixArgTypes, ret = ixRet, recv = expr(recv), args = ixArgs,
-				overrides = inMemberDeclarationFrame(ixDeclaration) { overrideDeclarations(ixDeclaration) },
-				superCall = true.takeIf { call.superQualifierSymbol != null }))
+				superCall = true.takeIf { call.superQualifierSymbol != null })) {
+				inMemberDeclarationFrame(ixDeclaration) { overrideDeclarations(ixDeclaration) }
+			}
 		}
 	}
 
@@ -1685,10 +1692,11 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 					argTypes = signature, ret = resultType, args = plainAccArgs, companionCall = companionCall)
 			else BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = propKind,
 				sig = signature, argTypes = signature, ret = resultType, recv = receiver!!, args = plainAccArgs,
+				superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)) {
 				// The projected receiver can inherit a Kotlin accessor. Its fake override, not the
 				// resolved accessor above, owns the path to the selected declaration.
-				overrides = call.symbol.owner.takeIf { it.isFakeOverride }?.let { overrideDeclarations(it) },
-				superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall))
+				call.symbol.owner.takeIf { it.isFakeOverride }?.let { overrideDeclarations(it) }
+			}
 		}
 		val member = name
 		val anySlot = true.takeIf { isAnySlotMethod(callee) }
@@ -1726,12 +1734,13 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 		else
 			BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = cArgTypes, ret = ret, recv = expr(recv!!), args = cArgs,
+				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
+				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)) {
 				// The selected declaration's override edges are open in declClass.
 				// Only publish them when memberType was constructed in that same frame.
-				overrides = if (declClass != null && isExternalNetType(declClass))
-					inMemberDeclarationFrame(callee) { overrideDeclarations(callee) } else null,
-				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
-				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall))
+				if (declClass != null && isExternalNetType(declClass))
+					inMemberDeclarationFrame(callee) { overrideDeclarations(callee) } else null
+			}
 	}
 
 		// An EXTERNAL top-level property (from a DotKt assembly) -> the referenced .NET file class holds it. An

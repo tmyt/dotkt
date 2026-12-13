@@ -261,6 +261,7 @@ STR_OK = {
                                                  # bir2cir consumes these after every semantic property pass has run.
     "defaultDeclarationId",                    # selected Kotlin default-argument declaration; consumed by DefaultArgSplice.
     "nativeMethodKey", "defaultNativeMethodKey", "nativeFieldKey",  # opaque imported declaration identities
+    "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
                                                  # consumed by physical member allocation / round-trip metadata.
@@ -1198,10 +1199,10 @@ class V:
                     implementation = o["inheritedImplementation"]
                     required = {"owner", "member", "kind", "arity", "typeParams"}
                     if (not isinstance(implementation, dict) or not required <= set(implementation)
-                            or not set(implementation) <= required | {"sig", "declarationId", "nativeMethodKey"}):
+                            or not set(implementation) <= required | {"sig", "declarationId", "nativeMethodKey", "nativeEvent"}):
                         self.err(
                             f, path + "/inheritedImplementation",
-                            "inheritedImplementation must contain the selected owner/member/kind/arity/typeParams and optional sig/declarationId/nativeMethodKey"
+                            "inheritedImplementation must contain the selected owner/member/kind/arity/typeParams and optional sig/declarationId/nativeMethodKey/nativeEvent"
                         )
                     else:
                         if "declarationId" in implementation and not (
@@ -1377,7 +1378,10 @@ class V:
                 p = path + "/" + key
                 if key == "nativeEvent":
                     forwarder = set(_definitions["birClrEventForwarder"]["required"]) <= set(o) and "/clrEventForwarders[" in path
-                    override = o.get("kind") in ("event-add", "event-remove") and "/overrides[" in path
+                    # An override fact names an imported event it reaches: an event-add/remove edge, an accessor edge
+                    # of the event's Kotlin view, an inherited target, or a selected inherited implementation.
+                    override = ("/overrides[" in path or path.endswith("/inheritedImplementation")
+                                or path.endswith("/implementation") and "/inheritedDefault" in path)
                     if not f.endswith(".bir.json") or not (o.get("k") in ("clrEventGet", "clrEventRaise") or forwarder or override):
                         self.err(f, p, "nativeEvent is a BIR-only event binding")
                     self.native_event_binding(f, p, val)
@@ -1390,7 +1394,8 @@ class V:
                 if key in ("eventDeclarationId", "targetEventDeclarationId", "classOverrideEventDeclarationId"):
                     forwarder = key != "classOverrideEventDeclarationId" and "/clrEventForwarders[" in path and set(
                         _definitions["birClrEventForwarder"]["required"]) <= set(o)
-                    event = (key == "eventDeclarationId" and o.get("k") in ("clrEventAccessor", "clrEventBacking", "clrEventGet", "clrEventRaise")
+                    event = (key == "eventDeclarationId" and (o.get("k") in ("clrEventAccessor", "clrEventBacking", "clrEventGet", "clrEventRaise")
+                                                               or o.get("kind") in ("event-add", "event-remove") and "/overrides[" in path)
                              or key == "classOverrideEventDeclarationId" and o.get("k") == "clrEventBacking")
                     if (not f.endswith(".bir.json") or not (event or forwarder)
                             or not isinstance(val, str) or not val):
@@ -1434,7 +1439,7 @@ class V:
                         self.err(f, p, "a backing annotation association needs a BIR field, getter ID, and field or delegate site")
                     continue
                 if key == "projectedDeclaringOwner":
-                    if (role != "override" or not f.endswith(".bir.json")
+                    if (role not in ("override", "override-target") or not f.endswith(".bir.json")
                             or not isinstance(o.get("nativeMethodKey"), str) or not o["nativeMethodKey"]):
                         self.err(f, p, "a projected declaring owner belongs to a BIR override with a selected native method key")
                     self.frozen_declaring_type(f, p, val)
@@ -1453,6 +1458,8 @@ class V:
                     child_role = "field"
                 elif key == "overrides":
                     child_role = "override"
+                elif key == "inheritedTargets" and role == "override":
+                    child_role = "override-target"
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"

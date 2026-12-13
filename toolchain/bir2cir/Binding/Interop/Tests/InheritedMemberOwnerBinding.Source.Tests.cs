@@ -89,8 +89,17 @@ static partial class InheritedMemberOwnerBinding
             Owner = nativeReceiver, Kind = "getter",
             ProjectedDeclaringOwner = SourceDeclarationType.Create(openAncestor with { Args = [nested] }),
         };
+        var inherited = new BirOverride {
+            Owner = nativeReceiver, Member = "read", Kind = "getter",
+            InheritedTargets = new BirInheritedOverrideTarget[] {
+                new() { Owner = nativeReceiver, NativeMethodKey = "exact",
+                    ProjectedDeclaringOwner = projected.ProjectedDeclaringOwner },
+                new() { Owner = nativeReceiver, NativeMethodKey = "exact",
+                    ProjectedDeclaringOwner = SourceDeclarationType.Create(openAncestor) },
+            },
+        };
         var root = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { new BirFunctionDeclaration {
-            Name = "read", Overrides = new[] { projected },
+            Name = "read", Overrides = new[] { projected, inherited },
         } } };
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer)) root.WriteJson(writer);
@@ -99,12 +108,17 @@ static partial class InheritedMemberOwnerBinding
         })
         {
             CloseNativeOverrideOwners(decoded);
-            var edge = decoded.Methods.Value.Single().Overrides.Value.Single();
+            var edges = decoded.Methods.Value.Single().Overrides.Value;
+            var edge = edges[0];
             var expected = openAncestor with { Args = [nested with { Args = [text, variable] }] };
             if (edge.Owner.Value != expected || edge.NativeMethodKey.Value != "exact" || edge.ProjectedDeclaringOwner.IsPresent)
                 throw new InvalidOperationException("Native property override lost its selected constructed declaring application");
+            var reached = edges[1].InheritedTargets.Value;
+            if (!reached.Select(target => target.Owner.Value).SequenceEqual(new[] { expected, openAncestor with { Args = [text] } })
+                || reached.Any(target => target.NativeMethodKey.OrDefault() != "exact" || target.ProjectedDeclaringOwner.IsPresent))
+                throw new InvalidOperationException("Inherited native override lineage lost a selected declaring application");
             CloseNativeOverrideOwners(decoded);
-            if (edge.Owner.Value != expected)
+            if (edge.Owner.Value != expected || reached[0].Owner.Value != expected)
                 throw new InvalidOperationException("An already-closed CLR override owner was substituted again");
         }
         ScopedInheritedOwnerSelfTest();

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -6,6 +8,7 @@ static partial class KotlinOverrideSlotBridge
 {
     internal static void FinalSourceSelfTest()
     {
+        SelectedDefaultMethodApplicationSelfTest();
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var obj = new TypeNode.Fqn("System.Object");
         var boolean = new TypeNode.Fqn("kotlin.Boolean");
@@ -102,8 +105,10 @@ static partial class KotlinOverrideSlotBridge
                         "early binding of a selected CLR MethodDef depended on its spelling or accepted a sibling application");
                 }
                 implementation.Overrides.Value[0].NativeMethodKey = default;
-                Require(Select(selected).Count == 0,
-                    "a CLR interface edge without a declaration must not authorize a slot by shape");
+                var rejected = false;
+                try { Select(selected); }
+                catch (InvalidOperationException error) when (error.Message.Contains("carries no declaration identity")) { rejected = true; }
+                Require(rejected, "a CLR interface edge without a declaration must fail loudly, never authorize a slot by shape");
             }
         }
 
@@ -405,7 +410,9 @@ static partial class KotlinOverrideSlotBridge
         var iterator=Method("iterator","bag-iterator",new TypeNode.Fqn("kotlin.collections.Iterator",new TypeNode[] { text }));
         iterator.RetKotlinType=iterator.Ret;
         var bag=new BirClassDefinition { Kind="class",Name="Bag",Methods=new[] { iterator },
-            Interfaces=new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",new TypeNode[] { text }),new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) } };
+            Interfaces=new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",new TypeNode[] { text }),new TypeNode.Fqn(KotlinCollectionIdentitySynthesis.IterableIdentity) },
+            IteratorImplementation=new BirInheritedImplementation { Owner=new TypeNode.Fqn("Bag"),Member="iterator",Kind="method",Arity=0,
+                TypeParams=Array.Empty<BirTypeParameter>(),DeclarationId="bag-iterator" } };
         var bagFile=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { bag } };
         var inventory=CreateSourceSelection(new[] { bagFile });
         var reservation=ReverseEnumeratorBridgeSynthesis.ReserveSlots(inventory.Definitions["Bag"],inventory.Definitions,references,inventory.Declarations);
@@ -414,5 +421,71 @@ static partial class KotlinOverrideSlotBridge
             new TypeNode.Fqn("System.Collections.Generic.IEnumerator",new TypeNode[] { text }),type=>type,references),"enumerator slot reservation changed");
         DeclarationSignatureIdentity.PhysicalSlotSourceSelfTest();
         Console.WriteLine("[final owning override slots] self-test OK");
+    }
+
+    static void SelectedDefaultMethodApplicationSelfTest()
+    {
+        var scratch = Directory.CreateTempSubdirectory("dotkt-default-application-");
+        try
+        {
+            const string scope = "DefaultApplicationProvider";
+            const string owner = "DefaultApplication.Face`1";
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+            var module = assembly.DefineDynamicModule(scope);
+            var face = module.DefineType(owner,
+                TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            face.DefineGenericParameters("T");
+            var method = face.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                typeof(int), Type.EmptyTypes);
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldc_I4_1);
+            il.Emit(OpCodes.Ret);
+            var definition = face.CreateType();
+            const string viewName = "DefaultApplication.View";
+            var view = module.DefineType(viewName, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            view.AddInterfaceImplementation(definition.MakeGenericType(typeof(string)));
+            view.AddInterfaceImplementation(definition.MakeGenericType(typeof(int)));
+            view.CreateType();
+            var path = Path.Combine(scratch.FullName, scope + ".dll");
+            assembly.Save(path);
+            using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            var open = new TypeNode.Fqn(owner) { Assembly = scope };
+            var integer = new TypeNode.Fqn("System.Int32");
+            var selected = open with { Args = [new TypeNode.Fqn("System.String")] };
+            var sibling = open with { Args = [integer] };
+            var key = references.NativeMethodKeyOf(references.ResolveSelectedType(open).GetMethod("Read"));
+            var viewOwner = new TypeNode.Fqn(viewName) { Assembly = scope };
+            var direct = new BirOverride { Owner = selected, Member = "Read", Kind = "method", Arity = 0, NativeMethodKey = key };
+            var inherited = direct with { Owner = viewOwner, NativeMethodKey = default,
+                InheritedTargets = new[] { new BirInheritedOverrideTarget { Owner = selected, NativeMethodKey = key } } };
+            var both = inherited with { InheritedTargets = inherited.InheritedTargets.Value.Append(
+                new BirInheritedOverrideTarget { Owner = sibling, NativeMethodKey = key }).ToArray() };
+            foreach (var interfaces in new[] { new TypeNode[] { viewOwner, sibling }, new TypeNode[] { sibling, viewOwner } })
+            foreach (var (overrides, expected) in new[] {
+                (new[] { direct }, new[] { selected }), (new[] { inherited }, new[] { selected }),
+                (new[] { direct, inherited }, new[] { selected }), (new[] { both }, new[] { selected, sibling }),
+            })
+            {
+                var type = new BirClassDefinition {
+                    Name = "DefaultApplication.Consumer", Kind = "class", Interfaces = interfaces,
+                    Methods = new[] { new BirFunctionDeclaration { Name = "Read", Vis = "public",
+                        Params = Array.Empty<BirParameter>(), Ret = integer } },
+                    InheritedDefaultMethods = new[] { new BirInheritedDefaultMethod {
+                        Member = "Read", Params = Array.Empty<TypeNode>(), Ret = integer,
+                        Implementation = new BirInheritedImplementation { Owner = open, Member = "Read", Kind = "method",
+                            Arity = 0, TypeParams = Array.Empty<BirTypeParameter>(), NativeMethodKey = key },
+                        Overrides = overrides,
+                    } },
+                };
+                ApplyAll([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { type } }], _ => false,
+                    references, new HashSet<string> { type.Name.Value },
+                    false, new GenericRepresentationPolicy(new Dictionary<string, string>()), null, null, _ => true);
+                var slots = type.Methods.Value.SelectMany(body => body.ClrInterfaceImpls.OrEmpty()).ToArray();
+                if (slots.Length != expected.Length
+                    || !slots.Select(slot => slot.Owner.Value).ToHashSet().SetEquals(expected))
+                    throw new InvalidOperationException("Selected default MethodDef was attached to a sibling interface application");
+            }
+        }
+        finally { scratch.Delete(recursive: true); }
     }
 }

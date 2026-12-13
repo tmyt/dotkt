@@ -131,8 +131,12 @@ static partial class InheritedClassInterfaceBridge
 
         var ambiguous = Fixture();
         ambiguous.Base.Methods = new[] { ambiguous.Target, (BirFunctionDeclaration)ambiguous.Target.DeepClone() };
-        ApplyAll(new[] { ambiguous.File });
-        Require(ambiguous.Owner.Methods.Value.Length == 0, "ambiguous selected base implementation was guessed");
+        try
+        {
+            ApplyAll(new[] { ambiguous.File });
+            throw new InvalidOperationException("ambiguous selected base implementation was guessed");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("declares 2 methods with selected identity")) { }
         var decorated = Fixture();
         decorated.Slot.Params.Value[0].FunctionSignatureType = new TypeNode.Mod(false, text, variable);
         ApplyAll(new[] { decorated.File });

@@ -90,7 +90,7 @@ static partial class KotlinOverrideSlotBridge
     internal sealed record SelectedInheritedSourceMethod(TypeNode.Fqn Owner, SelectedMethodHeader Method,
         BirGraphValue Fact, IReadOnlyList<BirOverride> Overrides, bool IsDefault, TypeNode[] DeclarationSignature,
         string DeclarationId, TypeNode[] QueryBounds, TypeNode[] SelectionParameters, TypeNode.Fqn DefaultProvider = null,
-        MethodDefOrigin? MethodDefinition = null, MemberRefNode NativeReference = null, string NativeMethodKey = null)
+        System.Reflection.MethodInfo MethodDefinition = null, MemberRefNode NativeReference = null, string NativeMethodKey = null)
     {
         internal BirFunctionDeclaration Source => Method.Source;
     }
@@ -174,7 +174,7 @@ static partial class KotlinOverrideSlotBridge
         return result;
     }
 
-    static Func<TypeNode.Fqn, bool> InheritedOwnerMatcher(TypeNode.Fqn selected, ReferenceMetadataIndex refs)
+    internal static Func<TypeNode.Fqn, bool> InheritedOwnerMatcher(TypeNode.Fqn selected, ReferenceMetadataIndex refs)
     {
         if (selected.DeclarationAssembly == null) return reached => reached.Name == selected.Name;
         var definition = refs?.DefinitionOf(selected);
@@ -196,7 +196,7 @@ static partial class KotlinOverrideSlotBridge
             if (fact == null || (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() != true)
                 || fact.ImplementationOwner is not TypeNode.Fqn implementationOwner
                 || fact.ImplementationMember is not string member || !fact.Header.Params.HasValue
-                || fact.Header.Ret.OrDefault() is not TypeNode factReturn) continue;
+                || !fact.Header.Ret.HasValue) continue;
             var parameters = fact.Header.Params.Value;
             var factParams = parameters.Select(parameter => parameter.Type.OrDefault()).ToArray();
             if (factParams.Any(type => type == null)) continue;
@@ -243,9 +243,10 @@ static partial class KotlinOverrideSlotBridge
                         ? spec : refs.PhysicalOwnerNode(spec);
                     if (suspendValues)
                     {
-                        if (!refs.TrySelectedOverrideDeclarationByShape(spec, member, accessor, arity, factParams, args,
+                        if (!refs.TrySelectedOverrideDeclaration(spec, member, accessor, arity, args,
                             MethodTypeParameterShapeKey(fact.ImplementationParameters, args, refs.PhysicalConstraintType),
-                            true, out source, false, fact.DeclarationId)) continue;
+                            true, out source, false, fact.DeclarationId ?? throw new InvalidOperationException(
+                                $"bir2cir: inherited suspend implementation '{implementationOwner.Name}.{member}' has no selected declaration"))) continue;
                         logical = SupertypeGraph.SubstOwnerTvs(source.Return, args);
                     }
                     else if (accessor != null && implementationOwner.Assembly != null)
@@ -263,7 +264,6 @@ static partial class KotlinOverrideSlotBridge
                     }
                     else
                     {
-                        var declarationParams = parameters.Select((parameter, index) => parameter.KotlinType.OrDefault() ?? factParams[index]).ToArray();
                         var ownArgs = ClassOwnArgs(cls.Definition);
                         var selectedArgs = cls.Frame?.OrdinaryArguments(ownArgs) ?? ownArgs;
                         var selectedParameters = defaults ? fact.ImplementationParameters : fact.Header.TypeParams.OrDefault();
@@ -271,19 +271,17 @@ static partial class KotlinOverrideSlotBridge
                             (defaults ? fact.ImplementationBounds : fact.Header.MethodTypeParameterBoundsPre.OrDefault())?.Bounds, null);
                         var selectedArity = defaults ? arity : fact.Header.TypeParams.OrEmpty().Length;
                         nativeMethodKey = fact.DeclarationId == null && accessor == null ? fact.NativeMethodKey : null;
-                        if (accessor == null && fact.DeclarationId == null
-                            && implementationOwner.Assembly != null && nativeMethodKey == null)
-                            throw new InvalidOperationException($"bir2cir: inherited CLR implementation '{implementationOwner.Name}.{member}' has no selected MethodDef");
+                        if (fact.DeclarationId == null && nativeMethodKey == null)
+                            throw new InvalidOperationException($"bir2cir: inherited implementation '{implementationOwner.Name}.{member}' has no selected declaration");
                         var found = !defaults && fact.DeclarationId is { } identity
                             ? refs.TrySelectedInheritedKotlinDeclaration(spec, identity, out source)
                             : accessor != null
                             ? refs.TrySelectedSourceOverrideDeclaration(spec, member, selectedArity,
-                                declarationParams, args, semanticParameters, selectedArgs, false, out source, accessor, fact.DeclarationId)
+                                args, semanticParameters, selectedArgs, false, fact.DeclarationId, out source, accessor)
                             : nativeMethodKey is string key
                             ? refs.TrySelectedInheritedNativeDeclaration(spec, member, key, out source)
-                            : refs.TrySelectedSourceMethodDeclaration(spec, member, selectedArity,
-                                declarationParams, factReturn, args, semanticParameters, selectedArgs, out source,
-                                selectedDeclarationId: fact.DeclarationId);
+                            : refs.TrySelectedSourceMethodDeclaration(spec, fact.DeclarationId, selectedArity,
+                                args, semanticParameters, selectedArgs, out source);
                         if (!found) continue;
                     }
                     Publish(null, source.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
@@ -303,7 +301,7 @@ static partial class KotlinOverrideSlotBridge
                     bool returnsValue, string physicalMember, BirTypeParameter[] typeParams, NullableRepresentationFrame frame,
                     byte[][] nullableFlags, TypeNode[] signature, string declarationId, TypeNode[] queryBounds,
                     TypeNode logicalResult, TypeNode.Fqn callOwner, OverrideOwner sourceOwner, TypeNode selectedKotlinReturn = null,
-                    TypeNode[] kotlinParameters = null, MethodDefOrigin? methodDefinition = null, MemberRefNode nativeReference = null,
+                    TypeNode[] kotlinParameters = null, System.Reflection.MethodInfo methodDefinition = null, MemberRefNode nativeReference = null,
                     string nativeMethodKey = null)
                 {
                     var projected = selectedSource?.SuspendSourceParameters.HasValue == true;
