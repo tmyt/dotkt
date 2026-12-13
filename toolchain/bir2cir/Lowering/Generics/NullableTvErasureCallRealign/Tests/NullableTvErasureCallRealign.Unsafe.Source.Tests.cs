@@ -19,11 +19,20 @@ static partial class NullableTvErasureCallRealign
         };
         var original = Entry("original", integer, false); original.DeclarationId = "original-id";
         var owner = new BirClassDefinition { Kind = "class", Name = "Host", Methods = new[] { original } };
-        var file = new BirFileDeclaration { FileClass = "Facade", Types = new IBirTypeDeclaration[] { owner } };
+        var lifted = Entry("moved", nullableVariable); lifted.SemanticOwner = "Host"; lifted.DeclarationId = "lifted-id";
+        var file = new BirFileDeclaration { FileClass = "Facade", Types = new IBirTypeDeclaration[] { owner }, Methods = new[] { lifted } };
         var index = CollectDeclaredMemberRets(new[] { file });
         var originalSnapshot = index.ByDeclarationOwner["Host"]["original-id"];
+        var liftedSnapshot = index.SelectedMethod(lifted.LocalMethodDefinition, new TypeNode.Fqn("Facade"));
         ProjectDeclarationApplications(index);
         original.Ret = new TypeNode.Fqn("ChangedPhysicalResult");
+        lifted.Ret = erased;
+        TypeOwnershipLowering.ApplyAll([file], index.MoveMethods);
+        Need(liftedSnapshot?.Ret == nullableVariable && index.SelectedMethod(lifted.LocalMethodDefinition, new TypeNode.Fqn("Facade")) == null
+            && LookupDeclarationIdentity("lifted-id", new TypeNode.Fqn("Facade"), index) == null
+            && ReferenceEquals(index.SelectedMethod(lifted.LocalMethodDefinition, new TypeNode.Fqn("Host")), liftedSnapshot)
+            && ReferenceEquals(LookupDeclarationIdentity("lifted-id", new TypeNode.Fqn("Host"), index), liftedSnapshot),
+            "physical owner placement did not move the same captured MethodDef slot");
         var local = Entry("access", erased); local.DeclarationId = "generated-id";
         local.TypeParams = new[] { new BirTypeParameter { Name = "M" } };
         local.NullableGenericRet = nullableVariable; local.NullableErasureOwnershipKnown = true;
@@ -35,30 +44,39 @@ static partial class NullableTvErasureCallRealign
         constructed.NullableErasureOwnershipKnown = true;
         constructed.NullableGenericRet = new TypeNode.Fqn("Box", new TypeNode[] { nullableVariable });
         var notGenerated = Entry("notGenerated", integer, false);
-        owner.Methods = new[] { original, local, independentAbi, external, constructed, notGenerated,
-            Entry("ambiguous", integer), Entry("ambiguous", new TypeNode.Fqn("kotlin.String")) };
+        var sameName = Entry("access", new TypeNode.Fqn("kotlin.String"));
+        sameName.Params = local.Params;
+        owner.Methods = owner.Methods.Value.Concat(new[] { local, independentAbi, external, constructed, notGenerated, sameName }).ToArray();
         var holderEntry = Entry("holderEntry", erased); holderEntry.NullableErasureOwnershipKnown = true;
         holderEntry.NullableGenericRet = nullableVariable; holderEntry.DeclarationId = "holder-id";
         var holder = new BirClassDefinition { Kind = "class", Name = "Holder", Methods = new[] { holderEntry } };
         file.Types = new IBirTypeDeclaration[] { owner, holder };
         var top = Entry("top", erased); top.NullableErasureOwnershipKnown = true; top.NullableGenericRet = nullableVariable;
         file.Methods = new[] { top };
+        var beforeGenerated = index.BindSourceVisibility();
         CollectNewSyntheticTypes(file, index);
         CollectNewSyntheticMembers(file, index);
-        var selected = index.ByOwner["Host"]["access|1"];
+        var host = new TypeNode.Fqn("Host");
+        var definition = RuntimeMethodDefinitions.IdentityOf(local);
+        DeclSig InsideHost(BirFunctionDeclaration entry) => index.SelectedMethod(RuntimeMethodDefinitions.IdentityOf(entry), host);
+        var selected = InsideHost(local);
+        Need(selected != null && beforeGenerated.SelectedMethod(definition, host) == null
+            && index.SelectedMethod(definition, new TypeNode.Fqn("Holder")) == null
+            && ReferenceEquals(index.SelectedMethod(RuntimeMethodDefinitions.IdentityOf(original), host), originalSnapshot),
+            "late MethodDef admission leaked or recaptured a declaration");
         Need(ReferenceEquals(originalSnapshot, index.ByDeclarationOwner["Host"]["original-id"])
             && originalSnapshot.Ret == integer && !index.ByDeclarationOwner["Host"].ContainsKey("generated-id")
-            && !index.ByOwner["Host"].ContainsKey("notGenerated|0") && index.ByOwner["Host"]["ambiguous|0"] == null,
-            "existing declaration eligibility or generated fallback poisoning changed");
+            && InsideHost(notGenerated) == null && InsideHost(sameName)?.Ret == sameName.Ret.Value,
+            "new MethodDefs shared a name entry or changed source declaration eligibility");
         Need(selected.NullableErasureOwnershipKnown && selected.Ret == nullableVariable && selected.Params[0] == nullableVariable
-            && index.ByOwner["Host"]["external|0"].Ret == erased && !index.ByOwner["Host"]["external|0"].NullableErasureOwnershipKnown
-            && index.ByOwner["Host"]["independentAbi|0"].NullableErasureOwnershipKnown
-            && index.ByOwner["Host"]["independentAbi|0"].Ret == erased
-            && index.ByOwner["Host"]["constructed|0"].Ret == constructed.Ret.Value,
+            && InsideHost(external).Ret == erased && !InsideHost(external).NullableErasureOwnershipKnown
+            && InsideHost(independentAbi).NullableErasureOwnershipKnown
+            && InsideHost(independentAbi).Ret == erased && InsideHost(constructed).Ret == constructed.Ret.Value,
             "selected local nullable ownership, independent scalar ABI or materialized companion selection changed");
-        Need(ReferenceEquals(index.ByDeclarationOwner["Holder"]["holder-id"], index.ByOwner["Holder"]["holderEntry|0"])
-            && index.ByOwner["Holder"]["holderEntry|0"].NullableErasureOwnershipKnown
-            && index.TopLevel["top|0"].NullableErasureOwnershipKnown && holderEntry.NullableErasureOwnershipKnown.Value,
+        var held = index.SelectedMethod(holderEntry.LocalMethodDefinition, new TypeNode.Fqn("Holder"));
+        Need(ReferenceEquals(index.ByDeclarationOwner["Holder"]["holder-id"], held) && held.NullableErasureOwnershipKnown
+            && index.SelectedMethod(RuntimeMethodDefinitions.IdentityOf(top), new TypeNode.Fqn("Facade")).NullableErasureOwnershipKnown
+            && holderEntry.NullableErasureOwnershipKnown.Value,
             "new-type/member admission did not share the same pre-consumption ownership facts");
 
         var nested = new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>(),
@@ -66,7 +84,8 @@ static partial class NullableTvErasureCallRealign
         var argument = new BirValueBlock { Stmts = new IBirStatement[] { new BirVariable { Name = "callback",
             Type = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()), Init = OptionalField<IBirExpression>.Of(nested) } },
             Result = OptionalField<IBirExpression>.Of(new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(4) }) };
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("Host"), Method = "access", Ret = nullable, Sty = nullable,
+        var call = new BirCallInstance { OwnerType = host, Method = "access", Ret = nullable, Sty = nullable,
+            LocalMethodDefinition = definition, Sig = new TypeNode[] { erased },
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { argument } };
         var receiver = new BirLocal { Name = "host", Sty = new TypeNode.Fqn("Host") };
         call.Recv = OptionalField<IBirExpression>.Of(receiver);

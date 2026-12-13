@@ -159,12 +159,13 @@ sealed partial class ReferenceMetadataIndex
         if (!TypeNodeDataEquality.Equal(index.DeclarationSourceReturn("producer-return"), sourceReturn))
             throw new InvalidOperationException("Imported source return changed the resolved semantic signature");
         catalog.Declare(inheritedOwner, shape: new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []))
-            .Declare(slotOwner, arity: 1)
-            .Member(slotOwner, new("probe.Slots", "Read", 1, null, false, false, MethodArity: 1, ParamTypeNodes: [parameter],
-                ReturnTypeNode: result) { SignatureParameters = [parameter] });
+            .Declare(slotOwner, arity: 1);
         index.ReindexFixtureReference("probe");
-        if (!index.TryNullableGenericSlot(inheritedOwner, "Read", false, 1, 1, out var returned, out var parameters,
-                out var refusals, includeUnchanged: true)
+        index._declarationById["slots-read"] = new(slotOwner, "Read", 1, null, false, false, MethodArity: 1,
+            ParamTypeNodes: [parameter], ReturnTypeNode: result, DeclarationId: "slots-read", DeclarationPhysicalOwner: slotOwner)
+            { SignatureParameters = [parameter] };
+        if (!index.TryNullableSlotsOfReachedDeclaration(new TypeNode.Fqn(inheritedOwner), ["slots-read"], null, false, 1, 1,
+                includeClosedPropertyReturn: false, includeUnchanged: true, out var returned, out var parameters, out var refusals, out _)
             || !TypeNodeDataEquality.Equal(returned, TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2))
             || parameters is not [var input]
             || !TypeNodeDataEquality.Equal(input, TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2))

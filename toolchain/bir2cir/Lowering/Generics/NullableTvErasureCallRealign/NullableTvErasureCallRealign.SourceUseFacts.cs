@@ -26,44 +26,39 @@ static partial class NullableTvErasureCallRealign
 
     // A selected use's scalar declaration facts. Neither representation invents
     // a declaration or rebuilds a graph to ask the common lookup policy.
-    sealed record UseSelection(string Identity, string PropertyName, string AccessorKind,
-        string CalleeOwner, TypeNode[] Signature)
+    sealed record UseSelection(string Identity, string AccessorKind, string NativeKey, string[] Reached,
+        MethodDefinitionIdentity Definition)
     {
-        internal bool Property => PropertyName != null;
+        internal bool Property => AccessorKind != null;
     }
 
     readonly record struct SelectedUse(DeclSig Declaration, bool ExactProperty, TypeNode[] OwnerArguments, bool Local = false);
 
-    // Selection is independent of the graph renderer. A semantic property
-    // never falls back to a method, and an exact identity never permits the
-    // file-class name/arity fallback when its declaration is unavailable.
-    static SelectedUse SelectUseDeclaration(UseSelection selection, TypeNode.Fqn owner, string method,
+    // Read only the declaration the operand selected. Without a selection,
+    // nullable flow can still visit the operands but has no declaration facts.
+    static SelectedUse SelectUseDeclaration(UseSelection selection, TypeNode.Fqn owner,
         int argumentCount, int methodArity, bool isStatic, DeclIndex index)
     {
-        if (method == null) return default;
+        // A produced local MethodDef link is authoritative. Missing or not-yet
+        // admitted facts do not authorize a lookup using the display name.
+        if (selection.Definition is { } definition)
+        {
+            var declaration = index.SelectedMethod(definition, owner);
+            return new(declaration, selection.Property && declaration != null, OwnerArguments(owner), Local: declaration != null);
+        }
         if (selection.Identity is { } identity)
         {
             // A selected use may arrive before its declaring application is
             // available. Wait for owner binding instead of using a namesake.
             var local = LookupDeclarationIdentity(identity, owner, index);
             var localOwner = owner is { DeclarationAssembly: null }
-                && (index.ByOwner.ContainsKey(owner.Name) || index.FileClasses.Contains(owner.Name));
+                && (index.Ctors.ContainsKey(owner.Name) || index.FileClasses.Contains(owner.Name));
             var declaration = local ?? (localOwner ? null
                 : LookupReferencedDeclaration(selection, owner, isStatic, argumentCount, methodArity));
             return new(declaration, selection.Property && declaration != null, OwnerArguments(owner), Local: local != null);
         }
-        if (!isStatic || owner != null && (owner.DeclarationAssembly != null || !index.FileClasses.Contains(owner.Name)))
-        {
-            var declaration = selection.Property ? LookupPropertyDecl(selection, owner, argumentCount, methodArity, isStatic, index)
-                : LookupDecl(owner, method, argumentCount, methodArity, isStatic, index, selection);
-            return new(declaration, selection.Property && declaration != null, OwnerArguments(owner));
-        }
-        if (selection.Property)
-        {
-            var property = LookupLocalPropertyDecl(selection, owner, argumentCount, methodArity, true, index);
-            return new(property, property != null, null);
-        }
-        return new(index.TopLevel.GetValueOrDefault(method + "|" + argumentCount), false, null);
+        var referenced = LookupReferencedDecl(selection, owner, isStatic, argumentCount, methodArity);
+        return new(referenced, selection.Property && referenced != null, OwnerArguments(owner));
     }
 
     static (TypeNode[] Parameters, TypeNode[] OwnerArguments) SelectConstructorUse(TypeNode.Fqn owner,
@@ -93,16 +88,17 @@ static partial class NullableTvErasureCallRealign
 
     static UseSelection ReadUseSelection(BirGraphValue node)
     {
-        var (name, role, method, prop, owner, signature) = node switch {
+        var (name, role, method, prop, nativeKey, overrides) = node switch {
             BirCallStatic call => (call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Method.OrDefault(),
-                call.Prop.OrDefault(), call.CalleeOwner.OrDefault(), call.ShapeTypes.OrDefault() ?? call.Sig.OrDefault() ?? call.ArgTypes.OrDefault()),
+                call.Prop.OrDefault(), call.NativeMethodKey.OrDefault(), (BirOverride[])null),
             BirCallInstance call => (call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Method.OrDefault(),
-                call.Prop.OrDefault(), (TypeNode)null, call.ShapeTypes.OrDefault() ?? call.Sig.OrDefault() ?? call.ArgTypes.OrDefault()),
-            _ => ((string)null, null, null, null, (TypeNode)null, (TypeNode[])null),
+                call.Prop.OrDefault(), call.NativeMethodKey.OrDefault(), call.Overrides.OrDefault()),
+            _ => ((string)null, null, null, null, null, (BirOverride[])null),
         };
-        KotlinPropertyAccessors.TryCallIdentity(name, role, method, prop, out var property, out var accessor);
-        return new(node.DeclarationIdentityFact.OrDefault(), property, accessor,
-            (owner as TypeNode.Fqn)?.Name, signature);
+        KotlinPropertyAccessors.TryCallIdentity(name, role, method, prop, out _, out var accessor);
+        var edgeRole = accessor switch { "get" => "getter", "set" => "setter", _ => "method" };
+        return new(node.DeclarationIdentityFact.OrDefault(), accessor, nativeKey,
+            ReferenceMetadataIndex.DeclaredPropertyChain(null, overrides, edgeRole), node.LocalMethodDefinition);
     }
 
     static TypeNode SourceOwnType(BirGraphValue node, string field)

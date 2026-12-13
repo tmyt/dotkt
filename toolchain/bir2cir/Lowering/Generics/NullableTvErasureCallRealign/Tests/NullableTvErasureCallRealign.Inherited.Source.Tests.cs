@@ -35,7 +35,7 @@ static partial class NullableTvErasureCallRealign
         var index = CollectDeclaredMemberRets(new[] { file }, refs);
         var row = index.ByDeclarationOwner["ArrayBase"]["inherited-array"];
         var declarations = index.ByDeclarationOwner;
-        var rows = index.ByOwner;
+        var rows = index.MethodSlots;
         var originalOrder = index.SourceApplicationOrder;
         // The canonical capture precedes declaration erasure. Continue that
         // SAME row after live declarations acquire their physical return.
@@ -56,7 +56,7 @@ static partial class NullableTvErasureCallRealign
             "physical object[] result and checked string[] consumer view were not represented explicitly");
         Need(ReferenceEquals(call.Recv.Value, receiver) && ReferenceEquals(file.Methods.Value[0], method)
             && ReferenceEquals(parent.Methods.Value[0], declaration) && declaration.StructurallyEquals(originalDeclaration)
-            && ReferenceEquals(index.ByDeclarationOwner, declarations) && ReferenceEquals(index.ByOwner, rows)
+            && ReferenceEquals(index.ByDeclarationOwner, declarations) && ReferenceEquals(index.MethodSlots, rows)
             && ReferenceEquals(index.ByDeclarationOwner["ArrayBase"]["inherited-array"], row)
             && row.Ret == frozenRowReturn && index.SourceApplicationOrder == null && _sourceApplicationOrder == null,
             "reflow recaptured declarations, changed a source record/index row, or restored source argument order");

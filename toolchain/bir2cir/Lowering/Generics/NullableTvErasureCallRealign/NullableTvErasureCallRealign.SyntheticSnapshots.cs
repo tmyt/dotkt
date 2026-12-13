@@ -20,7 +20,7 @@ static partial class NullableTvErasureCallRealign
     // continuing index or retaining any mutable declaration. Admission happens
     // at the original per-file point, not eagerly for all module files.
     internal static SyntheticTypesSnapshot CaptureNewSyntheticTypes(BirFileDeclaration file, DeclIndex index)
-        => new(file.Types.OrEmpty().Where(type => type.Name.HasValue && !index.ByOwner.ContainsKey(type.Name.Value))
+        => new(file.Types.OrEmpty().Where(type => type.Name.HasValue && !index.Ctors.ContainsKey(type.Name.Value))
                 .Select(CaptureRecipe).ToArray(),
             InnerApplicationOrder.Capture(file));
 
@@ -63,14 +63,10 @@ static partial class NullableTvErasureCallRealign
     // copy, and saved recipes clone only when a new owner is actually admitted.
     static void AdmitNewType(DeclIndex index, string owner, Func<SyntheticTypeRecipe> read)
     {
-        if (index.ByOwner.ContainsKey(owner)) return;
+        if (index.Ctors.ContainsKey(owner)) return;
         var recipe = read();
         index.RecordOwnerAdmission(owner);
-        var signatures = new Dictionary<string, DeclSig>(StringComparer.Ordinal);
-        var properties = new Dictionary<string, List<DeclSig>>(StringComparer.Ordinal);
-        foreach (var method in recipe.Methods) AddMethodSnapshot(index, owner, method, signatures, properties);
-        index.ByOwner[owner] = signatures;
-        index.PropertiesByOwner[owner] = properties;
+        foreach (var method in recipe.Methods) AddMethodSnapshot(index, owner, method);
         index.Ctors[owner] = recipe.Constructors;
         foreach (var (identity, type) in recipe.Fields) index.AdmitField(identity, type);
     }

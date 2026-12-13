@@ -46,12 +46,12 @@ static partial class NullableTvErasureCallRealign
         var before = files.Select(file => file.DeepClone()).ToArray();
         var index = CollectDeclaredMemberRets(files);
         var signature = index.ByDeclarationOwner["Facade"]["property-id"];
-        Assert(ReferenceEquals(signature, index.TopLevelPropertiesByOwner["Facade"]["property|get|1|0|True"][0]),
-            "exact identity and property tables lost their one shared signature");
-        Assert(index.TopLevel["accessor|1"] == null && index.ByOwner["Owner"]["overload|0"] == null
-            && index.ByDeclarationOwner["Owner"]["one"] != null && index.ByDeclarationOwner["Owner"]["two"] != null,
-            "all-method overload poisoning or exact identity changed");
-        Assert(!index.ByOwner["Owner"].ContainsKey("ignored|0") && !index.ByOwner["Owner"].ContainsKey("untyped|1")
+        Assert(ReferenceEquals(signature, index.SelectedMethod(property.LocalMethodDefinition, Fqn("Facade")))
+            && index.ByDeclarationOwner["Other"]["other-id"].Ret == Fqn("Other"),
+            "same-named properties did not keep their selected declaration slots");
+        Assert(index.ByDeclarationOwner["Owner"]["one"].Ret == Fqn("First")
+            && index.ByDeclarationOwner["Owner"]["two"].Ret == Fqn("Second"), "overloads did not retain distinct slots");
+        Assert(!index.ByDeclarationOwner["Owner"].ContainsKey("ignored") && !index.ByDeclarationOwner["Owner"].ContainsKey("untyped")
             && index.Ctors["Owner"] is [
                 { Identity: "first-ctor", Parameters: [TypeNode.Fqn { Name: "First" }] },
                 { Identity: "second-ctor", Parameters: [TypeNode.Fqn { Name: "Second" }] },
@@ -80,7 +80,7 @@ static partial class NullableTvErasureCallRealign
         late.NullableErasureOwnershipKnown = true;
         owner.Methods = owner.Methods.Value.Append(late).ToArray();
         CollectNewSyntheticMembers(files[0], index);
-        var admitted = index.ByOwner["Owner"]["late|1"];
+        var admitted = index.SelectedMethod(late.LocalMethodDefinition, Fqn("Owner"));
         Assert(admitted.NullableErasureOwnershipKnown && admitted.Ret.Equals(scalarNullable)
             && admitted.Params[0].Equals(scalarNullable), "late generated member used a different carrier policy");
         var holder = new BirClassDefinition { Name = "Holder", Kind = "class", Methods = new[] {
@@ -89,7 +89,7 @@ static partial class NullableTvErasureCallRealign
         files[0].Types = files[0].Types.Value.Append(holder).ToArray();
         CollectNewSyntheticTypes(files[0], index);
         Assert(index.ByDeclarationOwner["Holder"]["plain-id"].Ret == Fqn("Plain")
-            && ReferenceEquals(index.ByOwner["Owner"]["late|1"], admitted),
+            && ReferenceEquals(index.SelectedMethod(late.LocalMethodDefinition, Fqn("Owner")), admitted),
             "late type admission rescanned an already-owned declaration");
         SyntheticClockSelfTest();
     }
@@ -102,11 +102,12 @@ static partial class NullableTvErasureCallRealign
         var existing = new BirClassDefinition { Kind = "class", Name = "Existing", Methods = new[] {
             new BirFunctionDeclaration { Name = "original", Ret = Fqn("Original"), Params = Array.Empty<BirParameter>() },
         } };
+        var existingDefinition = RuntimeMethodDefinitions.IdentityOf(existing.Methods.Value[0]);
         DeclIndex Initial() => CollectDeclaredMemberRets(new[] { new BirFileDeclaration {
             Types = new IBirTypeDeclaration[] { (BirClassDefinition)existing.DeepClone() },
         } });
         var first = Initial();
-        var oldSignature = first.ByOwner["Existing"]["original|0"];
+        var oldSignature = first.SelectedMethod(existingDefinition, Fqn("Existing"));
         var arguments = new TypeNode[] { new TypeNode.Tv("type", 1) };
         var result = new TypeNode.Fqn("Box", arguments);
         var method = new BirFunctionDeclaration { Name = "read", DeclarationId = "synthetic-read", Ret = result,
@@ -127,7 +128,7 @@ static partial class NullableTvErasureCallRealign
         var innerField = LocalFieldDefinitions.IdentityOf(inner.Fields.Value[0]);
         var before = first.BindSourceVisibility();
         var pending = CaptureNewSyntheticTypes(file, first);
-        Check(first.ByOwner.Count == 1 && first.ByDeclarationOwner.Count == 0,
+        Check(first.Ctors.Count == 1 && first.ByDeclarationOwner.Count == 0 && first.MethodSlots.Count == 1,
             "capture must not admit any owner or exact method identity");
         Check(pending.Types.Length == 1, "already-owned declarations must not allocate another recipe");
         PropertyReferenceFunctionLowering.Apply(file, PropertyReferenceFunctionLowering.CollectFieldSlots(new[] { file }));
@@ -136,9 +137,9 @@ static partial class NullableTvErasureCallRealign
         inner.Mods.Value.Inner = false;
         method.Name = "later-name";
         ApplyNewSyntheticTypes(pending, first);
-        Check(first.ByOwner.Count == 2 && ReferenceEquals(first.ByOwner["Existing"]["original|0"], oldSignature)
-            && !first.ByOwner.ContainsKey(file.Types.Value[2].Name.Value), "admission uses saved owners and preserves existing entries");
-        var saved = first.ByOwner["Outer.Inner"]["read|1"];
+        Check(first.Ctors.Count == 2 && ReferenceEquals(first.SelectedMethod(existingDefinition, Fqn("Existing")), oldSignature)
+            && !first.Ctors.ContainsKey(file.Types.Value[2].Name.Value), "admission uses saved owners and preserves existing entries");
+        var saved = first.SelectedMethod(method.LocalMethodDefinition, Fqn("Outer.Inner"));
         Check(ReferenceEquals(saved, first.ByDeclarationOwner["Outer.Inner"]["synthetic-read"])
             && ((TypeNode.Fqn)saved.Ret).Args[0] == new TypeNode.Tv("type", 1)
             && ((TypeNode.Fqn)first.Ctors["Outer.Inner"][0].Parameters[0]).Args[0] == new TypeNode.Tv("type", 1)
@@ -151,9 +152,10 @@ static partial class NullableTvErasureCallRealign
         ((TypeNode.Fqn)saved.Ret).Args[0] = Fqn("IndexMutation");
         var second = Initial();
         ApplyNewSyntheticTypes(pending, second);
-        Check(((TypeNode.Fqn)second.ByOwner["Outer.Inner"]["read|1"].Ret).Args[0] == new TypeNode.Tv("type", 1),
+        Check(((TypeNode.Fqn)second.SelectedMethod(method.LocalMethodDefinition, Fqn("Outer.Inner")).Ret).Args[0] == new TypeNode.Tv("type", 1),
             "separate continuing indexes must not share mutable snapshot vectors");
         ApplyNewSyntheticTypes(pending, first);
-        Check(ReferenceEquals(first.ByOwner["Outer.Inner"]["read|1"], saved), "repeated add-only admission must not replace an existing signature");
+        Check(ReferenceEquals(first.SelectedMethod(method.LocalMethodDefinition, Fqn("Outer.Inner")), saved),
+            "repeated add-only admission must not replace an existing signature");
     }
 }

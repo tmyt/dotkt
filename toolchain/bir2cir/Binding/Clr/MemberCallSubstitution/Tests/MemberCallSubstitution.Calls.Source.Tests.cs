@@ -9,15 +9,13 @@ static partial class MemberCallSubstitution
         var refs = ReferenceMetadataIndex.SourceCallsTestIndex();
         var oldValue = _isValue;
         var oldProperties = _localPropertyAccessors;
-        var oldOwners = _localPropertyOwners;
         var oldFactories = _localFactories;
         var oldIds = _localDeclarationIds;
         try
         {
             _isValue = _ => false;
             _localFactories = new Dictionary<string, LocalFactory>();
-            _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>();
-            _localPropertyOwners = new HashSet<string>(StringComparer.Ordinal);
+            _localPropertyAccessors = new Dictionary<string, string>();
             var context = new CollectionHelperBinding.CollectionSourceContext();
             var integer = new TypeNode.Fqn("kotlin.Int");
             var text = new TypeNode.Fqn("kotlin.String");
@@ -253,12 +251,15 @@ static partial class MemberCallSubstitution
                 && InferArgType(new BirLocal { Sty = text }) is TypeNode.Fqn { Name: "object" },
                 "argument/result readers must retain their distinct exact priorities and ignore Sty inference");
             var localProperty = new BirCallInstance { OwnerType = new TypeNode.Fqn("Own"), Method = "size", Prop = "get",
-                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
-            _localPropertyAccessors = new Dictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> {
-                [new("Own", "size", "get", 0, 0)] = new[] { new LocalPropertyAccessor("allocated", Array.Empty<TypeNode>()) },
-            };
-            Require(TransformCall(localProperty, refs, context) == null && localProperty.Method.Value == "size" && localProperty.Prop.Value == "get",
-                "the owning local property must remain selected without predicting its final allocated name");
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), DeclarationId = "own-size" };
+            var inheritedProperty = new BirCallInstance { OwnerType = new TypeNode.Fqn("Derived"), Method = "size", Prop = "get",
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Overrides = new[] { new BirOverride {
+                    Owner = new TypeNode.Fqn("Derived"), Member = "size", Kind = "getter", InheritedTargets = new[] {
+                        new BirInheritedOverrideTarget { Owner = new TypeNode.Fqn("Own"), DeclarationId = "own-size" } } } } };
+            _localPropertyAccessors = new Dictionary<string, string> { ["own-size"] = "allocated" };
+            Require(TransformCall(localProperty, refs, context) == null && localProperty.Method.Value == "size" && localProperty.Prop.Value == "get"
+                && TransformCall(inheritedProperty, refs, context) == null && inheritedProperty.Method.Value == "size",
+                "the owning local property must remain selected, directly or through a fake override, without predicting its final allocated name");
 
             var projected = new BirCast { Type = new TypeNode.Fqn("kotlin.collections.List"), DotktProjectedCollection = true };
             var nestedArgument = new BirCallStatic { Args = new IBirExpression[] { (BirCast)projected.DeepClone() } };
@@ -274,7 +275,7 @@ static partial class MemberCallSubstitution
         {
             refs.Dispose();
             _isValue = oldValue; _localPropertyAccessors = oldProperties;
-            _localPropertyOwners = oldOwners; _localFactories = oldFactories;
+            _localFactories = oldFactories;
             _localDeclarationIds = oldIds;
         }
         Console.WriteLine("[typed member calls] self-test OK (exact IDs/byref, companion effects, ordered count adaptation, constrained frames, property ownership, scalar readers)");

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -62,18 +63,21 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("Selected reflected members lost their declaring TypeDefs to a source alias");
         var receiverArgs = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32") };
         var receiverType = new TypeNode.Fqn(receiver.FullName, receiverArgs) { Assembly = keyed.Assembly.GetName().Name };
-        var found = index.TryExternalPropertyAccessor(receiverType, "Count", "get", 0, 0, [], receiverArgs,
+        var selectedCount = index.ResolveRefTypeIn(collection.FullName, collection.Assembly.GetName().Name)
+            .GetProperty("Count")!.GetGetMethod()!;
+        index._declarationById["collection-count"] = index.BindingOfMethodDef(selectedCount) with { AssociatedPropertyName = "Count", AccessorKind = "get" };
+        var found = index.TryDeclaredPropertyAccessor(receiverType, receiverArgs, ["collection-count"], "get",
             out var owner, out _, out var accessor);
         if (!found || owner.Assembly != collection.Assembly.GetName().Name
-            || owner.Name != collection.FullName || accessor != "get_Count")
+            || owner.Name != collection.FullName || accessor != selectedCount || !owner.Args.SequenceEqual([receiverArgs[1]]))
             throw new InvalidOperationException($"Selected inherited CLR property lost its declaring TypeDef: found={found}, "
                 + $"selected=[{owner?.Assembly}]{owner?.Name}.{accessor}, expected=[{collection.Assembly.GetName().Name}]{collection.FullName}.get_Count");
     }
 
     // Real TypeDefs give the scoped CLR owners below a definition; their property associations are catalog rows.
-    internal interface NativePropertyInterface { }
-    internal class NativePropertyClass : NativePropertyInterface { }
-    internal class NativePropertyMiddle : NativePropertyClass { }
+    internal interface NativePropertyInterface { int P { get; } }
+    internal class NativePropertyClass : NativePropertyInterface { public int P => 1; }
+    internal class NativePropertyMiddle : NativePropertyClass { public new int P => 2; }
     internal class NativePropertyMiddle<T> { }
     internal interface AliasCollectionProbe<T> { }
 
@@ -81,7 +85,7 @@ sealed partial class ReferenceMetadataIndex
     {
         const string scope = "bir2cir";
         using var index = Build([typeof(object).Assembly.Location, typeof(IReadOnlyCollection<>).Assembly.Location,
-            typeof(ReferenceMetadataIndex).Assembly.Location]);
+            Assembly.Load("System.Runtime").Location, typeof(ReferenceMetadataIndex).Assembly.Location]);
         var empty = Array.Empty<TypeNode>();
         string NativeClass = typeof(NativePropertyClass).FullName, NativeInterface = typeof(NativePropertyInterface).FullName,
             Middle = typeof(NativePropertyMiddle).FullName, GenericMiddle = typeof(NativePropertyMiddle<>).FullName;
@@ -91,18 +95,30 @@ sealed partial class ReferenceMetadataIndex
             .Declare(NativeInterface, kind: "interface")
             .Declare(GenericMiddle, arity: 1)
             .Declare(Middle, shape: new(0, "class", Scoped(NativeClass), new[] { Scoped(NativeInterface) }));
-        void Getter(string owner, string method) => native.Member(owner, new(ReferenceMetadataReader.StripGenericArity(owner),
-            method, 0, null, false, false, ParamTypeNodes: empty,
-            SourcePropertyName: "P", AccessorKind: "get", AssociatedPropertyName: "P"));
-        Getter(NativeClass, "ReadClass");
-        Getter(NativeInterface, "ReadInterface");
-        Getter(GenericMiddle, "WrongArity");
         index.ReindexFixtureReference(scope);
-        foreach (var (receiver, owner, method) in new[] { (NativeClass, NativeClass, "ReadClass"),
-                     (Middle, NativeClass, "ReadClass"), (NativeInterface, NativeInterface, "ReadInterface") })
-            if (!index.TryExternalPropertyAccessor(Scoped(receiver), "P", "get", 0, 0, empty, null,
+        MethodInfo Getter(string owner, string id)
+        {
+            var definition = index.ResolveRefTypeIn(owner, scope);
+            var method = definition.GetProperty("P", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!.GetGetMethod()!;
+            index._declarationById[id] = new MemberBinding(owner, method.Name, 0, null, method.IsAbstract,
+                false, ParamTypeNodes: [], MetadataToken: method.MetadataToken, DeclarationId: id,
+                AccessorKind: "get", AssociatedPropertyName: "P") { DeclaringReference = DeclaringReference.Of(definition) };
+            return method;
+        }
+        var classGetter = Getter(NativeClass, "class-p");
+        var interfaceGetter = Getter(NativeInterface, "interface-p");
+        var hiddenGetter = Getter(Middle, "hidden-p");
+        foreach (var (receiver, id, owner, method) in new[] { (NativeClass, "class-p", NativeClass, classGetter),
+                     (Middle, "class-p", NativeClass, classGetter), (NativeInterface, "interface-p", NativeInterface, interfaceGetter),
+                     (Middle, "hidden-p", Middle, hiddenGetter) })
+            if (!index.TryDeclaredPropertyAccessor(Scoped(receiver), null, [id], "get",
                     out var declaring, out _, out var getter) || declaring.Name != owner || getter != method)
-                throw new InvalidOperationException($"Expected {receiver}.P to bind to {owner}.{method}");
+                throw new InvalidOperationException($"Expected {receiver}.P to retain {owner}'s selected MethodDef");
+        foreach (var chain in new[] { Array.Empty<string>(), new[] { "unknown-p" }, null })
+            if (index.TryDeclaredPropertyAccessor(Scoped(NativeClass), null, chain, "get", out _, out _, out _))
+                throw new InvalidOperationException("A property occurrence without a selected declaration was bound");
+        if (index.TryDeclaredPropertyAccessor(Scoped(NativeClass), null, ["class-p"], "set", out _, out _, out _))
+            throw new InvalidOperationException("A getter declaration bound a setter occurrence");
 
         var aliased = new TypeNode.Fqn("AliasCollection", [new TypeNode.Fqn("kotlin.String")]) { KotlinAssembly = scope };
         var aliasTypeDef = typeof(AliasCollectionProbe<>).FullName;
@@ -122,6 +138,19 @@ sealed partial class ReferenceMetadataIndex
             || property.GetMethod != accessor
             || index.SelectAliasedPropertyOverride(aliased, aliased, binding with { Intrinsic = null }, out _, out _) != null)
             throw new InvalidOperationException("Selected alias accessor did not use its explicit native property binding");
+
+        // A Kotlin alias's own MethodSemantics row is its reference TypeDef's, not a CLR Property: only a stated
+        // @ClrIntrinsic/@ClrProperty binds, and the nearest statement in the override closure wins.
+        index._declarationById["alias-size"] = binding with { DeclarationId = "alias-size" };
+        index._declarationById["alias-row"] = binding with { Intrinsic = null, AssociatedPropertyName = "size",
+            DeclarationId = "alias-row" };
+        index._declarationById["alias-other"] = binding with { Intrinsic = "NotCount", DeclarationId = "alias-other" };
+        if (!index.TryDeclaredPropertyAccessor(aliased, aliased.Args, ["alias-row", "alias-size", "alias-other"], "get",
+                out var aliasOwner, out var aliasProperty, out var aliasAccessor)
+            || aliasProperty != "Count" || aliasAccessor != null || aliasOwner.Name != target.FullName)
+            throw new InvalidOperationException("A declared alias property did not bind its nearest stated CLR property");
+        if (index.TryDeclaredPropertyAccessor(aliased, aliased.Args, ["alias-row"], "get", out _, out _, out _))
+            throw new InvalidOperationException("A Kotlin alias's reference Property row was bound as a CLR property");
     }
 
     static void SelectedSourceConstraintShapeSelfTest()
@@ -225,23 +254,6 @@ sealed partial class ReferenceMetadataIndex
                 out _, out var closedParameters, out _)
             || closedParameters.Single() != closedValue)
             throw new InvalidOperationException("Selected referenced setter borrowed a closed parameter from the use site");
-        // Simulate the semantic name index containing a namesake but the selected
-        // TypeDef having no such association. Selection by shape is permitted
-        // within that TypeDef, not in the unscoped name index.
-        const string property = "source_only_value";
-        var namesake = binding with { SourcePropertyName = property, NullableGenericRet = carrier, KotlinReturnType = carrier };
-        names.Add(namesake);
-        if (!index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
-                [], declaringArgs, out _, out _, out _))
-            throw new InvalidOperationException("Unscoped nullable property lookup control did not read the name index");
-        if (index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
-                [], declaringArgs, out _, out _, out _, selectedOwner: selectedOwner))
-            throw new InvalidOperationException("Initial nullable property lookup left the selected TypeDef's scope");
-        index.SetFixtureDeclaredMembers(shapeKey, [namesake]);
-        if (!index.TryNullableGenericPropertySlot("ShapeOwner", property, "get", false, 0, 1,
-                [], declaringArgs, out var scopedReturn, out _, out _, selectedOwner: selectedOwner)
-            || scopedReturn != carrier)
-            throw new InvalidOperationException("Initial nullable property lookup did not read the selected TypeDef");
         parameters[0].Constraints.Value[0] = result;
         if (declaration.TypeParams[0].Constraints.Value[0] != ownerVariable
             || metadataParameters[0].Constraints.Value[0] != ownerVariable)

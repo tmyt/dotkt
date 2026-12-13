@@ -344,6 +344,9 @@ static partial class KotlinOverrideSlotBridge
                 var overrideKind = o.Kind;
                 var accessorKind = overrideKind switch { "getter" => "get", "setter" => "set", _ => null };
                 var nativeKey = o.Row?.NativeMethodKey.OrDefault();
+                var reachedDeclarations = o.Row == null ? [] : RoundtripMetadata.InheritedKotlinTargetIds(o.Row);
+                // The cold entry of a suspend override implements the cold MethodDef of the selected declaration.
+                var coldEntry = impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false;
                 // Source-owned stdlib vocabulary does not include a scope.
                 // If its definition is not local, use the configured compile
                 // stdlib's TypeDef when reading the exact published lineage ID.
@@ -351,8 +354,7 @@ static partial class KotlinOverrideSlotBridge
                     && refs.TrySelectStdlibType(owner) is { } stdlib
                     ? owner with { KotlinAssembly = stdlib.KotlinAssembly } : owner;
                 var inheritedProjectionId = inheritedAliasTarget == null
-                    ? refs.PublishedInheritedProjection(inheritedViewOwner, o.Row,
-                        cold: impl.SuspendSourceParametersPresent && impl.Source?.SuspendBridge.OrDefault() == false)
+                    ? refs.PublishedInheritedProjection(inheritedViewOwner, o.Row, cold: coldEntry)
                     : null;
                 if (inheritedProjectionId != null)
                 {
@@ -368,6 +370,7 @@ static partial class KotlinOverrideSlotBridge
                 // imported field/iteration view, an event edge) selects nothing; its real ancestors are visited separately.
                 if (nativeKey == null && o.PhysicalDeclarationId == null && o.DeclarationId == null
                     && inheritedAliasTarget == null && inheritedProjectionId == null
+                    && reachedDeclarations.Length == 0
                     && !DeclarationIdentityBinding.SelectsMethodDefinition(o.Row))
                     continue;
                 if (nativeKey != null && supIsInterface && owner.Assembly != null
@@ -515,15 +518,12 @@ static partial class KotlinOverrideSlotBridge
                     projectedMethod = selectedProjection;
                     if (supIsInterface) nativeInterfaceSlot = projectedMethod;
                 }
-                var bindingReturn = impl.Return;
                 if (!suspendValues && physicalProjection == null)
                 {
                     var methodFrame = impl.Frame;
                     implementationSignature = implementationSignature.Select((type, index) =>
                         NullableRepresentationTypes.BindingScalarFromSource(type, ps[index].NullableSource,
                             sourceMapping.OwnerFrame, methodFrame)).ToArray();
-                    bindingReturn = NullableRepresentationTypes.BindingScalarFromSource(bindingReturn,
-                        impl.NullableReturn, sourceMapping.OwnerFrame, methodFrame);
                 }
                 // Reachable enumerates the declaration's ancestors independently. A
                 // class can expose an abstract interface member without declaring a
@@ -653,7 +653,8 @@ static partial class KotlinOverrideSlotBridge
                             phase == Phase.DeclarationMoves,
                             // Suspend lowering supplied the physical MethodDef and preserved the unchanged source
                             // override marker; its cold/Task projection reads the selected declaration's physical signature.
-                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot);
+                            physicalProjection, selectedSourceId, selectedNativeSlot: nativeKeySlot,
+                            reachedDeclarations: reachedDeclarations, coldReachedDeclarations: coldEntry);
                     if (!foundSlot) continue;
                     hasSelectedBody = (discovered ?? selectedAccessor) is { IsPublic: true, IsAbstract: false, IsStatic: false };
                     if (phase == Phase.PhysicalBridges && discovered != null)

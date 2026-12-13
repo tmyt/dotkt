@@ -30,7 +30,7 @@ static partial class DeclarationRename
 
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string member, string overrideKind, string selectedDeclarationId, string nativeMethodKey,
-        out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn,
+        BirInheritedOverrideTarget[] inheritedTargets, out string physicalOwner, out string physicalProperty, out string physicalMethod, out TypeNode slotReturn,
         out MethodInfo selectedNativeMethod)
     {
         physicalOwner = physicalProperty = physicalMethod = null;

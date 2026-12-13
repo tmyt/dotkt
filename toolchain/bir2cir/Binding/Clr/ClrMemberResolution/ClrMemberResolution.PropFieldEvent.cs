@@ -56,6 +56,20 @@ static partial class ClrMemberResolution
         throw new InvalidOperationException($"bir2cir: no readable/writable property, accessor method, or field '{name}' on .NET type '{open}' (clrProp{(write ? "Set" : "Get")})");
     }
 
+    internal static void LinkSelectedNativeProperty(ReferenceMetadataIndex refs, BirGraphValue node,
+        TypeNode.Fqn declaringOwner, MethodInfo accessor)
+    {
+        var definition = accessor.DeclaringType;
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor,
+            MemberRefNode.Kinds.PropertyAccessor, definition, declaringOwner.Args);
+        bool superCall = node is BirPropertyGet read ? read.Super.OrDefault() : ((BirPropertySet)node).Super.OrDefault();
+        var dispatch = accessor.IsStatic ? null : Dispatch(accessor, definition, superCall);
+        var selected = new NativeStorageSelection(declaringOwner, "accessor", reference.Name, reference, dispatch,
+            Write: node is BirPropertySet);
+        if (node is BirPropertyGet getter) WriteNativeStorage(getter, selected);
+        else WriteNativeStorage((BirPropertySet)node, selected);
+    }
+
     internal static (Type Open, MethodInfo Accessor) SelectedEventAccessor(ReferenceMetadataIndex refs, TypeNode declaringOwner,
         bool isStatic, string key)
     {

@@ -6,7 +6,8 @@ using DotKt.Cir;
 
 static partial class DeclarationRename
 {
-    readonly record struct SlotOverride(TypeNode.Fqn Owner, string Member, string Kind, string DeclarationId, string NativeMethodKey);
+    readonly record struct SlotOverride(TypeNode.Fqn Owner, string Member, string Kind, string DeclarationId, string NativeMethodKey,
+        BirInheritedOverrideTarget[] InheritedTargets);
     sealed record CallableSlot(TypeNode[] Signature, int MethodArity, bool Declaration);
 
     internal static string ResolveSlot(BirFunctionDeclaration declaration, ReferenceMetadataIndex refs)
@@ -19,7 +20,8 @@ static partial class DeclarationRename
         .Where(marker => marker.Owner.OrDefault() is TypeNode.Fqn && marker.Member.HasValue)
         .Select(marker => new SlotOverride((TypeNode.Fqn)marker.Owner.Value, marker.Member.Value,
             marker.Kind.OrDefault(),
-            marker.PhysicalDeclarationId.OrDefault() ?? marker.DeclarationId.OrDefault(), marker.NativeMethodKey.OrDefault())).ToArray();
+            marker.PhysicalDeclarationId.OrDefault() ?? marker.DeclarationId.OrDefault(), marker.NativeMethodKey.OrDefault(),
+            marker.InheritedTargets.OrEmpty())).ToArray();
 
     static CallableSlot Callable(BirFunctionDeclaration declaration)
     {
@@ -52,7 +54,7 @@ static partial class DeclarationRename
             {
                 if (callable.Declaration && callable.Signature != null
                     && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs,
-                        owner, member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey,
+                        owner, member, marker.Kind, marker.DeclarationId, marker.NativeMethodKey, marker.InheritedTargets,
                         out _, out _, out var accessor, out _, out _)) return accessor;
                 continue;
             }

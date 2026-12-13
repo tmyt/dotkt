@@ -98,8 +98,78 @@ static partial class NullableTvErasureCallRealign
         SourceUseSelectedPropertySelfTest();
         SourceUseSelectedOwnerApplicationSelfTest();
         SourceUseSelectedMemberReferenceSelfTest();
+        SourceUseSelectedLocalMethodSelfTest();
+        SourceUseAuthoredRuntimeSlotSelfTest();
         SourceUseMaterializedSelfTest();
         Console.WriteLine("[typed nullable source uses] self-test OK (two-phase arguments, current frames, constructors, result projections, slots, loop flow and visibility clock)");
+    }
+
+    static void SourceUseSelectedLocalMethodSelfTest()
+    {
+        var scalar = new TypeNode.Fqn("kotlin.Int");
+        var text = new TypeNode.Fqn("kotlin.String");
+        var nullableSlot = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
+        var owner = new TypeNode.Fqn("LocalSelection", [scalar]);
+        BirFunctionDeclaration Method(string name, TypeNode slot) => new() {
+            Name = name, Ret = slot, Params = new[] { new BirParameter { Name = "value", Type = slot } },
+        };
+        void Check(bool selectedBeforeSnapshot)
+        {
+            var target = Method("choose", nullableSlot);
+            var sibling = Method("choose", text);
+            var unrelated = Method("unrelated", scalar);
+            var type = new BirClassDefinition { Name = owner.Name, Kind = "class",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { sibling, target, unrelated } };
+            if (selectedBeforeSnapshot) RuntimeMethodDefinitions.IdentityOf(target);
+            var index = CollectDeclaredMemberRets([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { type } }]);
+            var call = new BirCallInstance { Method = "choose", OwnerType = owner,
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target) };
+            var actual = SelectUseDeclaration(ReadUseSelection(call), owner, 1, 0, false, index);
+            call.Method = "unrelated";
+            var differentLabel = SelectUseDeclaration(ReadUseSelection(call), owner, 1, 0, false, index);
+            call.LocalMethodDefinition = new MethodDefinitionIdentity();
+            var absent = SelectUseDeclaration(ReadUseSelection(call), owner, 1, 0, false, index);
+            call.LocalMethodDefinition = null;
+            var unselected = SelectUseDeclaration(ReadUseSelection(call), owner, 1, 0, false, index);
+            if (actual.Declaration?.Ret != nullableSlot || differentLabel.Declaration?.Ret != nullableSlot
+                || actual.OwnerArguments is not [var arg] || arg != scalar || absent.Declaration != null || unselected.Declaration != null)
+                throw new InvalidOperationException(
+                    $"Local nullable slot selection lost its exact MethodDef (before snapshot: {selectedBeforeSnapshot}; "
+                    + $"selected: {actual.Declaration?.Ret}; retitled: {differentLabel.Declaration?.Ret}; absent: {absent.Declaration?.Ret})");
+        }
+        Check(selectedBeforeSnapshot: true);
+        Check(selectedBeforeSnapshot: false);
+    }
+
+    static void SourceUseAuthoredRuntimeSlotSelfTest()
+    {
+        const string owner = "ProbeRuntimeFacade", name = "authored";
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var nullable = new TypeNode.Nullable(integer);
+        var erased = new TypeNode.Fqn("object");
+        var text = new TypeNode.Fqn("kotlin.String");
+        foreach (var physical in new[] { false, true })
+        {
+            var argument = new BirLocal { Name = "argument", Sty = erased };
+            var call = LocalRuntimeStaticCalls.KotlinCall(owner, name, new TypeNode.Fn(false, erased, [nullable]),
+                erased, [erased], argument);
+            call.Ret = text;
+            call.Sty = text;
+            var slot = call.RuntimeStaticSlot;
+            var namesake = new BirFunctionDeclaration { Name = name, Static = true, Ret = nullable,
+                Params = new[] { new BirParameter { Name = "incorrect", Type = integer } } };
+            var use = new BirFunctionDeclaration { Name = "use", Ret = erased,
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            var file = new BirFileDeclaration { FileClass = owner, Methods = new[] { namesake, use } };
+            var index = CollectDeclaredMemberRets([file]);
+            if (physical) ProjectDeclarationApplications(index);
+            ApplySourceUses(file, index, type => type == integer, null);
+            var aligned = physical ? ReferenceEquals(call.Args.Value[0], argument)
+                : call.Args.Value[0] is BirCast { Type.Value: var target, E.Value: var value }
+                    && target == nullable && ReferenceEquals(value, argument);
+            if (!aligned || !ReferenceEquals(call.RuntimeStaticSlot, slot) || call.Ret.Value != text || call.Sty.Value != text)
+                throw new InvalidOperationException("Runtime slot flow replaced its authored ABI view or use-site result");
+        }
     }
 
     static void SourceUseSelectedMemberReferenceSelfTest()
@@ -237,7 +307,7 @@ static partial class NullableTvErasureCallRealign
         if (!ReferenceEquals(result, file) || !ReferenceEquals(file.Methods.Value[0], method)
             || !ReferenceEquals(method.Body.Value[0], statement) || !ReferenceEquals(statement.Expr.Value, call)
             || call.Ret.Value != physical || call.Sty.Value != physical || call.TypeArgs.Value[0] != integer
-            || !ReferenceEquals(order, view.SourceApplicationOrder) || !ReferenceEquals(view.ByOwner, index.ByOwner))
+            || !ReferenceEquals(order, view.SourceApplicationOrder) || !ReferenceEquals(view.MethodSlots, index.MethodSlots))
             throw new InvalidOperationException("Referenced-owner flow lost its declaration view, selected frame or owning occurrences");
         var once = file.DeepClone();
         ApplyAfterReferencedOwnerBinding(file, view, type => type.Name == "kotlin.Int", references);
@@ -378,16 +448,17 @@ static partial class NullableTvErasureCallRealign
         ApplyNewSyntheticTypes(snapshot, canonical);
         var after = canonical.BindSourceVisibility();
         if (before.IsVisibleOwner("Future") || !after.IsVisibleOwner("Future")
-            || !canonical.IsVisibleOwner("Future") || !ReferenceEquals(before.ByOwner, after.ByOwner)
-            || !ReferenceEquals(canonical.ByOwner["Future"]["read|0"], after.ByOwner["Future"]["read|0"]))
+            || !canonical.IsVisibleOwner("Future") || !ReferenceEquals(before.MethodSlots, after.MethodSlots)
+            || !ReferenceEquals(canonical.MethodSlots[declaration.LocalMethodDefinition].Signature,
+                after.SelectedMethod(declaration.LocalMethodDefinition, new TypeNode.Fqn("Future"))))
             throw new InvalidOperationException("Source visibility copied or exposed a future declaration authority");
         foreach (var binding in new[] { before, after, canonical })
         {
             var application = new TypeNode.Fqn("Future", new TypeNode[] { integer });
             var read = new BirCallInstance { Method = "read", DeclarationId = "read-id", OwnerType = application,
                 Recv = new BirLocal { Name = "receiver", Sty = application }, Args = Array.Empty<IBirExpression>(), Ret = nullable };
-            // The exact-ID read never enters local name/arity fallback. Keep a
-            // separate no-ID use so removing that lookup's ceiling is detected.
+            // Making the declaration visible still does not authorize a read
+            // through only the method's spelling.
             var nameRead = (BirCallInstance)read.DeepClone();
             nameRead.DeclarationId = default;
             var property = (BirCallInstance)read.DeepClone();
@@ -428,14 +499,14 @@ static partial class NullableTvErasureCallRealign
             var visible = !ReferenceEquals(binding, before);
             if ((read.Ret.Value == erased) != visible || (property.Ret.Value == erased) != visible
                 || (field.Type.Value == erased) != visible || (construction.Args.Value[0] is BirCast) != visible
-                || nameRead.Ret.Value != (visible ? erased : nullable)
+                || nameRead.Ret.Value != nullable
                 || (delegated.BaseArgs.Value[0] is BirCast) != visible
                 || delegated.BaseArgs.Value[0] is BirCast baseCast && baseCast.Type.Value != erased)
                 throw new InvalidOperationException("Owner/identity/property/constructor/slot visibility differs across phase bindings");
             var lateBaseArgument = late.Ctors.Value[0].BaseArgs.Value[0];
             if ((lateRead.Ret.Value == erased) != visible
                 || (lateConstruction.Args.Value[0] is BirCast) != visible
-                || lateNameRead.Ret.Value != (visible ? erased : nullable)
+                || lateNameRead.Ret.Value != nullable
                 || (lateBaseArgument is BirCast) != visible
                 || lateBaseArgument is BirCast lateBaseCast && lateBaseCast.Type.Value != erased)
                 throw new InvalidOperationException("Late declared-use capability did not retain its per-file visibility ceiling");

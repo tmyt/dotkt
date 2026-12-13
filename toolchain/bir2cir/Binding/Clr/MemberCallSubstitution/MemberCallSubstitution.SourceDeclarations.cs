@@ -69,45 +69,28 @@ static partial class MemberCallSubstitution
         return result;
     }
 
-    sealed class LocalPropertyCollector
+    // Each local property accessor declaration, by its selected declaration id. A physical bridge is not a Kotlin
+    // declaration, an accessor without an id cannot be selected by any call, and a @ClrTypeAlias class emits no
+    // TypeDef of its own: its accessors are bindings onto the CLR type it names.
+    public static IReadOnlyDictionary<string, string> CollectLocalPropertyAccessors(IReadOnlyList<BirFileDeclaration> roots)
     {
-        readonly Dictionary<LocalPropertyAccessorKey, List<LocalPropertyAccessor>> candidates = new();
-
-        internal static bool IsOwner(string name, bool hasKind) => name != null && hasKind;
-
-        internal void Add(string owner, bool physicalBridge, string property, string kind, string physicalName,
-            int methodArity, int parameterCount, Func<TypeNode[]> readParameters)
-        {
-            // Preserve the declaration validation order: a bridge is not a Kotlin candidate at all.
-            if (physicalBridge || !KotlinPropertyAccessors.HasIdentity(property, kind)) return;
-            if (physicalName == null) return;
-            var parameterTypes = readParameters();
-            if (parameterTypes == null || parameterTypes.Length != parameterCount
-                || parameterTypes.Any(type => type == null)) return;
-            var key = new LocalPropertyAccessorKey(owner, property, kind, methodArity, parameterCount);
-            if (!candidates.TryGetValue(key, out var values)) candidates[key] = values = new();
-            // Placement and later representation mutate live declaration graphs; snapshots own their type vectors.
-            values.Add(new LocalPropertyAccessor(physicalName, parameterTypes.Select(BirGraphValue.CopyType).ToArray()));
-        }
-
-        internal IReadOnlyDictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>> Finish()
-            => candidates.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<LocalPropertyAccessor>)pair.Value);
-    }
-
-    public static IReadOnlyDictionary<LocalPropertyAccessorKey, IReadOnlyList<LocalPropertyAccessor>>
-        CollectLocalPropertyAccessors(IReadOnlyList<BirFileDeclaration> roots)
-    {
-        var collector = new LocalPropertyCollector();
+        var accessors = new Dictionary<string, string>(StringComparer.Ordinal);
         void Walk(BirGraphValue node)
         {
-            if (node is IBirTypeDeclaration type && LocalPropertyCollector.IsOwner(type.Name.OrDefault(), type.Kind.HasValue))
+            if (node is IBirTypeDeclaration type && type.Name.HasValue && type.Kind.HasValue
+                && !type.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" }))
                 foreach (var method in type.Methods.OrEmpty())
-                    collector.Add(type.Name.Value, method.PhysicalSlotBridge.OrDefault(), method.PropertyName.OrDefault(),
-                        method.PropertyAccessor.OrDefault(), method.Name.OrDefault(), method.TypeParams.OrEmpty().Length,
-                        method.Params.OrEmpty().Length, () => method.Params.HasValue ? method.Params.Value.Select(parameter => parameter.Type.OrDefault()).ToArray() : null);
+                {
+                    if (method.PhysicalSlotBridge.OrDefault()
+                        || !KotlinPropertyAccessors.HasIdentity(method.PropertyName.OrDefault(), method.PropertyAccessor.OrDefault())
+                        || method.DeclarationId.OrDefault() is not { } id || method.Name.OrDefault() is not { } name) continue;
+                    if (accessors.TryGetValue(id, out var prior) && prior != name)
+                        throw new InvalidOperationException($"Local property accessor declaration '{id}' has two physical names: {prior}, {name}");
+                    accessors[id] = name;
+                }
             node.VisitChildren(Walk);
         }
         foreach (var root in roots) Walk(root);
-        return collector.Finish();
+        return accessors;
     }
 }
