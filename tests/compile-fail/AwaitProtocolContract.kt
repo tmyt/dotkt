@@ -1,3 +1,4 @@
+import AwaitProtocolContract.DependentReferenceConstraint
 import AwaitProtocolContract.DifferentCompletion
 import AwaitProtocolContract.IncompatibleClassConstraint
 import AwaitProtocolContract.IncompatibleConstructorConstraint
@@ -11,3 +12,4 @@ suspend fun wrongReceiver() = WrongReceiver().await(captureContext = false)
 suspend fun wrongClassConstraint() = IncompatibleClassConstraint().await(captureContext = false)
 suspend fun wrongInterfaceConstraint() = IncompatibleInterfaceConstraint().await(captureContext = false)
 suspend fun wrongConstructorConstraint() = IncompatibleConstructorConstraint().await(captureContext = false)
+suspend fun boxingDoesNotProveReferenceConstraint() = DependentReferenceConstraint<Int, Any>().await(captureContext = false)

@@ -1,4 +1,5 @@
 import HidingAwaitable.BaseAwaitable
+import HidingAwaitable.BaseConstrainedPending
 import HidingAwaitable.ConfigurablePair
 import HidingAwaitable.ConfigurablePending
 import HidingAwaitable.ConfiguredResult
@@ -6,11 +7,13 @@ import HidingAwaitable.ConstrainedConfiguredReceiver
 import HidingAwaitable.DerivedAwaitable
 import HidingAwaitable.ExplicitCompletionAwaitable
 import HidingAwaitable.InheritedConfiguredAwaitable
+import HidingAwaitable.NominalConfiguredResult
 import HidingAwaitable.OverloadedConfigure
 import HidingAwaitable.RivalConfiguredReceiver
 import HidingAwaitable.await as awaitConfigured
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
+import RivalAwaitable.ConfiguredBySeparateProvider
 import RivalAwaitable.Pending
 import RivalAwaitFrames.Pending as FramedPending
 import RivalAwaitFrames.ArrayPending
@@ -24,6 +27,8 @@ import RivalAwaitSecond.await as awaitSecond
 private class AwaitReader<A, B> {
     suspend fun read(value: FramedPending<B, A>): A = value.awaitFrame()
 }
+
+private suspend fun invokeAwait(action: suspend () -> String): String = action()
 
 class AwaitProtocolSelectionTests {
     @TestAttribute
@@ -43,6 +48,8 @@ class AwaitProtocolSelectionTests {
         assertEquals("second:5", blockOn { Pending<Int>(5).awaitSecond() })
         assertEquals("selected frame", blockOn { AwaitReader<String, Int>().read(FramedPending<Int, String>("selected frame")) })
         assertEquals("array", blockOn { ArrayPending<String>("array").awaitFrame() }[0])
+        assertEquals(42, blockOn { 5.awaitConfigured() })
+        assertEquals("await-selected", blockOn { "await".awaitConfigured() })
     }
 
     @TestAttribute
@@ -63,6 +70,10 @@ class AwaitProtocolSelectionTests {
         assertEquals("open constraint", blockOn { ConfigurablePending<ConfiguredResult>().awaitConfigured(captureContext = false) })
         val permuted = ConfigurablePair<Int, String>("direct", "inherited configured")
         assertEquals("direct", blockOn { permuted.awaitConfigured() })
-        assertEquals("inherited configured", blockOn { permuted.awaitConfigured(captureContext = false) })
+        assertEquals("inherited configured", blockOn { invokeAwait { permuted.awaitConfigured(captureContext = false) } })
+        assertEquals("nominal configured", blockOn { NominalConfiguredResult().await(captureContext = false) }.Label)
+        assertEquals("external provider", blockOn { ConfiguredBySeparateProvider().await(captureContext = false) })
+        assertEquals("concrete reference bound",
+            blockOn { BaseConstrainedPending<ConfiguredResult, ConfiguredResult>().await(captureContext = false) })
     }
 }

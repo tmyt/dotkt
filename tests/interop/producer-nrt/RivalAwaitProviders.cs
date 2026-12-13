@@ -1,11 +1,18 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 
 // One awaitable, awaited only through extension GetAwaiter methods declared in TWO assemblies: this one and
 // ../producer (RivalAwaitSecond). Each provider publishes its own `await` bridge; Kotlin's imports pick one, and the
 // lowering must bind the provider the selected bridge names rather than whichever assembly is searched first.
 namespace RivalAwaitable
 {
+    public sealed class ConfiguredBySeparateProvider
+    {
+        public TaskAwaiter<string> GetAwaiter() => Task.FromResult("direct").GetAwaiter();
+        public RivalAwaitContracts.ConfiguredAwaitView ConfigureAwait(bool capture) => new("external provider");
+    }
+
     public sealed class Pending<T>
     {
         public readonly T Value;

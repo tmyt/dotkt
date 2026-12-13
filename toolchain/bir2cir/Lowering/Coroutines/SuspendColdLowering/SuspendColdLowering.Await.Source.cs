@@ -44,7 +44,12 @@ static partial class SuspendColdLowering
                 ownerArguments: null, typeScope: false);
             var awaitableType = receiverType as TypeNode.Fqn
                 ?? throw new InvalidOperationException("An await marker has no nominal awaitable type");
-            if (member == plan.Direct.Extension || !_refs.ScopeDenotes(awaitableType, plan.Awaitable))
+            // A projected extension can receive a Kotlin alias (including
+            // unscoped primitives). Its already selected CLR parameter is
+            // the authority; the receiver must lower to that exact TypeDef.
+            var denotesAwaitable = member ? _refs.ScopeDenotes(awaitableType, plan.Awaitable)
+                : _refs.PhysicalOwnerDefinition(awaitableType) == plan.Awaitable;
+            if (member == plan.Direct.Extension || !denotesAwaitable)
                 throw new InvalidOperationException(
                     $"await on '{awaitableType.Name}' in '{awaitableType.DeclarationAssembly}': the call does not denote the awaitable "
                     + $"'{plan.Awaitable.FullName}' in '{plan.Awaitable.Assembly.GetName().Name}' of its selected GetAwaiter");

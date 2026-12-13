@@ -72,25 +72,32 @@ internal sealed partial class PublicTypeCatalog
         IEnumerable<TypeNode> Bounds(GenericParameter parameter) => parameter.GetConstraints().Select(handle =>
             catalog.ResolveTypeSignature(caller.Reader, caller.Reader.GetGenericParameterConstraint(handle).Type, null)).OfType<TypeNode>();
 
-        internal TypeFacts Facts(TypeNode argument) => Facts(argument, []);
+        // A conversion to another parameter may box a value. Its bare
+        // 'class' flag does not constrain the source's representation.
+        // A concrete reference-class bound excludes boxing on the whole
+        // dependency chain (unlike Object, ValueType, or Enum).
+        bool HasReferenceClassBound(TypeNode bound, HashSet<TypeNode.Tv> active)
+        {
+            if (bound is TypeNode.Tv variable && SourceParameter(variable) is { } parameter && active.Add(variable))
+            {
+                try { return Bounds(parameter).Any(parent => HasReferenceClassBound(parent, active)); }
+                finally { active.Remove(variable); }
+            }
+            return bound is TypeNode.Fqn named && Definition(named) is { } definition &&
+                !definition.Reader.GetTypeDefinition(definition.Handle).Attributes.HasFlag(TypeAttributes.Interface) &&
+                !IsCore(named, "System.Object") && !IsCore(named, "System.ValueType") && !IsCore(named, "System.Enum") &&
+                Facts(named).Reference;
+        }
 
-        TypeFacts Facts(TypeNode argument, HashSet<TypeNode.Tv> active)
+        internal TypeFacts Facts(TypeNode argument)
         {
             if (argument is TypeNode.Array) return new(true, true, false, false, false);
-            if (argument is TypeNode.Tv variable && SourceParameter(variable) is { } parameter && active.Add(variable))
+            if (argument is TypeNode.Tv variable && SourceParameter(variable) is { } parameter)
             {
                 var flags = parameter.Attributes;
                 var value = flags.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint);
                 var reference = flags.HasFlag(GenericParameterAttributes.ReferenceTypeConstraint) ||
-                    Bounds(parameter).Any(bound => bound switch {
-                        TypeNode.Tv inherited => Facts(inherited, active).Reference,
-                        TypeNode.Fqn named when Definition(named) is { } definition =>
-                            !definition.Reader.GetTypeDefinition(definition.Handle).Attributes.HasFlag(TypeAttributes.Interface) &&
-                            !IsCore(named, "System.Object") && !IsCore(named, "System.ValueType") && !IsCore(named, "System.Enum") &&
-                            Facts(named, active).Reference,
-                        _ => false,
-                    });
-                active.Remove(variable);
+                    Bounds(parameter).Any(bound => HasReferenceClassBound(bound, [variable]));
                 return new(true, reference, value, value || flags.HasFlag(GenericParameterAttributes.DefaultConstructorConstraint),
                     flags.HasFlag(GenericParameterAttributes.AllowByRefLike));
             }

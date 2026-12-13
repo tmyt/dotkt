@@ -57,6 +57,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         _assemblyPaths = new Dictionary<string, string>(assemblyPaths, StringComparer.Ordinal);
         _directDependencies = directDependencies
             ?? new Dictionary<string, string[]>(StringComparer.Ordinal);
+        _configuredAwaitCatalog = new(DiscoverConfiguredAwaitCatalog);
     }
 
     public static PublicTypeCatalog Discover(IEnumerable<ReferenceMetadataSnapshot> inputs)

@@ -672,9 +672,9 @@ embed no dialect.
   any other: its type is the DECLARED return type (a declaration that permutes, drops or fixes the awaitable's type
   arguments is lowered as written, not as the receiver's arguments repeated), and it is entered through a member
   `GetAwaiter` (the nearest declaration on it or a base) or an `[Extension] static GetAwaiter` whose receiver is that
-  exact type. Because this hop is compiler-authored rather than written at a call site with its own imports, the
-  extension is taken only from the two assemblies the compiler can name for it — the one publishing the bridge and the
-  one declaring the configured type — and its every type parameter must be determined by the receiver. A
+  exact type. Because this hop is compiler-authored rather than written at a call site with its own imports, dll2klib
+  selects a unique applicable extension from the resolved reference set, including a separate provider assembly.
+  Its type parameters must all be determined by the receiver. A
   `ConfigureAwait(bool)` whose result has no applicable chain, or whose chain does not have the same CLR completion
   type as the direct chain after applying the selected generic frames, publishes no `captureContext` overload.
   The ordinary `await()` remains available.

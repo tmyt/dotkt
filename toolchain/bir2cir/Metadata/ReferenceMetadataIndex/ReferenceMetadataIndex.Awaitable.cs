@@ -98,9 +98,11 @@ partial class ReferenceMetadataIndex
                 var candidates = configuredDef.IsInterface
                     ? MetadataInterfaceOwners(receiver)
                     : MetadataClassFrames(receiver).Select(frame => frame.Closed);
-                var selectedArguments = protocol.Configured.GetAwaiter.Owner.Args ?? [];
-                var viewed = candidates.SingleOrDefault(frame => frame.Definition == getAwaiter.DeclaringType
-                        && (frame.Owner.Args ?? []).SequenceEqual(selectedArguments))
+                // Projection and PE readers may spell the same nested type
+                // scope differently. Compare the resolved applications.
+                var selected = MetadataInterfaceRoot(getAwaiter.DeclaringType,
+                    protocol.Configured.GetAwaiter.Owner.Args ?? []);
+                var viewed = candidates.SingleOrDefault(selected.Equals)
                     ?? throw new InvalidOperationException(
                         $"await: the selected configured GetAwaiter on '{getAwaiter.DeclaringType?.FullName}' is not a member of '{configuredDef.FullName}'");
                 plan.ConfiguredMemberOwnerTemplate = viewed.Owner;

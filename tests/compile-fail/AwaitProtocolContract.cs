@@ -46,6 +46,12 @@ namespace AwaitProtocolContract
         public ConstructibleView<PrivateConstructor> ConfigureAwait(bool flag) => new();
     }
 
+    public sealed class DependentReferenceConstraint<T, U> where T : U where U : class
+    {
+        public TaskAwaiter<string> GetAwaiter() => Task.FromResult("plain").GetAwaiter();
+        public ReferenceView<T> ConfigureAwait(bool flag) => new();
+    }
+
     public interface IAwaiterRequired { }
     public sealed class PrivateConstructor { private PrivateConstructor() { } }
     public sealed class ReferenceView<T> { }

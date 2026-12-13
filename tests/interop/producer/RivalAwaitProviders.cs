@@ -9,6 +9,9 @@ namespace RivalAwaitSecond
     {
         public static RivalAwaitable.TaggedAwaiter<T> GetAwaiter<T>(this RivalAwaitable.Pending<T> pending) =>
             new(pending.Value, "second");
+
+        public static TaskAwaiter<string> GetAwaiter(this RivalAwaitContracts.ConfiguredAwaitView view) =>
+            Task.FromResult(view.Value).GetAwaiter();
     }
 }
 
@@ -208,5 +211,29 @@ namespace HidingAwaitable
     {
         public static TaskAwaiter<B> GetAwaiter<B, A>(this ConfigurablePair<A, B> pending) =>
             Task.FromResult(pending.Direct).GetAwaiter();
+    }
+
+    public sealed record NominalAwaitResult(string Label);
+
+    public sealed class NominalConfiguredResult
+    {
+        public TaskAwaiter<NominalAwaitResult> GetAwaiter() => Task.FromResult(new NominalAwaitResult("direct")).GetAwaiter();
+        public ConfiguredTaskAwaitable<NominalAwaitResult> ConfigureAwait(bool capture) =>
+            Task.FromResult(new NominalAwaitResult("nominal configured")).ConfigureAwait(capture);
+    }
+
+    public sealed class DependentConfiguredView<T> { }
+    public sealed class BaseConstrainedPending<T, U> where T : U where U : ConfiguredResultBase
+    {
+        public TaskAwaiter<string> GetAwaiter() => Task.FromResult("plain").GetAwaiter();
+        public DependentConfiguredView<T> ConfigureAwait(bool capture) => new();
+    }
+
+    public static class AdditionalAwaitExtensions
+    {
+        public static TaskAwaiter<int> GetAwaiter(this int value) => Task.FromResult(value + 37).GetAwaiter();
+        public static TaskAwaiter<string> GetAwaiter(this string value) => Task.FromResult(value + "-selected").GetAwaiter();
+        public static TaskAwaiter<string> GetAwaiter<T>(this DependentConfiguredView<T> view) where T : class =>
+            Task.FromResult("concrete reference bound").GetAwaiter();
     }
 }

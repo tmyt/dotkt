@@ -129,7 +129,7 @@ internal static class Program
         Directory.CreateDirectory(outputDirectory);
         var projectionCatalogPath = Path.Combine(outputDirectory, ".dll2klib-projection-catalog.json");
         // Every cross-assembly catalog fact originates in one resolved DLL. Persist only each DLL's identity and
-        // direct TypeRef and trusted source-view binding edges, then compare the old and new graphs so a changed/removed root invalidates its
+        // direct TypeRef, trusted source-view, and configured-await provider edges, then compare the old and new graphs so a changed/removed root invalidates its
         // reverse dependents. Arity naming is the one whole-universe rule: when its collision set changes, the DLLs
         // that define the affected source name become additional roots.
         var projectionInputs = inputMetadata
@@ -143,6 +143,7 @@ internal static class Program
                 input.ReferencedArityKeys,
                 publicTypeCatalog.DirectDependenciesOf(input.Path)
                     .Concat(sourceViews.Dependencies(input.Path))
+                    .Concat(publicTypeCatalog.ConfiguredAwaitDependenciesOf(input.Path))
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(path => path, StringComparer.Ordinal)
                     .ToArray()))
@@ -4028,7 +4029,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .ToArray() is not [var configureHandle] ||
             _publicTypeCatalog.ResolveExactMethodReturn(new(awaitable), configureHandle) is not { } configuredType ||
             _publicTypeCatalog.ResolveMethodSignature(reader, configureHandle, awaitableArguments)?.ReturnType is not TypeNode.Fqn configuredReturn ||
-            !TrySelectConfiguredGetAwaiter(configuredType, configuredReturn, awaitable, sourceMethod, names, signatures,
+            !TrySelectConfiguredGetAwaiter(configuredType, configuredReturn, awaitable, sourceMethod,
                 out var provider, out var getAwaiter, out var ownerArguments, out var methodArguments) ||
             !TrySelectAwaitChain(provider, getAwaiter, null, names, signatures, out var chain, ownerArguments, methodArguments) ||
             chain.Completion != completion)
@@ -4042,15 +4043,13 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     // The configured awaitable is an awaitable like any other: its nearest declared member GetAwaiter (a declaration
     // hides every inherited one), otherwise an [Extension] GetAwaiter whose receiver is that exact definition. The
-    // extension is looked for only where the compiler can name a provider for this compiler-authored hop: the assembly
-    // publishing the bridge and the one declaring the configured type. More than one candidate is ambiguous.
+    // extension is selected from the resolved reference set, by the exact configured receiver TypeDef.
+    // More than one applicable candidate is ambiguous.
     private bool TrySelectConfiguredGetAwaiter(
         ResolvedTypeApplication configured,
         TypeNode.Fqn configuredReturn,
         ResolvedTypeDefinition awaitable,
         MethodDefinitionHandle sourceMethod,
-        NameTable names,
-        SignatureDecoder signatures,
         out ResolvedTypeApplication provider,
         out MethodDefinitionHandle getAwaiter,
         out TypeNode[]? ownerArguments,
@@ -4102,39 +4101,14 @@ internal sealed partial class AssemblyScanner : IDisposable
             level = definition.BaseType.IsNil ? null : _publicTypeCatalog.ResolveExactApplication(level, definition.BaseType);
         }
 
-        var target = configured.Definition;
-        var scopes = new List<(MetadataReader Reader, string? Path)> { (_md, _definitionPath) };
-        if (!SameDefinitionPath(target.DefinitionPath, _definitionPath))
-            scopes.Add((target.Reader, target.DefinitionPath));
         var extensions = new List<(ResolvedTypeApplication Owner, MethodDefinitionHandle Method, TypeNode[] Arguments)>();
-        foreach (var (reader, scopePath) in scopes)
+        foreach (var candidate in _publicTypeCatalog.ConfiguredAwaitExtensionsOf(configured.Definition))
         {
-            var attributes = DecoderFor(reader, names, signatures, scopePath).Attributes;
-            foreach (var typeHandle in reader.TypeDefinitions)
-            {
-                var type = reader.GetTypeDefinition(typeHandle);
-                if ((type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) !=
-                        (TypeAttributes.Abstract | TypeAttributes.Sealed) ||
-                    type.GetGenericParameters().Count != 0 ||
-                    !PublicTypeCatalog.HasProjectedVisibility(reader, typeHandle))
-                    continue;
-                var owner = new ResolvedTypeApplication(new(reader, typeHandle, scopePath));
-                foreach (var methodHandle in type.GetMethods())
-                {
-                    var method = reader.GetMethodDefinition(methodHandle);
-                    if (reader.GetString(method.Name) != "GetAwaiter" ||
-                        (method.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
-                        (method.Attributes & MethodAttributes.Static) == 0 ||
-                        ParameterCount(reader, methodHandle) != 1 ||
-                        !attributes.Has(methodHandle, "System.Runtime.CompilerServices.ExtensionAttribute",
-                            requireTrust: false) ||
-                        _publicTypeCatalog.ResolveMethodSignature(reader, methodHandle) is not { } signature ||
-                        !MatchesConfiguredReceiver(configuredReturn, signature, out var arguments) ||
-                        !_publicTypeCatalog.ProvesMethodApplication(reader, methodHandle, arguments, awaitable, sourceMethod))
-                        continue;
-                    extensions.Add((owner, methodHandle, arguments));
-                }
-            }
+            var (owner, method) = candidate;
+            if (_publicTypeCatalog.ResolveMethodSignature(owner.Reader, method) is { } signature &&
+                MatchesConfiguredReceiver(configuredReturn, signature, out var arguments) &&
+                _publicTypeCatalog.ProvesMethodApplication(owner.Reader, method, arguments, awaitable, sourceMethod))
+                extensions.Add((new(owner), method, arguments));
         }
         if (extensions is not [var (extensionOwner, extension, extensionArguments)]) return false;
         (provider, getAwaiter, methodArguments) = (extensionOwner, extension, extensionArguments);
@@ -4195,9 +4169,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             _ => template == application,
         };
     }
-
-    private static bool SameDefinitionPath(string? left, string? right) =>
-        left is not null && right is not null && string.Equals(left, right, StringComparison.Ordinal);
 
     // The projected await bridge is public; its generated state machine cannot call a protected member.
     private static bool IsAwaitProtocolMember(
