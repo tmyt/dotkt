@@ -1688,7 +1688,7 @@ private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): 
 private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, owner: IrType,
 	onApplication: ((IrSimpleFunction, IrType) -> Unit)?): List<BirInheritedOverrideTarget>? {
 	val seen = HashSet<Triple<IrSimpleFunction, IrType, Boolean>>()
-	val selected = LinkedHashMap<Pair<TypeNode, String>, BirInheritedOverrideTarget>()
+	val selected = LinkedHashMap<Triple<TypeNode, String, String?>, BirInheritedOverrideTarget>()
 	fun walk(fn: IrSimpleFunction, application: IrType, indirect: Boolean) {
 		if (!seen.add(Triple(fn, application, indirect))) return
 		onApplication?.invoke(fn, application)
@@ -1705,11 +1705,14 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 				importedEventView(fn) else null
 			if (id != null || nativeKey != null || iteratorProtocol != null || awaitBridge || nativeEvent != null) {
 				val target = birType(application)
-				val key = target to (id ?: nativeKey?.let { "native:$it" } ?: iteratorProtocol?.let { "iterator:$it" }
-					?: nativeEvent?.let { "event:${it.addKey}" } ?: "await:${fn.name}")
+				val projected = nativeKey?.let { clrExternalMember(fn)?.owner }
+				val identity = id ?: nativeKey?.let { "native:$it" } ?: iteratorProtocol?.let { "iterator:$it" }
+					?: nativeEvent?.let { "event:${it.addKey}" } ?: "await:${fn.name}"
+				val key = Triple(target, identity, projected)
 				val throughDeclaration = indirect || !declared
 				if (!throughDeclaration || key !in selected)
 					selected[key] = BirInheritedOverrideTarget(target, declarationId = id, nativeMethodKey = nativeKey,
+						projectedDeclaringOwner = projected,
 						iteratorProtocol = iteratorProtocol, awaitBridge = true.takeIf { awaitBridge }, nativeEvent = nativeEvent,
 						indirect = true.takeIf { throughDeclaration })
 			}

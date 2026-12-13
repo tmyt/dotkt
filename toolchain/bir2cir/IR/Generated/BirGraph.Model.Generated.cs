@@ -6844,6 +6844,7 @@ internal sealed record BirInheritedOverrideTarget : BirGraphValue
     public OptionalField<TypeNode> Owner { get; set; }
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> NativeMethodKey { get; set; }
+    public OptionalField<SourceDeclarationType> ProjectedDeclaringOwner { get; set; }
     public OptionalField<string> IteratorProtocol { get; set; }
     public OptionalField<bool> AwaitBridge { get; set; }
     public OptionalField<BirNativeEventBinding> NativeEvent { get; set; }
@@ -6964,6 +6965,7 @@ internal sealed record BirInheritedOverrideTarget : BirGraphValue
             && EqualField(Owner, value.Owner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(ProjectedDeclaringOwner, value.ProjectedDeclaringOwner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right))
             && EqualField(IteratorProtocol, value.IteratorProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AwaitBridge, value.AwaitBridge, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(NativeEvent, value.NativeEvent, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
@@ -6974,6 +6976,7 @@ internal sealed record BirInheritedOverrideTarget : BirGraphValue
         WriteOptional(writer, "owner", Owner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "projectedDeclaringOwner", ProjectedDeclaringOwner, (writer, value) => { SourceDeclarationType.Write(writer, value); });
         WriteOptional(writer, "iteratorProtocol", IteratorProtocol, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "awaitBridge", AwaitBridge, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "nativeEvent", NativeEvent, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
@@ -6986,6 +6989,7 @@ internal sealed record BirInheritedOverrideTarget : BirGraphValue
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : TypeNode.Write(Owner.Value);
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
+        if (ProjectedDeclaringOwner.IsPresent) result["projectedDeclaringOwner"] = ProjectedDeclaringOwner.IsNull ? null : SourceDeclarationType.ToDom(ProjectedDeclaringOwner.Value);
         if (IteratorProtocol.IsPresent) result["iteratorProtocol"] = IteratorProtocol.IsNull ? null : JsonValue.Create(IteratorProtocol.Value);
         if (AwaitBridge.IsPresent) result["awaitBridge"] = AwaitBridge.IsNull ? null : JsonValue.Create(AwaitBridge.Value);
         if (NativeEvent.IsPresent) result["nativeEvent"] = NativeEvent.IsNull ? null : ((BirGraphValue)NativeEvent.Value).ToDom(projected);

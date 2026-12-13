@@ -11,12 +11,21 @@ static partial class InheritedMemberOwnerBinding
     // intact. Defaults and inline bodies retain the closed selected application.
     internal static void CloseNativeOverrideOwners(BirGraphValue node)
     {
+        static TypeNode Close(TypeNode owner, bool selected, SourceDeclarationType projected)
+        {
+            if (!selected)
+                throw new InvalidOperationException("Projected CLR override has no selected MethodDef key");
+            return NetInteropBinding.SelectedProjectedInstanceOwner(owner, projected);
+        }
         if (node is BirOverride edge && edge.ProjectedDeclaringOwner.HasValue)
         {
-            if (!edge.NativeMethodKey.HasValue)
-                throw new InvalidOperationException("Projected CLR override has no selected MethodDef key");
-            edge.Owner = NetInteropBinding.SelectedProjectedInstanceOwner(edge.Owner.OrDefault(), edge.ProjectedDeclaringOwner.Value);
+            edge.Owner = Close(edge.Owner.OrDefault(), edge.NativeMethodKey.HasValue, edge.ProjectedDeclaringOwner.Value);
             edge.ProjectedDeclaringOwner = default;
+        }
+        else if (node is BirInheritedOverrideTarget target && target.ProjectedDeclaringOwner.HasValue)
+        {
+            target.Owner = Close(target.Owner.OrDefault(), target.NativeMethodKey.HasValue, target.ProjectedDeclaringOwner.Value);
+            target.ProjectedDeclaringOwner = default;
         }
         node.VisitChildren(CloseNativeOverrideOwners);
     }

@@ -1016,6 +1016,7 @@ internal static class BirGraphDom
                 case "owner": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "projectedDeclaringOwner": break;
                 case "iteratorProtocol": break;
                 case "awaitBridge": break;
                 case "nativeEvent": break;
@@ -1027,6 +1028,7 @@ internal static class BirGraphDom
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
             AwaitBridge = Field<bool>(fields, "awaitBridge", value => value!.GetValue<bool>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),

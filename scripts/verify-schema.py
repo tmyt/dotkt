@@ -1439,7 +1439,7 @@ class V:
                         self.err(f, p, "a backing annotation association needs a BIR field, getter ID, and field or delegate site")
                     continue
                 if key == "projectedDeclaringOwner":
-                    if (role != "override" or not f.endswith(".bir.json")
+                    if (role not in ("override", "override-target") or not f.endswith(".bir.json")
                             or not isinstance(o.get("nativeMethodKey"), str) or not o["nativeMethodKey"]):
                         self.err(f, p, "a projected declaring owner belongs to a BIR override with a selected native method key")
                     self.frozen_declaring_type(f, p, val)
@@ -1458,6 +1458,8 @@ class V:
                     child_role = "field"
                 elif key == "overrides":
                     child_role = "override"
+                elif key == "inheritedTargets" and role == "override":
+                    child_role = "override-target"
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"

@@ -685,7 +685,7 @@ internal object BirMessagePack {
 
     private fun writeBirInheritedOverrideTarget(value: BirInheritedOverrideTarget, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1) + (if (value.awaitBridge == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.indirect == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1) + (if (value.awaitBridge == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.indirect == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, depth + 1)
         value.declarationId?.let { child ->
@@ -694,6 +694,10 @@ internal object BirMessagePack {
         }
         value.nativeMethodKey?.let { child ->
             packer.packString("nativeMethodKey")
+            MessagePackText.write(packer, child)
+        }
+        value.projectedDeclaringOwner?.let { child ->
+            packer.packString("projectedDeclaringOwner")
             MessagePackText.write(packer, child)
         }
         value.iteratorProtocol?.let { child ->
