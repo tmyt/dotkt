@@ -361,14 +361,20 @@ static partial class MemberCallSubstitution
             || append.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
                 Name: "System.Collections.Generic.IList`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } })
             throw new InvalidOperationException("Projected append lost the selected List witness");
-        var mutableOwner = new TypeNode.Fqn("kotlin.collections.MutableCollection", new TypeNode[] { new TypeNode.Star() });
-        var mutableCount = Render(SelectStaticCollectionOperation("size", "get", 0, true, mutableOwner,
-            OwnerElemArg(mutableOwner), new TypeNode.Fqn(mutableOwner.Name, new[] { variable })), "size");
-        if (mutableCount.Method.Value != "projectedViewCountErased"
-            || mutableCount.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
-                Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
-            || Integer(mutableCount.Args.Value[2]) != 5)
-            throw new InvalidOperationException("Mutable collection Count lost its selected source view before classifier erasure");
+        foreach (var (source, native, family) in new[] {
+            ("MutableCollection", "ICollection", 5), ("MutableList", "IList", 6),
+        })
+        {
+            var mutableOwner = new TypeNode.Fqn("kotlin.collections." + source, [new TypeNode.Star()]);
+            var mutableCount = Render(SelectStaticCollectionOperation("size", "get", 0, true, mutableOwner,
+                OwnerElemArg(mutableOwner), mutableOwner with { Args = [variable] }), "size");
+            if (mutableCount.Method.Value != "projectedViewCountErased"
+                || mutableCount.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
+                    Args: [TypeNode.Tv { Scope: "method", I: 1 }] } view }
+                || view.Name != "System.Collections.Generic." + native + "`1"
+                || Integer(mutableCount.Args.Value[2]) != family)
+                throw new InvalidOperationException(source + " Count lost its selected source view before classifier erasure");
+        }
         foreach (var (member, arity, helper) in new[] {
             ("get", 1, "clrProjectedViewGet"), ("isEmpty", 0, "clrProjectedViewIsEmpty"),
             ("contains", 1, "clrProjectedViewContains"), ("containsAll", 1, "clrProjectedViewContainsAll"),
