@@ -64,11 +64,10 @@ internal static class MetadataProjectionProbe
             Invalid(() => validate.Invoke(Attributes(image), null));
         Console.WriteLine("Metadata attribute trust, reader isolation and static ownership: PASS");
         AccessorAssociations(tool);
-        SourceOwnership(tool);
-        ExactReferenceFamily(tool);
+        ReferenceCatalog(tool);
     }
 
-    private static void ExactReferenceFamily(Assembly tool)
+    private static void ReferenceCatalog(Assembly tool)
     {
         var core = typeof(object).Assembly;
         var coreName = core.GetName();
@@ -82,6 +81,7 @@ internal static class MetadataProjectionProbe
         snapshots.SetValue(snapshot, 0);
         snapshots.SetValue(facade, 1);
         using var catalog = (IDisposable)catalogType.GetMethod("Discover")!.Invoke(null, [snapshots])!;
+        SourceOwnership(tool, catalog);
         var resolve = catalogType.GetMethod("TryResolveDefinition")!;
 
         var md = new MetadataBuilder();
@@ -247,14 +247,15 @@ internal static class MetadataProjectionProbe
         Console.WriteLine("Property accessor ambiguity stays unresolved after further rows: PASS");
     }
 
-    private static void SourceOwnership(Assembly tool)
+    private static void SourceOwnership(Assembly tool, IDisposable catalog)
     {
         var cacheType = tool.GetType("ExternalSignatureDecoderCache", true)!;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var constructor = cacheType.GetConstructor(flags, null, [typeof(string)], null)!;
+        var constructor = cacheType.GetConstructor(flags, null, [typeof(string), catalog.GetType()], null)
+            ?? throw new InvalidOperationException("ExternalSignatureDecoderCache constructor with a reference catalog is missing");
         var ownedGet = cacheType.GetMethod("Get", flags, null, [typeof(string)], null)!;
         var borrowedGet = cacheType.GetMethod("Get", flags, null, [typeof(string), typeof(MetadataReader)], null)!;
-        IDisposable Cache() => (IDisposable)constructor.Invoke([null]);
+        IDisposable Cache() => (IDisposable)constructor.Invoke([null, catalog]);
         FileStream? OwnedFile(object source) => (FileStream?)source.GetType().GetField("_file", flags)!.GetValue(source);
         var path = tool.Location;
         using var stream = File.OpenRead(path);
