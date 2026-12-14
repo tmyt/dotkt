@@ -16,9 +16,10 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     var metadata = pe.GetMetadataReader();
     var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "ISource`1", "CallablesKt", "Factory", "Callback",
         "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star", "ScopeSelector$selection`1",
-        "SuspendReceiver", "ForeignSuspendReceiver", "RestrictedReceiver", "SelectedSingleton",
+        "SuspendReceiver", "ForeignSuspendReceiver", "RestrictedReceiver", "SelectedSingleton", "ArrayNamesake",
         "Authored$companion$Companion"]);
     var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
+    var expectedArrayScopes = new HashSet<string>(["System.Runtime", "ScopeShadow"]);
     var expectedFuncScopes = new HashSet<string>(["System.Runtime", "ScopePublic"]);
     var runtimeContracts = new HashSet<string>(["KotlinFunctionSource", "KotlinCallbackEntry",
         "KotlinListClassifier", "KotlinListGetSource", "KotlinListReadSlots",
@@ -85,6 +86,13 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
                 throw new InvalidOperationException("The selected range has the wrong assembly scope");
             continue;
         }
+        if ((ns, typeName) == ("System", "Array"))
+        {
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference || !expectedArrayScopes.Remove(
+                    metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name)))
+                throw new InvalidOperationException("The selected array has the wrong assembly scope");
+            continue;
+        }
         if (metadata.GetString(type.Namespace) != "ScopeCase")
             continue;
         var name = metadata.GetString(type.Name);
@@ -93,7 +101,7 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
             "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" or "SuspendReceiver" or "SelectedSingleton"
                 or "KotlinPeer`1" or "KotlinPeer$star" or "ScopeSelector`1" or "ScopeSelector$star"
                 or "ScopeSelector$selection`1" or "Authored$companion$Companion" => "ScopeLibrary",
-            "ForeignSuspendReceiver" => "ScopeShadow",
+            "ForeignSuspendReceiver" or "ArrayNamesake" => "ScopeShadow",
             _ => "ScopePublic",
         };
         if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
@@ -105,6 +113,8 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
         throw new InvalidOperationException($"Missing TypeRefs: {string.Join(", ", expected)}");
     if (expectedRangeScopes.Count != 0)
         throw new InvalidOperationException("Both selected IntRange TypeRefs must be emitted");
+    if (expectedArrayScopes.Count != 0)
+        throw new InvalidOperationException("The framework and namesake Array TypeRefs must both be emitted");
     if (expectedFuncScopes.Count != 0 || !wideDelegateSeen)
         throw new InvalidOperationException("All three selected delegate TypeRefs must be emitted");
     if (expectedRuntimeContracts.Count != 0)

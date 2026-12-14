@@ -120,7 +120,7 @@ static partial class FBoundStarProjectionErasure
             (logical, logical, true, false, false),
             (logical, logical, false, true, false),
             (new TypeNode.ByRef(logical), new TypeNode.ByRef(logical), false, false, false),
-            (new TypeNode.Array(methodVariable), new TypeNode.Fqn("System.Array"), false, false, false),
+            (new TypeNode.Array(methodVariable), source.References.PlatformTypeNode("System.Array"), false, false, false),
             (new TypeNode.Array(methodVariable), new TypeNode.Array(methodVariable), false, false, true),
             (new TypeNode.Projection("out", logical), expectedCarrier, false, false, false),
             (new TypeNode.Fn(false, logical, new TypeNode[] { new TypeNode.Nullable(logical) }),

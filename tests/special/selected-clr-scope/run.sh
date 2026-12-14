@@ -46,6 +46,12 @@ for codec in json msgpack; do
                 and any(.. | objects | .memberRef?; .name == "get_first" and .assembly == "DotKt.Stdlib"
                     and .declaringType.name == "kotlin.ranges.IntProgression")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.methods[] | select(.name == "selectedArrayNamesake")
+                | [.. | objects | .memberRef? | select(.name != null)] as $calls
+                | any($calls[]; .name == "Read" and .assembly == "ScopeShadow"
+                    and .parameterTypes[0].name == "System.Array" and .parameterTypes[0].assembly == "ScopeShadow")
+                    and all($calls[]; .name | startswith("exposeProjected") | not)' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '[.methods[] | select(.name == "selectedClassifier" or .name == "keepPointer") | .ret]
                 | any(.[]; .name == "System.Object" and .assembly == null)
                     and any(.[]; .t == "ptr" and .of.name == "System.Int32")' \

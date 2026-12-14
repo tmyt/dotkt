@@ -1768,6 +1768,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         args == null && ExactReferenceTypeName.IsPrimitiveName(metadataName) ? new TypeNode.Fqn(metadataName)
             : ScopedTypeNode(PlatformDefinition(metadataName), args);
 
+    TypeNode.Fqn _arrayStorageType;
+    internal TypeNode.Fqn ArrayStorageType => _arrayStorageType ??= PlatformTypeNode("System.Array");
+
+    internal bool IsArrayStorageType(TypeNode type) =>
+        type is TypeNode.Fqn { Name: "System.Array", DeclarationAssembly: not null } selected
+        && SameNominalTypeDefinition(ArrayStorageType, selected);
+
     // The type node of an already selected TypeDef: its exact metadata name in its own (link) scope. An ECMA
     // primitive stays an unscoped primitive token.
     internal TypeNode.Fqn ScopedTypeNode(Type definition, TypeNode[] args = null)

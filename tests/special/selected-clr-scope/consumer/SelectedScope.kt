@@ -1,6 +1,7 @@
 package scope.consumer
 
 import ScopeCase.Factory
+import ScopeCase.ArrayNamesake
 import ScopeCase.Authored
 import ScopeCase.IValue
 import ScopeCase.IBound
@@ -144,6 +145,7 @@ fun writeSlot(values: Array<Slot<String>>, value: Slot<String>) { values[0] = va
 
 fun selectedStdlibRange(first: Int): IntRange = first..(first + 1)
 fun selectedRangeNamesake() = Factory.MakeRangeNamesake()
+fun selectedArrayNamesake(): Int = ArrayNamesake.Read(ArrayNamesake.Create())
 
 @Target(AnnotationTarget.FUNCTION)
 annotation class SelectedMarker
@@ -158,6 +160,7 @@ suspend fun main() {
     scope.callbacks.checkSharedCallbacks()
     check(listOf(selectedStdlibRange(41))[0].first == 41)
     check(selectedRangeNamesake().Read() == -14)
+    check(selectedArrayNamesake() == 17)
     check(selectedClassifier(typeOf<String>()) == String::class)
     val value = forward()
     check(Factory.MakeParcel().ReadParcel() == "public parcel")

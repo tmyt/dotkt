@@ -221,7 +221,7 @@ static partial class KotlinMapStorageSynthesis
             SourceIf(SourceBinary("<", SourceLocal("arrayIndex"), new BirConstant {
                 Type = SourceType(Int), Value = new BirLiteral.IntegerLiteral(0) }), SourceThrow(refs, "System.ArgumentOutOfRangeException")),
             SourceIf(SourceBinary(">", Slot("dotktMapSize", Int), SourceBinary("-",
-                ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Array"), "get_Length",
+                ClrMemberResolution.CompilerCoreInstanceCall(refs, refs.ArrayStorageType, "get_Length",
                     SourceLocal("array"), [], []), SourceLocal("arrayIndex"))),
                 SourceThrow(refs, "System.ArgumentException")),
             ..CollectionBclSlotSynthesis.CopyToBody(refs, Pair),

@@ -212,9 +212,10 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration DrainMain(BirFunctionDeclaration cold)
         {
-            var tcs = CoreTaskCompletionSourceType(_refs, UnitTn);
-            var task = CoreTaskType(_refs, UnitTn);
-            var root = new TypeNode.Fqn(RootContinuationFqn, new[] { UnitTn });
+            var unit = _refs.CompilerRuntimePhysicalDeclaration("kotlin.Unit");
+            var tcs = CoreTaskCompletionSourceType(_refs, unit);
+            var task = CoreTaskType(_refs, unit);
+            var root = new TypeNode.Fqn(RootContinuationFqn, new[] { unit });
             var body = BridgePrelude(tcs, root);
             body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
             var skip = NextLabel();

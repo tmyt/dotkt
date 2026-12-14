@@ -97,7 +97,7 @@ sealed class NullableRepresentationTypes
         TypeNode.Nullable n => NullableElementArgument(n.Of),
         TypeNode.Oblivious o => new TypeNode.Oblivious(ElementArgument(o.Of)),
         TypeNode.Projection p => p with { Of = ElementArgument(p.Of) },
-        TypeNode.Array a => Argument(FinalizeElementStorage(a)),
+        TypeNode.Array a => Argument(FinalizeElementStorage(a, ArrayStorage)),
         TypeNode.Fqn f => Named(f, NullableGenericErasure.Pos.Argument, storage: true),
         _ => Argument(type),
     };
@@ -105,11 +105,14 @@ sealed class NullableRepresentationTypes
     // An inline substitution can expose an open array after the declaration's
     // element companion was selected. Finish that same role before fresh native
     // storage is bound; an already concrete/native element remains unchanged.
-    internal static TypeNode FinalizeElementStorage(TypeNode type) => type switch {
-        TypeNode.Nullable n => n with { Of = FinalizeElementStorage(n.Of) },
-        TypeNode.Oblivious o => o with { Of = FinalizeElementStorage(o.Of) },
-        TypeNode.Projection p => p with { Of = FinalizeElementStorage(p.Of) },
-        TypeNode.Array a when GenericArrayStorageLowering.NeedsStorage(a, hasVariableWitness: true) => new TypeNode.Fqn("System.Array"),
+    TypeNode.Fqn ArrayStorage() => _policy?.ArrayStorageType
+        ?? throw new InvalidOperationException("Array storage requires the configured CLR platform");
+
+    internal static TypeNode FinalizeElementStorage(TypeNode type, Func<TypeNode.Fqn> arrayStorage) => type switch {
+        TypeNode.Nullable n => n with { Of = FinalizeElementStorage(n.Of, arrayStorage) },
+        TypeNode.Oblivious o => o with { Of = FinalizeElementStorage(o.Of, arrayStorage) },
+        TypeNode.Projection p => p with { Of = FinalizeElementStorage(p.Of, arrayStorage) },
+        TypeNode.Array a when GenericArrayStorageLowering.NeedsStorage(a, hasVariableWitness: true) => arrayStorage(),
         _ => type,
     };
     TypeNode NullableElementArgument(TypeNode type) => type switch {
@@ -179,7 +182,7 @@ sealed class NullableRepresentationTypes
             // exact component witness. Close it consistently for open and closed
             // arguments; otherwise G<Array<T>> and G<Array<Int>> disagree after
             // the former's value slot becomes System.Array.
-            TypeNode.Array { SzArray: true, Rank: 1 } when storage => new TypeNode.Fqn("System.Array"),
+            TypeNode.Array { SzArray: true, Rank: 1 } when storage => ArrayStorage(),
             TypeNode.Array array => new TypeNode.Array(Argument(array.Elem), array.Rank, array.SzArray),
             // A managed reference denotes an exact CLR location. Its element
             // follows the ordinary/native argument frame, not a value slot's
@@ -288,7 +291,9 @@ sealed class NullableRepresentationTypes
                 ? new TypeNode.Fqn(storage ? "System.Collections.Generic.ICollection"
                     : "System.Collections.Generic.IReadOnlyCollection", declaration.OrdinaryArguments(source.Args))
                 : source;
-        var roles = new NullableRepresentationTypes(roleFrame, roleFrame, roleTypes, _ => false, ProjectArgumentHead);
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var roles = new NullableRepresentationTypes(roleFrame, roleFrame, roleTypes, _ => false, ProjectArgumentHead,
+            new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs));
         var ownerSource = new TypeNode.Tv("type", 0);
         var methodSource = new TypeNode.Tv("method", 0);
         var ownerFact = JsonValue.Create(TypeNode.ToJson(ownerSource));
@@ -304,7 +309,7 @@ sealed class NullableRepresentationTypes
             "no source fact means no scalar reconstruction");
         Equal(roles.StorageArgument(ownerSource), new TypeNode.Tv("type", 2), "scoped owner storage argument");
         Equal(roles.StorageArgument(methodSource), new TypeNode.Tv("method", 2), "scoped method storage argument");
-        var arrayStorage = new TypeNode.Fqn("System.Array");
+        var arrayStorage = refs.ArrayStorageType;
         Equal(roles.StorageArgument(new TypeNode.Array(ownerSource)), arrayStorage,
             "open array storage is independent of its component witness");
         Equal(roles.StorageArgument(new TypeNode.Array(text)), arrayStorage,

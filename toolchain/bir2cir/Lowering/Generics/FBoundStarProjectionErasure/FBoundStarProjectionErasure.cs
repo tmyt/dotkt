@@ -804,7 +804,7 @@ static partial class FBoundStarProjectionErasure
                 preserveConstructedHead: preserveConstructedHead, preserveArrayShape: preserveArrayShape, sourceOverrideOwner: sourceOverrideOwner));
             case TypeNode.Array a:
                 if (!boundDeclaration && !preserveArrayShape && GenericArrayStorageLowering.NeedsStorage(a))
-                    return new TypeNode.Fqn("System.Array");
+                    return context.References.ArrayStorageType;
                 if (!boundDeclaration && !(preserveArrayShape && preserveConstructedHead) && TryWritableVariantArrayElement(
                         a.Elem, context, out _, out var writableElement))
                     return new TypeNode.Array(writableElement, a.Rank, a.SzArray);

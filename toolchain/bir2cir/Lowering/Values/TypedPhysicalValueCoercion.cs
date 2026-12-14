@@ -89,6 +89,9 @@ static partial class TypedPhysicalValueCoercion
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
         internal ReferenceMetadataIndex References;
+        TypeNode.Fqn reflectionType;
+        internal TypeNode.Fqn NativeVector => References.ArrayStorageType;
+        internal TypeNode.Fqn ReflectionType => reflectionType ??= References.PlatformTypeNode("System.Type");
         BirMemberReference isValueType;
         internal BirNativeInstance IsValueType(TypeNode variable) =>
             PhysicalTypeKindTest.Read(variable, isValueType ??= PhysicalTypeKindTest.Bind(References));
@@ -532,7 +535,7 @@ static partial class TypedPhysicalValueCoercion
                 && callSite.Method.OrDefault() == "kotlinFunctionSlot" && callSite.Args.OrDefault() is [_, BirClassReference witness]
                 && witness.Type.OrDefault() == slot) return null;
             var original = from is TypeNode.Fn ? RuntimeFunctionCall(value, null, index) : value;
-            TypeNode[] signature = [Object, new TypeNode.Fqn("System.Type")];
+            TypeNode[] signature = [Object, index.ReflectionType];
             return LocalRuntimeStaticCalls.Call(FunctionValueRepresentation.FunctionRuntime, "kotlinFunctionSlot",
                 Object, signature, !index.LocalFunctionRuntime, Cast(original, Object), new BirClassReference { Type = slot });
         }
@@ -644,7 +647,6 @@ static partial class TypedPhysicalValueCoercion
         prologue.InsertRange(0, prefix);
     }
 
-    static readonly TypeNode NativeVector = new TypeNode.Fqn("System.Array");
     static readonly TypeNode NativeIndex = new TypeNode.Fqn("System.Int32");
 
     static BirCallStatic ArrayRuntimeCall(string method, TypeNode result, TypeNode[] signature,
@@ -653,10 +655,10 @@ static partial class TypedPhysicalValueCoercion
         return TypedGenericArrayStorageLowering.Runtime(method, result, signature, operands);
     }
 
-    static BirCast AllocateWithWitness(IBirExpression witness, TypeNode.Array target, IBirExpression size)
+    static BirCast AllocateWithWitness(IBirExpression witness, TypeNode.Array target, IBirExpression size, Index index)
     {
-        var token = new TypeNode.Fqn("System.Type");
-        return Cast(ArrayRuntimeCall("allocateProjectedArray", NativeVector, [token, token, NativeIndex],
+        var token = index.ReflectionType;
+        return Cast(ArrayRuntimeCall("allocateProjectedArray", index.NativeVector, [token, token, NativeIndex],
             witness, new BirClassReference { Type = target.Elem }, size), target);
     }
 
@@ -667,11 +669,11 @@ static partial class TypedPhysicalValueCoercion
         BirVariable Var(string hint, TypeNode type, IBirExpression value) => new() {
             Name = index.ArrayNames.Next(hint), Type = type, Init = Field(value) };
         BirLocal Read(BirVariable slot) => new() { Name = slot.Name, Sty = slot.Type };
-        BirCast Register(IBirExpression size) => witness != null ? AllocateWithWitness(witness, target, size) :
-            Cast(ArrayRuntimeCall("registerProjectedArray", NativeVector,
-            [NativeVector], new BirNewArraySized { Elem = target.Elem, Size = Field(size) }), target);
+        BirCast Register(IBirExpression size) => witness != null ? AllocateWithWitness(witness, target, size, index) :
+            Cast(ArrayRuntimeCall("registerProjectedArray", index.NativeVector,
+            [index.NativeVector], new BirNewArraySized { Elem = target.Elem, Size = Field(size) }), target);
         BirExpressionStatement Store(BirVariable slot, IBirExpression pos, IBirExpression value) => new() {
-            Expr = ArrayRuntimeCall("writeProjectedArray", Void, [NativeVector, NativeIndex, Object],
+            Expr = ArrayRuntimeCall("writeProjectedArray", Void, [index.NativeVector, NativeIndex, Object],
                 Read(slot), pos, Cast(Graph(value), Object)) };
 
         if (allocation is BirNewArraySized sized) return Register(sized.Size.Value);
@@ -713,9 +715,9 @@ static partial class TypedPhysicalValueCoercion
                 [Object, Object, flag], Local(), Cast(Graph(part.E.Value), Object),
                 new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(part.Spread.OrDefault()) }) });
         var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], Local());
-        IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length)
+        IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length, index)
             : new BirNewArraySized { Elem = vector.Elem, Size = Field(length) };
-        var packed = ArrayRuntimeCall("finishProjectedSpread", NativeVector, [Object, NativeVector], Local(), allocation);
+        var packed = ArrayRuntimeCall("finishProjectedSpread", index.NativeVector, [Object, index.NativeVector], Local(), allocation);
         return new BirValueBlock { Type = vector, Stmts = statements.ToArray(), Result = Field(Cast(packed, vector)) };
     }
 
@@ -801,7 +803,7 @@ static partial class TypedPhysicalValueCoercion
             while (type is TypeNode.Array a) type = a.Elem;
             return type;
         }
-        if (!index.ReferenceBuild && (allocated is TypeNode.Array or TypeNode.Fqn { Name: "System.Array" } ||
+        if (!index.ReferenceBuild && (allocated is TypeNode.Array || index.References?.IsArrayStorageType(allocated) == true ||
             ComponentLeaf(allocated) is TypeNode.Fqn { Args.Length: > 0 } component &&
             (index.LocalCarriers?.ContainsKey(component.Name) == true ||
              index.References?.TryReferenceExistentialCarrier(component, out _) == true)))
@@ -822,15 +824,15 @@ static partial class TypedPhysicalValueCoercion
             {
                 var plain = index.PlainLocalClass(element);
                 IBirExpression ReadAt(IBirExpression vector, IBirExpression position) => plain
-                    ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.ArrayNames)
-                    : TypedGenericArrayStorageLowering.Read(vector, position, element);
+                    ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.ArrayNames, index.References)
+                    : TypedGenericArrayStorageLowering.Read(vector, position, element, index.References);
                 switch (node)
                 {
                     case BirArrayGet read: return Graph(ReadAt(array, read.Index.Value));
                     case BirArraySet write: return plain
                         ? TypedGenericArrayStorageLowering.PlainClassAccess(array, write.Index.Value, write.Value.Value,
-                            element, index.ArrayNames)
-                        : TypedGenericArrayStorageLowering.Store(write);
+                            element, index.ArrayNames, index.References)
+                        : TypedGenericArrayStorageLowering.Store(write, index.References);
                     case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, index.ArrayNames, ReadAt);
                 }
             }
@@ -954,7 +956,7 @@ static partial class TypedPhysicalValueCoercion
             if (!invoke.SourceClrBoundary && index.References != null && invoke.FuncType.OrDefault() is {} view &&
                 MayHoldArray(Close(target.ReturnType.Value, OwnerArgs(target), []), index) &&
                 target.SelectedOwner() is TypeNode.Fqn slot)
-                invoke.Recv = Field(Cast(ArrayRuntimeCall("kotlinCallbackEntry", Object, [Object, new TypeNode.Fqn("System.Type")],
+                invoke.Recv = Field(Cast(ArrayRuntimeCall("kotlinCallbackEntry", Object, [Object, index.ReflectionType],
                     invoke.Recv.Value, new BirClassReference { Type = slot }), view));
             var signature = target.ParameterTypes.Value.Select(t => Close(t, OwnerArgs(target), [])).ToArray();
             var preamble = StageNativeArrayOperands(invoke, target, invoke.Args.Value, signature, scope, index, foreign: true,
@@ -993,8 +995,8 @@ static partial class TypedPhysicalValueCoercion
     static bool MayHoldArray(TypeNode type, Index index) => MayHoldArray(type, index.References);
     internal static bool MayHoldArray(TypeNode type, ReferenceMetadataIndex refs) => type is TypeNode.Mod modifier
         ? MayHoldArray(modifier.Of, refs) : type is TypeNode.Array or TypeNode.Tv ||
-        type is TypeNode.Fqn f && (f.Name is "object" or "System.Object" or "System.Array" ||
-            refs?.IsInterfaceType(f) == true);
+        type is TypeNode.Fqn f && (f.Name is "object" or "System.Object" ||
+            refs?.IsArrayStorageType(f) == true || refs?.IsInterfaceType(f) == true);
 
     static IBirStatement[] StageNativeArrayOperands(BirGraphValue call, BirMemberReference member,
         IBirExpression[] args, TypeNode[] signature, Scope scope, Index index, bool foreign, bool locationsOnly = false,
@@ -1109,7 +1111,7 @@ static partial class TypedPhysicalValueCoercion
                     new BirNewArray { Elem = Object, Elems = exports.ToArray() },
                     new BirNewArray { Elem = Object, Elems = vectors.ToArray() },
                     new BirNewArray { Elem = NativeIndex, Elems = indices.ToArray() })
-                : exports.Count == 1 && !dynamicValue ? ArrayRuntimeCall("exposeProjectedArray", NativeVector, [NativeVector], exports[0])
+                : exports.Count == 1 && !dynamicValue ? ArrayRuntimeCall("exposeProjectedArray", index.NativeVector, [index.NativeVector], exports[0])
                 : exports.Count == 1 ? ArrayRuntimeCall("exposeProjectedValue", Void, [Object], exports[0])
                 : ArrayRuntimeCall("exposeProjectedArrays", Void, [batch], new BirNewArray { Elem = Object, Elems = exports.ToArray() });
             IBirStatement publication = new BirExpressionStatement { Expr = publish };
@@ -1149,7 +1151,7 @@ static partial class TypedPhysicalValueCoercion
                 IBirExpression test = null;
                 foreach (var operand in exports.AsEnumerable().Reverse())
                 {
-                    var array = new BirIsInstance { Type = NativeVector, E = Field(Expression(Graph(operand).DeepClone())) };
+                    var array = new BirIsInstance { Type = index.NativeVector, E = Field(Expression(Graph(operand).DeepClone())) };
                     test = test == null ? array : new BirConditional { Type = boolean, Cond = array,
                         Then = new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(true) }, Else = Field(test) };
                 }
@@ -1297,7 +1299,7 @@ static partial class TypedPhysicalValueCoercion
             var converted = C(value, target, selected);
             if (!native || !converted.HasValue) return converted;
             if (target is TypeNode.Array)
-                return Field(Cast(ArrayRuntimeCall("exposeProjectedArray", NativeVector, [NativeVector], converted.Value), target));
+                return Field(Cast(ArrayRuntimeCall("exposeProjectedArray", index.NativeVector, [index.NativeVector], converted.Value), target));
             // An object- or interface-typed slot can hold the same vector.
             // Inspect it dynamically but retain the value and its declared type.
             var slot = new BirVariable { Name = index.ArrayNames.Next("$nativeResult$"), Type = target, Init = converted };
@@ -1501,7 +1503,7 @@ static partial class TypedPhysicalValueCoercion
         }
         var genericObject = declared is TypeNode.Tv && actual is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" } && plainCall;
         var genericSlots = declared is TypeNode.Tv && actual is TypeNode.Tv && declared != actual && invocation;
-        var arrayStorage = SignatureValueTypes.Of(actual) is TypeNode.Fqn { Name: "System.Array" }
+        var arrayStorage = index.References?.IsArrayStorageType(SignatureValueTypes.Of(actual)) == true
             && SignatureValueTypes.Of(declared) is TypeNode.Array;
         var opaqueReference = actual != null && actual != declared
             && (SignatureValueTypes.Of(actual) is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" }

@@ -21,6 +21,8 @@ sealed partial class GenericRepresentationPolicy
     readonly IReadOnlyDictionary<string, string> _referenceAliases;
     readonly Dictionary<string, string> _aliasOverrides = new(StringComparer.Ordinal);
     readonly ReferenceMetadataIndex _references;
+    internal TypeNode.Fqn ArrayStorageType => (_references
+        ?? throw new InvalidOperationException("Array storage requires the configured CLR platform")).ArrayStorageType;
     readonly HashSet<string> _localOwners = new(StringComparer.Ordinal);
     readonly HashSet<string> _localNativeSlotOwners = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Visibility, string Enclosing)> _sourceVisibility = new(StringComparer.Ordinal);
