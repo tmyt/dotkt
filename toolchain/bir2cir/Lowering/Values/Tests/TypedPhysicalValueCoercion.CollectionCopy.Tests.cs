@@ -12,6 +12,7 @@ static partial class TypedPhysicalValueCoercion
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             System.Reflection.Assembly.Load("System.Runtime").Location });
         var selectedInput = ReferenceMetadataIndex.ClrDefinitionType(references.CoreType(RawEnumerable.Name));
+        var selectedCollection = references.PlatformTypeNode("System.Collections.Generic.ICollection`1", [element]);
         // The application's namesake file class does not own the cursor helper.
         var document = new BirFileDeclaration { FileClass = CollectionCopyRuntime };
         references.SetLocalEmittedTypes(new HashSet<string> { CollectionCopyRuntime });
@@ -34,7 +35,7 @@ static partial class TypedPhysicalValueCoercion
                 Then.Value: BirCast, Else.Value: BirConditional { Cond.Value: BirIsInstance invariant,
                     Else.Value: BirGenericStatic { MemberRef.HasValue: true } view } }
             || view.TypeArgs.Value.Single() != element || view.Ret.Value != enumerable
-            || invariant.Type.Value != new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { element })
+            || invariant.Type.Value != selectedCollection
             || view.Args.Value.Single() is not BirCast { Type.Value: var raw,
                 E.Value: BirCallStatic { Method.Value: "collectionCopySource", MemberRef.HasValue: true } prepared }
             || view.MemberRef.Value.Assembly.Value != "System.Linq"

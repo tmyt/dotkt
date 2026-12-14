@@ -16,6 +16,7 @@ static partial class TypedPhysicalValueCoercion
         {
             collectionElementView ??= ValueElementIterableCoercion.BindEnumerableCast(References).Reference;
             var inputSlot = collectionElementView.ParameterTypes.Value[0];
+            var collection = References.PlatformTypeNode("System.Collections.Generic.ICollection`1", target.Args);
             // The source-view selector preserves its exact GetEnumerator and
             // Current. Only a compiler-owned Kotlin cursor exposes an erased
             // payload independent of ordinary T; foreign cursors stay typed.
@@ -38,7 +39,7 @@ static partial class TypedPhysicalValueCoercion
                     Rhs = new BirConstant { Type = Object, Value = new BirLiteral.NullLiteral() } },
                 Then = new BirCast { Type = target, E = Read() },
                 Else = new BirConditional { Type = target,
-                    Cond = new BirIsInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection", target.Args), E = Read() },
+                    Cond = new BirIsInstance { Type = collection, E = Read() },
                     Then = new BirCast { Type = target, E = Read() }, Else = converted,
                 },
             } };
