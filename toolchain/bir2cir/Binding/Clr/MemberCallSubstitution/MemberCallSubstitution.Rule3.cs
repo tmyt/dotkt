@@ -42,22 +42,7 @@ static partial class MemberCallSubstitution
         // The generated declaration ID addresses a live local helper only. An external helper has
         // an exact physical operand below, not a second frontend declaration to be bound later.
         var identity = local ? AliasHelperHoist.DeclarationIdentity(sourceIdentity) : null;
-        MethodInfo sourceDefinition = null;
-        TypeNode[] calleeParameters = null;
-        TypeNode calleeReturn = null;
-        if (sourceIdentity != null && !local)
-        {
-            // Reference metadata owns the exact semantic declaration. Project
-            // its helper descriptor using the same class-to-method frame transfer.
-            var selected = refs.SelectAliasHelperSource(owner, sourceIdentity);
-            sourceDefinition = selected.Definition;
-            member = selected.Name;
-            var linkage = new List<TypeNode>();
-            if (hasInstance) linkage.Add(signature[0]);
-            linkage.AddRange(selected.Parameters.Select(parameter => AliasHelperHoist.RebindRule3Type(parameter, arity)));
-            calleeParameters = linkage.ToArray();
-            calleeReturn = AliasHelperHoist.RebindRule3Type(selected.Return, arity);
-        }
+        var sourceDefinition = sourceIdentity != null && !local ? refs.SelectAliasHelperSource(owner, sourceIdentity) : null;
 
         // Keep a concrete caller result, never borrow a callee's open variable.
         // Projected foreign receivers retain their explicit caller result even
@@ -85,6 +70,6 @@ static partial class MemberCallSubstitution
             signature.Count >= suppliedArgumentCount + (hasInstance ? 1 : 0) ? signature.ToArray() : null,
             // The callee already accepts an ordinary value; only a native
             // constructed receiver needs runtime slot inference.
-            calleeParameters, calleeReturn, result, needsRuntimeTarget ? 0 : null, reference, physicalHelper);
+            reference?.ParameterTypes, reference?.ReturnType, result, needsRuntimeTarget ? 0 : null, reference, physicalHelper);
     }
 }

@@ -71,6 +71,7 @@ static class RangeConstructionLowering
         var endpoint = RangeEndpoint(range);
         var start = Endpoint(call.Recv.Value, call.OwnerType.Value, endpoint);
         var end = Endpoint(args[0], call.Sig.Value[0], endpoint);
+        var target = select(range);
         if (call.Method.Value == "rangeUntil")
         {
             // Use the stdlib's same-domain half-open range operation. Its exact
@@ -79,10 +80,9 @@ static class RangeConstructionLowering
                 "kotlin.Char" => "System.Char", "kotlin.Long" => "System.Int64", _ => "System.Int32",
             });
             return LocalRuntimeStaticCalls.KotlinCall(ForInLowering.RangesFacade, "until",
-                new TypeNode.Fn(false, new TypeNode.Fqn(range), [endpoint, endpoint]),
+                new TypeNode.Fn(false, target.Owner, [endpoint, endpoint]),
                 new TypeNode.Fqn(range) { ProducerRelative = true }, [physical, physical], start, end);
         }
-        var target = select(range);
         return new BirNew { Type = target.Owner, ConstructorDeclarationId = target.ConstructorId,
             ArgTypes = new TypeNode[] { endpoint, endpoint }, Args = new[] { start, end } };
     }

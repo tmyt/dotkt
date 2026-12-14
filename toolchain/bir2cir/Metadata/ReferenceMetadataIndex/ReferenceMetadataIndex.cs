@@ -184,14 +184,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         && BareOwnerFqn(binding.Owner) == BareOwnerFqn(ownerName)
         && binding.Intrinsic == null && binding.PropertyName == null && !binding.Conv;
 
-    internal (string Name, TypeNode[] Parameters, TypeNode Return, MethodInfo Definition) SelectAliasHelperSource(
-        TypeNode.Fqn owner, string id)
+    internal MethodInfo SelectAliasHelperSource(TypeNode.Fqn owner, string id)
     {
         if (!TrySelectedMethodInDeclaringFrame(owner, id, out var binding) || binding.IsStatic
             || SelectedReferenceMethod(binding) is not { } definition)
             throw new InvalidOperationException($"Alias helper source '{id}' does not select an instance declaration on '{owner.Name}'");
-        var signature = PhysicalDeclarationSignature(binding);
-        return (binding.Name, signature.Parameters, signature.Return, definition);
+        return definition;
     }
 
     internal MethodInfo SelectedPhysicalAliasHelper(MethodInfo source, string id)

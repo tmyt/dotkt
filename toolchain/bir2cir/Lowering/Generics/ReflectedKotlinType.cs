@@ -40,7 +40,7 @@ static class ReflectedKotlinType
                 if (!ReferenceEquals(child, lowered)) slot.Replace(lowered);
             });
             if (node is BirClassReference { Type.Value: TypeNode.Fn { Reflective: true, Suspend: false } } literal)
-                literal.Type = ReflectiveCallableClassifier();
+                literal.Type = ReflectiveCallableClassifier(references);
             if (node is BirClassReference reference) BindKnownLiteral(reference, references);
             return node switch {
                 BirReflectedParameter parameter => (BirGraphValue)Declared(parameter, helpers, value => value),
@@ -111,7 +111,7 @@ static class ReflectedKotlinType
         var (name, classifier, arguments) = core switch {
             TypeNode.Fqn f => (SourceName(f), (TypeNode)(f with { Args = f.Args?.Select(_ => (TypeNode)new TypeNode.Star()).ToArray() }), f.Args ?? []),
             TypeNode.Array array => ("kotlin.Array", (TypeNode)(array with { Elem = new TypeNode.Star() }), new[] { array.Elem }),
-            TypeNode.Fn fn => Function(fn),
+            TypeNode.Fn fn => Function(fn, helpers.References),
             _ => throw new InvalidOperationException($"No Kotlin reflected classifier for {core}"),
         };
         var projection = helpers.StdlibClassifier(ProjectionName);
@@ -188,17 +188,24 @@ static class ReflectedKotlinType
         });
     }
 
-    static (string, TypeNode, TypeNode[]) Function(TypeNode.Fn fn)
+    static (string, TypeNode, TypeNode[]) Function(TypeNode.Fn fn, ReferenceMetadataIndex references)
     {
         if (fn.Suspend)
             throw new InvalidOperationException("bir2cir: typeOf does not support suspend function types");
         var arguments = (fn.Ctx ?? []).Concat(fn.DelegateParams).Append(fn.Ret).ToArray();
         if (fn.Reflective == true)
-            return ("kotlin.reflect.KFunction", ReflectiveCallableClassifier(), arguments);
+            return ("kotlin.reflect.KFunction", ReflectiveCallableClassifier(references), arguments);
         var name = "kotlin.Function" + (arguments.Length - 1);
         return (name, new TypeNode.Fn(false, new TypeNode.Star(),
             arguments.SkipLast(1).Select(_ => (TypeNode)new TypeNode.Star()).ToArray()), arguments);
     }
 
-    static TypeNode ReflectiveCallableClassifier() => new TypeNode.Fqn("kotlin.reflect.KFunction", [new TypeNode.Star()]);
+    static TypeNode ReflectiveCallableClassifier(ReferenceMetadataIndex references)
+    {
+        const string sourceName = "kotlin.reflect.KFunction";
+        TypeNode[] arguments = [new TypeNode.Star()];
+        return references == null || references.OwnsStdlibRuntimeDeclaration(sourceName)
+            ? new TypeNode.Fqn(sourceName, arguments)
+            : references.SelectedStdlibKotlinType(sourceName, arguments);
+    }
 }
