@@ -157,6 +157,45 @@ static partial class DeclarationSignatureIdentity
                     && PhysicalSlots.TryGetValue(sourceId, out var selectedPhysicalSlots))
                     foreach (var slot in selectedPhysicalSlots)
                         BindSlot(file, owner, method, slot.Descriptor, slot.IsInterface, DescriptorKey(slot.Descriptor));
+                if (DeclarationIdentityBinding.IsInheritedAwaitProjection(method.DeclarationId.OrDefault()) && Renamed(method))
+                {
+                    var sourceSlots = method.SignatureOverrideDeclarations.OrEmpty().ToHashSet(StringComparer.Ordinal);
+                    foreach (var (id, applied) in method.ConstructedOverrideOwners ?? [])
+                    {
+                        var arguments = applied.Args ?? [];
+                        BirMethodImpl descriptor;
+                        if (applied.DeclarationAssembly == null)
+                        {
+                            if (sourceSlots.Contains(id)) continue; // ordinary local declarations were bound above
+                            if (!owners.TryGetValue(applied.Name, out var view)) continue;
+                            var published = view.Type.Methods.OrEmpty().SingleOrDefault(candidate =>
+                                candidate.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
+                            if (published == null) continue; // the inherited view does not declare a CLR slot
+                            descriptor = new BirMethodImpl {
+                                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(published),
+                                Owner = applied, Member = published.Name, Arity = published.TypeParams.OrEmpty().Length,
+                                Params = published.Params.Value.Select(FunctionSignatureIdentity.SignatureType)
+                                    .Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
+                                Ret = SupertypeGraph.SubstOwnerTvs(published.Ret.Value, arguments),
+                            };
+                        }
+                        else
+                        {
+                            // An imported view can carry its published CLR ID directly,
+                            // rather than the lineage used for a view in this module.
+                            if (!refs.HasPublishedMethodDefinition(applied, id)) continue;
+                            var published = refs.ReadPublishedMethodDefinition(applied, id);
+                            var signature = refs.LinkMethodSignature(published, required: true);
+                            descriptor = new BirMethodImpl {
+                                SelectedReferenceMethod = published,
+                                Owner = applied, Member = published.Name, Arity = published.GetGenericArguments().Length,
+                                Params = signature.Parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
+                                Ret = SupertypeGraph.SubstOwnerTvs(signature.Return, arguments),
+                            };
+                        }
+                        BindSlot(file, owner, method, descriptor, isInterface: true, id);
+                    }
+                }
                 if (method.TypeParams.OrEmpty().Length > 0 && method.SignatureOverrideDeclarations.HasValue)
                     method.SelectedGenericOverrides = method.SignatureOverrideDeclarations.Value;
                 method.SignatureOverrideDeclarations = default;

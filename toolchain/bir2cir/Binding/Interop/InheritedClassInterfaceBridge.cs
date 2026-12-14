@@ -162,11 +162,9 @@ static partial class InheritedClassInterfaceBridge
                     } },
                 };
                 if (suspend) bridge.SuspendRet = copy.Ret;
-                bridge.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(cls.Name, projectedAwait
-                    ? interfaceEdges.Select(edge => DeclarationIdentityBinding.PhysicalOnlyId(
-                        edge.DeclarationId.OrDefault() ?? throw new InvalidOperationException("An inherited await slot has no selected interface declaration"),
-                        "await-interface:" + SupertypeGraph.TypeKey(edge.Owner.Value)))
-                    : new[] { declarationId });
+                bridge.DeclarationId = projectedAwait
+                    ? DeclarationIdentityBinding.InheritedAwaitProjectionId(cls.Name, interfaceEdges)
+                    : DeclarationIdentityBinding.InheritedProjectionId(cls.Name, new[] { declarationId });
                 bridge.DeclarationSourceName = bridge.Name;
                 bridge.Generated = true;
                 if (!suspend)
