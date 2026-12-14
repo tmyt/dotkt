@@ -42,16 +42,21 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 var iteratorCall = new BirCallInstance {
                     OwnerType = BirGraphValue.CopyType(iterator.Owner), Virtual = true,
                     Recv = E(new BirThis()), Method = iterator.Name, Sig = Array.Empty<TypeNode>(),
-                    Ret = BirGraphValue.CopyType(iterator.Return), Args = Array.Empty<IBirExpression>(),
+                    Args = Array.Empty<IBirExpression>(),
                 };
                 if (iterator.Local is { } selected)
+                {
                     iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
+                    iteratorCall.Ret = BirGraphValue.CopyType(iterator.LocalReturn);
+                }
                 else
                 {
                     var declaration = refs.SelectedReferenceMethod(iterator.Reference);
                     var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localNames,
                         declaration, declaration.DeclaringType, iterator.Owner.Args ?? []);
                     iteratorCall.MemberRef = BirMemberReference.FromPhysical(reference);
+                    iteratorCall.Ret = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
+                        ((TypeNode.Fqn)reference.DeclaringType).Args ?? []);
                     iteratorCall.Method = reference.Name;
                     iteratorCall.DotktDeclarationIdentityBound = true;
                 }

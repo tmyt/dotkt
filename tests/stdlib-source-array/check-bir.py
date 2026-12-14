@@ -68,7 +68,7 @@ stub = [declaration for path in root.glob("ClrPropertyStub.bir.json")
         for declaration in json.loads(path.read_text())["types"] if declaration["name"] == stub_name]
 assert len(stub) == 1 and len(stub[0]["ctors"]) == 1, stub
 ctor_id = stub[0]["ctors"][0]["declarationId"]
-properties = json.loads((root / "MetadataPropertyReference.bir.json").read_text())
+properties = json.loads((Path(sys.argv[2]) / "MetadataPropertyReference.bir.json").read_text())
 delegations = [ctor for declaration in properties["types"]
                if (declaration.get("base") or {}).get("name") == stub_name for ctor in declaration["ctors"]]
 assert len(delegations) == 1 and delegations[0]["delegationDeclarationId"] == ctor_id, delegations

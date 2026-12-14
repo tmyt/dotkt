@@ -45,6 +45,10 @@ static partial class PropertyReferenceFunctionLowering
         BirNewClosure Adapt(IBirExpression construction, TypeNode.Fqn authoredIface, TypeNode.Fn target)
         {
             var plan = PlanAdapter(authoredIface, target);
+            // Select the readonly capture interface once. Fields, constructors
+            // and the invoke slot must all refer to that same declaration.
+            if (refs?.CompileStdlibName != null && !refs.OwnsStdlibRuntimeDeclaration(plan.Interface.Name))
+                plan = plan with { Interface = refs.SelectedStdlibKotlinType(plan.Interface.Name, plan.Interface.Args) };
             string name;
             do name = $"dotkt${scope}$PropertyFunctionAdapter{nextAdapter++}";
             while (typeNames.Contains(name));
@@ -66,11 +70,11 @@ static partial class PropertyReferenceFunctionLowering
                 Args = arguments,
             };
             // The adapter calls the property interface's function slot. It selects that declaration of the configured
-            // stdlib here; downstream binding only consumes the selection. A stdlib self-build declares the interface
-            // locally and has no referenced stdlib to select from.
-            if (refs?.CompileStdlibName != null)
-                call.DeclarationId = refs.SelectedStdlibProtocolMethod(
-                    refs.SelectedStdlibKotlinType(plan.Interface.Name, plan.Interface.Args), "invoke", plan.Arity);
+            // stdlib here; downstream binding only consumes the selection.
+            if (plan.Interface.KotlinAssembly != null)
+                call.DeclarationId = refs.SelectedStdlibProtocolMethod(plan.Interface, "invoke", plan.Arity);
+            else if (localInvokeSlots?.GetValueOrDefault(plan.Interface.Name) is { } invokeSlot)
+                call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invokeSlot);
             IBirExpression result = call;
             if (!plan.Interface.Args[^1].Equals(plan.Return) && plan.Return is TypeNode.Tv)
                 result = new BirCast { Type = BirGraphValue.CopyType(plan.Return), E = Of(call) };

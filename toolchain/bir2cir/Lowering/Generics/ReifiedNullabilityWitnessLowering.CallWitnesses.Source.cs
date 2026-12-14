@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class ReifiedNullabilityWitnessLowering
 {
-    internal static void MaterializeCallWitnesses(BirFileDeclaration root)
+    internal static void MaterializeCallWitnesses(BirFileDeclaration root, ReferenceMetadataIndex refs)
     {
         void Walk(BirGraphValue node)
         {
@@ -23,9 +23,9 @@ static partial class ReifiedNullabilityWitnessLowering
                     call.Args = arguments;
                     call.NullablePendingWitnesses = default;
                     call.NullableWitnessCount = pending.Length;
-                    call.Sig = FinalizeWitnessVector(call.Sig, "sig", arguments.Length, pending.Length);
-                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length);
-                    call.MemberSignature = FinalizeWitnessVector(call.MemberSignature, "memberSignature", arguments.Length, pending.Length);
+                    call.Sig = FinalizeWitnessVector(call.Sig, "sig", arguments.Length, pending.Length, refs);
+                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length, refs);
+                    call.MemberSignature = FinalizeWitnessVector(call.MemberSignature, "memberSignature", arguments.Length, pending.Length, refs);
                     break;
                 }
                 case BirCallInstance call when call.NullablePendingWitnesses.HasValue:
@@ -35,9 +35,9 @@ static partial class ReifiedNullabilityWitnessLowering
                     call.Args = arguments;
                     call.NullablePendingWitnesses = default;
                     call.NullableWitnessCount = pending.Length;
-                    call.Sig = FinalizeWitnessVector(call.Sig, "sig", arguments.Length, pending.Length);
-                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length);
-                    call.MemberSignature = FinalizeWitnessVector(call.MemberSignature, "memberSignature", arguments.Length, pending.Length);
+                    call.Sig = FinalizeWitnessVector(call.Sig, "sig", arguments.Length, pending.Length, refs);
+                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length, refs);
+                    call.MemberSignature = FinalizeWitnessVector(call.MemberSignature, "memberSignature", arguments.Length, pending.Length, refs);
                     break;
                 }
                 case BirConstrainedCall call when call.NullablePendingWitnesses.HasValue:
@@ -47,8 +47,8 @@ static partial class ReifiedNullabilityWitnessLowering
                     call.Args = arguments;
                     call.NullablePendingWitnesses = default;
                     call.NullableWitnessCount = pending.Length;
-                    call.Sig = FinalizeWitnessVector(call.Sig, "sig", arguments.Length, pending.Length);
-                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length);
+                    call.Sig = FinalizeWitnessVector(call.Sig, "sig", arguments.Length, pending.Length, refs);
+                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length, refs);
                     break;
                 }
                 case BirNew call when call.NullablePendingWitnesses.HasValue:
@@ -58,8 +58,8 @@ static partial class ReifiedNullabilityWitnessLowering
                     call.Args = arguments;
                     call.NullablePendingWitnesses = default;
                     call.NullableWitnessCount = pending.Length;
-                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length);
-                    call.MemberSignature = FinalizeWitnessVector(call.MemberSignature, "memberSignature", arguments.Length, pending.Length);
+                    call.ArgTypes = FinalizeWitnessVector(call.ArgTypes, "argTypes", arguments.Length, pending.Length, refs);
+                    call.MemberSignature = FinalizeWitnessVector(call.MemberSignature, "memberSignature", arguments.Length, pending.Length, refs);
                     break;
                 }
             }
@@ -76,12 +76,13 @@ static partial class ReifiedNullabilityWitnessLowering
     }
 
     internal static OptionalField<TypeNode[]> FinalizeWitnessVector(OptionalField<TypeNode[]> vector, string key,
-        int argumentCount, int witnessCount)
+        int argumentCount, int witnessCount, ReferenceMetadataIndex refs)
     {
         if (!vector.HasValue) return vector;
         var missing = MissingWitnessTypes(key, vector.Value.Length, argumentCount, witnessCount);
         if (missing == 0) return vector;
+        var witnessType = KotlinRuntimeTypeWitness.StorageType(refs);
         return OptionalField<TypeNode[]>.Of(vector.Value.Concat(Enumerable.Range(0, missing)
-            .Select(_ => BirGraphValue.CopyType(KotlinRuntimeTypeWitness.Type))).ToArray());
+            .Select(_ => BirGraphValue.CopyType(witnessType))).ToArray());
     }
 }

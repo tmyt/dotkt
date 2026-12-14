@@ -53,7 +53,7 @@ static partial class CapturedGenericInvocation
             new IBirStatement[] { new BirReturn { Value = Call() } }, true, "public");
         var selected = Method("selected", new[] { new BirTypeParameter { Name = "T" } }, new TypeNode[] { key }, Object, [], true, "public");
         selected.DeclarationId = "selected-id";
-        var runtimeSignature = RuntimeSignature(ClrMemberReferences.MethodHandleResult(references));
+        var runtimeSignature = RuntimeSignature(references, ClrMemberReferences.MethodHandleResult(references));
         var runtime = Method("starProjectionInvokeCapturedHelper", [], runtimeSignature, Object, [], true, "public");
         runtime.DeclarationId = "runtime-id";
         var roots = PreserveSourceFacts(new[] {
@@ -123,6 +123,12 @@ static partial class CapturedGenericInvocation
             && secondHelper.Methods.Value[0].LocalMethodDefinitionSlot.Value != definition.LocalMethodDefinitionSlot.Value,
             "captured helper operands must link to their exact declarations, not an identically named Invoke sibling");
         var coordinates = (BirNewArray)replacement.Args.Value[3];
+        var tokenType = references.PlatformTypeNode("System.Type");
+        Require(replacement.Args.Value[1] is BirNewArray fallback && fallback.Elem.Value == tokenType
+            && replacement.Args.Value[2] is BirNewArray owners && owners.Elem.Value == tokenType
+            && replacement.Sig.Value[1] is TypeNode.Array { Elem: TypeNode.Fqn carried } && carried == tokenType
+            && replacement.Sig.Value[2] == replacement.Sig.Value[1],
+            "captured helper argument arrays and call signature must retain the same framework TypeDef");
         Require(coordinates.Elems.Value.Select(e => ((BirLiteral.IntegerLiteral)((BirConstant)e).Value.Value).Value)
                 .SequenceEqual(new long[] { 0, 0, 0, -1, (long)WitnessSource.Nominal }),
             "source capture witnesses must survive the metadata frontier");

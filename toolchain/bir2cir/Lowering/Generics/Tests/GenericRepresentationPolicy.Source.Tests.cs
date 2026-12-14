@@ -131,7 +131,7 @@ sealed partial class GenericRepresentationPolicy
         root.Types = new IBirTypeDeclaration[] { source, payload, carrier };
         transitions.AdmitMaterializedTypes(root, new[] { carrier });
         policy.PrepareSourceLocations(new[] { root });
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         var declarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(new[] { root }, policy, out var preparation);
         var proofs = FBoundStarProjectionErasure.PrepareNativeProofs(declarations, refs, policy);
         var surface = FBoundStarProjectionErasure.PrepareCarrierSurface(preparation, proofs, refs, policy);

@@ -143,8 +143,7 @@ static partial class BirTypeLowering
     // mode-gated by refBuild: the reference surface keeps kotlin.* verbatim, every other
     // build lowers. kotlin.Unit is the ONE token NOT here: it is position-dependent (return -> void via the
     // Return slot; a Unit VALUE keeps the emitted Unit type — you cannot have a `void` field), handled
-    // separately. KotlinAllToClr (the attribute-blob force map) additionally carries kotlin.Unit -> void and is
-    // applied UNCONDITIONALLY because an attribute blob needs a concrete System.* type even in the ref build.
+    // separately. Its value type is also retained when it appears in an attribute's type literal.
     // #55: the non-force `KotlinToClr` map was DELETED. It was pure redundancy — every entry (kotlin.Int -> "int",
     // kotlin.String -> "string", …) merely SHADOWED the primitive's own `@ClrTypeAlias("System.Int32"/"System.String"/…)`,
     // which bir2cir already scans from the ref.dll into the authoritative alias index. A primitive lowers to its BCL alias
@@ -157,7 +156,7 @@ static partial class BirTypeLowering
     // custom-attribute's constructor-argument / field / property types are encoded into the assembly's attribute
     // blob, which the CLR custom-attribute encoder accepts ONLY for concrete System.* types — never the emitted
     // pure-Kotlin class. So even in the reference build (where every other kotlin.* primitive is kept verbatim)
-    // an attribute-carried type must lower to its real CLR token, including String/Any/Unit and the unsigned set.
+    // an attribute-carried primitive must lower to its real CLR token.
     static readonly IReadOnlyDictionary<string, string> KotlinAllToClr = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["kotlin.Int"] = "int",
@@ -171,7 +170,6 @@ static partial class BirTypeLowering
         ["kotlin.Nothing"] = "object",
         ["kotlin.String"] = "string",
         ["kotlin.Any"] = "object",
-        ["kotlin.Unit"] = "void",
         ["kotlin.UInt"] = "uint",
         ["kotlin.ULong"] = "ulong",
         ["kotlin.UByte"] = "byte",
@@ -323,14 +321,14 @@ static partial class BirTypeLowering
     // TaskCompletionSource<R>/RootContinuation<R> drive is the canonical case). Its public Task<R> must retain the
     // same readonly head type a Kotlin call observes; spelling that BCL head explicitly also exempts this one coherent
     // producer/consumer slot from Root-V's generic-argument collapse. Nested collection arguments still lower normally.
-    internal static TypeNode AsReadonlyResultSlot(TypeNode t) => t switch
+    internal static TypeNode AsReadonlyResultSlot(TypeNode t, ReferenceMetadataIndex refs) => t switch
     {
         TypeNode.Fqn { Name: "kotlin.collections.List", Args: not null } f
-            => new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList", f.Args),
+            => refs.PlatformTypeNode("System.Collections.Generic.IReadOnlyList`1", f.Args),
         TypeNode.Fqn { Name: "kotlin.collections.Collection" or "kotlin.collections.Set", Args: not null } f
-            => new TypeNode.Fqn("System.Collections.Generic.IReadOnlyCollection", f.Args),
-        TypeNode.Nullable n => new TypeNode.Nullable(AsReadonlyResultSlot(n.Of)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(AsReadonlyResultSlot(o.Of)),
+            => refs.PlatformTypeNode("System.Collections.Generic.IReadOnlyCollection`1", f.Args),
+        TypeNode.Nullable n => new TypeNode.Nullable(AsReadonlyResultSlot(n.Of, refs)),
+        TypeNode.Oblivious o => new TypeNode.Oblivious(AsReadonlyResultSlot(o.Of, refs)),
         _ => t,
     };
 
@@ -411,6 +409,13 @@ static partial class BirTypeLowering
             case TypeNode.Fqn f:
                 {
                     if (TryLowerNativeSignature(f, context, force, typeArg, out var native)) return native;
+                    // Scalar vocabulary is intentionally scope-free in BIR. A metadata-only
+                    // compilation may import that vocabulary from an existing stdlib rather
+                    // than defining it. Unit also needs its real class in runtime value slots.
+                    if (f.Args == null && f.ProducerRelative != true &&
+                        (IsKotlinUnitToken(f) || !force && context.RefBuild && KotlinAllToClr.ContainsKey(f.Name))
+                        && context.References?.TrySelectStdlibType(f) is { } selectedScalar)
+                        return LowerType(selectedScalar, context, force, typeArg);
                     // dll2klib represents an ECMA unmanaged pointer as the compile-time Kotlin vocabulary
                     // `ClrPointer<T>`. It is not a nominal CLR class: materialize the physical pointer here, at the
                     // Kotlin-to-CLR representation boundary. A pointee is a value position, not a generic storage
@@ -435,7 +440,8 @@ static partial class BirTypeLowering
                     // before the context.RefBuild passthrough so the ref build substitutes it too, matching the former kotc birType
                     // (which emitted `System.Span` unconditionally); the element lowers like any generic type-arg.
                     if (f.Name == SpanIntrinsicFqn && f.Args != null)
-                        return new TypeNode.Fqn(SpanClrFqn, f.Args.Select(a => LowerType(a, context, force, typeArg: true)).ToArray());
+                        return context.References.PlatformTypeNode(SpanClrFqn + "`1",
+                            f.Args.Select(a => LowerType(a, context, force, typeArg: true)).ToArray());
                     if (!force && context.RefBuild)
                         return new TypeNode.Fqn(PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
                             f.Args?.Select(a => LowerType(a, context, force: false, typeArg: true)).ToArray());
@@ -604,7 +610,7 @@ static partial class BirTypeLowering
         => LowerType(type, context, force: false, typeArg);
 
     internal static bool IsKotlinBuiltinValueVocabulary(string name) =>
-        KotlinAllToClr.ContainsKey(name) || name == "kotlin.Array" || PrimArrayElem.ContainsKey(name);
+        KotlinAllToClr.ContainsKey(name) || name is "kotlin.Unit" or "kotlin.Array" || PrimArrayElem.ContainsKey(name);
 
     // CIR admits both the primitive shorthand used by metadata readers (`int`, `bool`, ...) and the corresponding
     // BCL FQN produced by @ClrTypeAlias lowering. ilemit maps each pair to the same System.Type, so an earlier
@@ -615,7 +621,7 @@ static partial class BirTypeLowering
     // Unit here denotes a value, not the attribute-blob map's void marker. In particular,
     // a null constant with Unit's reference type must remain null rather than become a void expression.
     internal static TypeNode CanonicalExpressionResult(TypeNode type) =>
-        type is TypeNode.Fqn { Args: null, DeclarationAssembly: null } f && f.Name != "kotlin.Unit"
+        type is TypeNode.Fqn { Args: null, DeclarationAssembly: null } f
             && KotlinAllToClr.TryGetValue(f.Name, out var primitive)
             ? CanonicalPhysicalSlotType(new TypeNode.Fqn(primitive)) : CanonicalPhysicalSlotType(type);
 

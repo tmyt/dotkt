@@ -55,6 +55,8 @@ static partial class ReifiedNullabilityWitnessLowering
         ReflectedDeclarationParameters declarationsOfParameters)
     {
         var frames = plan.Frames;
+        TypeNode witnessType = null;
+        TypeNode WitnessType() => witnessType ??= KotlinRuntimeTypeWitness.StorageType(refs);
         void Owner(BirGraphValue owner)
         {
             var type = owner as IBirTypeDeclaration;
@@ -62,7 +64,7 @@ static partial class ReifiedNullabilityWitnessLowering
                 type == null ? null : NullableRepresentationViews.TypeFacts(owner)?.NullableFrame, declarationsOfParameters);
             var typeWitnesses = type?.Name.HasValue == true
                 && plan.Types.TryGetValue(type.Name.Value, out var generated)
-                && ReferenceEquals(type, generated.Type) ? MaterializeSourceType(type, generated.Indices) : null;
+                && ReferenceEquals(type, generated.Type) ? MaterializeSourceType(type, generated.Indices, WitnessType()) : null;
             var methods = owner is BirFileDeclaration source ? source.Methods : type.Methods;
             foreach (var method in methods.OrEmpty())
                 if (!plan.Retired.Contains(method)) Method(method, typeWitnesses, scope);
@@ -93,7 +95,7 @@ static partial class ReifiedNullabilityWitnessLowering
                 foreach (var index in indices)
                 {
                     var name = SourceWitnessName(index, used);
-                    parameters.Add(new() { Name = name, Type = KotlinRuntimeTypeWitness.Type });
+                    parameters.Add(new() { Name = name, Type = BirGraphValue.CopyType(WitnessType()) });
                     var value = new BirLocal { Name = name };
                     if (frame == null) witnesses[index] = value;
                     else for (var physical = 0; physical < frame.PhysicalArity; physical++)
@@ -138,13 +140,13 @@ static partial class ReifiedNullabilityWitnessLowering
             if (node is BirNewClosure { SynthClass.HasValue: true, TypeArgs.HasValue: true } closure
                 && demand.MaterializedFrameIndices(closure.SynthClass.Value, closure.TypeArgs.Value, frames) is { Length: > 0 } closureIndices)
             {
-                MaterializeSourceClosure(closure, closureIndices, witnesses, Capture(ReflectedFrame(closure.SynthClass.Value, closure.TypeArgs.Value)), Walk);
+                MaterializeSourceClosure(closure, closureIndices, witnesses, WitnessType(), Capture(ReflectedFrame(closure.SynthClass.Value, closure.TypeArgs.Value)), Walk);
                 return node;
             }
             if (node is BirNewSam { SynthClass.HasValue: true, TypeArgs.HasValue: true } sam
                 && demand.MaterializedFrameIndices(sam.SynthClass.Value, sam.TypeArgs.Value, frames) is { Length: > 0 } samIndices)
             {
-                MaterializeSourceSam(sam, samIndices, witnesses, Capture(ReflectedFrame(sam.SynthClass.Value, sam.TypeArgs.Value)), Walk);
+                MaterializeSourceSam(sam, samIndices, witnesses, WitnessType(), Capture(ReflectedFrame(sam.SynthClass.Value, sam.TypeArgs.Value)), Walk);
                 return node;
             }
             if (node is BirNewSuspendLambda suspend)
@@ -157,7 +159,7 @@ static partial class ReifiedNullabilityWitnessLowering
                     var indices = demand.MaterializedFrameIndices(body, arguments, frames, dense);
                     if (dense || indices.Length != 0)
                     {
-                        MaterializeSourceSuspend(suspend, indices, witnesses, Capture(ReflectedFrame(body, arguments, dense)), Walk, dense);
+                        MaterializeSourceSuspend(suspend, indices, witnesses, WitnessType(), Capture(ReflectedFrame(body, arguments, dense)), Walk, dense);
                         return node;
                     }
                 }
@@ -166,7 +168,7 @@ static partial class ReifiedNullabilityWitnessLowering
                 && plan.Targets.TryGetValue(targetId, out var generated))
                 // Synthesis deduplicates within a file. Separate consumer files must not emit the same TypeDef.
                 return MaterializeSourceDelegate(target, generated with { ClosureName = generated.ClosureName + "$" + fileIndex },
-                    Capture(frames.Reflected?.Targets.GetValueOrDefault(targetId)), Walk);
+                    WitnessType(), Capture(frames.Reflected?.Targets.GetValueOrDefault(targetId)), Walk);
 
             // Pending witnesses already belong to this caller frame. Never analyze or prepare their generated
             // expressions again; repeat admission is rejected by PrepareSourceWitnesses below.

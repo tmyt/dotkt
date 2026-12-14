@@ -56,7 +56,7 @@ static partial class KotlinCollectionClassifierLowering
         {
             if (opaqueAlias) test.ProjectPhysicalType(OpaqueTestType(test.Type.OrDefault()));
         }
-        var runtimeType = new TypeNode.Fqn("System.Type");
+        var runtimeType = refs.PlatformTypeNode("System.Type");
         var integer = new TypeNode.Fqn("System.Int32");
         var boolean = new TypeNode.Fqn("System.Boolean");
         var obj = new TypeNode.Fqn("System.Object");

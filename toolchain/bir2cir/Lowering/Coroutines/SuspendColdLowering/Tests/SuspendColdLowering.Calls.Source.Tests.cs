@@ -64,8 +64,8 @@ static partial class SuspendColdLowering
         var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("Base"), Method = "work", SuspendCall = true,
             Recv = new BirThis(), Virtual = false, Super = true, DeclarationId = "selected-work", Sty = text, Ret = any,
             Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") },
-                new BirDefaultValue { Type = KotlinRuntimeTypeWitness.Type } }, NullableWitnessCount = 1,
-            Sig = new TypeNode[] { any, KotlinRuntimeTypeWitness.Type },
+                new BirDefaultValue { Type = KotlinRuntimeTypeWitness.StorageType(references) } }, NullableWitnessCount = 1,
+            Sig = new TypeNode[] { any, KotlinRuntimeTypeWitness.StorageType(references) },
             CalleeParams = new TypeNode[] { text }, TypeArgs = new TypeNode[] { integer },
             MemberMethodTypeParams = new[] { methodParameter }, _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true };
         var caller = Caller(selected);
@@ -82,7 +82,7 @@ static partial class SuspendColdLowering
         Require(cold.DeclarationId.Value == "selected-work|cold" && cold.Super.Value && !cold.Virtual.Value
             && cold.ClrOwnerResolved.Value && cold._exactExistentialBridgeOwnerCall.Value,
             "selected declaration/nonvirtual exact bridge dispatch was not carried to its cold call");
-        TypeNode[] coldSignature = [text, KotlinRuntimeTypeWitness.Type, localCarrier];
+        TypeNode[] coldSignature = [text, KotlinRuntimeTypeWitness.StorageType(references), localCarrier];
         Require(cold.Args.Value.Length == coldSignature.Length
             && cold.Sig.Value.SequenceEqual(coldSignature) && cold.CalleeParams.Value.SequenceEqual(coldSignature)
             && !ReferenceEquals(cold.Sig.Value, cold.CalleeParams.Value)

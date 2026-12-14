@@ -189,7 +189,7 @@ static partial class SuspendColdLowering
             // to the original argument list, before the cold entry's completion parameter.
             if (witnessCount > 0)
                 parameters = ReifiedNullabilityWitnessLowering.FinalizeWitnessVector(parameters, "cold signature",
-                    argumentCount, witnessCount).Value;
+                    argumentCount, witnessCount, _refs).Value;
             return AppendCompletion(parameters);
         }
         static OptionalField<TypeNode[]> SourceCallTypeArguments(BirGraphValue source) => source.ApplicationTypeArguments.HasValue

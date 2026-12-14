@@ -738,7 +738,7 @@ static partial class TypedPhysicalValueCoercion
         // Kotlin Array.set returns Unit. Both a native store and a projected store must
         // perform the write before a consumer (including a null comparison) observes that value.
         if (resultUsed && !index.ReferenceBuild && node is BirArraySet)
-            return UnitAfter(Rewrite(node, scope, index, resultUsed: false), index);
+            return UnitAfter(Rewrite(node, scope, index, resultUsed: false), scope, index);
         // Deferred declarations never inherit the caller's locals or return slot.
         if (node is BirFunctionDeclaration method)
         {
@@ -938,12 +938,19 @@ static partial class TypedPhysicalValueCoercion
         if (resultUsed && node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance
                 or BirGenericStatic or BirGenericInstance or BirDelegateInvoke or BirConditional or BirValueBlock
             && IsVoid(ExprType(result, scope, index)))
-            return UnitAfter(ExposeNativeArrayArguments(node, result, scope, index), index);
+            return UnitAfter(ExposeNativeArrayArguments(node, result, scope, index), scope, index);
         return ExposeNativeArrayArguments(node, result, scope, index);
     }
 
-    static BirValueBlock UnitAfter(BirGraphValue effect, Index index) => new() { Type = new TypeNode.Fqn("kotlin.Unit"),
-        Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = Field(Expression(effect)) } }, Result = Field(index.UnitValue()) };
+    static BirValueBlock UnitAfter(BirGraphValue effect, Scope scope, Index index)
+    {
+        var value = index.UnitValue();
+        return new BirValueBlock {
+            Type = ExprType(Graph(value), scope, index),
+            Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = Field(Expression(effect)) } },
+            Result = Field(value),
+        };
+    }
 
     // Preserve the invocation's operand order: an exception from a later
     // argument must not publish an earlier array. Retain the converted values

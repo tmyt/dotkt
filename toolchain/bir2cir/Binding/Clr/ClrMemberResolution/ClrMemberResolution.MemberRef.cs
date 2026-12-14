@@ -31,7 +31,9 @@ static partial class ClrMemberResolution
     // Use the same complete projection for a native type test and its selected MemberRef.
     internal static TypeNode.Fqn PhysicalInstanceView(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, TypeNode.Fqn view)
     {
-        return new TypeNode.Fqn(view.Name, view.Args.Select(argument => ClrMemberReferences.PhysicalOwnerArg(refs, bindingLocalTypes, argument, typeArg: true)).ToArray());
+        return view with {
+            Args = view.Args.Select(argument => ClrMemberReferences.PhysicalOwnerArg(refs, bindingLocalTypes, argument, typeArg: true)).ToArray(),
+        };
     }
 
     internal static TypeNode DeclaredMethodReturn(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, MethodInfo method)

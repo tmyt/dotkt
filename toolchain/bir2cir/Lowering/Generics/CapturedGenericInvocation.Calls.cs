@@ -7,9 +7,11 @@ static partial class CapturedGenericInvocation
     static readonly TypeNode Object = new TypeNode.Fqn("object");
     static readonly TypeNode Int = new TypeNode.Fqn("int");
     static readonly TypeNode String = new TypeNode.Fqn("string");
-    static readonly TypeNode Type = new TypeNode.Fqn("System.Type");
-    static TypeNode[] RuntimeSignature(TypeNode methodType) => [methodType, new TypeNode.Array(Type),
-        new TypeNode.Array(Type), new TypeNode.Array(Int), new TypeNode.Array(Object)];
+    static TypeNode[] RuntimeSignature(ReferenceMetadataIndex refs, TypeNode methodType)
+    {
+        var tokens = new TypeNode.Array(refs.PlatformTypeNode("System.Type"));
+        return [methodType, tokens, tokens, new TypeNode.Array(Int), new TypeNode.Array(Object)];
+    }
 
     internal static BirLocal Local(int index) => new() { Name = "p" + index };
     static void ForgetReopenedMaterial(BirGraphValue call, Func<int, bool> reopened)
@@ -24,6 +26,8 @@ static partial class CapturedGenericInvocation
     static BirConstant Text(string value) => new() { Type = String, Value = new BirLiteral.TextLiteral(value) };
     static BirConstant Null() => new() { Type = Object, Value = new BirLiteral.NullLiteral() };
     static BirNewArray NewArray(TypeNode element, IEnumerable<IBirExpression> elements) => new() { Elem = element, Elems = elements.ToArray() };
+    static BirNewArray TypeTokens(ReferenceMetadataIndex refs, IEnumerable<IBirExpression> elements) =>
+        NewArray(refs.PlatformTypeNode("System.Type"), elements);
     static IBirExpression Copy(IBirExpression expression) => (IBirExpression)((BirGraphValue)expression).DeepClone();
 
     // These are the four actual invocation dialects admitted by the existing

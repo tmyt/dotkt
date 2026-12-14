@@ -11,6 +11,7 @@ sealed class SourceHelperBinder
         TypeNode[] Parameters, string Identity, TypeNode Result);
     readonly Declaration[] declarations;
     readonly ReferenceMetadataIndex references;
+    internal ReferenceMetadataIndex References => references;
 
     internal SourceHelperBinder(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex references)
         : this((references == null || references.CompilesStdlib ? roots : []).SelectMany(root => root.Methods.OrEmpty().Select(method => new Declaration(
@@ -24,6 +25,11 @@ sealed class SourceHelperBinder
         this.declarations = declarations.ToArray();
         this.references = references;
     }
+
+    internal TypeNode.Fqn StdlibClassifier(string sourceName) =>
+        references == null || references.OwnsStdlibRuntimeDeclaration(sourceName)
+            ? new TypeNode.Fqn(sourceName)
+            : references.SelectedStdlibKotlinType(sourceName, []) with { Args = null };
 
     internal (string Identity, TypeNode Result) Select(string owner, string name, int arity, TypeNode[] parameters)
     {

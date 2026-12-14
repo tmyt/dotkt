@@ -250,7 +250,7 @@ static partial class SuspendColdLowering
                         var result = descriptor.Ret.Value;
                         descriptor.Ret = IsUnitTn(result) && !descriptor.DotktValueReturn.OrDefault()
                             ? CoreTaskType(_refs)
-                            : CoreTaskType(_refs, BirTypeLowering.AsReadonlyResultSlot(result));
+                            : CoreTaskType(_refs, BirTypeLowering.AsReadonlyResultSlot(result, _refs));
                     }
                     descriptor.DotktValueReturn = default;
                 }

@@ -90,7 +90,7 @@ static partial class MemberCallSubstitution
         // walk owns an application whose CLR storage arguments are present.
         var target = ProjectAliasApplication(refs, owner, includeFrame: currentFrames);
         if (refs.IsKotlinHashStorageOwner(owner))
-            signature = [.. signature, KotlinHashStorageLowering.ComparerSlot(target)];
+            signature = [.. signature, KotlinHashStorageLowering.ComparerSlot(target, refs)];
         return ClrMemberResolution.AliasConstructorKey(refs, target, signature, currentFrames);
     }
 
@@ -274,7 +274,7 @@ static partial class MemberCallSubstitution
             "dotkt.equalityStorage.Map" => refs.KotlinEqualityStorageDefinitions("Map"),
             _ => null,
         };
-        return definitions == null ? null : new BirNewArray { Elem = new TypeNode.Fqn("System.Type"),
+        return definitions == null ? null : new BirNewArray { Elem = refs.PlatformTypeNode("System.Type"),
             Elems = definitions.Select(type => (IBirExpression)new BirClassReference { Type = type }).ToArray() };
     }
 }

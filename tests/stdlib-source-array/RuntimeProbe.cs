@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(args[1]));
 var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
 var facade = assembly.GetType("kotlin.SourceArrayProbeKt", throwOnError: true)!;
 object? Call(string name, object value) => facade.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!

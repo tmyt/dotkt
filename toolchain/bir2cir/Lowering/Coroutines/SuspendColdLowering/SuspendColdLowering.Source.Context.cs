@@ -139,7 +139,7 @@ static partial class SuspendColdLowering
         internal void PrepareStage0()
         {
             if (Stage0Complete) throw new InvalidOperationException("Suspend operand plans were prepared twice");
-            PlanSuspensionBearingOperands(Roots, new SourceExprTyper(MethodReturns, FieldTypes), IsValue,
+            PlanSuspensionBearingOperands(Roots, new SourceExprTyper(MethodReturns, FieldTypes, References), IsValue,
                 (method, topLevel) => ShouldCheckSuspendBodySource(method, topLevel, AppBuild), Transitions.RetireDiscardedSubtree);
             Stage0Complete = true;
         }

@@ -24,10 +24,10 @@ static class KClassMemberBinding
         "kotlin.UIntArray", "kotlin.ULongArray", "kotlin.UShortArray", "kotlin.UByteArray",
     };
 
-    internal static BirAttribute Identity(string token, string declaration, string name, bool local) => new() {
+    internal static BirAttribute Identity(ReferenceMetadataIndex refs, string token, string declaration, string name, bool local) => new() {
         Attr = new TypeNode.Fqn(RoundtripMetadata.RuntimeClassifierAttribute),
         LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
-        ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Type"), new TypeNode.Fqn("System.Type"),
+        ArgTypes = new TypeNode[] { refs.PlatformTypeNode("System.Type"), refs.PlatformTypeNode("System.Type"),
             new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Boolean") },
         Args = new IBirAttributeValue[] {
             new BirClassReference { Type = new TypeNode.Fqn(token), DefinitionToken = true },
@@ -37,18 +37,18 @@ static class KClassMemberBinding
         },
     };
 
-    internal static void BindLocalDeclarations(BirFileDeclaration root, IReadOnlyDictionary<string, string> carriers)
+    internal static void BindLocalDeclarations(BirFileDeclaration root, IReadOnlyDictionary<string, string> carriers, ReferenceMetadataIndex refs)
     {
         foreach (var type in root.Types.OrEmpty().OfType<BirClassDefinition>()) {
             if (type.LocalClassifierName.OrDefault() is not string sourceName) continue;
             var owner = type.Name.Value;
-            type.Attrs = type.Attrs.OrEmpty().Append(Identity(carriers.GetValueOrDefault(owner, owner), owner, sourceName, true)).ToArray();
+            type.Attrs = type.Attrs.OrEmpty().Append(Identity(refs, carriers.GetValueOrDefault(owner, owner), owner, sourceName, true)).ToArray();
             type.LocalClassifierName = default;
         }
     }
 
     public static void Apply(BirFileDeclaration root, Func<string, string, string, int, bool, bool> selectsStdlib,
-        ReferenceMetadataIndex refs = null)
+        ReferenceMetadataIndex refs)
     {
         var locals = root.Types.OrEmpty().OfType<BirClassDefinition>().Where(type => type.LocalClassifierName.HasValue)
             .Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
@@ -76,7 +76,7 @@ static class KClassMemberBinding
                 literal.ReifiedLiteral = default;
                 operand = literal;
             } else return node;
-            var type = new TypeNode.Fqn("System.Type");
+            var type = ClrMemberResolution.CoreOwner(refs, "System.Type");
             return LocalRuntimeStaticCalls.Call("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt",
                 "runtimeKClass", type, [type], null, operand);
         }
@@ -138,7 +138,7 @@ static class KClassMemberBinding
         };
         var method = new BirFunctionDeclaration { Name = "use", Body = statements.Cast<IBirStatement>().ToArray() };
         var root = new BirFileDeclaration { Methods = new[] { method } };
-        Apply(root, Selects);
+        Apply(root, Selects, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
         if (!ReferenceEquals(root.Methods.Value[0], method) || !ReferenceEquals(statements[4].Expr.Value, homonym)
             || statements[0].Expr.Value is not BirConstant { Value.Value: BirLiteral.TextLiteral { Value: "Inner" } }
             || statements[1].Expr.Value is not BirConstant { Value.Value: BirLiteral.TextLiteral { Value: "Int" } }

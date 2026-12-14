@@ -122,7 +122,8 @@ static partial class MemberCallSubstitution
             Require(mixed.LogicalSpreadOperands && mixed.Parts.Value[0].E.Value is BirConstant
                 && mixed.Parts.Value[1].E.Value is BirLocal, "mixed spread adapted its operands before their ordered evaluation");
             Require(CompilerMetadataIntrinsicValue("dotkt.equalityStorage.Set", refs) is BirNewArray {
-                Elem.Value: TypeNode.Fqn { Name: "System.Type" } } && CompilerMetadataIntrinsicValue("ordinary", refs) == null,
+                Elem.Value: TypeNode.Fqn elementType } && elementType == refs.PlatformTypeNode("System.Type")
+                && CompilerMetadataIntrinsicValue("ordinary", refs) == null,
                 "compiler metadata intrinsic did not use the authoritative declaration table");
 
             const string namesake = "kotlin.text.StringBuilder";

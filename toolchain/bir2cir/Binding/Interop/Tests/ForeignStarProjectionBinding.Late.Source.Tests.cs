@@ -116,7 +116,7 @@ static partial class ForeignStarProjectionBinding
         var preferred = new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { String });
         var count = new BirCallStatic { Owner = new TypeNode.Fqn(RuntimeOwner), Method = "projectedViewCountErased",
             Args = new IBirExpression[] { receiver, SourceClassRef(preferred), SourceInteger(5) },
-            Sig = new[] { AnyN, TypeN, Int }, Ret = Int };
+            Sig = new[] { AnyN, new TypeNode.Nullable(refs.PlatformTypeNode("System.Type")), Int }, Ret = Int };
         var statement = SourceStatement(count);
         var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Name = "count", Body = new IBirStatement[] { statement } } }, Types = Array.Empty<IBirTypeDeclaration>() };

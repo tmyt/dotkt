@@ -48,11 +48,10 @@ static partial class TypedAttributeBinding
             attribute.LocalCtorIndex = default;
             attribute.MemberRef = default;
             attribute.ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Type") };
-            // Bind the open TypeDef before generic rendering can substitute
-            // the Kotlin classifier. Exact external constructor binding is
-            // performed with the rest of the applied attributes.
+            // Retain the selected TypeDef, not the type arguments of the
+            // class literal. A local TypeDef stays local.
             attribute.Args = new IBirAttributeValue[] { signature,
-                new BirClassReference { Type = new TypeNode.Fqn(owner.Name), DefinitionToken = true } };
+                new BirClassReference { Type = owner with { Args = null, Classifier = null }, DefinitionToken = true } };
         });
     }
 

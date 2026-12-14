@@ -477,14 +477,14 @@ sealed class Pipeline
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
                 captured[index], collectionInputs.Helpers.Bind);
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
-                captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
+                captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind, refs);
             captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
             // Representation-independent failure intrinsics must also be resolved in
             // the body frozen for local splicing and DLL consumers.
             captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
                 FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind, refs,
                 selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
@@ -522,7 +522,7 @@ sealed class Pipeline
         // decisions; late consumers receive the resulting scalar associations.
         GenericStaticOwnerBinding.Materialize(captured);
         GenericStaticOwnerBinding.ApplyEventOwnersAll(captured, refs);
-        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, substituteStdlibBuild ? valuePolicy.Aliases : null);
+        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs, publishRuntimeAliases: substituteStdlibBuild);
         var companionExtensionBindings = CompanionExtensionBinding.Apply(captured, refs);
         LateinitInitializationLowering.ApplyAll(captured, refs);
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
@@ -656,7 +656,7 @@ sealed class Pipeline
         var numericText = new NumericTextOperands(collectionInputs.Helpers);
         foreach (var source in captured)
         {
-            FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, numericText,
+            FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, refs, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint, SelectsStdlibDeclaration);
             CharCodeInvokeLowering.Apply(source);
         }
@@ -667,6 +667,7 @@ sealed class Pipeline
         // consumers' original module clock before any file creates an adapter.
         // Function-typed field stores may target a sibling file's declaration.
         var propertyFunctionFields = PropertyReferenceFunctionLowering.CollectFieldSlots(captured);
+        var localPropertyInvokeSlots = PropertyReferenceFunctionLowering.CollectLocalInvokeSlots(captured, refs);
         var localStatics = LocalStaticOwnerBinding.Collect(captured);
         var localReferenceTypes = AnySlotRebind.CollectLocalTypes(captured);
         var genericDowncastHierarchy = GenericDowncastRealignment.Collect(captured);
@@ -677,7 +678,7 @@ sealed class Pipeline
         for (var sourceIndexInModule = 0; sourceIndexInModule < captured.Length; sourceIndexInModule++)
         {
             var source = captured[sourceIndexInModule];
-            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields, refs);
+            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields, refs, localPropertyInvokeSlots);
             LocalStaticOwnerBinding.Apply(source, localStatics);
             // Resolve physical value slots before erasure, retaining the
             // original native-slot/iterable/array/nullable-test dependency order.
@@ -813,7 +814,7 @@ sealed class Pipeline
             var source = captured[index];
             // Hidden witness arguments must not participate in the preceding
             // Kotlin-visible enum/array/collection recognition.
-            ReifiedNullabilityWitnessLowering.MaterializeCallWitnesses(source);
+            ReifiedNullabilityWitnessLowering.MaterializeCallWitnesses(source, refs);
             if (!referenceBuild)
             {
                 // The selected referenced top-level declaration now has its
@@ -835,7 +836,7 @@ sealed class Pipeline
                 aliasTransitions.AdmitMaterializedTypes(source, appendedTypes);
                 inventory.EmittedTypeFqns.UnionWith(appendedTypes.Select(type => type.Name.Value));
                 foreach (var owner in callbacks.AppendedTypes) SharedSyntheticSynthesis.DropSyntheticTypeArgs(owner);
-                CatchClauseWidening.Apply(source);
+                CatchClauseWidening.Apply(source, refs);
             }
             sourceUseViews[index] = null;
             charSeqReturnViews[index] = null;
@@ -1150,7 +1151,7 @@ sealed class Pipeline
             // Stdlib mode does not make every helper local: runtime-mode input
             // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
-            ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source);
+            ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source, refs);
             DeclarationIdentityBinding.BindReferenced(source, refs,
                 physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
@@ -1194,7 +1195,7 @@ sealed class Pipeline
             try { SourceStampSanity.Check(source); }
             catch (IrSanityException ex)
             { throw new InvalidOperationException($"{outputName}: {ex.Decl}: sanity: {ex.Message}"); }
-            KotlinHashStorageLowering.Complete(source);
+            KotlinHashStorageLowering.Complete(source, refs);
             KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors,
                 (owner, removed) => {
                     currentDeclarations.RetireSourceProperties(owner, removed);
@@ -1270,8 +1271,10 @@ sealed class Pipeline
             ReadOnlyCollectionViewInterfaces.Apply(source, refs);
         }
         if (referenceBuild)
-            physicalPreparation.EmittedLocalTypes.Add(KotlinMapStorageSynthesis.EmitReferenceSurface(
-                captured, refs, suspendTransitions.PublishTypes));
+        {
+            if (KotlinMapStorageSynthesis.EmitReferenceSurface(captured, refs, suspendTransitions.PublishTypes) is { } mapStorage)
+                physicalPreparation.EmittedLocalTypes.Add(mapStorage);
+        }
         else
         {
             var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,
@@ -1317,7 +1320,7 @@ sealed class Pipeline
             flattenMissingOwners: substituteStdlibBuild);
         foreach (var source in captured)
         {
-            KClassMemberBinding.BindLocalDeclarations(source, localExistentialOwners);
+            KClassMemberBinding.BindLocalDeclarations(source, localExistentialOwners, refs);
             RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
                 suspendTransitions.ReportMetadataIdentityTransfer);
             SuspendResidueLowering.DropModifier(source);
@@ -1668,12 +1671,10 @@ sealed class Pipeline
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        // CIR scope contract (docs/bir-cir-spec.md §2.2.1): past this point an unscoped type names a TypeDef of
-        // this module or an ECMA primitive. Compiler vocabulary still spelled without a scope takes its configured
-        // assembly (the compile stdlib or the target platform) here; any other spelling fails as a dropped scope.
-        var vocabularyScope = new CirVocabularyScope(refs, emitted);
+        // The owning lowering already selected the nominal TypeDefs. CIR
+        // projection does not attach a scope by inspecting a bare spelling.
         foreach (var file in pendingOutput)
-            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(type => vocabularyScope.Apply(ProjectPhysicalType(type))));
+            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(ProjectPhysicalType));
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(refs,
             refBuild: _options.RefBuild,
             isValue: isValueFqn,
@@ -1685,10 +1686,10 @@ sealed class Pipeline
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
-            // Dispatch delegates were synthesized outside the source roots; their signatures take the same scope.
+            // Dispatch delegates synthesized outside the source roots use the same physical projection.
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
                 typeVariance.Apply(source, declarations[index], _options.Release),
-                type => vocabularyScope.Apply(ProjectPhysicalType(type)));
+                ProjectPhysicalType);
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));

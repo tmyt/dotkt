@@ -62,7 +62,8 @@ static partial class TypedEscapingFinally
         var exception = "cir$exception" + id;
         var caught = "cir$caught" + id;
         var result = "cir$return" + id;
-        var exceptionType = new TypeNode.Fqn("System.Runtime.ExceptionServices.ExceptionDispatchInfo");
+        var exceptionType = ClrMemberResolution.CoreOwner(references, "System.Runtime.ExceptionServices.ExceptionDispatchInfo");
+        var caughtType = ClrMemberResolution.CoreOwner(references, "System.Exception");
         var continuations = new List<IBirStatement>();
         var hasResult = false;
         var ownedBodies = new HashSet<IBirStatement[]> { statement.Body.Value };
@@ -96,7 +97,7 @@ static partial class TypedEscapingFinally
             }
             else if (expressionReturn)
                 edge.Slot.Replace(new BirValueBlock { Stmts = pre.ToArray(), Result = new BirThrowExpression {
-                    Value = Null(new TypeNode.Fqn("System.Exception")),
+                    Value = Null(caughtType),
                 } });
             else edge.Slot.Replace(new BirBlock { Body = pre.ToArray() });
             continuations.Add(If(new BirBinaryOperation { Op = "==", Lhs = Local(state), Rhs = Number(continuation) },
@@ -113,22 +114,22 @@ static partial class TypedEscapingFinally
         };
         if (hasResult) body.Add(new BirVariable { Name = result, Type = returnType });
         body.Add(new BirTry { Body = originalBody, Catches = new[] { new BirCatch {
-            ExcType = new TypeNode.Fqn("System.Exception"), Var = caught,
-            Body = new IBirStatement[] { Set(exception, Capture(caught, references, physicalMembers)) },
+            ExcType = caughtType, Var = caught,
+            Body = new IBirStatement[] { Set(exception, Capture(caught, exceptionType, caughtType, references, physicalMembers)) },
         } } });
         body.Add(new BirLabel { Id = cleanupLabel });
         body.AddRange(owned ? finallyBody : Clone(finallyBody));
         body.Add(If(new BirBinaryOperation { Op = "!=", Lhs = Local(exception), Rhs = Null(exceptionType) },
-            new IBirStatement[] { Rethrow(exception, references, physicalMembers) }));
+            new IBirStatement[] { Rethrow(exception, exceptionType, caughtType, references, physicalMembers) }));
         body.AddRange(owned ? continuations : continuations.Select(value => (IBirStatement)Clone((BirGraphValue)value)));
         slot.Replace(new BirBlock { Body = body.ToArray() });
     }
 
-    static BirNativeStatic Capture(string exception, ReferenceMetadataIndex references, bool physical)
+    static BirNativeStatic Capture(string exception, TypeNode.Fqn ownerType, TypeNode caughtType,
+        ReferenceMetadataIndex references, bool physical)
     {
-        var ownerType = ClrMemberResolution.CoreOwner(references, "System.Runtime.ExceptionServices.ExceptionDispatchInfo");
         var call = new BirNativeStatic { Type = ownerType, Method = "Capture",
-            Args = new IBirExpression[] { Local(exception) }, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Exception") },
+            Args = new IBirExpression[] { Local(exception) }, ArgTypes = new[] { caughtType },
             Ret = ownerType };
         if (physical)
         {
@@ -141,9 +142,9 @@ static partial class TypedEscapingFinally
         return call;
     }
 
-    static BirBlock Rethrow(string exception, ReferenceMetadataIndex references, bool physical)
+    static BirBlock Rethrow(string exception, TypeNode.Fqn ownerType, TypeNode caughtType,
+        ReferenceMetadataIndex references, bool physical)
     {
-        var ownerType = ClrMemberResolution.CoreOwner(references, "System.Runtime.ExceptionServices.ExceptionDispatchInfo");
         var call = new BirNativeInstance { Type = ownerType, Method = "Throw", Recv = Local(exception),
             Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("void") };
         if (physical)
@@ -156,7 +157,7 @@ static partial class TypedEscapingFinally
         }
         else ClrMemberResolution.Authored(references, call);
         return new BirBlock { Body = new IBirStatement[] {
-            new BirExpressionStatement { Expr = call }, new BirThrow { Value = Null(new TypeNode.Fqn("System.Exception")) },
+            new BirExpressionStatement { Expr = call }, new BirThrow { Value = Null(caughtType) },
         } };
     }
 

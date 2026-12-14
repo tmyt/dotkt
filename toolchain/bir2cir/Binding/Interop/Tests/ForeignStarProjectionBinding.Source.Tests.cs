@@ -82,6 +82,14 @@ static partial class ForeignStarProjectionBinding
                         FromHandleRef.Value.Name: "GetMethodFromHandle",
                     }],
                 "reflection descriptor lost its open MethodDef or exact preferred view");
+            var platformType = refs.PlatformTypeNode("System.Type");
+            Require(runtime.RuntimeStaticSlot.Parameters[1] == platformType
+                && runtime.RuntimeStaticSlot.Parameters[2] is TypeNode.Array { Elem: TypeNode.Fqn element } && element == platformType
+                && runtime.Args.Value[2] is BirNewArray { Elem.Value: TypeNode.Fqn storage } && storage == platformType
+                && runtime.RuntimeStaticSlot.ReferenceSignature.Params[1] is TypeNode.Fqn {
+                    Name: "DotKt.Runtime.CompilerServices.StarProjectionType"
+                },
+                "reflection operands or helper signature lost the selected runtime TypeDef or its reference view");
         }
         Require(_closedViewHints["preferred"] == exactList && _bindProjectedHelpers == false,
             "typed initial capture changed the closed-view hint or enabled late-only helper binding");

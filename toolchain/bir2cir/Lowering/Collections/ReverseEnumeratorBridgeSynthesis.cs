@@ -160,9 +160,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
         return (iterator, element);
     }
 
-    // Preserved Kotlin declaration facts choose the iteration protocol; the
-    // current emitted return independently selects the physical call descriptor.
-    sealed record IteratorProvider(TypeNode.Fqn Owner, string Name, TypeNode Return, TypeNode SemanticReturn, bool Abstract,
+    // Kotlin declaration facts choose the iteration protocol. The physical
+    // call uses the local declaration's return or the selected CLR signature.
+    sealed record IteratorProvider(TypeNode.Fqn Owner, string Name, TypeNode LocalReturn, TypeNode SemanticReturn, bool Abstract,
         bool RawOverride = false, BirFunctionDeclaration Local = null, MemberBinding Reference = null);
 
     static IteratorProvider ContinueProvider(SupertypeGraph.Def def, ReservedProvider selected,
@@ -268,7 +268,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     }
 
     static IteratorProvider ReferencedProvider(TypeNode.Fqn owner, MemberBinding method) =>
-        new(owner, method.Name, SupertypeGraph.SubstOwnerTvs(method.ReturnTypeNode, owner.Args ?? []),
+        new(owner, method.Name, null,
             SupertypeGraph.SubstOwnerTvs(method.KotlinReturnType ?? method.ReturnTypeNode, owner.Args ?? []),
             method.IsAbstract, Reference: method);
 

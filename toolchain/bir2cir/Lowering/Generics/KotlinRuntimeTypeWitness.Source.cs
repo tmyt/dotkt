@@ -20,20 +20,17 @@ static partial class KotlinRuntimeTypeWitness
             string name;
             do name = "dotkt$runtimeClassifier$value$" + next++; while (!names.Add(name));
             BirLocal Local() => new() { Name = name, Sty = BirGraphValue.CopyType(NullableAny) };
-            BirNativeInstance NativeCall(string owner, string method, IBirExpression receiver, string result,
-                string[] parameters, params IBirExpression[] arguments) => new() {
-                Type = new TypeNode.Fqn(owner), Method = method, Recv = OptionalField<IBirExpression>.Of(CopyExpression(receiver)),
-                Args = arguments, ArgTypes = parameters.Select(parameter => (TypeNode)new TypeNode.Fqn(parameter)).ToArray(),
-                Ret = new TypeNode.Fqn(result), Dispatch = "callvirt",
-                MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.ArrayStorageMethodOf(null, refs, method, parameters, owner, false)),
-            };
-            var typeType = new TypeNode.Fqn("System.Type");
+            BirNativeInstance NativeCall(string owner, string method, IBirExpression receiver,
+                string[] parameters, params IBirExpression[] arguments)
+                => ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner, false)
+                    .Instance(CopyExpression(receiver), arguments) with { Dispatch = "callvirt", Sty = default };
+            var typeType = refs.PlatformTypeNode("System.Type");
             // An opaque foreign construction uses its open definition, not
             // Object or G<Object>. Raw membership owns that token's view test.
-            var test = Choose(NativeCall("System.Type", "get_IsGenericTypeDefinition", classifier, "System.Boolean", []),
+            var test = Choose(NativeCall("System.Type", "get_IsGenericTypeDefinition", classifier, []),
                 ForeignStarProjectionBinding.SourceCall("starProjectionHasView", [typeType, typeType], Boolean,
-                    NativeCall("System.Object", "GetType", Local(), "System.Type", []), CopyExpression(classifier)),
-                NativeCall("System.Type", "IsInstanceOfType", classifier, "System.Boolean", new[] { "System.Object" }, Local()), Boolean);
+                    NativeCall("System.Object", "GetType", Local(), []), CopyExpression(classifier)),
+                NativeCall("System.Type", "IsInstanceOfType", classifier, new[] { "System.Object" }, Local()), Boolean);
             var matches = Choose(KotlinTypeWitness.BinaryValue("===", Local(), NullValue()), BoolValue(true),
                 Choose(KotlinTypeWitness.BinaryValue("!=", KotlinTypeWitness.BinaryValue("&", CopyExpression(flags), KotlinTypeWitness.ConstantValue(-2)),
                         KotlinTypeWitness.ConstantValue(0)), BoolValue(true),

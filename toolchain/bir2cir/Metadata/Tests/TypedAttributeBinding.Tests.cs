@@ -91,7 +91,32 @@ static partial class TypedAttributeBinding
         RequireRejection(crossingAttribute, "parameter 0");
         CheckDeclaredNamedArgument();
         CheckSynthesizedConstructorSelection();
+        CheckRetainedMethodOwner();
         Console.WriteLine("[typed applied attributes] self-test OK (all carriers, exact identity/presence, opaque payloads, shared crossing policy)");
+    }
+
+    static void CheckRetainedMethodOwner()
+    {
+        var imported = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", [new TypeNode.Star()]) {
+            Assembly = "System.Runtime",
+        };
+        var local = new TypeNode.Fqn("probe.Owner", [new TypeNode.Star()]);
+        var otherProducer = imported with { Assembly = "OtherProducer" };
+        foreach (var owner in new[] { imported, local, otherProducer })
+        {
+            var attribute = new BirAttribute {
+                Attr = new TypeNode.Fqn("kotlin.clr.ClrRetainMethodMetadata"),
+                Args = new IBirAttributeValue[] {
+                    new BirConstant { Value = new BirLiteral.TextLiteral("Read()") },
+                    new BirClassReference { Type = owner },
+                },
+            };
+            PreserveDeclaredMethodMetadata(new BirFileDeclaration { AssemblyAttrs = new[] { attribute } });
+            if (attribute.Args.Value[1] is not BirClassReference { DefinitionToken.Value: true } token
+                || TypedCirProjection.ProjectAttributeArgument(token) is not AttributeArgument.TypeValue { Type: var projected }
+                || projected != owner with { Args = null })
+                throw new InvalidOperationException("Retained method metadata did not keep its selected open TypeDef");
+        }
     }
 
     static void CheckDeclaredNamedArgument()
@@ -128,6 +153,19 @@ static partial class TypedAttributeBinding
             "does not match its selected slot type");
         Reject(() => Bind(nameof(NamedAttribute.Token), new TypeNode.Fqn("System.String"), new BirLiteral.TextLiteral("System.String")),
             "does not match its selected slot type");
+        var token = refs.PlatformTypeNode("System.Type");
+        var namedToken = Bind(nameof(NamedAttribute.Token), new TypeNode.Fqn(token.Name), new BirLiteral.NullLiteral());
+        if (namedToken.NamedArgs.Value.Single().Type.Value != token)
+            throw new InvalidOperationException("Named class-token attribute operand lost its selected framework declaration");
+        var positionalToken = new BirAttribute {
+            Attr = new TypeNode.Fqn("System.Runtime.CompilerServices.IteratorStateMachineAttribute"),
+            AttrExternal = true, AttrAssembly = "System.Runtime",
+            ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Type") },
+            Args = new IBirAttributeValue[] { new BirClassReference { Type = integer } },
+        };
+        Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { positionalToken } }, refs, "class-token-attribute");
+        if (positionalToken.ArgTypes.Value.Single() != token || positionalToken.MemberRef.Value.ParameterTypes.Value.Single() != token)
+            throw new InvalidOperationException("Positional class-token attribute operand lost its selected framework declaration");
 
         static void Reject(Action bind, string diagnostic)
         {

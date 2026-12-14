@@ -97,13 +97,13 @@ static partial class ClrMemberResolution
             named.Type = classToken ?? ReferenceMetadataReader.SelectedDeclarationTypeNode(declared, references);
         }
 
-        static TypeNode AnnotationTypeOperand(Type type)
+        TypeNode AnnotationTypeOperand(Type type)
         {
             bool array = type.IsSZArray;
             var element = array ? type.GetElementType() : type;
             if (element.FullName != "System.Type" || !NativeAnnotationValues.IsPrimitiveAssembly(element.Assembly.GetName().Name))
                 return null;
-            var operand = new TypeNode.Fqn(element.FullName);
+            var operand = references.ScopedTypeNode(element);
             return array ? new TypeNode.Array(operand) : operand;
         }
     }

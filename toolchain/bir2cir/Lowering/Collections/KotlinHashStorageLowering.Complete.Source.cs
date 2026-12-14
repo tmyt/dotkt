@@ -7,18 +7,18 @@ static partial class KotlinHashStorageLowering
     const string ComparerAlias = "DotKt.Runtime.CompilerServices.NativeHashComparer";
     static readonly TypeNode ComparerParameter = new TypeNode.Tv("method", 0);
     static readonly TypeNode.Fn ReferenceComparerSlot = new(false, new TypeNode.Fqn(ComparerAlias, [ComparerParameter]), []);
-    static readonly TypeNode.Fn RuntimeComparerSlot = new(false,
-        new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer`1", [ComparerParameter]), []);
+    static TypeNode PhysicalComparer(ReferenceMetadataIndex refs, TypeNode key) =>
+        refs.PlatformTypeNode("System.Collections.Generic.IEqualityComparer`1", [BirGraphValue.CopyType(key)]);
 
     internal static void RequestComparer(BirNewClr construction) => construction.KotlinHashStorageSignature = true;
 
     // The parameter completion will append to the already selected constructor.
-    internal static TypeNode ComparerSlot(TypeNode.Fqn storage) =>
-        new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer`1", [BirGraphValue.CopyType(storage.Args[0])]);
+    internal static TypeNode ComparerSlot(TypeNode.Fqn storage, ReferenceMetadataIndex refs) =>
+        PhysicalComparer(refs, storage.Args[0]);
 
     // Close generated native signatures at their final value-representation
     // clock. Presence, not the marker's boolean value, requests completion.
-    internal static void Complete(BirGraphValue root)
+    internal static void Complete(BirGraphValue root, ReferenceMetadataIndex refs)
     {
         void Walk(BirGraphValue node)
         {
@@ -31,8 +31,9 @@ static partial class KotlinHashStorageLowering
                 construction.KotlinHashStorageSignature = default;
                 var key = ((TypeNode.Fqn)construction.Type.Value).Args[0];
                 var comparer = new TypeNode.Fqn(ComparerAlias, [BirGraphValue.CopyType(key)]);
+                var runtimeSlot = new TypeNode.Fn(false, PhysicalComparer(refs, ComparerParameter), []);
                 var call = LocalRuntimeStaticCalls.KotlinGenericCall("DotKt.Runtime.CompilerServices.KotlinHashComparerKt",
-                    "kotlinHashComparer", ReferenceComparerSlot, RuntimeComparerSlot, [BirGraphValue.CopyType(key)],
+                    "kotlinHashComparer", ReferenceComparerSlot, runtimeSlot, [BirGraphValue.CopyType(key)],
                     BirGraphValue.CopyType(comparer));
                 construction.ArgTypes = construction.ArgTypes.Value.Append(comparer).ToArray();
                 construction.Args = construction.Args.Value.Append<IBirExpression>(call).ToArray();

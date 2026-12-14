@@ -77,7 +77,8 @@ static partial class TypedPhysicalOperandNormalization
             || generic.Body.Value[1] is not BirVariable { Init.HasValue: true } selected
             || selected.Init.Value is not BirConditional { Type.HasValue: true } split
             || split.Type.Value is not TypeNode.ByRef
-            || split.Cond.Value is not BirNativeInstance { MemberRef.HasValue: true }
+            || split.Cond.Value is not BirNativeInstance { MemberRef.HasValue: true } classifier
+            || classifier.Type.Value != ClrMemberResolution.ExactDeclaringOwner(classifier.MemberRef.Value)
             || genericCall.Recv.Value is not BirByRefLoad)
             throw new InvalidOperationException("Typed generic receiver lost its reference/value address split");
 

@@ -6,6 +6,8 @@ static partial class ReifiedNullabilityWitnessLowering
 {
     internal static void FinalSignatureSourceSelfTest()
     {
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var witnessType = KotlinRuntimeTypeWitness.StorageType(refs);
         var integer = new TypeNode.Fqn("kotlin.Int");
         var value = new BirLocal { Name = "value" };
         var witness = new BirLocal { Name = "witness" };
@@ -18,7 +20,7 @@ static partial class ReifiedNullabilityWitnessLowering
         var instance = new BirCallInstance { Method = "consume", NullableWitnessCount = 1,
             Recv = OptionalField<IBirExpression>.Of(constrained), Args = new IBirExpression[] { new BirLocal { Name = "instanceWitness" } },
             Sig = OptionalField<TypeNode[]>.Null, MemberSignature = Array.Empty<TypeNode>() };
-        var complete = new TypeNode[] { KotlinRuntimeTypeWitness.Type };
+        var complete = new TypeNode[] { witnessType };
         var call = new BirCallStatic { Method = "consume", NullableWitnessCount = 1,
             Args = new IBirExpression[] { instance }, Sig = complete, ArgTypes = Array.Empty<TypeNode>() };
         var saved = new byte[] { 2, 1, 3 };
@@ -26,16 +28,16 @@ static partial class ReifiedNullabilityWitnessLowering
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } }, InlineBir = saved };
         var root = new BirFileDeclaration { FileClass = "WitnessSignatures", Methods = new[] { method } };
         var arguments = call.Args.Value;
-        FinalizeCallSignatures(root);
+        FinalizeCallSignatures(root, refs);
         SourceCheck(!call.NullableWitnessCount.IsPresent && !instance.NullableWitnessCount.IsPresent
             && !constrained.NullableWitnessCount.IsPresent && !constructor.NullableWitnessCount.IsPresent,
             "final signature completion consumes the actual four call counts");
-        SourceCheck(ReferenceEquals(call.Sig.Value, complete) && call.ArgTypes.Value.Single() == KotlinRuntimeTypeWitness.Type
+        SourceCheck(ReferenceEquals(call.Sig.Value, complete) && call.ArgTypes.Value.Single() == witnessType
             && instance.Sig.IsNull && !instance.ArgTypes.IsPresent
-            && instance.MemberSignature.Value.Single() == KotlinRuntimeTypeWitness.Type
-            && constrained.Sig.Value.Single() == KotlinRuntimeTypeWitness.Type
-            && constrained.MemberSignature.Value.Single() == KotlinRuntimeTypeWitness.Type
-            && constructor.ArgTypes.Value.SequenceEqual(new TypeNode[] { integer, KotlinRuntimeTypeWitness.Type })
+            && instance.MemberSignature.Value.Single() == witnessType
+            && constrained.Sig.Value.Single() == witnessType
+            && constrained.MemberSignature.Value.Single() == witnessType
+            && constructor.ArgTypes.Value.SequenceEqual(new TypeNode[] { integer, witnessType })
             && constructor.MemberSignature.IsNull, "presence, completed-vector identity and shared witness-vector policy");
         SourceCheck(ReferenceEquals(call.Args.Value, arguments) && ReferenceEquals(call.Args.Value[0], instance)
             && ReferenceEquals(instance.Recv.Value, constrained) && ReferenceEquals(constrained.Args.Value[0], constructor)

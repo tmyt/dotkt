@@ -14,7 +14,7 @@ static class PhysicalTypeKindTest
     }
 
     internal static BirNativeInstance Read(TypeNode type, BirMemberReference getter) => new() {
-        Type = getter.DeclaringType, Method = getter.Name, Recv = new BirClassReference { Type = type },
+        Type = ClrMemberResolution.ExactDeclaringOwner(getter), Method = getter.Name, Recv = new BirClassReference { Type = type },
         Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = getter.ReturnType,
         Dispatch = "callvirt", MemberRef = getter,
     };

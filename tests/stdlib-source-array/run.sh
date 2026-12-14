@@ -11,10 +11,8 @@ mkdir -p "$OUT"
 need_kotc
 need_fe_klib
 need_stdlib_ref
-need_stdlib_rt
 collect_stdlib_sources
-STDLIB_CLR+=("$ROOT/tests/stdlib-source-array/SourceArrayProbe.kt" "$ROOT/tests/stdlib-source-array/NativeMetadataSlots.kt"
-    "$ROOT/tests/stdlib-source-array/MetadataPropertyReference.kt")
+STDLIB_CLR+=("$ROOT/tests/stdlib-source-array/SourceArrayProbe.kt")
 stdlib_fragment_args
 stdlib_reference_args
 rm -rf -- "$OUT/bir"
@@ -29,35 +27,35 @@ env -u DOTKT_BUILD_KLIB "$KOTC" \
         tail -60 "$OUT/compiler.log"
         exit 1
     }
-python3 "$ROOT/tests/stdlib-source-array/check-bir.py" "$OUT/bir"
+# Emit the metadata probes as distinct assemblies. Their imported stdlib
+# declarations must carry the producer's identity from the frontend.
+env -u DOTKT_BUILD_KLIB "$KOTC" -no-stdlib -classpath "$FE_KLIB:${STDLIB_REFERENCE_ARGS[1]}" \
+    "$ROOT/tests/stdlib-source-array/NativeMetadataSlots.kt" "$ROOT/tests/stdlib-source-array/MetadataPropertyReference.kt" \
+    -d "$OUT/metadata-bir" > "$OUT/metadata-kotc.log" 2>&1 || {
+        tail -60 "$OUT/metadata-kotc.log"
+        exit 1
+    }
+python3 "$ROOT/tests/stdlib-source-array/check-bir.py" "$OUT/bir" "$OUT/metadata-bir"
 java --class-path "$ROOT/toolchain/kotc/build/install/kotc/lib/*" \
     "$ROOT/tests/stdlib-source-array/ArrayMetadataProbe.java" "$FE_KLIB"
 
-# Only the small probe BIR is emitted. The normal canonical stdlib already supplies
-# every other declaration, so the runtime check does not build a second runtime stdlib.
-bir_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
-emit_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL")"
+# Source declarations in these BIR files name their own module, including
+# the probe's references to the stdlib. Keep the module intact when emitting.
+metadata_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
 rm -rf -- "$OUT/cir" "$OUT/dll"
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$bir_refs" "$OUT/bir/SourceArrayProbe.bir.json" \
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$metadata_refs" --build-stdlib=runtime "$OUT/bir/"*.bir.json \
     > "$OUT/bir2cir.log" 2>&1
-dotnet "$ILEMIT_DLL" "$OUT/dll" SourceArrayProbe --compile-refs "$emit_refs" \
-    --runtime-refs "$STDLIB_RT_DLL" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+dotnet "$ILEMIT_DLL" "$OUT/dll" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+    --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=runtime \
     "$OUT/cir/"*.cir.json > "$OUT/ilemit.log" 2>&1
-cp "$STDLIB_RT_DLL" "$OUT/dll/"
-bash "$ROOT/tests/run-ilverify.sh" "$OUT/dll/SourceArrayProbe.dll"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/dll/DotKt.Stdlib.dll"
 dotnet build "$ROOT/tests/stdlib-source-array/RuntimeProbe.csproj" -c Release -o "$OUT/runner" \
     -v q --nologo > "$OUT/runtime-build.log" 2>&1
-actual="$(dotnet "$OUT/runner/RuntimeProbe.dll" "$OUT/dll/SourceArrayProbe.dll" "$STDLIB_RT_DLL")"
+actual="$(dotnet "$OUT/runner/RuntimeProbe.dll" "$OUT/dll/DotKt.Stdlib.dll")"
 [[ "$actual" == source-array-runtime-ok ]] || die "runtime probe did not complete: $actual"
 
-# Reuse the frontend compilation. The internal metadata assembly needs both Kotlin
-# signatures and the exact CLR methods on its emitted (not runtime) interface types.
-metadata_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
-# The fixture is lowered and emitted without the other source BIR, so the builtins it names
-# (kotlin.String, kotlin.Any, ...) are not TypeDefs of its own output. They belong to the
-# private stdlib, so bir2cir reads that reference and scopes them to it, as for any reference.
 dotnet "$BIR2CIR_DLL" "$OUT/metadata-cir" --compile-refs "$metadata_refs" --build-stdlib=metadata \
-    "$OUT/bir/NativeMetadataSlots.bir.json" > "$OUT/metadata-bir2cir.log" 2>&1
+    "$OUT/metadata-bir/NativeMetadataSlots.bir.json" > "$OUT/metadata-bir2cir.log" 2>&1
 jq -e 'any(.types[].methods[]?; .name == "Clone" and .ret.name == "kotlin.Any") and
     any(.types[].methods[]?; .name == "Compare" and .ret.name == "kotlin.Int" and
         [.params[].type | [.name, .assembly]] == [["kotlin.String", "DotKt.Private.Stdlib"], ["kotlin.String", "DotKt.Private.Stdlib"]]) and
@@ -74,7 +72,7 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/NativeMetadataSlots.dll"
 
 # Unlike the native-only slot probe, the property reference derives from a class in the private stdlib.
 dotnet "$BIR2CIR_DLL" "$OUT/property-cir" --compile-refs "$metadata_refs" --build-stdlib=metadata \
-    "$OUT/bir/MetadataPropertyReference.bir.json" > "$OUT/property-bir2cir.log" 2>&1
+    "$OUT/metadata-bir/MetadataPropertyReference.bir.json" > "$OUT/property-bir2cir.log" 2>&1
 property_cir="$OUT/property-cir/MetadataPropertyReference.cir.json"
 jq -e '[.types[] | select(.base.name? == "kotlin.reflect.ClrPropertyStub`1") | .ctors[].baseCtorRef] |
     length == 1 and .[0].assembly == "DotKt.Private.Stdlib" and .[0].parameterTypes[0].name == "kotlin.String"

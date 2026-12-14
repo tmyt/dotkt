@@ -11,10 +11,10 @@ static class EnumEntriesLowering
     static int counter;
 
     public static BirGraphValue Apply(BirGraphValue node, Func<string, SourceModuleIndex.Declaration?> select,
-        Func<BirCallStatic, BirCallStatic> bind)
+        Func<BirCallStatic, BirCallStatic> bind, ReferenceMetadataIndex refs = null)
     {
         if (node is IBirExecutablePayload) return node;
-        node.VisitChildSlots(child => child.Replace(Apply(child.Value, select, bind)));
+        node.VisitChildSlots(child => child.Replace(Apply(child.Value, select, bind, refs)));
         var enumType = node switch {
             BirEnumEntries access => access.Type.Value,
             BirCallStatic call when call.Args.OrDefault() is { Length: 0 }
@@ -24,7 +24,10 @@ static class EnumEntriesLowering
         };
         if (enumType == null) return node;
 
-        var entriesType = new TypeNode.Fqn("kotlin.enums.EnumEntries", new[] { enumType });
+        const string entries = "kotlin.enums.EnumEntries";
+        var entriesType = refs?.CompileStdlibName != null && !refs.OwnsStdlibRuntimeDeclaration(entries)
+            ? refs.SelectedStdlibKotlinType(entries, [enumType])
+            : new TypeNode.Fqn(entries, [enumType]);
         var any = new TypeNode.Fqn("kotlin.Any");
         var anyN = new TypeNode.Nullable(any);
         var read = bind(new BirCallStatic {

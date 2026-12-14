@@ -246,9 +246,11 @@ static partial class ForeignStarProjectionBinding
         };
         if (operand == null || PlanForeignClassifier(kind, target, refs, localNativeOwner) is not { } plan) return null;
         var (owner, nullable, open, method, result, local) = plan;
-        var hint = local ? SourceConstant(TypeN, new BirLiteral.NullLiteral())
+        var typeToken = refs.PlatformTypeNode("System.Type");
+        var nullableTypeToken = new TypeNode.Nullable(typeToken);
+        var hint = local ? SourceConstant(nullableTypeToken, new BirLiteral.NullLiteral())
             : SourceClosedViewHint(operand, owner, open, refs, preferExplicit: true);
-        IBirExpression Invoke(IBirExpression value) => SourceCall(method, new[] { AnyN, Type, TypeN }, result,
+        IBirExpression Invoke(IBirExpression value) => SourceCall(method, new[] { AnyN, typeToken, nullableTypeToken }, result,
             value, SourceClassRef(open), hint);
         if (!nullable || kind == "isInstRef") return Invoke(operand);
         var temp = FreshTemp();
@@ -341,15 +343,17 @@ static partial class ForeignStarProjectionBinding
             input.MethodArguments.Length, signature, refs, input.Reference, input.DeclarationId, input.NativeKey, input.SelectedStorage);
         var selectedOwnerArguments = input.Reference != null ? ((TypeNode.Fqn)member.DeclaringView).Args ?? [] : null;
         var applied = input.Reference != null && !ContainsExistential(member.DeclaringView);
-        var hint = applied ? SourceConstant(TypeN, new BirLiteral.NullLiteral())
+        var typeToken = refs.PlatformTypeNode("System.Type");
+        var nullableTypeToken = new TypeNode.Nullable(typeToken);
+        var hint = applied ? SourceConstant(nullableTypeToken, new BirLiteral.NullLiteral())
             : SourceClosedViewHint(receiver, owner, member.DeclaringView, refs);
         if (member is ForeignField field)
         {
             var fieldDefinition = RuntimeMethodDefinitions.SelectExternalField(field.Reference, applied, refs);
             if (input.SetValue != null)
-                return valueReceiver ? SourceValueReceiverFieldSet(receiver, fieldDefinition, hint, input.SetValue)
-                    : SourceFieldSet(receiver, fieldDefinition, hint, input.SetValue);
-            var call = SourceCall("starProjectionGetField", new[] { Any, BirNodeType.Of(fieldDefinition), TypeN }, AnyN,
+                return valueReceiver ? SourceValueReceiverFieldSet(receiver, fieldDefinition, hint, input.SetValue, nullableTypeToken)
+                    : SourceFieldSet(receiver, fieldDefinition, hint, input.SetValue, nullableTypeToken);
+            var call = SourceCall("starProjectionGetField", new[] { Any, BirNodeType.Of(fieldDefinition), nullableTypeToken }, AnyN,
                 receiver, fieldDefinition, hint);
             var fieldResult = PlanForeignResult(field.DeclarationReturn, input.Result, owner, refs, selectedOwnerArguments, field: true);
             if (fieldResult.Adapt) return SourceDelegateResult(call, fieldResult.AdapterType, fieldResult.Target, synthesized);
@@ -366,10 +370,10 @@ static partial class ForeignStarProjectionBinding
             : reference != null ? RuntimeMethodDefinitions.SelectExternal(reference, refs)
             : RuntimeMethodDefinitions.SelectExternal(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
-            SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
+            SourceCall(method, new TypeNode[] { Any, nullableTypeToken, new TypeNode.Array(typeToken), new TypeNode.Array(AnyN),
                 BirNodeType.Of((BirGraphNode)definition) }, result,
                 runtimeReceiver, (IBirExpression)((BirGraphValue)hint).DeepClone(),
-                SourceArray(Type, applied ? [] : methodArguments.Select(SourceClassRef)),
+                SourceArray(typeToken, applied ? [] : methodArguments.Select(SourceClassRef)),
                 runtimeArguments, definition);
         var resultPlan = PlanForeignResult(selected.DeclarationReturn, input.Result, owner, refs, selectedOwnerArguments, input.MethodArguments);
         var (adapterType, target, adapt, projected) = resultPlan;
@@ -416,12 +420,15 @@ static partial class ForeignStarProjectionBinding
         ReferenceMetadataIndex refs, bool preferExplicit = false)
         => ClosedViewHintType(receiver is BirLocal local ? local.Name.OrDefault() : null,
             owner, declaringView, refs, preferExplicit) is { } hint ? SourceClassRef(hint)
-            : SourceConstant(TypeN, new BirLiteral.NullLiteral());
+            : SourceConstant(new TypeNode.Nullable(refs.PlatformTypeNode("System.Type")), new BirLiteral.NullLiteral());
 
     internal static IBirExpression TypeClassifierCheck(TypeNode.Fqn owner, IBirExpression runtimeType,
-        ReferenceMetadataIndex refs) => OpenType(owner, refs) is { } open
-        ? SourceCall("starProjectionHasView", new[] { Type, Type }, Bool,
-            runtimeType, SourceClassRef(open)) : null;
+        ReferenceMetadataIndex refs)
+    {
+        if (OpenType(owner, refs) is not { } open) return null;
+        var typeToken = refs.PlatformTypeNode("System.Type");
+        return SourceCall("starProjectionHasView", [typeToken, typeToken], Bool, runtimeType, SourceClassRef(open));
+    }
 
     static OptionalField<IBirExpression> Expr(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
     static BirLocal SourceLocal(string name) => new() { Name = name };
@@ -522,12 +529,12 @@ static partial class ForeignStarProjectionBinding
     }
 
     static IBirExpression SourceFieldSet(IBirExpression receiver, BirFieldInfo definition,
-        IBirExpression hint, IBirExpression value) =>
-        SourceCall("starProjectionSetField", new[] { Any, BirNodeType.Of(definition), TypeN, AnyN },
+        IBirExpression hint, IBirExpression value, TypeNode nullableTypeToken) =>
+        SourceCall("starProjectionSetField", new[] { Any, BirNodeType.Of(definition), nullableTypeToken, AnyN },
             new TypeNode.Fqn("kotlin.Unit"), receiver, definition, hint, value);
 
     static IBirExpression SourceValueReceiverFieldSet(IBirExpression receiver, BirFieldInfo definition,
-        IBirExpression hint, IBirExpression value)
+        IBirExpression hint, IBirExpression value, TypeNode nullableTypeToken)
     {
         var pointer = FreshTemp();
         var boxed = FreshTemp();
@@ -536,7 +543,7 @@ static partial class ForeignStarProjectionBinding
             SourceVariable(pointer, new TypeNode.ByRef(Any), new BirByRefOf { Inner = Expr(receiver) }),
             SourceVariable(boxed, Any, SourceCall("starProjectionCloneValue", new[] { Any }, Any,
                 new BirByRefLoad { Local = pointer, Elem = BirGraphValue.CopyType(Any) })),
-            SourceStatement(SourceFieldSet(SourceLocal(boxed), definition, hint, value)),
+            SourceStatement(SourceFieldSet(SourceLocal(boxed), definition, hint, value, nullableTypeToken)),
             SourceStatement(new BirByRefStore { Local = pointer, Elem = BirGraphValue.CopyType(Any), Value = Expr(SourceLocal(boxed)) }),
         }, SourceConstant(unit, new BirLiteral.NullLiteral()));
     }

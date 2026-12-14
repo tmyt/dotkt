@@ -90,7 +90,7 @@ sealed partial class ReferenceMetadataIndex
             .Select(ReadPrimaryConstructorId).Single(id => id != null);
 
     HashSet<string> _compilerRuntimeSourceTypes;
-    sealed record SourceAlias(ClrAliasBinding Target, string Kind, int Arity, NullableRepresentationFrame Frame = null);
+    sealed record SourceAlias(ClrAliasBinding Target, string Kind, int Arity, bool TypeAlias, NullableRepresentationFrame Frame = null);
     Dictionary<string, SourceAlias> _compilerSourceAliases;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
     readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters, bool Getter);
@@ -133,7 +133,8 @@ sealed partial class ReferenceMetadataIndex
                 Name: "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic",
             });
             if (ClrAliasBinding.ReadSource(attribute) is not { } alias) continue;
-            Add(owner, alias);
+            var typeAlias = attribute.Attr.Value is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" };
+            Add(owner, alias, typeAlias);
             var representation = owner.Attrs.OrEmpty().SingleOrDefault(value =>
                 value.Attr.OrDefault() is TypeNode.Fqn { Name: ValueRepresentationLowering.TypeAttribute });
             var source = ValueRepresentationSourcePolicy.SourceClassifier(owner.Name.Value, representation);
@@ -141,13 +142,13 @@ sealed partial class ReferenceMetadataIndex
             {
                 if (!byName.TryGetValue(source, out var classifier))
                     throw new InvalidOperationException($"Local representation binding '{owner.Name.Value}' has no source declaration '{source}'");
-                Add(classifier, alias);
+                Add(classifier, alias, typeAlias);
             }
         }
 
-        void Add(IBirTypeDeclaration classifier, ClrAliasBinding alias) =>
+        void Add(IBirTypeDeclaration classifier, ClrAliasBinding alias, bool typeAlias) =>
             _compilerSourceAliases.Add(classifier.Name.Value, new(alias, classifier.Kind.OrDefault() ?? "class",
-                classifier.TypeParams.OrEmpty().Length));
+                classifier.TypeParams.OrEmpty().Length, typeAlias));
 
         _compilerRuntimeSourceConstructors = types
             .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
@@ -167,6 +168,14 @@ sealed partial class ReferenceMetadataIndex
                         method.DeclarationId.Value, recipeName, method.Params.OrEmpty().Length, property));
                 }).Where(row => row.Method.Name != null))
             .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
+    }
+
+    internal TypeNode.Fqn LocalAliasDefinitionToken(IBirTypeDeclaration declaration)
+    {
+        var name = declaration.Name.Value;
+        return _compilerSourceAliases?.GetValueOrDefault(name) is { TypeAlias: true } alias
+            ? ScopedTypeNode(DeclaredAliasDefinition(name, alias.Target, alias.Arity))
+            : null;
     }
 
     // Record the exact local application's layout at the pass that materializes it, before moving alias shells.

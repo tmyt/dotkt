@@ -4,9 +4,9 @@ using DotKt.Bir.Lowering;
 static partial class CatchClauseWidening
 {
     static readonly string[] IndexOobNet = { "System.ArgumentOutOfRangeException", "System.IndexOutOfRangeException" };
-    internal static void Apply(BirFileDeclaration root) => WidenSource(root);
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs) => WidenSource(root, refs);
 
-    static void WidenSource(BirGraphValue node)
+    static void WidenSource(BirGraphValue node, ReferenceMetadataIndex refs)
     {
         if (node is IBirExecutablePayload) return;
         if (node is BirTry { Catches.HasValue: true } statement)
@@ -21,7 +21,7 @@ static partial class CatchClauseWidening
                     foreach (var target in IndexOobNet)
                     {
                         var copy = (BirCatch)clause.DeepClone();
-                        copy.ExcType = new TypeNode.Fqn(target);
+                        copy.ExcType = refs.PlatformTypeNode(target);
                         widened.Add(copy);
                     }
                 }
@@ -30,6 +30,6 @@ static partial class CatchClauseWidening
         }
         // Widen an outer clause before visiting its independent copies. Nested
         // catches therefore receive the same expansion without shared bodies.
-        node.VisitChildren(WidenSource);
+        node.VisitChildren(child => WidenSource(child, refs));
     }
 }

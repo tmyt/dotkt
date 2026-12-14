@@ -55,6 +55,7 @@ static partial class CollectionHelperBinding
 
     static void SemanticHelperSelfTest()
     {
+        using var framework = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var variable = new TypeNode.Tv("method", 0);
         var collection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { variable });
         var caller = new BirFunctionDeclaration {
@@ -92,7 +93,7 @@ static partial class CollectionHelperBinding
         var captured = new SourceCollectionInputs(new[] { source, description }, null);
         var bind = captured.Helpers.Bind;
         BirCallStatic Render() => FaithfulHints.ValueDescription(new BirLocal { Name = "value" },
-            FaithfulHints.CollKind.Coll, collection, bind);
+            FaithfulHints.CollKind.Coll, collection, bind, framework);
         BirCallStatic Generic() => bind(new BirCallStatic {
             Owner = new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), Method = "clrCollIsEmpty",
             Sig = new TypeNode[] { collection }, TypeArgs = new TypeNode[] { variable }, Args = typedArguments,
@@ -105,8 +106,8 @@ static partial class CollectionHelperBinding
             Statement(Generic()), Statement(Generic()), Statement(Generic()),
         };
         source = (BirFileDeclaration)ObjectSlotRename.Apply(source);
-        source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source, bind);
-        Apply(new[] { source }, null, aliases, captured);
+        source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source, bind, framework);
+        Apply(new[] { source }, framework, aliases, captured);
         var body = caller.Body.Value;
         if (typedRender.DeclarationId.Value != "is-empty-collection"
             || !ReferenceEquals(typedRender.Args.Value, typedArguments)
@@ -130,6 +131,7 @@ static partial class CollectionHelperBinding
 
     static void CollectionSelectionSelfTest()
     {
+        using var framework = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         const string helperOwner = "kotlin.collections.ClrCollectionDefaultsKt";
         var variable = new TypeNode.Tv("method", 0);
         var boolType = new TypeNode.Fqn("kotlin.Boolean");
@@ -215,7 +217,7 @@ static partial class CollectionHelperBinding
             var plan = MemberCallSubstitution.SelectMissingCollectionIterator(call.Method.OrDefault(), call.Args.OrEmpty().Length,
                 declared ? MemberCallSubstitution.IteratorProtocol.Declared : MemberCallSubstitution.IteratorProtocol.Generic,
                 property, call.TypeArgs.OrEmpty().Length, call.Sty.OrDefault() ?? call.Ret.OrDefault());
-            return plan == null ? null : RenderCollectionOperation(plan, call, null, MemberCallSubstitution.CollectionOperationPhase.Physical);
+            return plan == null ? null : RenderCollectionOperation(plan, call, framework, MemberCallSubstitution.CollectionOperationPhase.Physical);
         }
         if (!declaredIterators.Contains(iteratorOwner.Name)
             || !declaredIterators.Contains("kotlin.collections.AbstractIteratorProbe")
@@ -278,7 +280,7 @@ static partial class CollectionHelperBinding
             ["capturedTypeParams"] = new JsonArray(new JsonObject { ["name"] = "A" }), ["outerTypeParamCount"] = 1,
             ["semanticOwner"] = "probe.Outer", ["mods"] = new JsonObject { ["inner"] = true },
         });
-        ApplyFixture(root, null, aliases, CaptureFixture(root));
+        ApplyFixture(root, framework, aliases, CaptureFixture(root));
         if (Text(body[0][DeclarationIdentityBinding.Key]) != "clrProjectedViewIsEmpty"
             || body[0]["args"][2]["value"].GetValue<int>() != 0
             || TypeJson.Read(body[0]["args"][1]["type"]) is not TypeNode.Fqn {

@@ -11,8 +11,8 @@ static partial class CapturedGenericInvocation
 
     // Runtime sees only declaration-authorized coordinates. Do not infer other
     // invariant slots from the values or allocate a table for ordinary calls.
-    static IBirExpression CaptureOwners(CaptureRow[] rows) => rows is { Length: > 0 }
-        ? NewArray(Type, rows.Select(r => ClassRef(r.Owner))) : Null();
+    static IBirExpression CaptureOwners(ReferenceMetadataIndex refs, CaptureRow[] rows) => rows is { Length: > 0 }
+        ? TypeTokens(refs, rows.Select(r => ClassRef(r.Owner))) : Null();
     static IBirExpression CaptureCoordinates(CaptureRow[] rows, int argumentOffset = 0) => rows is { Length: > 0 }
         ? NewArray(Int, rows.SelectMany(r => new[] { r.Argument + argumentOffset, r.Position, r.Slot, r.Nullable, (int)r.Source })
             .Select(Number)) : Null();
@@ -189,10 +189,10 @@ static partial class CapturedGenericInvocation
             Type = ClrMemberResolution.ExactDeclaringOwner(target), Method = target.Name, MemberRef = target,
             Ret = target.ReturnType, ResolvedMemberReturn = target.ReturnType,
             Args = new IBirExpression[] { site.Receiver ?? Null(), ClassRef(owner), definition,
-                NewArray(Type, arguments.Select(t => (IBirExpression)ClassRef(t))),
+                TypeTokens(refs, arguments.Select(ClassRef)),
                 NewArray(Int, facets.Select(f => (IBirExpression)Number(f.Slot))),
-                NewArray(Type, facets.Select(f => (IBirExpression)ClassRef(f.Bound))), NewArray(Object, site.Arguments.Value),
-                CaptureOwners(captures), CaptureCoordinates(captures) },
+                TypeTokens(refs, facets.Select(f => ClassRef(f.Bound))), NewArray(Object, site.Arguments.Value),
+                CaptureOwners(refs, captures), CaptureCoordinates(captures) },
         };
         ForeignStarProjectionBinding.RequireRuntimeFallback();
         return unit || IsObject(result) ? invoke : Cast(result, invoke);
