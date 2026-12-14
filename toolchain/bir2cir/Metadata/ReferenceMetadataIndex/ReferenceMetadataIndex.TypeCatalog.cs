@@ -46,6 +46,15 @@ sealed partial class ReferenceMetadataIndex
 
     ReferenceDotKtMetadata Catalog(ReferenceTypeKey key) => _assembliesByName[key.Assembly].DotKt;
 
+    ReferenceTypeKey RequireAvailableType(ReferenceTypeKey key)
+    {
+        if (_hasUnavailableTypes && Catalog(key).UnavailableTypes.TryGetValue(key.MetadataName, out var missing))
+            throw new InvalidDataException($"Selected TypeDef '{key}' requires an unavailable compile reference: {missing.Message}", missing);
+        return key;
+    }
+
+    readonly bool _hasUnavailableTypes;
+
     // The catalog entry of a scope name. The reference reader may hold the compiler stdlib's reference twin while a
     // scope names its runtime twin; both denote the one scanned reference.
     ReferenceAssembly ScopedReference(string assembly)
@@ -72,7 +81,7 @@ sealed partial class ReferenceMetadataIndex
         if (owner.Assembly != null) return TypeKeyOf(FindSelectedType(owner));
         if (owner.KotlinAssembly is not { } scope) throw new ArgumentException("An unscoped owner has no selected TypeDef", nameof(owner));
         return ScopedReference(scope) is { } reference && KotlinMetadataName(reference.DotKt, owner) is { } exact
-            ? new ReferenceTypeKey(reference.Name, exact) : null;
+            ? RequireAvailableType(new ReferenceTypeKey(reference.Name, exact)) : null;
     }
 
     // The exact TypeDef that declares a scanned reference member.
@@ -146,10 +155,11 @@ sealed partial class ReferenceMetadataIndex
 
     internal bool IsByRefLike(ReferenceTypeKey key) => Catalog(key).ByRefLikePhysicalOwners.Contains(key.MetadataName);
 
-    internal ReferenceTypeShape SemanticShapeOf(ReferenceTypeKey key) => Catalog(key).TypeShapes.GetValueOrDefault(key.MetadataName);
+    internal ReferenceTypeShape SemanticShapeOf(ReferenceTypeKey key) =>
+        Catalog(RequireAvailableType(key)).TypeShapes.GetValueOrDefault(key.MetadataName);
 
     internal ReferenceTypeShape PhysicalShapeOf(ReferenceTypeKey key) =>
-        Catalog(key).PhysicalTypeShapes.GetValueOrDefault(key.MetadataName);
+        Catalog(RequireAvailableType(key)).PhysicalTypeShapes.GetValueOrDefault(key.MetadataName);
 
     internal (string Getter, string Conv)? InlineBackingOf(ReferenceTypeKey key) =>
         Catalog(key).InlineBacking.TryGetValue(key.MetadataName, out var backing) ? backing : null;
@@ -166,9 +176,11 @@ sealed partial class ReferenceMetadataIndex
         return true;
     }
 
-    internal List<MemberBinding> SemanticMembersOf(ReferenceTypeKey key) => _membersBySemanticType.GetValueOrDefault(key);
+    internal List<MemberBinding> SemanticMembersOf(ReferenceTypeKey key) =>
+        _membersBySemanticType.GetValueOrDefault(RequireAvailableType(key));
 
-    internal List<MemberBinding> DeclaredMembersOf(ReferenceTypeKey key) => _membersByTypeDef.GetValueOrDefault(key);
+    internal List<MemberBinding> DeclaredMembersOf(ReferenceTypeKey key) =>
+        _membersByTypeDef.GetValueOrDefault(RequireAvailableType(key));
 
     VocabularyNames _vocabulary;
 

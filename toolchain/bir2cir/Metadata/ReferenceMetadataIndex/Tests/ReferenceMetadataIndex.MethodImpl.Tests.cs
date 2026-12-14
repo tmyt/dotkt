@@ -143,6 +143,16 @@ sealed partial class ReferenceMetadataIndex
                         || !overloads.Any(target => target.ParameterTypes.Value is [TypeNode.Fqn { Name: "System.String" }])
                         || targets.Count(target => target.DeclaringType.Value is TypeNode.Fqn { Name: simpleContract }) != 1)
                         throw new InvalidOperationException("A MethodImpl operand did not retain its recorded open declaration");
+                    var modifiedBody = index.DeclaredMembersOf(new ReferenceTypeKey(scope, collisionOwner))
+                        .Single(body => body.Name == "ModifiedBridge");
+                    var modified = index.ReferencedMethodImplRows(modifiedBody, [modifiedBody]).Single();
+                    if (modified.Parameters is not [TypeNode.Mod { Req: false, Of: TypeNode.Array }])
+                        throw new InvalidOperationException("Imported MethodImpl lost its selected signature's custom modifier");
+                    var descriptorWithModifier = KotlinOverrideSlotBridge.ImportedMethodImplDescriptor(modified,
+                        modified.DeclarationOwner, modified.Parameters, modified.Return, modified.TypeParams);
+                    Stamp(new BirFunctionDeclaration { Name = "modifiedForward", ClrInterfaceImpls = new[] { descriptorWithModifier } });
+                    if (descriptorWithModifier.MemberRef.Value.ParameterTypes.Value is not [TypeNode.Mod { Req: false }])
+                        throw new InvalidOperationException("Selected MethodImpl custom modifier did not reach the emitted operand");
                 }
             }
         }
@@ -246,6 +256,8 @@ sealed partial class ReferenceMetadataIndex
             var closed = overloads.CreateType().MakeGenericType(typeof(string));
             var simple = module.DefineType(simpleContract, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
             var simpleSlot = simple.DefineMethod("Put", slot, typeof(void), [typeof(string)]);
+            var modifiedSlot = simple.DefineMethod("Modified", slot);
+            modifiedSlot.SetSignature(typeof(void), null, null, [typeof(int[])], null, [[typeof(IsConst)]]);
             var both = module.DefineType(collisionOwner, TypeAttributes.Public | TypeAttributes.Abstract);
             both.AddInterfaceImplementation(closed);
             both.AddInterfaceImplementation(simple.CreateType());
@@ -255,6 +267,11 @@ sealed partial class ReferenceMetadataIndex
             both.DefineMethodOverride(bridge, TypeBuilder.GetMethod(closed, variableSlot));
             both.DefineMethodOverride(bridge, TypeBuilder.GetMethod(closed, stringSlot));
             both.DefineMethodOverride(bridge, simpleSlot);
+            var modifiedBridge = both.DefineMethod("ModifiedBridge", MethodAttributes.Private | MethodAttributes.Virtual |
+                MethodAttributes.NewSlot | MethodAttributes.Final);
+            modifiedBridge.SetSignature(typeof(void), null, null, [typeof(int[])], null, [[typeof(IsConst)]]);
+            modifiedBridge.GetILGenerator().Emit(OpCodes.Ret);
+            both.DefineMethodOverride(modifiedBridge, modifiedSlot);
             both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             assembly.Save(path);

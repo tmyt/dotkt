@@ -94,6 +94,7 @@ sealed partial class ReferenceMetadataIndex
         ScopedSelectedMethodSignature();
         ScopedInheritedNativeMethodDef();
         UnreadableTrustedReference();
+        MalformedTrustedTypeDefinition();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
@@ -599,13 +600,36 @@ sealed partial class ReferenceMetadataIndex
             var dependency = new PersistedAssemblyBuilder(new AssemblyName("UnreadableDependency"), typeof(object).Assembly);
             var missing = dependency.DefineDynamicModule("UnreadableDependency")
                 .DefineType("Unreadable.Base", TypeAttributes.Public).CreateType();
-            string Emit(string name, bool marked)
+            string Emit(string name, bool marked, bool missingInMethod = false)
             {
                 var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
                 if (marked) assembly.SetCustomAttribute(new CustomAttributeBuilder(
                     typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
                     [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
-                assembly.DefineDynamicModule(name).DefineType("Unreadable.Derived", TypeAttributes.Public, missing).CreateType();
+                var module = assembly.DefineDynamicModule(name);
+                var owner = module.DefineType("Unreadable.Derived", TypeAttributes.Public, missingInMethod ? typeof(object) : missing);
+                if (missingInMethod)
+                {
+                    var carrier = module.DefineType(DeclarationIdentityCodec.AttributeName,
+                        TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
+                    carrier.SetCustomAttribute(new CustomAttributeBuilder(
+                        typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute).GetConstructor([])!, []));
+                    var ctor = carrier.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard,
+                        [typeof(string), typeof(byte[])]);
+                    var il = ctor.GetILGenerator();
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, [], null)!);
+                    il.Emit(OpCodes.Ret);
+                    carrier.CreateType();
+                    foreach (var (methodName, parameters) in new[] { ("Missing", new[] { missing }), ("Available", Type.EmptyTypes) })
+                    {
+                        var method = owner.DefineMethod(methodName, MethodAttributes.Static | MethodAttributes.Public, typeof(void), parameters);
+                        method.SetCustomAttribute(new CustomAttributeBuilder(ctor,
+                            [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new("probe-" + methodName))]));
+                        method.GetILGenerator().Emit(OpCodes.Ret);
+                    }
+                }
+                owner.CreateType();
                 var path = Path.Combine(directory.FullName, name + ".dll");
                 assembly.Save(path);
                 return path;
@@ -615,12 +639,66 @@ sealed partial class ReferenceMetadataIndex
                 if (index.Assemblies.Single(assembly => assembly.Path == foreign).DotKt.Diagnostics.Count == 0)
                     throw new InvalidOperationException("A foreign reference's unreadable type was skipped without a diagnostic");
             var trusted = Emit("UnreadableTrusted", true);
-            try
+            using (var index = Build([typeof(object).Assembly.Location, trusted]))
+                try
+                {
+                    index.ResolveSelectedType(new TypeNode.Fqn("Unreadable.Derived") { Assembly = "UnreadableTrusted" });
+                    throw new InvalidOperationException("An explicitly selected but unavailable TypeDef was treated as absent or usable");
+                }
+                catch (InvalidDataException error) when (error.InnerException is FileNotFoundException
+                    && error.Message.Contains("Selected TypeDef '[UnreadableTrusted]Unreadable.Derived'", StringComparison.Ordinal)) { }
+
+            var methodReference = Emit("UnavailableMethod", true, missingInMethod: true);
+            using (var index = Build([typeof(object).Assembly.Location, methodReference]))
             {
-                Build([typeof(object).Assembly.Location, trusted]).Dispose();
-                throw new InvalidOperationException("A DotKt reference's unreadable type vanished from its trusted metadata");
+                if (!index.TryReadSourceMethod("probe-Available", out var available) || available.Name != "Available")
+                    throw new InvalidOperationException("An unrelated signature failure removed a readable MethodDef on the same TypeDef");
+                try
+                {
+                    index.TryReadSourceMethod("probe-Missing", out _);
+                    throw new InvalidOperationException("An explicitly selected but unavailable MethodDef was treated as absent");
+                }
+                catch (InvalidDataException error) when (error.InnerException is FileNotFoundException
+                    && error.Message.Contains("Selected MethodDef 'UnavailableMethod!Unreadable.Derived:", StringComparison.Ordinal)) { }
             }
-            catch (InvalidDataException error) when (error.Message.Contains("cannot be read", StringComparison.Ordinal)) { }
+            var dependencyPath = Path.Combine(directory.FullName, "UnreadableDependency.dll");
+            dependency.Save(dependencyPath);
+            using var complete = Build([typeof(object).Assembly.Location, dependencyPath, methodReference]);
+            if (!complete.TryReadSourceMethod("probe-Missing", out var selected) || selected.Name != "Missing")
+                throw new InvalidOperationException("An available compile dependency did not restore the exact selected MethodDef");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    static void MalformedTrustedTypeDefinition()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-corrupt-typedef-");
+        try
+        {
+            const string name = "CorruptTrustedTypeDef";
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            assembly.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
+                [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
+            assembly.DefineDynamicModule(name).DefineType("BadType", TypeAttributes.Public).CreateType();
+            using var image = new MemoryStream();
+            assembly.Save(image);
+            var bytes = image.ToArray();
+            using (var pe = new PEReader(new MemoryStream(bytes)))
+            {
+                var reader = pe.GetMetadataReader();
+                if (reader.GetHeapSize(HeapIndex.String) >= ushort.MaxValue)
+                    throw new InvalidOperationException("Fixture requires small string handles");
+                var nameOffset = pe.PEHeaders.MetadataStartOffset + reader.GetTableMetadataOffset(TableIndex.TypeDef)
+                    + reader.GetTableRowSize(TableIndex.TypeDef) + sizeof(uint);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(nameOffset), ushort.MaxValue);
+            }
+            var path = Path.Combine(directory.FullName, name + ".dll");
+            File.WriteAllBytes(path, bytes);
+            try { Build([typeof(object).Assembly.Location, path]).Dispose(); }
+            catch (InvalidDataException error) when (error.InnerException is BadImageFormatException
+                && error.Message.Contains("Kotlin metadata", StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("A corrupt TypeDef in a trusted assembly was admitted");
         }
         finally { directory.Delete(recursive: true); }
     }

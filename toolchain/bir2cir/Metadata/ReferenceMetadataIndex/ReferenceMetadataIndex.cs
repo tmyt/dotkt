@@ -78,19 +78,41 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // allocation for a trusted accessor bridge. No hierarchy/default-body inference is performed here.
     readonly Dictionary<MethodDefOrigin, List<MethodImplBinding>> _methodImplsByBody = new();
     readonly Dictionary<string, MemberBinding> _declarationById = new(StringComparer.Ordinal);
+    readonly Dictionary<string, UnavailableReferenceMethod> _unavailableSourceMethods = new(StringComparer.Ordinal);
+    readonly Dictionary<MethodDefOrigin, UnavailableReferenceMethod> _unavailableMethods = new();
+    readonly Dictionary<string, Dictionary<DeclaringReference, UnavailableReferenceMethod>> _unavailablePublishedMethods = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _declarationAssemblyById = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<DeclaringReference, MemberBinding>> _publishedMethodById = new(StringComparer.Ordinal);
 
     bool TryPublishedMethodDefinition(Type owner, string id, out MemberBinding binding)
     {
         binding = null;
-        return owner != null && id != null && _publishedMethodById.TryGetValue(id, out var definitions)
+        if (owner == null || id == null) return false;
+        if (_unavailablePublishedMethods.TryGetValue(id, out var unavailable)
+            && unavailable.TryGetValue(DeclaringReference.Of(ClrDeclarationMatching.SafeDef(owner)), out var missing))
+            throw missing.Failure();
+        return _publishedMethodById.TryGetValue(id, out var definitions)
             && definitions.TryGetValue(DeclaringReference.Of(ClrDeclarationMatching.SafeDef(owner)), out binding);
     }
 
     internal bool HasPublishedMethodDefinition(TypeNode.Fqn owner, string id) =>
-        owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
+        owner?.DeclarationAssembly != null && HasPublishedMethodIdentity(id)
             && TryPublishedMethodDefinition(DefinitionOf(owner), id, out _);
+
+    bool HasPublishedMethodIdentity(string id) => _publishedMethodById.ContainsKey(id) || _unavailablePublishedMethods.ContainsKey(id);
+
+    bool TryReadSourceMethod(string id, out MemberBinding binding)
+    {
+        RequireAvailableSourceMethod(id);
+        return _declarationById.TryGetValue(id, out binding);
+    }
+
+    void RequireAvailableSourceMethod(string id)
+    {
+        if (id != null && _unavailableSourceMethods.TryGetValue(id, out var missing)) throw missing.Failure();
+    }
+
+    MemberBinding ReadSourceMethodOrNull(string id) => TryReadSourceMethod(id, out var binding) ? binding : null;
 
     // The MethodDef a referenced Kotlin owner allocated for an inherited view: the producer publishes it under the
     // projection identity of the Kotlin declarations the view reaches. The owner names its producer assembly;
@@ -129,24 +151,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         (binding.Owner, binding.DeclarationSourceName, binding.MethodArity, binding.IsStatic, binding.ParamCount);
 
     internal string SelectedSourceMemberName(string id, string owner) =>
-        _declarationById.TryGetValue(id, out var binding) && binding.Owner == owner
+        TryReadSourceMethod(id, out var binding) && binding.Owner == owner
             ? binding.SourcePropertyName ?? binding.DeclarationSourceName ?? binding.SourceMethodName ?? binding.Name
             : null;
 
     internal TypeNode[] DeclarationSourceParameters(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding)
+        id != null && TryReadSourceMethod(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
 
     internal bool DeclarationIsSuspend(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) && binding.Suspend;
+        id != null && TryReadSourceMethod(id, out var binding) && binding.Suspend;
 
     internal TypeNode DeclarationSourceReturn(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference != null
+        id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference != null
             ? binding.DeclarationSemanticReturn ?? binding.KotlinReturnType : null;
 
     internal TypeNode[] DeclarationOverrideParameters(string id)
     {
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return null;
+        if (id == null || !TryReadSourceMethod(id, out var binding)) return null;
         if (binding.DeclarationSemanticParams != null) return binding.DeclarationSemanticParams;
         // Virtual families retain their source slots on the parameter carriers
         // rather than an identity-allocated semantic signature. Consume those
@@ -158,7 +180,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal bool SelectsAliasHelperBody(string id, string ownerName) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) && !binding.IsStatic && !binding.IsAbstract
+        id != null && TryReadSourceMethod(id, out var binding) && !binding.IsStatic && !binding.IsAbstract
         && BareOwnerFqn(binding.Owner) == BareOwnerFqn(ownerName)
         && binding.Intrinsic == null && binding.PropertyName == null && !binding.Conv;
 
@@ -187,11 +209,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         (binding.SignatureParameters, binding.SignatureReturn);
 
     internal (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(string identity) =>
-        identity != null && _declarationById.TryGetValue(identity, out var binding)
+        identity != null && TryReadSourceMethod(identity, out var binding)
             ? PhysicalDeclarationSignature(binding) : default;
 
     internal (TypeNode[] Parameters, TypeNode Return) KotlinValueSignature(string identity) =>
-        identity != null && _declarationById.TryGetValue(identity, out var binding)
+        identity != null && TryReadSourceMethod(identity, out var binding)
             ? (binding.KotlinParameterTypes, binding.KotlinReturnType) : default;
 
     internal TypeNode DeclarationSignatureSlot(ParameterInfo parameter) =>
@@ -398,7 +420,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner = null;
         intrinsic = null;
         byrefPositions = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return false;
+        if (id == null || !TryReadSourceMethod(id, out var binding)) return false;
         physicalName = binding.Name;
         owner = binding.DeclarationPhysicalOwner ?? binding.Owner;
         intrinsic = binding.Intrinsic;
@@ -409,7 +431,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The selected declaration's owner, scoped to the reference that declares it.
     internal TypeNode.Fqn DeclarationOwner(string id)
     {
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return null;
+        if (id == null || !TryReadSourceMethod(id, out var binding)) return null;
         if (binding.DeclaringReference is { } declaring)
             return new TypeNode.Fqn(declaring.MetadataName) { KotlinAssembly = declaring.AssemblyName };
         return _declarationAssemblyById.TryGetValue(id, out var assembly)
@@ -418,14 +440,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal TypeNode DeclarationIdentityReturn(string id, string owner, int methodArity, bool isStatic) =>
-        id != null && _declarationById.TryGetValue(id, out var binding)
+        id != null && TryReadSourceMethod(id, out var binding)
             && BareOwnerFqn(binding.DeclarationPhysicalOwner ?? binding.Owner) == BareOwnerFqn(owner)
             && binding.MethodArity == methodArity && binding.IsStatic == isStatic
                 ? binding.ReturnTypeNode : null;
 
     internal bool DeclarationsShareProducer(string left, string right) =>
-        _declarationById.TryGetValue(left, out var source) && source.DeclaringReference is { } declared
-        && _declarationById.TryGetValue(right, out var companion) && companion.DeclaringReference is { } projected
+        TryReadSourceMethod(left, out var source) && source.DeclaringReference is { } declared
+        && TryReadSourceMethod(right, out var companion) && companion.DeclaringReference is { } projected
         && declared.AssemblyName == projected.AssemblyName;
 
     internal TypeNode SelectedCarrierInvocationResult(string id, TypeNode.Fqn owner, int methodArity, bool isStatic)
@@ -459,7 +481,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal IReadOnlyDictionary<int,int[]> SelectedOwnerUpperSlots(string id, string owner) =>
-        _declarationById.TryGetValue(id, out var binding) && binding.SemanticMethodTypeParams is {} rows &&
+        TryReadSourceMethod(id, out var binding) && binding.SemanticMethodTypeParams is {} rows &&
         BareOwnerFqn(binding.DeclarationPhysicalOwner ?? binding.Owner) == BareOwnerFqn(owner)
             ? DeclarationSignatureIdentity.OwnerDependentSlots(rows) : null;
 
@@ -484,11 +506,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal bool IsGenericScalarReturn(string id) =>
-        _declarationById.TryGetValue(id, out var binding) && binding.KotlinReturnType is TypeNode.Tv
+        TryReadSourceMethod(id, out var binding) && binding.KotlinReturnType is TypeNode.Tv
         && binding.ReturnTypeNode is TypeNode.Fqn { Name: "object" or "System.Object" };
 
     internal int[] GenericScalarParameters(string id) =>
-        _declarationById.TryGetValue(id, out var binding) && binding.KotlinParameterTypes is { } source
+        TryReadSourceMethod(id, out var binding) && binding.KotlinParameterTypes is { } source
         && binding.ParamTypeNodes is { } physical && source.Length == physical.Length
             ? Enumerable.Range(0, source.Length).Where(index => source[index] is TypeNode.Tv
                 && physical[index] is TypeNode.Fqn { Name: "object" or "System.Object" }).ToArray()
@@ -499,7 +521,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool TryDeclarationSignatureSlot(string id, out ReferencedDeclarationSlot declaration, bool requireOverridable = false)
     {
         declaration = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding) || binding.IsStatic
+        if (id == null || !TryReadSourceMethod(id, out var binding) || binding.IsStatic
             || (requireOverridable && (!binding.IsVirtual || binding.IsFinal))) return false;
         var owner = binding.DeclarationPhysicalOwner ?? binding.Owner;
         var method = SelectedReferenceMethod(binding);
@@ -514,7 +536,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal bool IsPublicVirtualDeclaration(string id) =>
-        _declarationById.TryGetValue(id, out var binding) && binding.IsPublic && binding.IsVirtual;
+        TryReadSourceMethod(id, out var binding) && binding.IsPublic && binding.IsVirtual;
 
     // UnsafeAccessorAttribute is matched by the CLR against the selected MethodDef's exact physical signature.
     // The frontend-authored declaration identity selects that MethodDef; inherited-owner binding supplies the
@@ -530,11 +552,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (id == null) return false;
         MemberBinding binding;
-        if (_publishedMethodById.ContainsKey(id))
+        if (HasPublishedMethodIdentity(id))
         {
             if (owner.DeclarationAssembly == null || !TryPublishedMethodDefinition(DefinitionOf(owner), id, out binding)) return false;
         }
-        else if (!_declarationById.TryGetValue(id, out binding)) return false;
+        else if (!TryReadSourceMethod(id, out binding)) return false;
         if (!MemberIsOn(binding, owner)
             || binding.MethodArity != methodArity || binding.IsStatic != isStatic
             || binding.SignatureParameters == null || binding.SignatureReturn == null)
@@ -568,7 +590,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         else
         {
-            if (IsLocalEmittedType(owner.Name) || !_constructorOwnerById.TryGetValue(identity, out var declaration)) return null;
+            if (IsLocalEmittedType(owner.Name)) return null;
+            RequireAvailableSourceMethod(identity);
+            if (!_constructorOwnerById.TryGetValue(identity, out var declaration)) return null;
             if (_conflictingConstructorOwners.Contains(identity))
                 throw new InvalidOperationException($"Conflicting owners for selected referenced constructor '{identity}'");
             definition = ResolveRefTypeIn(declaration.MetadataName, declaration.AssemblyName);
@@ -608,7 +632,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         declaringOwner = null;
         failure = null;
-        if (id == null || (!_declarationById.TryGetValue(id, out var binding)
+        if (id == null || (!TryReadSourceMethod(id, out var binding)
             && !TryPublishedMethodDefinition(callOwner, id, out binding)))
         {
             failure = "has no trusted physical binding";
@@ -752,13 +776,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         && declaration.Select((type, index) => (describes ?? DeclarationDescribesCall)(
             SupertypeGraph.SubstOwnerTvs(type, ownerArguments), call[index])).All(matches => matches);
     public int[] NullableWitnessTypeParameterIndices(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding)
+        id != null && TryReadSourceMethod(id, out var binding)
             ? binding.NullableWitnessTypeParameterIndices
             : null;
     public int[] ReflectedWitnessIndices(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) ? binding.ReflectedWitnessIndices : null;
+        id != null && TryReadSourceMethod(id, out var binding) ? binding.ReflectedWitnessIndices : null;
     public NullableRepresentationFrame NullableMethodFrame(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) ? binding.NullableFrame : null;
+        id != null && TryReadSourceMethod(id, out var binding) ? binding.NullableFrame : null;
 
     internal MemberBinding AuthoredKotlinHelper(string owner, string name, int sourceArity,
         IReadOnlyList<TypeNode> sourceParameters, bool isStatic = true)
@@ -788,7 +812,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         arrayKind = null;
         arrayElementHint = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return false;
+        if (id == null || !TryReadSourceMethod(id, out var binding)) return false;
         arrayKind = binding.ArrayFactoryKind;
         arrayElementHint = binding.ArrayFactoryElementHint;
         return arrayKind != null;
@@ -930,6 +954,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
+        _hasUnavailableTypes = assemblies.Any(assembly => assembly.DotKt.UnavailableTypes.Count != 0);
         _assembliesByName = assemblies.ToDictionary(assembly => assembly.Name, StringComparer.OrdinalIgnoreCase);
         _compileRefs = compileRefs;
         _metadataBuild = metadataBuild;
@@ -1024,12 +1049,29 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 _genericStaticCarriers.Add(asm.Name, CarrierKey(kv.Value), kv.Value);
             }
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
+            foreach (var missing in asm.DotKt.UnavailableMethods)
+            {
+                _unavailableMethods.Add(missing.Origin, missing);
+                if (missing.Identity is { PhysicalOnly: false } source)
+                {
+                    if (_declarationById.ContainsKey(source.Id) || !_unavailableSourceMethods.TryAdd(source.Id, missing))
+                        throw new InvalidDataException($"Conflicting Kotlin declaration identity '{source.Id}'");
+                }
+                else if (missing.Identity is { } physical)
+                {
+                    if (!_unavailablePublishedMethods.TryGetValue(physical.Id, out var definitions))
+                        _unavailablePublishedMethods.Add(physical.Id, definitions = new());
+                    definitions.Add(missing.Owner, missing);
+                }
+            }
             foreach (var m in asm.DotKt.MemberBindings)
             {
                 if (m is { Suspend: true, SuspendReturnType: not null, DeclaringReference: { } declaration })
                     _logicalSuspendResults.Add((declaration, m.MetadataToken));
                 if (m.DeclarationId is string declarationId)
                 {
+                    if (_unavailableSourceMethods.ContainsKey(declarationId))
+                        throw new InvalidDataException($"Conflicting Kotlin declaration identity '{declarationId}'");
                     if (!_declarationById.TryAdd(declarationId, m))
                     {
                         var prior = _declarationById[declarationId];
@@ -1089,6 +1131,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     public Dictionary<int, IBirExpression> KotlinDefaultValuesForDeclarationIdentity(string id)
     {
+        RequireAvailableSourceMethod(id);
         var defaults = _executablePayloads.DefaultValuesByIdentity(id);
         if (defaults != null)
             foreach (var value in defaults.Values)
@@ -1104,6 +1147,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (node is BirNew { ConstructorDeclarationId.HasValue: true, Type.Value: TypeNode.Fqn { DeclarationAssembly: null } owner } construction)
         {
             var id = construction.ConstructorDeclarationId.Value;
+            RequireAvailableSourceMethod(id);
             if (_conflictingConstructorOwners.Contains(id))
                 throw new InvalidOperationException($"Conflicting owners for selected referenced constructor '{id}'");
             if (_constructorOwnerById.TryGetValue(id, out var declaration))
@@ -1351,11 +1395,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public IEnumerable<string> Diagnostics => _assemblies.SelectMany(a => a.DotKt.Diagnostics);
 
     internal string ValueAdapter(string declarationId) => declarationId != null
-        && _declarationById.TryGetValue(declarationId, out var declaration) ? declaration.ValueAdapter : null;
+        && TryReadSourceMethod(declarationId, out var declaration) ? declaration.ValueAdapter : null;
 
     internal (TypeNode.Fqn Owner, string Declaration, string Name, bool Static) LateinitStateForDeclaration(string id, TypeNode[] ownerArguments)
     {
-        if (!_declarationById.TryGetValue(id, out var getter) || getter.LateinitState is not { } target
+        if (!TryReadSourceMethod(id, out var getter) || getter.LateinitState is not { } target
             || getter.DeclaringReference is not { } origin)
             throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
         var owner = new TypeNode.Fqn(target.Owner, ownerArguments) { KotlinAssembly = origin.AssemblyName };
@@ -1641,8 +1685,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal string SelectedMetadataName(TypeNode.Fqn source) => source.KotlinAssembly is { } scope
         ? KotlinMetadataName(ScopedOwnerMetadata(scope), source) : source.Name;
 
-    internal Type FindSelectedType(TypeNode.Fqn source) => source.DeclarationAssembly is { } scope
-        && SelectedMetadataName(source) is { } name ? ResolveRefTypeIn(name, scope) : null;
+    internal Type FindSelectedType(TypeNode.Fqn source)
+    {
+        var selected = source.DeclarationAssembly is { } scope && SelectedMetadataName(source) is { } name
+            ? ResolveRefTypeIn(name, scope) : null;
+        if (_hasUnavailableTypes && TypeKeyOf(selected) is { } key) RequireAvailableType(key);
+        return selected;
+    }
 
     internal bool ScopeDenotes(TypeNode.Fqn owner, Type definition) =>
         owner.DeclarationAssembly is { } scope && SelectedMetadataName(owner) is { } name
@@ -2666,7 +2715,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal MethodInfo SelectedReferenceMethod(string declarationIdentity)
     {
-        if (declarationIdentity == null || !_declarationById.TryGetValue(declarationIdentity, out var declaration))
+        if (declarationIdentity == null || !TryReadSourceMethod(declarationIdentity, out var declaration))
             return null;
         return SelectedReferenceMethod(declaration);
     }
@@ -2699,7 +2748,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal TypeNode.Fqn SelectedReferenceMemberOwner(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference is { } source
+        id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference is { } source
             ? new TypeNode.Fqn(source.MetadataName) { KotlinAssembly = source.AssemblyName } : null;
 
     Type ResolveDeclarationOwner(MemberBinding declaration)
@@ -2715,7 +2764,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A use through a different receiver still needs that receiver's own
     // instantiation. Only substitute the anchored TypeDef for its own name.
     internal Type SelectedCallOwner(string declarationIdentity, TypeNode.Fqn owner) =>
-        declarationIdentity != null && _declarationById.TryGetValue(declarationIdentity, out var declaration)
+        declarationIdentity != null && TryReadSourceMethod(declarationIdentity, out var declaration)
         && (owner.DeclarationAssembly == null || string.Equals(owner.DeclarationAssembly, declaration.DeclaringReference?.AssemblyName,
             StringComparison.OrdinalIgnoreCase))
         && (owner.Name == declaration.Owner || owner.Name == declaration.DeclaringReference?.MetadataName)
@@ -2987,7 +3036,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out TypeNode.Fqn owner, out MemberBinding slot, out TypeNode sourceResult)
     {
         owner = null; slot = null; sourceResult = null;
-        if (!_declarationById.TryGetValue(id, out var source) || source.IsStatic
+        if (!TryReadSourceMethod(id, out var source) || source.IsStatic
             || source.MethodArity != arity || source.ParamCount != parameterCount) return false;
         sourceResult = source.NullableGenericRet ?? source.SuspendReturnType ?? source.KotlinReturnType ?? source.ReturnTypeNode;
         return sourceResult != null && TrySelectedStarSlot(receiver, id, arity, parameterCount, out owner, out slot);
@@ -3220,7 +3269,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool TryDeclarationClrBinding(string id, TypeNode.Fqn declaringFrame, out ExactClrMemberBinding binding)
     {
         binding = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var declaration)
+        if (id == null || !TryReadSourceMethod(id, out var declaration)
             || declaration.Intrinsic == null && declaration.PropertyName == null && !declaration.Conv
             || declaringFrame != null && !SuppliesDeclaringFrame(declaringFrame, declaration))
             return false;
@@ -3294,6 +3343,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (selected == null) return null;
         var definition = ClrDeclarationMatching.SafeDef(selected.DeclaringType);
         var declaring = DeclaringReference.Of(definition);
+        if (_unavailableMethods.TryGetValue(new(declaring.AssemblyName, declaring.ModuleVersionId, selected.MetadataToken), out var missing))
+            throw missing.Failure();
         return TypeKeyOf(definition) is { } key && DeclaredMembersOf(key) is { } members
             ? members.SingleOrDefault(binding => binding.DeclaringReference == declaring
                 && binding.MetadataToken == selected.MetadataToken) : null;
@@ -3303,7 +3354,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out ReferencedMethodDeclaration declaration)
     {
         declaration = null;
-        if (!_declarationById.TryGetValue(identity, out var selected) || selected.IsStatic
+        if (!TryReadSourceMethod(identity, out var selected) || selected.IsStatic
             || selected.ParamTypeNodes == null || selected.ReturnTypeNode == null
             || ResolveDeclarationOwner(selected) is not { } declaring || DefinitionOf(owner) != declaring)
             return false;
@@ -3527,9 +3578,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         selected = null;
         if (identity == null) return false;
-        if (owner.DeclarationAssembly != null && _publishedMethodById.ContainsKey(identity))
+        if (owner.DeclarationAssembly != null && HasPublishedMethodIdentity(identity))
             return TryPublishedMethodDefinition(DefinitionOf(owner), identity, out selected);
-        return _declarationById.TryGetValue(identity, out selected) && SuppliesDeclaringFrame(owner, selected);
+        return TryReadSourceMethod(identity, out selected) && SuppliesDeclaringFrame(owner, selected);
     }
 
     internal bool TrySelectedInheritedSuspendVirtual(TypeNode.Fqn owner, string identity, out bool isVirtual)
@@ -4217,10 +4268,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!TrySelectedNullableDeclaration(owner, sourceDeclaration, accessorKind, false, paramCount, methodArity, out var source)
             || source.DeclaringReference is null
             || DeclaredMembersOf(DeclaringTypeKey(source)) is not { } members) return [];
+        RequireAvailableMethodImpls(source, method => method.Facts?.Accessor is { } accessor
+            && accessor.Kind == source.AccessorKind && accessor.SourceAssociation != null
+            && accessor.SourceAssociation == source.PropertyAssociation);
         var bridges = members.Where(member => member.DeclaringReference == source.DeclaringReference && member.IsPropertyBridge
                 && member.AccessorKind == source.AccessorKind
                 && member.ParamCount == paramCount && member.MethodArity == methodArity
-                && member.ParamTypeNodes != null && member.ReturnTypeNode != null
                 && member.SourcePropertyAssociation != null
                 && member.SourcePropertyAssociation == source.PropertyAssociation)
             .ToList();
@@ -4235,9 +4288,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (BindingOfMethodDef(selection.MethodDefinition) is not { DeclaringReference: not null } source
             || source.DeclarationId != id || DeclaredMembersOf(DeclaringTypeKey(source)) is not { } members)
             throw new InvalidOperationException($"Selected Kotlin declaration '{id}' has no matching referenced MethodDef");
+        RequireAvailableMethodImpls(source, method => method.Facts?.Origin?.SourceDeclaration == id);
         return ReferencedMethodImplRows(source, members.Where(member =>
-            member.DeclaringReference == source.DeclaringReference && member.SourceMethodDeclaration == id
-            && member.ParamTypeNodes != null && member.ReturnTypeNode != null));
+            member.DeclaringReference == source.DeclaringReference && member.SourceMethodDeclaration == id));
+    }
+
+    void RequireAvailableMethodImpls(MemberBinding source, Func<UnavailableReferenceMethod, bool> associated)
+    {
+        foreach (var missing in Catalog(DeclaringTypeKey(source)).UnavailableMethods)
+            if (missing.Owner == source.DeclaringReference && _methodImplsByBody.ContainsKey(missing.Origin) && associated(missing))
+                throw missing.Failure();
     }
 
     IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImplRows(MemberBinding source,
@@ -4249,17 +4309,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var implementation in MethodImplRows(bridge))
             {
                 var declaration = SelectedMethodImplDeclaration(bridge, implementation);
-                // Close the declaring interface's constraints over the row's
-                // TypeSpec. Its remaining owner variables belong to the provider.
+                // Both signatures and constraints belong to the selected slot,
+                // not to the projected signature of the forwarding body. The
+                // row's TypeSpec expresses the slot's frame over the provider.
+                var arguments = implementation.DeclarationOwner.Args ?? [];
+                var signature = LinkMethodSignature(_metadataBuild ? declaration : EmittedMethodOf(declaration), required: true);
+                TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
                 var declarationTypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
                     declaration.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
-                    implementation.DeclarationOwner.Args);
+                    arguments);
                 result.Add(new ReferencedMethodImpl(
                     SelectedReferenceMethod(source),
                     implementation.DeclarationOwner,
                     declaration,
-                    bridge.ParamTypeNodes,
-                    bridge.ReturnTypeNode,
+                    signature.Parameters.Select(Close).ToArray(),
+                    Close(signature.Return),
                     declarationTypeParams));
             }
         }
@@ -5147,6 +5211,7 @@ sealed class ReferenceDotKtMetadata
 {
     public readonly Dictionary<string, ValueRepresentationBinding> ValueRepresentations = new(StringComparer.Ordinal);
     public readonly List<string> Diagnostics = new();
+    public readonly Dictionary<string, FileNotFoundException> UnavailableTypes = new(StringComparer.Ordinal);
 
     // Every per-type fact below is keyed by the TypeDef's EXACT metadata name in this assembly (reflection `+`
     // nesting and every `N arity suffix). A spelling is a lookup key, never an identity: TypeSpellings is the only
@@ -5177,6 +5242,7 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape
+    public readonly List<UnavailableReferenceMethod> UnavailableMethods = new();
     public readonly List<MethodImplBinding> MethodImplBindings = new();                   // trusted exact accessor bridge -> CLR slot
     public readonly List<(string Identity, DeclaringReference Owner)> ConstructorOwners = new();
     // The semantic-edge shape (Kotlin hierarchy vocabulary) and the physical-edge shape of each exact TypeDef.
@@ -5312,6 +5378,14 @@ sealed record DeclaringReference(string AssemblyName, string MetadataName, Guid 
     public static DeclaringReference Of(Type definition) =>
         new(definition.Assembly.GetName().Name, ReferenceMetadataReader.ExactPhysicalMetadataName(definition),
             definition.Module.ModuleVersionId);
+}
+
+sealed record UnavailableReferenceMethod(DeclaringReference Owner, int Token,
+    DeclarationIdentityMetadata Identity, MemberMetadata Facts, FileNotFoundException Cause)
+{
+    public MethodDefOrigin Origin => new(Owner.AssemblyName, Owner.ModuleVersionId, Token);
+    public InvalidDataException Failure() => new(
+        $"Selected MethodDef '{Owner.AssemblyName}!{Owner.MetadataName}:0x{Token:X8}' requires an unavailable compile reference: {Cause.Message}", Cause);
 }
 
 // `ReturnType` is the best-effort STATIC-RESULT projection (TypeNodeOf): it drops a generic parameter, because its

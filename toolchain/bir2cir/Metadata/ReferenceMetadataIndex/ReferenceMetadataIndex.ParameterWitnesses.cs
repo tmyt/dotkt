@@ -43,7 +43,7 @@ sealed partial class ReferenceMetadataIndex
     internal (TypeNode Construction, bool StorageOnly)[] CapturedParameterWitnesses(string identity, IReadOnlyList<TypeNode> physical,
         Func<TypeNode, TypeNode.Fqn> captureConstruction = null)
     {
-        if (identity == null || !_declarationById.TryGetValue(identity, out var binding)) return physical.Select(t => (t, false)).ToArray();
+        if (identity == null || !TryReadSourceMethod(identity, out var binding)) return physical.Select(t => (t, false)).ToArray();
         var frames = new InnerApplicationFrames(Array.Empty<JsonNode>(), this)
             .Project(Vocabulary.NullableFrames, retainPhysicalOrder: true);
         var types = CaptureParameterTypes(binding, frames);

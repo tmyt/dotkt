@@ -76,7 +76,7 @@ sealed partial class ReferenceMetadataIndex
             ? selected : null;
 
     internal SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference is { } source
+        id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference is { } source
         && string.Equals(source.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
             ? new(source.MetadataName, binding.DeclarationSourceName, binding.ParamCount, binding.IsStatic) : null;
 

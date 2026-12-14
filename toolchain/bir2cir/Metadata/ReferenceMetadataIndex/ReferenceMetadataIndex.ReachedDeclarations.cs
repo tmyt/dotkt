@@ -31,7 +31,7 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException(
                 $"bir2cir: slot lookup on '{owner?.Name}' names no selected declaration; the use or override edge must carry the frontend's declaration identity");
         if (owner == null) return SlotLookup.NotDeclared;
-        var candidates = declarations.Select(id => _declarationById.GetValueOrDefault(id))
+        var candidates = declarations.Select(id => ReadSourceMethodOrNull(id))
             .OfType<MemberBinding>().ToArray();
         return FindReachedDeclaration(owner, candidates, declarations, out reached);
     }
