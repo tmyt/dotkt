@@ -1556,6 +1556,8 @@ sealed partial class TypedCirProjection
     {
         if (value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirEnumValue");
+        if (value.Underlying.IsPresent != value.PhysicalValue.IsPresent)
+            throw new InvalidOperationException("Executable enum value must carry both its physical value and underlying type");
         return new CirEnumValue
         {
             Type = Require(value.Type),

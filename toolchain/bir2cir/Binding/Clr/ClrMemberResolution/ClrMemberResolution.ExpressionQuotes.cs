@@ -68,8 +68,7 @@ static partial class ClrMemberResolution
             this.localTypes = localTypes;
             this.localNames = localNames;
             declarations = roots.SelectMany(root => root.Types.OrEmpty())
-                .GroupBy(type => type.Name.OrDefault(), StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+                .ToDictionary(type => type.Name.OrDefault(), StringComparer.Ordinal);
             fieldDefinitions = roots.SelectMany(root =>
                     root.Fields.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))
                 .Where(field => field.LocalFieldDefinition != null)

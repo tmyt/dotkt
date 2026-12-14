@@ -340,9 +340,9 @@ sealed class Pipeline
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize(_options.Release);
-        // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
-        // whole scan). Surface them here — a silent ref-scan miss otherwise surfaces as a distant EntryPointNotFound/NRE
-        // with no "ref scan failed" signal. An empty Diagnostics stays silent (the happy path prints nothing).
+        // Report foreign scan failures here. Corrupt trusted metadata fails
+        // admission; an unavailable dependency on a trusted declaration is
+        // reported if a consumer selects that declaration.
         var diagnostics = refs.Diagnostics.ToList();
         foreach (var d in diagnostics) Console.Error.WriteLine($"bir2cir: WARNING ref-scan diagnostic: {d}");
         var module = LoadBirFiles(_options.Inputs, _options.RefBuild, _options.SubstituteStdlibBuild,

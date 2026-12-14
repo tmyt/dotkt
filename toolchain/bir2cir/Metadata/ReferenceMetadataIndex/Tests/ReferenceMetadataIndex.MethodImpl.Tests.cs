@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Toolchain;
 using static ReferenceMetadataReader;
 
 sealed partial class ReferenceMetadataIndex
@@ -77,6 +79,19 @@ sealed partial class ReferenceMetadataIndex
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
+                    var sourceId = scope + "-read";
+                    if (!index.TrySelectedInheritedKotlinDeclaration(owner, sourceId, out var callable))
+                        throw new InvalidOperationException("Fixture's selected Kotlin MethodDef is missing");
+                    var linked = index.ReferencedMethodImpls(callable).Single();
+                    if (linked.SourceDeclaration != callable.MethodDefinition || linked.Declaration != Target(scope).Method
+                        || linked.DeclarationOwner != row.DeclarationOwner)
+                        throw new InvalidOperationException("Imported bridge did not keep its selected Kotlin MethodDef and PE slot");
+                    try
+                    {
+                        index.ReferencedMethodImpls(callable with { DeclarationId = (scope == first ? second : first) + "-read" });
+                        throw new InvalidOperationException("Accepted an unrelated Kotlin declaration ID on a selected MethodDef");
+                    }
+                    catch (InvalidOperationException error) when (error.Message.Contains("has no matching referenced MethodDef")) { }
                     // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
                     var generic = index._membersByTypeDef.Values.SelectMany(bodies => bodies).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
@@ -128,6 +143,16 @@ sealed partial class ReferenceMetadataIndex
                         || !overloads.Any(target => target.ParameterTypes.Value is [TypeNode.Fqn { Name: "System.String" }])
                         || targets.Count(target => target.DeclaringType.Value is TypeNode.Fqn { Name: simpleContract }) != 1)
                         throw new InvalidOperationException("A MethodImpl operand did not retain its recorded open declaration");
+                    var modifiedBody = index.DeclaredMembersOf(new ReferenceTypeKey(scope, collisionOwner))
+                        .Single(body => body.Name == "ModifiedBridge");
+                    var modified = index.ReferencedMethodImplRows(modifiedBody, [modifiedBody]).Single();
+                    if (modified.Parameters is not [TypeNode.Mod { Req: false, Of: TypeNode.Array }])
+                        throw new InvalidOperationException("Imported MethodImpl lost its selected signature's custom modifier");
+                    var descriptorWithModifier = KotlinOverrideSlotBridge.ImportedMethodImplDescriptor(modified,
+                        modified.DeclarationOwner, modified.Parameters, modified.Return, modified.TypeParams);
+                    Stamp(new BirFunctionDeclaration { Name = "modifiedForward", ClrInterfaceImpls = new[] { descriptorWithModifier } });
+                    if (descriptorWithModifier.MemberRef.Value.ParameterTypes.Value is not [TypeNode.Mod { Req: false }])
+                        throw new InvalidOperationException("Selected MethodImpl custom modifier did not reach the emitted operand");
                 }
             }
         }
@@ -153,6 +178,19 @@ sealed partial class ReferenceMetadataIndex
                 .DefineGenericParameters("U")[0].SetGenericParameterAttributes(alternative);
             var application = face.CreateType().MakeGenericType(argument.MakeArrayType(2));
             var provider = module.DefineType(bodyOwner, TypeAttributes.Public | TypeAttributes.Abstract);
+            ConstructorInfo Carrier(string name)
+            {
+                var type = module.DefineType("DotKt.Runtime.CompilerServices." + name,
+                    TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
+                type.SetCustomAttribute(new CustomAttributeBuilder(typeof(CompilerGeneratedAttribute).GetConstructor([]), []));
+                var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(string), typeof(byte[])]);
+                var code = constructor.GetILGenerator();
+                code.Emit(OpCodes.Ldarg_0);
+                code.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [], null));
+                code.Emit(OpCodes.Ret);
+                type.CreateType();
+                return constructor;
+            }
             provider.AddInterfaceImplementation(application);
             var overload = provider.DefineMethod("Bridge", MethodAttributes.Family | MethodAttributes.HideBySig,
                 typeof(string), Type.EmptyTypes);
@@ -167,6 +205,16 @@ sealed partial class ReferenceMetadataIndex
             il.Emit(OpCodes.Ldc_I4_1);
             il.Emit(OpCodes.Ret);
             provider.DefineMethodOverride(body, TypeBuilder.GetMethod(application, method));
+            var sourceId = scope + "-read";
+            var source = provider.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                typeof(int), Type.EmptyTypes);
+            var readIl = source.GetILGenerator();
+            readIl.Emit(OpCodes.Ldc_I4_1);
+            readIl.Emit(OpCodes.Ret);
+            source.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinDeclarationIdentityAttribute"),
+                [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(sourceId))]));
+            body.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinMemberMetadataAttribute"),
+                [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Origin: new(SourceDeclaration: sourceId)), MemberMetadataTarget.Method)]));
             var shadowApplication = foreign.MakeGenericType(argument.MakeArrayType(2));
             provider.AddInterfaceImplementation(shadowApplication);
             var shadowBody = provider.DefineMethod("ShadowBridge", MethodAttributes.Private | MethodAttributes.Virtual
@@ -208,6 +256,8 @@ sealed partial class ReferenceMetadataIndex
             var closed = overloads.CreateType().MakeGenericType(typeof(string));
             var simple = module.DefineType(simpleContract, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
             var simpleSlot = simple.DefineMethod("Put", slot, typeof(void), [typeof(string)]);
+            var modifiedSlot = simple.DefineMethod("Modified", slot);
+            modifiedSlot.SetSignature(typeof(void), null, null, [typeof(int[])], null, [[typeof(IsConst)]]);
             var both = module.DefineType(collisionOwner, TypeAttributes.Public | TypeAttributes.Abstract);
             both.AddInterfaceImplementation(closed);
             both.AddInterfaceImplementation(simple.CreateType());
@@ -217,6 +267,11 @@ sealed partial class ReferenceMetadataIndex
             both.DefineMethodOverride(bridge, TypeBuilder.GetMethod(closed, variableSlot));
             both.DefineMethodOverride(bridge, TypeBuilder.GetMethod(closed, stringSlot));
             both.DefineMethodOverride(bridge, simpleSlot);
+            var modifiedBridge = both.DefineMethod("ModifiedBridge", MethodAttributes.Private | MethodAttributes.Virtual |
+                MethodAttributes.NewSlot | MethodAttributes.Final);
+            modifiedBridge.SetSignature(typeof(void), null, null, [typeof(int[])], null, [[typeof(IsConst)]]);
+            modifiedBridge.GetILGenerator().Emit(OpCodes.Ret);
+            both.DefineMethodOverride(modifiedBridge, modifiedSlot);
             both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             assembly.Save(path);

@@ -61,8 +61,6 @@ static partial class ClrMemberResolution
         var constructor = sourceSelection
             ? SelectedAppliedAttributeConstructor(bindingReferences, attrFqn, id, nativeKey)
             : BindSynthesizedAttributeConstructor(bindingReferences, attrFqn, attr.AttrAssembly.OrDefault(), attr.ArgTypes.OrEmpty());
-        if (constructor == null) return;
-
         var selected = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
             MemberRefNode.Kinds.Ctor, constructor.DeclaringType, attrFqn.Args);
         attr.AttrExternal = true;
@@ -154,7 +152,7 @@ static partial class ClrMemberResolution
     internal static AttributeApplication BindFrameworkAttribute(AttributeApplication attribute, ReferenceMetadataIndex refs)
     {
         var reference = BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr, attribute.ArgTypes, attribute.AttrAssembly, refs);
-        return reference == null ? attribute : attribute with {
+        return attribute with {
             Attr = (TypeNode.Fqn)attribute.Attr with { Assembly = attribute.AttrAssembly },
             ArgTypes = reference.ParameterTypes, MemberRef = reference };
     }
@@ -162,8 +160,9 @@ static partial class ClrMemberResolution
     internal static MemberRefNode BindFrameworkConstructor(TypeNode.Fqn declaration, TypeNode[] arguments,
         string contract, ReferenceMetadataIndex refs)
     {
-        var owner = refs?.ResolveRefTypeIn(declaration.Name, contract);
-        if (owner == null) return null;
+        ArgumentNullException.ThrowIfNull(refs);
+        var owner = refs.ResolveRefTypeIn(declaration.Name, contract) ?? throw new InvalidOperationException(
+            $"bir2cir: compiler-authored attribute '{declaration.Name}' has no declaration in '{contract}'");
         var signature = arguments.Select(t => refs.ResolveRefTypeIn(((TypeNode.Fqn)t).Name, contract)).ToArray();
         var ctor = owner.GetConstructors().Single(c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual(signature));
         TypeNode InContract(TypeNode node) => node is TypeNode.Mod modifier
@@ -190,19 +189,25 @@ static partial class ClrMemberResolution
     static ConstructorInfo BindSynthesizedAttributeConstructor(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string assembly, IReadOnlyList<TypeNode> arguments)
     {
-        var open = owner.DeclarationAssembly != null ? refs.ResolveSelectedType(owner) : assembly != null
-            ? refs.ResolveRefTypeIn(owner.Name, assembly) : ResolveOwnerType(owner, refs: refs);
-        if (open == null) return null;
+        var provider = owner.DeclarationAssembly ?? assembly ?? throw new InvalidOperationException(
+            $"bir2cir: synthesized attribute '{owner.Name}' has no declaring assembly");
+        var open = (owner.DeclarationAssembly != null ? refs.ResolveSelectedType(owner)
+                : refs.ResolveRefTypeIn(owner.Name, provider))
+            ?? throw new InvalidOperationException(
+                $"bir2cir: synthesized attribute '{owner.Name}' has no declaration in '{provider}'");
         // An attribute's declared argument vector admits BOTH spellings CIR allows for a primitive — the
         // metadata-reader shorthand (`int`) and the BCL FQN (`System.Int32`) — because it is written by
         // whichever pass authored the attribute. Canonicalize before matching, or the same constructor is
         // found or missed depending on who wrote the application down.
         var argNodes = arguments.Select(type => type is { } ? BirTypeLowering.CanonicalPhysicalSlotType(type) : null).ToList();
-        if (argNodes.Any(t => t == null)) return null;
+        if (argNodes.Any(t => t == null))
+            throw new InvalidOperationException($"bir2cir: synthesized attribute '{owner.Name}' has an untyped constructor argument");
         var ctors = open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .Where(c => c.GetParameters().Length == argNodes.Count).ToList();
-        // A synthesized attribute with no selected constructor can still be omitted if its initial binding
-        // cannot be established. An inconsistent source selection does not reach this path.
-        return ClrDeclarationMatching.TryPickUniqueCtor(refs, ctors, argNodes, owner.Args);
+        // Initial binding is confined to the compiler's declared provider. An attribute without a unique
+        // constructor is malformed, not an optional metadata row.
+        return ClrDeclarationMatching.TryPickUniqueCtor(refs, ctors, argNodes, owner.Args)
+            ?? throw new InvalidOperationException(
+                $"bir2cir: synthesized attribute '{owner.Name}' ({DescArgs(argNodes)}) does not select exactly one constructor");
     }
 }

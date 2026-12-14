@@ -79,7 +79,9 @@ static class CarrierTransportTests
 
         // Only explicit compiler carrier declarations receive an emission policy.
         // Their exact selected codec and content must travel together in CIR.
-        var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        // The synthesized framework attributes bind their constructors in the System.Runtime contract.
+        var core = typeof(object).Assembly.Location;
+        var refs = ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
         var common = new[] {
             "TypeMetadata", "DeclarationIdentity", "TypeAlias", "SourceCallable", "SourceAnnotations",
             "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",

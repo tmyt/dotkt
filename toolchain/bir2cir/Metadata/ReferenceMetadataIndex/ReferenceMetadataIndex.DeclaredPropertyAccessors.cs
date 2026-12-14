@@ -16,7 +16,7 @@ sealed partial class ReferenceMetadataIndex
         accessor = null;
         if (sourceOwner == null || accessorKind is not ("get" or "set") || declarations is not { Count: > 0 }) return false;
         var useOwner = sourceOwner with { Args = ownerTypeArguments is { Length: > 0 } ? ownerTypeArguments : sourceOwner.Args };
-        var bindings = declarations.Select(id => _declarationById.GetValueOrDefault(id))
+        var bindings = declarations.Select(id => ReadSourceMethodOrNull(id))
             .Where(binding => binding is { IsPropertyBridge: false } && binding.AccessorKind == accessorKind).ToArray();
         if (bindings.Length == 0) return false;
         var required = accessorKind == "set" ? 2 : 1;

@@ -38,7 +38,7 @@ static partial class BackingFieldRename
                         $"bir2cir: '{owner}' already declares a field named '{physical}'; cannot rename the backing field of property '{name}'");
                 field.Name = physical;
                 field.Attrs = field.Attrs.OrEmpty().Append(new BirAttribute {
-                    Attr = new TypeNode.Fqn(CompilerGeneratedAttr), AttrExternal = true,
+                    Attr = new TypeNode.Fqn(CompilerGeneratedAttr), AttrExternal = true, AttrAssembly = "System.Runtime",
                     ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
                 }).ToArray();
                 if (field.LocalFieldDefinition is { } identity) renames.Add(identity, physical);

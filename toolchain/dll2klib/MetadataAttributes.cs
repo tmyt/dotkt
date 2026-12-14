@@ -23,9 +23,10 @@ internal sealed class MetadataAttributes
 
     private readonly MetadataReader _md;
     private readonly bool _dotKtAssembly;
-    private readonly bool _standardLibrary;
-    private readonly Dictionary<string, TypeDefinitionHandle> _trustedCarriers = new(StringComparer.Ordinal);
-    private readonly Dictionary<TypeDefinitionHandle, CompilerCarrier> _trustedCarrierDefinitions = new();
+    private readonly Lazy<bool> _standardLibrary;
+    private sealed record TrustedCarriers(Dictionary<string, TypeDefinitionHandle> ByName,
+        Dictionary<TypeDefinitionHandle, CompilerCarrier> ByDefinition);
+    private readonly Lazy<TrustedCarriers> _trusted;
     private readonly ConcurrentDictionary<EntityHandle, CompilerCarrier?> _carrierConstructors = new();
     private readonly Lazy<bool> _carrierAdmissions;
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
@@ -46,45 +47,53 @@ internal sealed class MetadataAttributes
         _richEnums = new(IndexRichEnums);
         _carrierAdmissions = new(CheckCarrierAdmissions);
         _dotKtAssembly = HasAssemblyMarker();
-        _standardLibrary = HasStandardLibraryMarker();
+        _standardLibrary = new(() => HasStandardLibraryMarker());
+        _trusted = new(IndexTrustedCarriers);
+    }
+
+    private TrustedCarriers IndexTrustedCarriers()
+    {
+        var byName = new Dictionary<string, TypeDefinitionHandle>(StringComparer.Ordinal);
+        var byDefinition = new Dictionary<TypeDefinitionHandle, CompilerCarrier>();
         if (_dotKtAssembly)
         {
-            foreach (var handle in md.TypeDefinitions)
+            foreach (var handle in _md.TypeDefinitions)
             {
-                var def = md.GetTypeDefinition(handle);
+                var def = _md.GetTypeDefinition(handle);
                 var name = FullName(def.Namespace, def.Name);
                 if (CompilerCarrierCatalog.Find(name) is { } carrier && def.GetDeclaringType().IsNil &&
                     _md.StringComparer.Equals(def.Namespace, DotKtNs[..^1]) &&
                     HasFrameworkCompilerGenerated(handle))
                 {
-                    if (!_trustedCarriers.TryAdd(name, handle))
+                    if (!byName.TryAdd(name, handle))
                         throw new InvalidDataException($"duplicate trusted [{name}] TypeDef");
-                    _trustedCarrierDefinitions.Add(handle, carrier);
+                    byDefinition.Add(handle, carrier);
                 }
             }
         }
+        return new(byName, byDefinition);
     }
 
     public bool IsDotKtAssembly => _dotKtAssembly;
 
-    public bool IsStandardLibrary => _standardLibrary;
+    public bool IsStandardLibrary => _standardLibrary.Value;
     // The two CLR stdlib twins share the compiler-supplied KLIB authority.
     internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
     internal string? ClassifierAssembly => !_md.IsAssembly ? null
-        : _standardLibrary ? StdlibClassifierAssembly : _md.GetString(_md.GetAssemblyDefinition().Name);
+        : IsStandardLibrary ? StdlibClassifierAssembly : _md.GetString(_md.GetAssemblyDefinition().Name);
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
         && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
             or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) ||
             facts.Representation is not null || facts.Companion is not null || facts.Statics is not null);
 
-    public bool DefinesTrustedCarrier(string name) => _trustedCarriers.ContainsKey(name);
+    public bool DefinesTrustedCarrier(string name) => _trusted.Value.ByName.ContainsKey(name);
 
     internal void ValidateCompilerCarriers() => _ = _carrierAdmissions.Value;
 
     private bool CheckCarrierAdmissions()
     {
-        if (_trustedCarrierDefinitions.Count == 0) return true;
+        if (_trusted.Value.ByDefinition.Count == 0) return true;
         var seen = new HashSet<(EntityHandle, string)>();
         foreach (var handle in _md.CustomAttributes)
         {
@@ -1049,21 +1058,21 @@ internal sealed class MetadataAttributes
     }
 
     private CompilerCarrier? CarrierConstructor(EntityHandle handle) =>
-        _trustedCarrierDefinitions.Count != 0 ? _carrierConstructors.GetOrAdd(handle, ResolveCarrierConstructor) : null;
+        _trusted.Value.ByDefinition.Count != 0 ? _carrierConstructors.GetOrAdd(handle, ResolveCarrierConstructor) : null;
 
     private CompilerCarrier? ResolveCarrierConstructor(EntityHandle handle)
     {
         if (handle.Kind == HandleKind.MethodDefinition)
         {
             var method = _md.GetMethodDefinition((MethodDefinitionHandle)handle);
-            if (!_trustedCarrierDefinitions.TryGetValue(method.GetDeclaringType(), out var carrier)) return null;
+            if (!_trusted.Value.ByDefinition.TryGetValue(method.GetDeclaringType(), out var carrier)) return null;
             return IsConstructor(method, carrier) ? carrier :
                 throw new InvalidDataException($"malformed [{carrier.Name}] constructor");
         }
         if (handle.Kind != HandleKind.MemberReference) return null;
         var reference = _md.GetMemberReference((MemberReferenceHandle)handle);
         var owner = LocalCarrierType(reference.Parent);
-        if (!_trustedCarrierDefinitions.TryGetValue(owner, out var descriptor)) return null;
+        if (!_trusted.Value.ByDefinition.TryGetValue(owner, out var descriptor)) return null;
         if (!_md.StringComparer.Equals(reference.Name, ".ctor") || !MatchesSignature(reference.Signature, descriptor) ||
             _md.GetTypeDefinition(owner).GetMethods().Where(method => IsConstructor(_md.GetMethodDefinition(method), descriptor))
                 .Take(2).Count() != 1)
@@ -1078,7 +1087,7 @@ internal sealed class MetadataAttributes
         var reference = _md.GetTypeReference((TypeReferenceHandle)handle);
         if (reference.ResolutionScope.Kind != HandleKind.ModuleDefinition ||
             !_md.StringComparer.Equals(reference.Namespace, DotKtNs[..^1]) ||
-            !_trustedCarriers.TryGetValue(FullName(reference.Namespace, reference.Name), out var local))
+            !_trusted.Value.ByName.TryGetValue(FullName(reference.Namespace, reference.Name), out var local))
             return default;
         if (MetadataTokens.GetRowNumber(reference.ResolutionScope) != 1)
             throw new InvalidDataException($"malformed [{DefinitionName(local)}] constructor reference: missing local ModuleDef");

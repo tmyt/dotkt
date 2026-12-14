@@ -219,16 +219,18 @@ static class ReferenceMetadataReader
         TypeJson.Read(typeSlot) is { } type ? ParamKey(type) : null;
 
     // Populate the substitution index (Aliases / TypeKinds / HelperTypes / MemberBindings) from the ref.dll using a
-    // MetadataLoadContext so the metadata-only assembly reads cleanly. Per-type try/catch: one malformed type is
-    // skipped, never aborting the whole scan (the failure mode that left Assembly.LoadFrom's index empty).
+    // MetadataLoadContext so the metadata-only assembly reads cleanly. An unreadable type in a DotKt-authored
+    // reference cannot silently lose declaration linkage. An absent compile dependency is recorded against the
+    // declaration that needs it; malformed trusted metadata still fails admission.
     internal static ReferenceDotKtMetadata Read(string reference, MetadataLoadContext mlc,
         NativeSignatureReader signatures, bool metadataBuild, ScanScope scan, Func<ParameterInfo, TypeNode> signatureSlot)
     {
         TypeNode Declare(Type type) => ScanTypeNode(type, scan);
         var metadata = new ReferenceDotKtMetadata();
+        var trusted = false;
         try
         {
-            var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion);
+            var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion, out trusted);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
             var hierarchyScope = ScanScope.Defining(mlc.CoreAssembly, scan.CompileStdlib);
@@ -237,13 +239,17 @@ static class ReferenceMetadataReader
             if (moduleVersion != Guid.Empty && asm.ManifestModule.ModuleVersionId == moduleVersion)
                 _ = ModuleFacts.GetValue(asm.ManifestModule, _ => moduleFacts);
 
-            Type[] types;
-            try { types = asm.GetTypes(); }
-            catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).Cast<Type>().ToArray(); }
-
             // Assembly provenance comes from the assembly marker, even if no file facade exists.
             // Each Kotlin ABI owner still has to publish its own trusted declaration marker.
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
+            trusted |= dotKtAuthored;
+            Type[] types;
+            try { types = asm.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) when (!trusted)
+            {
+                metadata.Diagnostics.Add($"subst scan partial type load: {ex.GetType().Name}");
+                types = ex.Types.Where(t => t != null).Cast<Type>().ToArray();
+            }
             var kotlinAbiOwners = dotKtAuthored ? types.Where(OwnsKotlinAbi).ToHashSet() : [];
             var implementationTypes = dotKtAuthored ? types.Where(type =>
                 TypeFacts(type)?.Role == KotlinTypeRole.Implementation).ToHashSet() : [];
@@ -325,13 +331,21 @@ static class ReferenceMetadataReader
                     // Index by the REAL Kotlin FQN (kotc emits "kotlin.String" etc. as the type name) so a BIR
                     // member-call owner token matches. A CLR-bound owner carries @ClrTypeAlias (the type-identity
                     // binding) or, for any not-yet-renamed bound class, a class-level @ClrIntrinsic.
+                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     var ownerFqn = StripGenericArity(type.FullName ?? type.Name);
+                    metadata.AddTypeSpelling(ownerFqn, exactPhysicalOwner, semantic: kotlinAbiOwners.Contains(type)
+                        && !implementationTypes.Contains(type));
+                    if (kotlinAbiOwners.Contains(type) && !implementationTypes.Contains(type))
+                    {
+                        var sourceName = StaticNestedSourceName(type);
+                        if (sourceName != StripGenericArity(DottedFqn(ownerFqn)))
+                            metadata.AddTypeSpelling(sourceName, exactPhysicalOwner, semantic: true);
+                    }
                     var valueRepresentation = dotKtAuthored ? type.GetCustomAttributesData().SingleOrDefault(attribute =>
                         attribute.AttributeType.FullName == ValueRepresentationLowering.TypeAttribute) : null;
                     var representationSource = valueRepresentation == null ? ownerFqn
                         : (string)valueRepresentation.ConstructorArguments[4].Value;
                     if (representationSource == "") representationSource = ownerFqn;
-                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     if (valueRepresentation != null)
                         metadata.ValueRepresentations.Add(representationSource, new ValueRepresentationBinding(
                             (string)valueRepresentation.ConstructorArguments[0].Value,
@@ -358,7 +372,6 @@ static class ReferenceMetadataReader
                             new ManagedReferenceMethods(DeclaringReference.Of(type), Selected(referenceContract.SlotId, false),
                                 Selected(referenceContract.InvokerId, true))));
                     }
-                    metadata.AddTypeSpelling(ownerFqn, exactPhysicalOwner, semantic: false);
                     if (dotKtAuthored && type.IsInterface && !type.IsGenericType
                         && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
                         && TypeFacts(type)?.Representation is TypeNode.Fqn
@@ -393,17 +406,6 @@ static class ReferenceMetadataReader
                     // dll2klib never exposes compiler-generated implementation classifiers to Kotlin. Do not let a
                     // same-named inline-materialized closure in the current compilation be rebound to a stale helper
                     // TypeDef from a reference assembly merely because both deterministic names coincide.
-                    if (kotlinAbiOwners.Contains(type) && !implementationTypes.Contains(type))
-                    {
-                        var physicalName = ExactPhysicalMetadataName(type);
-                        // KLIB classifiers use dotted nesting, while a reconstructed external classifier can
-                        // legitimately re-enter BIR with the CLR `+` separator. Both spellings name the same
-                        // trusted DotKt declaration; the exact arity-bearing metadata identity is what they name.
-                        metadata.AddTypeSpelling(ownerFqn, physicalName, semantic: true);
-                        var sourceName = StaticNestedSourceName(type);
-                        if (sourceName != StripGenericArity(DottedFqn(ownerFqn)))
-                            metadata.AddTypeSpelling(sourceName, physicalName, semantic: true);
-                    }
                     if (dotKtAuthored && TypeFacts(type)?.InnerCaptured is int capturedCount)
                     {
                         metadata.InnerCapturedCount.Add(exactPhysicalOwner, capturedCount);
@@ -512,6 +514,7 @@ static class ReferenceMetadataReader
                     }
 
                     foreach (var method in MetadataDeclaredMembers.Methods(type))
+                    try
                     {
                         propertyAccessors.TryGetValue(method.MetadataToken, out var owningProperty);
                         var member = dotKtAuthored ? MemberFacts(method) : null;
@@ -556,9 +559,9 @@ static class ReferenceMetadataReader
                         // contributes its raw Kotlin-expression BIR; an ordinary ECMA-335 constant contributes a plain
                         // const expression. The reference KLIB carries only DECLARES_DEFAULT_VALUE for frontend
                         // resolution, never either payload.
-                        if (declarationIdentity?.Id is { } defaultOwner
-                            && CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false), Declare) is { } defaults)
-                            AddKotlinDefaults(metadata, defaultOwner, defaults);
+                        var defaults = declarationIdentity?.Id != null
+                            ? CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false), Declare)
+                            : null;
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
                         var suspendReturn = suspend
                             ? (member.SuspendResult as MemberSuspendResult.Literal)?.Type
@@ -567,7 +570,7 @@ static class ReferenceMetadataReader
                             : null;
                         if (suspend && Environment.GetEnvironmentVariable("DOTKT_BIR2CIR_DEBUG_SUSPEND") == "1")
                             Console.Error.WriteLine($"bir2cir: ref-scan suspend member {ownerFqn}.{method.Name}/{method.GetParameters().Length} (Suspend=true)");
-                        metadata.MemberBindings.Add(new MemberBinding(
+                        var binding = new MemberBinding(
                             indexedOwnerFqn,
                             method.Name,
                             method.GetParameters().Length,
@@ -646,7 +649,9 @@ static class ReferenceMetadataReader
                             ParameterNullableFlags = dotKtAuthored
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
                                     nativeSignature?.Parameters[i] ?? Declare(parameter.ParameterType))).ToArray() : null,
-                        });
+                        };
+                        if (defaults != null) AddKotlinDefaults(metadata, declarationIdentity.Id, defaults);
+                        metadata.MemberBindings.Add(binding);
                         // Index the imported inline body by the declaration that owns it.
                         if (ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
                         {
@@ -663,6 +668,13 @@ static class ReferenceMetadataReader
                                 throw new InvalidDataException(null, ex);
                             }
                         }
+                    }
+                    catch (FileNotFoundException missing) when (trusted)
+                    {
+                        // A signature may mention an assembly outside the consumer's compile references.
+                        // Publish the failed MethodDef by identity, not a partially read member or an absent row.
+                        metadata.UnavailableMethods.Add(new(DeclaringReference.Of(type), method.MetadataToken,
+                            DeclarationIdentityRecord(method), MemberFacts(method), missing));
                     }
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
@@ -682,6 +694,14 @@ static class ReferenceMetadataReader
                 }
                 catch (MalformedTrustedStaticCarrierException) { throw; }
                 catch (InvalidDataException) { throw; }
+                catch (FileNotFoundException missing) when (trusted)
+                {
+                    RecordUnavailableType(type, metadata, missing);
+                }
+                catch (Exception ex) when (trusted)
+                {
+                    throw UnreadableTrustedReference(reference, type?.FullName, ex);
+                }
                 catch (Exception ex)
                 {
                     metadata.Diagnostics.Add($"subst scan skip {type?.FullName}: {ex.GetType().Name}");
@@ -702,6 +722,10 @@ static class ReferenceMetadataReader
         }
         catch (MalformedTrustedStaticCarrierException) { throw; }
         catch (InvalidDataException) { throw; }
+        catch (Exception ex) when (trusted)
+        {
+            throw UnreadableTrustedReference(reference, null, ex);
+        }
         catch (Exception ex)
         {
             metadata.Diagnostics.Add($"{Path.GetFileName(reference)}: subst scan failed: {ex.GetType().Name}: {ex.Message}");
@@ -709,20 +733,48 @@ static class ReferenceMetadataReader
         return metadata;
     }
 
+    static InvalidDataException UnreadableTrustedReference(string reference, string type, Exception cause) =>
+        new($"{Path.GetFileName(reference)}: Kotlin metadata{(type == null ? "" : $" of '{type}'")} cannot be read: "
+            + $"{cause.GetType().Name}: {cause.Message}", cause);
+
+    static void RecordUnavailableType(Type type, ReferenceDotKtMetadata metadata, FileNotFoundException cause)
+    {
+        var owner = DeclaringReference.Of(type);
+        metadata.UnavailableTypes.Add(owner.MetadataName, cause);
+        metadata.MemberBindings.RemoveAll(member => member.DeclaringReference == owner);
+        metadata.UnavailableMethods.RemoveAll(method => method.Owner == owner);
+        // Read rows by token: even an unreadable hierarchy cannot hide a later
+        // exact request for one of the type's declared methods or constructors.
+        var facts = ModuleFacts.GetValue(type.Module, ReadModuleFacts);
+        using var stream = File.OpenRead(type.Module.FullyQualifiedName);
+        using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
+        var reader = pe.GetMetadataReader();
+        foreach (var handle in reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(type.MetadataToken)).GetMethods())
+        {
+            var token = MetadataTokens.GetToken(handle);
+            var identity = facts.Identities.GetValueOrDefault(token);
+            metadata.UnavailableMethods.Add(new(owner, token, identity, facts.Members.GetValueOrDefault(token), cause));
+            if (identity?.Id is not { } id) continue;
+            metadata.KotlinDefaultsByDeclarationId.Remove(id);
+            metadata.InlinePayloadsByDeclarationId.Remove(id);
+        }
+    }
+
     // CustomAttribute.Parent can name metadata rows that reflection has no object model for (notably InterfaceImpl
     // and GenericParamConstraint). Validate the trusted companion-extension and static carriers over the complete ECMA
     // table before MLC projects the assembly. The shared raw reader also validates the exact constructor blobs
     // (including zero named arguments), so bir2cir and dll2klib accept precisely the same carrier envelopes rather than
     // two reflection-dependent subsets.
-    static ModuleMetadata ReadDeclarationMetadata(string reference, out Guid moduleVersion)
+    static ModuleMetadata ReadDeclarationMetadata(string reference, out Guid moduleVersion, out bool trusted)
     {
         moduleVersion = Guid.Empty;
+        trusted = false;
         using var stream = File.OpenRead(reference);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
         if (!pe.HasMetadata) return ModuleMetadata.Empty;
         var reader = pe.GetMetadataReader();
         var attrs = new MetadataAttributes(reader);
-        if (!attrs.IsDotKtAssembly) return ModuleMetadata.Empty;
+        if (!(trusted = attrs.IsDotKtAssembly)) return ModuleMetadata.Empty;
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         return ReadModuleFacts(attrs, reader.TypeDefinitions);
     }
@@ -2051,6 +2103,9 @@ static class ReferenceMetadataReader
             definition.FullName, definition.Assembly.GetName().Name)
             : definition.Assembly == scan.CoreAssembly;
         if (type == null) return null;
+        // MLC preserves custom modifiers in nested element/argument Types. This is the declaration view;
+        // the PE signature reader independently retains modifiers in the exact CLR signature.
+        if (!ReferenceEquals(type.UnderlyingSystemType, type)) return Project(type.UnderlyingSystemType);
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer)
             return Project(type.GetElementType()!) is TypeNode ep ? new TypeNode.Ptr(ep) : null;
