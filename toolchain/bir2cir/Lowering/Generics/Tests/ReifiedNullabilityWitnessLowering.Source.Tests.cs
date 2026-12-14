@@ -61,8 +61,13 @@ static partial class ReifiedNullabilityWitnessLowering
         var flags = (BirFieldGet)test.KotlinTypeWitness.Value;
         var classifier = (BirFieldGet)test.KotlinRuntimeTypeWitness.Value;
         var predicate = (BirFieldGet)test.KotlinClassifierPredicate.Value;
+        var storageType = KotlinRuntimeTypeWitness.StorageType(refs);
         SourceCheck(!ReferenceEquals(flags.Recv.Value, classifier.Recv.Value) && !ReferenceEquals(classifier.Recv.Value, predicate.Recv.Value)
-            && flags.Type.HasValue && flags.Sty.HasValue && test.NullWitness.HasValue, "independent witness operands and exact field facts");
+            && flags.Type.HasValue && flags.Sty.HasValue && test.NullWitness.HasValue
+            && method.Params.Value[1].Type.Value == storageType
+            && storageType.DeclarationAssembly != null
+            && classifier.Type.Value == refs.PlatformTypeNode("System.Type"),
+            "independent operands, selected witness storage and exact field facts");
         var reflectedSlot = (BirFieldGet)KotlinRuntimeTypeWitness.ReflectedValue(new BirLocal { Name = "knownWitness" }, refs);
         var witnessAssembly = refs.CoreType("System.ValueTuple`4").Assembly.GetName().Name;
         SourceCheck(new[] { flags, classifier, predicate, reflectedSlot }.Select((read, index) =>
@@ -83,10 +88,10 @@ static partial class ReifiedNullabilityWitnessLowering
         var pending = call.NullablePendingWitnesses.Value[0];
         var originalArgument = call.Args.Value[0];
         var pendingFile = (BirFileDeclaration)file.DeepClone();
-        MaterializeCallWitnesses(file);
+        MaterializeCallWitnesses(file, refs);
         SourceCheck(!call.NullablePendingWitnesses.IsPresent && call.NullableWitnessCount.Value == 1
             && call.Args.Value.Length == 2 && ReferenceEquals(call.Args.Value[0], originalArgument)
-            && call.Sig.Value.Length == 2 && call.Sig.Value[1] == KotlinRuntimeTypeWitness.Type
+            && call.Sig.Value.Length == 2 && call.Sig.Value[1] == storageType
             && !ReferenceEquals(call.Args.Value[1], pending)
             && ((BirGraphValue)call.Args.Value[1]).StructurallyEquals((BirGraphValue)pending),
             "owning witness consumption, independent argument copy and signature finalization");
@@ -112,13 +117,13 @@ static partial class ReifiedNullabilityWitnessLowering
             NullablePendingWitnesses = new[] { (IBirExpression)((BirGraphValue)witness).DeepClone() } };
         var method = SourceMethod("nested", "witness:nested", Array.Empty<BirTypeParameter>(), SourceReturn(constrained));
         var file = SourceFile(method);
-        MaterializeCallWitnesses(file);
+        MaterializeCallWitnesses(file, refs);
         SourceCheck(ReferenceEquals(file.Methods.Value[0], method)
             && ReferenceEquals(((BirReturn)method.Body.Value[0]).Value.Value, constrained)
             && ReferenceEquals(constrained.Recv.Value, instance) && ReferenceEquals(instance.Recv.Value, call)
             && ReferenceEquals(call.Args.Value[0], construction), "nested call/declaration occurrences remain owned in place");
         SourceCheck(!construction.NullablePendingWitnesses.IsPresent && construction.Args.Value.Length == 1
-            && construction.ArgTypes.Value.SequenceEqual(new[] { KotlinRuntimeTypeWitness.Type }) && construction.MemberSignature.IsNull
+            && construction.ArgTypes.Value.SequenceEqual(new[] { KotlinRuntimeTypeWitness.StorageType(refs) }) && construction.MemberSignature.IsNull
             && !call.NullablePendingWitnesses.IsPresent && call.Args.Value.Length == 2 && call.Sig.Value.Length == 2
             && call.ArgTypes.IsNull && !call.MemberSignature.IsPresent
             && !instance.NullablePendingWitnesses.IsPresent && instance.Args.Value.Length == 1
@@ -128,7 +133,7 @@ static partial class ReifiedNullabilityWitnessLowering
             "all four call forms consume pending postorder without manufacturing absent/null descriptors");
         SourceCheck(!ReferenceEquals(construction.Args.Value[0], witness)
             && !ReferenceEquals(construction.Args.Value[0], call.Args.Value[1]), "witness occurrences are independent");
-        MaterializeCallWitnesses(file);
+        MaterializeCallWitnesses(file, refs);
         SourceCheck(construction.Args.Value.Length == 1 && call.Args.Value.Length == 2
             && instance.Args.Value.Length == 1 && constrained.Args.Value.Length == 1,
             "materialized calls cannot append their witnesses again");

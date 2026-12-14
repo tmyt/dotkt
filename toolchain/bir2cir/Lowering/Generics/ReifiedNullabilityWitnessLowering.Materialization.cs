@@ -13,7 +13,7 @@ static partial class ReifiedNullabilityWitnessLowering
     static BirFieldGet SourceWitnessField(string owner, BirFieldDeclaration storage) =>
         LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = new TypeNode.Fqn(owner), Recv = new BirThis(), Name = storage.Name }, storage);
 
-    static BirNewClosure MaterializeSourceDelegate(BirNewDelegate node, SourceGeneratedTarget target,
+    static BirNewClosure MaterializeSourceDelegate(BirNewDelegate node, SourceGeneratedTarget target, TypeNode witnessType,
         Func<int, TypeNode, IBirExpression> capture, Func<BirGraphValue, SourceWitnessFrame, BirGraphValue> walk)
     {
         var arguments = node.TypeArgs.HasValue ? node.TypeArgs.Value
@@ -25,7 +25,7 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             if (index < 0 || index >= arguments.Length)
                 throw new InvalidOperationException($"bir2cir: nullable-sensitive generated delegate '{node.Method.OrDefault()}' has no type argument at index {index}");
-            var storage = new BirCaptureDescriptor { Name = Prefix + index, Type = KotlinRuntimeTypeWitness.Type };
+            var storage = new BirCaptureDescriptor { Name = Prefix + index, Type = BirGraphValue.CopyType(witnessType) };
             fields.Add(storage);
             captures.Add(capture(index, arguments[index]));
             witnesses[index] = SourceWitnessField(target.ClosureName, storage);
@@ -60,7 +60,7 @@ static partial class ReifiedNullabilityWitnessLowering
         };
     }
 
-    static void MaterializeSourceClosure(BirNewClosure node, int[] indices, SourceWitnessFrame caller, Func<int, TypeNode, IBirExpression> capture,
+    static void MaterializeSourceClosure(BirNewClosure node, int[] indices, SourceWitnessFrame caller, TypeNode witnessType, Func<int, TypeNode, IBirExpression> capture,
         Func<BirGraphValue, SourceWitnessFrame, BirGraphValue> walk)
     {
         var source = node.SynthClass.Value;
@@ -76,7 +76,7 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             if (index < 0 || index >= arguments.Length)
                 throw new InvalidOperationException($"bir2cir: nullable-sensitive closure has no type argument at index {index}");
-            var storage = new BirCaptureDescriptor { Name = SourceWitnessName(index, used), Type = KotlinRuntimeTypeWitness.Type };
+            var storage = new BirCaptureDescriptor { Name = SourceWitnessName(index, used), Type = BirGraphValue.CopyType(witnessType) };
             fields.Add(storage);
             captures.Add(capture(index, arguments[index]));
             var field = SourceWitnessField(name, storage);
@@ -88,7 +88,7 @@ static partial class ReifiedNullabilityWitnessLowering
         SourceBody(source.Body, new(methodWitnesses, typeWitnesses), walk);
     }
 
-    static void MaterializeSourceSam(BirNewSam node, int[] indices, SourceWitnessFrame caller, Func<int, TypeNode, IBirExpression> capture,
+    static void MaterializeSourceSam(BirNewSam node, int[] indices, SourceWitnessFrame caller, TypeNode witnessType, Func<int, TypeNode, IBirExpression> capture,
         Func<BirGraphValue, SourceWitnessFrame, BirGraphValue> walk)
     {
         var source = node.SynthClass.Value;
@@ -103,7 +103,7 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             if (index < 0 || index >= arguments.Length)
                 throw new InvalidOperationException($"bir2cir: nullable-sensitive SAM has no type argument at index {index}");
-            var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = KotlinRuntimeTypeWitness.Type };
+            var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = BirGraphValue.CopyType(witnessType) };
             fields.Add(storage);
             captures.Add(capture(index, arguments[index]));
             AppendSourceWitnessConstructors(source, name, storage);
@@ -116,7 +116,7 @@ static partial class ReifiedNullabilityWitnessLowering
         foreach (var method in source.Methods.OrEmpty()) SourceBody(method.Body, new(methodWitnesses, typeWitnesses), walk);
     }
 
-    static void MaterializeSourceSuspend(BirNewSuspendLambda node, int[] indices, SourceWitnessFrame caller, Func<int, TypeNode, IBirExpression> capture,
+    static void MaterializeSourceSuspend(BirNewSuspendLambda node, int[] indices, SourceWitnessFrame caller, TypeNode witnessType, Func<int, TypeNode, IBirExpression> capture,
         Func<BirGraphValue, SourceWitnessFrame, BirGraphValue> walk, bool dense)
     {
         var parameters = node.TypeParams.OrEmpty();
@@ -146,7 +146,7 @@ static partial class ReifiedNullabilityWitnessLowering
                 throw new InvalidOperationException(dense ? $"bir2cir: dense suspend frame has no demanded type argument at index {index}"
                     : $"bir2cir: nullable-sensitive suspend lambda has no type argument at index {index}");
             var name = SourceWitnessName(index, used);
-            captures.Add(new() { Name = name, Type = KotlinRuntimeTypeWitness.Type });
+            captures.Add(new() { Name = name, Type = BirGraphValue.CopyType(witnessType) });
             capValues.Add(capture(index, arguments[index]));
             var local = new BirLocal { Name = name };
             var declaration = declarations == null ? arguments[index] : declarations[index];
@@ -162,7 +162,7 @@ static partial class ReifiedNullabilityWitnessLowering
         SourceBody(node.Body, new(methodWitnesses, typeWitnesses), walk);
     }
 
-    static IReadOnlyDictionary<int, IBirExpression> MaterializeSourceType(IBirTypeDeclaration type, int[] indices)
+    static IReadOnlyDictionary<int, IBirExpression> MaterializeSourceType(IBirTypeDeclaration type, int[] indices, TypeNode witnessType)
     {
         var name = type.Name.OrDefault() ?? throw new InvalidOperationException("bir2cir: nullable-sensitive generated type has no name");
         var fields = type.Fields.OrEmpty().ToList();
@@ -170,7 +170,7 @@ static partial class ReifiedNullabilityWitnessLowering
         var used = fields.Select(field => field.Name.OrDefault()).Where(value => value != null).ToHashSet(StringComparer.Ordinal);
         foreach (var index in indices)
         {
-            var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = KotlinRuntimeTypeWitness.Type };
+            var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = BirGraphValue.CopyType(witnessType) };
             fields.Add(storage);
             AppendSourceWitnessConstructors(type, name, storage);
             witnesses[index] = SourceWitnessField(name, storage);
@@ -187,11 +187,11 @@ static partial class ReifiedNullabilityWitnessLowering
             throw new InvalidOperationException($"bir2cir: nullable-sensitive generated type '{name}' has no constructor");
         foreach (var ctor in constructors)
         {
-            ctor.Params = ctor.Params.OrEmpty().Append(new BirParameter { Name = field, Type = KotlinRuntimeTypeWitness.Type }).ToArray();
+            ctor.Params = ctor.Params.OrEmpty().Append(new BirParameter { Name = field, Type = BirGraphValue.CopyType(storage.Type.Value) }).ToArray();
             if (ctor.ThisArgs.HasValue)
             {
                 ctor.ThisArgs = ctor.ThisArgs.Value.Append<IBirExpression>(new BirLocal { Name = field }).ToArray();
-                ctor.DelegationSig = ctor.DelegationSig.OrEmpty().Append(KotlinRuntimeTypeWitness.Type).ToArray();
+                ctor.DelegationSig = ctor.DelegationSig.OrEmpty().Append(BirGraphValue.CopyType(storage.Type.Value)).ToArray();
             }
             else ctor.Body = ctor.Body.OrEmpty().Append<IBirStatement>(LocalFieldDefinitions.Select(new BirSetField {
                 OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = field, Value = new BirLocal { Name = field },

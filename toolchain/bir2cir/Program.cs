@@ -813,7 +813,7 @@ sealed class Pipeline
             var source = captured[index];
             // Hidden witness arguments must not participate in the preceding
             // Kotlin-visible enum/array/collection recognition.
-            ReifiedNullabilityWitnessLowering.MaterializeCallWitnesses(source);
+            ReifiedNullabilityWitnessLowering.MaterializeCallWitnesses(source, refs);
             if (!referenceBuild)
             {
                 // The selected referenced top-level declaration now has its
@@ -1150,7 +1150,7 @@ sealed class Pipeline
             // Stdlib mode does not make every helper local: runtime-mode input
             // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
-            ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source);
+            ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source, refs);
             DeclarationIdentityBinding.BindReferenced(source, refs,
                 physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,

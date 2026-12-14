@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -15,15 +14,15 @@ static partial class KotlinRuntimeTypeWitness
     internal static TypeNode PredicateType => new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"),
         new TypeNode[] { new TypeNode.Fqn("System.Object") }, Clr: "System.Func");
     internal static ValueRepresentationLowering ValueRepresentations { get; set; }
-    internal static TypeNode Type => new TypeNode.Fqn("System.ValueTuple", new TypeNode[] {
-        new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.Type"), PredicateType, new TypeNode.Fqn("System.Object"),
-    });
-    internal static JsonNode TypeJsonNode() => TypeJson.Write(Type);
+    internal static TypeNode.Fqn StorageType(ReferenceMetadataIndex refs) =>
+        refs.PlatformTypeNode("System.ValueTuple`4", [
+            new TypeNode.Fqn("System.Int32"), refs.PlatformTypeNode("System.Type"), PredicateType, new TypeNode.Fqn("System.Object"),
+        ]);
 
     internal static IBirExpression FlagsValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
         FieldValue(witness, 0, new TypeNode.Fqn("System.Int32"), refs);
     internal static IBirExpression ClassifierValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
-        FieldValue(witness, 1, new TypeNode.Fqn("System.Type"), refs);
+        FieldValue(witness, 1, refs.PlatformTypeNode("System.Type"), refs);
     internal static IBirExpression PredicateValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
         FieldValue(witness, 2, PredicateType, refs);
     internal static IBirExpression ReflectedValue(IBirExpression witness, ReferenceMetadataIndex refs) =>
@@ -34,7 +33,7 @@ static partial class KotlinRuntimeTypeWitness
         // not allocate the unused KType, even when the same method reflects elsewhere.
         if (witness is BirNew tuple)
             return (IBirExpression)((BirGraphValue)tuple.Args.Value[index]).DeepClone();
-        var selected = BirMemberReference.FromPhysical(refs.CompilerValueTupleField((TypeNode.Fqn)Type, index));
+        var selected = BirMemberReference.FromPhysical(refs.CompilerValueTupleField(StorageType(refs), index));
         var read = new BirFieldGet {
             Name = selected.Name, Type = result, Sty = BirGraphValue.CopyType(result),
             Recv = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)witness).DeepClone()),
@@ -44,11 +43,15 @@ static partial class KotlinRuntimeTypeWitness
     }
 
     internal static BirNew CreateValue(ReferenceMetadataIndex refs, IBirExpression flags, IBirExpression classifier, IBirExpression predicate,
-        IBirExpression reflected = null) => new() {
-        Type = Type, Args = new[] { flags, classifier, predicate, reflected ?? new BirConstant { Type = new TypeNode.Fqn("System.Object"), Value = new BirLiteral.NullLiteral() } },
-        ArgTypes = ((TypeNode.Fqn)Type).Args,
-        ConstructorNativeKey = refs.CompilerValueTupleConstructorKey(((TypeNode.Fqn)Type).Args.Length),
-    };
+        IBirExpression reflected = null)
+    {
+        var type = StorageType(refs);
+        return new() {
+            Type = type, Args = new[] { flags, classifier, predicate, reflected ?? new BirConstant { Type = new TypeNode.Fqn("System.Object"), Value = new BirLiteral.NullLiteral() } },
+            ArgTypes = type.Args,
+            ConstructorNativeKey = refs.CompilerValueTupleConstructorKey(type),
+        };
+    }
 
     internal static IBirExpression KnownValue(TypeNode type, ValueRepresentationLowering values, ReferenceMetadataIndex refs,
         IBirExpression reflected = null) => CreateValue(refs,

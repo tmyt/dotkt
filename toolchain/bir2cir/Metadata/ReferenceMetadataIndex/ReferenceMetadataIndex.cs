@@ -645,7 +645,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return false;
         }
         var completedCallSignature = completesWithNullableWitnesses
-            ? callSignature.Concat(Enumerable.Repeat<TypeNode>(KotlinRuntimeTypeWitness.Type,
+            ? callSignature.Concat(Enumerable.Repeat<TypeNode>(KotlinRuntimeTypeWitness.StorageType(this),
                 missingNullableWitnesses)).ToArray()
             : callSignature.ToArray();
         var physicalOwner = binding.DeclarationPhysicalOwner ?? binding.Owner;
@@ -1479,34 +1479,31 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type PlatformInteropType(string metadataName) => CoreType(metadataName)
         ?? _universe.ResolveTypeIn(metadataName, NativePseudoAnnotation.InteropContractAssembly);
 
-    readonly Dictionary<(int Arity, int Index), FieldInfo> _compilerValueTupleFields = new();
+    readonly Dictionary<(Type Owner, int Index), FieldInfo> _compilerValueTupleFields = new();
 
     // Lowering known compiler-owned tuple storage picks the exact BCL FieldDef
     // before publishing any use. It is not a resolver for unbound source field reads.
     internal MemberRefNode CompilerValueTupleField(TypeNode.Fqn tuple, int index)
     {
-        var arity = tuple.Args.Length;
-        if (!_compilerValueTupleFields.TryGetValue((arity, index), out var field))
+        var owner = ResolveSelectedType(tuple);
+        if (!_compilerValueTupleFields.TryGetValue((owner, index), out var field))
         {
-            var owner = CoreType($"System.ValueTuple`{arity}")
-                ?? throw new InvalidOperationException("The target framework has no compiler value tuple carrier");
             var name = "Item" + (index + 1);
             field = owner.GetField(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
             if (field?.FieldType is not { IsGenericParameter: true } slot || slot.GenericParameterPosition != index)
                 throw new InvalidOperationException($"'{owner.FullName}' has no exact compiler value tuple slot '{name}'");
-            _compilerValueTupleFields.Add((arity, index), field);
+            _compilerValueTupleFields.Add((owner, index), field);
         }
         return ClrMemberReferences.FieldRefOf(this, null, field, field.DeclaringType, tuple.Args);
     }
 
     // The compiler-owned tuple's one element-wise constructor, selected on the
     // configured core declaration before any construction is published.
-    internal string CompilerValueTupleConstructorKey(int arity)
+    internal string CompilerValueTupleConstructorKey(TypeNode.Fqn tuple)
     {
-        var owner = CoreType($"System.ValueTuple`{arity}")
-            ?? throw new InvalidOperationException("The target framework has no compiler value tuple carrier");
+        var owner = ResolveSelectedType(tuple);
         var constructor = owner.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-            .Where(candidate => candidate.GetParameters().Length == arity).ToArray() is [var single] ? single
+            .Where(candidate => candidate.GetParameters().Length == tuple.Args.Length).ToArray() is [var single] ? single
             : throw new InvalidOperationException($"'{owner.FullName}' has no single element-wise constructor");
         return NativeConstructorKeyOf(constructor);
     }
