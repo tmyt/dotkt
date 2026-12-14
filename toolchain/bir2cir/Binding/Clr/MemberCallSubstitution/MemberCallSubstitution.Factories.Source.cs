@@ -90,7 +90,7 @@ static partial class MemberCallSubstitution
         // walk owns an application whose CLR storage arguments are present.
         var target = ProjectAliasApplication(refs, owner, includeFrame: currentFrames);
         if (refs.IsKotlinHashStorageOwner(owner))
-            signature = [.. signature, KotlinHashStorageLowering.ComparerSlot(target)];
+            signature = [.. signature, KotlinHashStorageLowering.ComparerSlot(target, refs)];
         return ClrMemberResolution.AliasConstructorKey(refs, target, signature, currentFrames);
     }
 
