@@ -75,7 +75,7 @@ static partial class TypedEscapingFinally
             var pre = new List<IBirStatement>();
             if (original is BirReturn { Value.HasValue: true } ret)
             {
-                if (returnType is TypeNode.Fqn { Name: "void" or "System.Void" })
+                if (SignatureValueTypes.IsVoid(returnType))
                     pre.Add(new BirExpressionStatement { Expr = ret.Value });
                 else
                 {

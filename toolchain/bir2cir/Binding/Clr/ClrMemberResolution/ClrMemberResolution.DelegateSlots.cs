@@ -151,8 +151,8 @@ static partial class ClrMemberResolution
 
     static bool NeedsSlotAdapter(ReferenceMetadataIndex bindingReferences, IReadOnlyDictionary<string, string> localCarriers, TypeNode.Fn natural, TypeNode.Fn target) =>
         HasRepresentationSlotSeam(bindingReferences, localCarriers, natural, target)
-        || ((natural.Ret is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" })
-            != (target.Ret is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }));
+        || ((SignatureValueTypes.IsVoid(natural.Ret))
+            != (SignatureValueTypes.IsVoid(target.Ret)));
 
     // Capture the natural delegate once. The adapter's Invoke owns the destination signature, and its body
     // crosses each representation seam explicitly. Generic parameters stand for complete slot types rather
@@ -170,15 +170,15 @@ static partial class ClrMemberResolution
         var sourceParameters = natural.DelegateParams;
         var targetParameters = target.DelegateParams;
         var arity = sourceParameters.Length;
-        var producesUnit = natural.Ret is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }
-            && target.Ret is not TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
+        var producesUnit = SignatureValueTypes.IsVoid(natural.Ret)
+            && !SignatureValueTypes.IsVoid(target.Ret);
         if (producesUnit && target.Ret is not TypeNode.Fqn { Args: null, Name: "kotlin.Unit" or "object" or "System.Object" })
             throw new InvalidOperationException("Delegate return slot cannot receive the Unit singleton");
         var arguments = new List<TypeNode>();
         TypeNode Lift(TypeNode type)
         {
             // Void is a return-slot shape, not a CLR generic argument or a value to box.
-            if (type is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }) return type;
+            if (SignatureValueTypes.IsVoid(type)) return type;
             // A managed reference is a slot shape, never a generic argument. Equal slots share a variable,
             // preserving byref identity and avoiding box/unbox on unchanged (possibly byref-like) values.
             if (type is TypeNode.ByRef byRef) return new TypeNode.ByRef(Lift(byRef.Of));

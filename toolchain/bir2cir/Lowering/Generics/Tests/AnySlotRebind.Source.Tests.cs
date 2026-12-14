@@ -14,6 +14,10 @@ static partial class AnySlotRebind
             } },
             new BirClassDefinition { Name = "Inherited", Kind = "class", Base = new TypeNode.Fqn("Declared") },
             new BirClassDefinition { Name = "NativeBase", Kind = "class", Base = new TypeNode.Fqn("ReferencedBase") },
+            new BirClassDefinition { Name = "Homonym", Kind = "class", Methods = new[] {
+                new BirFunctionDeclaration { Name = "ToString", ObjectOverride = false },
+                new BirFunctionDeclaration { Name = "GetHashCode", ObjectOverride = false },
+            } },
         } };
         var types = CollectLocalTypes(new[] { source });
         BirCallInstance Call(string owner, string method = "ToString") => new() {
@@ -70,6 +74,19 @@ static partial class AnySlotRebind
             && statements[2].Expr.Value is BirCallStatic hashing && hashing.Method.OrDefault() == "kotlinInstanceHashCode"
             && super.Super.Value && !super.AnySlot.IsPresent && super.OwnerType.OrDefault() == new TypeNode.Fqn("kotlin.Any"),
             "the following equality consumer retains ordered values and nonvirtual super target");
+        // Spelling never classifies: an unmarked GetHashCode/Equals/ToString keeps its own member, and a
+        // same-spelled ordinary declaration does not satisfy a selected Any slot.
+        Require(!types["Homonym"].DeclaredSlots.Contains("ToString") && !types["Homonym"].DeclaredSlots.Contains("GetHashCode"),
+            "an ordinary member spelled like an Object slot is not that slot");
+        var unmarked = new[] { "GetHashCode", "Equals", "ToString" }.Select(name => { var call = Call("Unresolved", name); call.AnySlot = default; return call; }).ToArray();
+        var homonymSlot = Call("Homonym");
+        var homonymStatements = unmarked.Append(homonymSlot).Select(call => new BirExpressionStatement { Expr = call }).ToArray();
+        Apply(new BirFileDeclaration { FileClass = "Homonyms", Methods = new[] { new BirFunctionDeclaration { Name = "use",
+            Body = homonymStatements.Cast<IBirStatement>().ToArray() } } }, types, refs);
+        for (var i = 0; i < unmarked.Length; i++)
+            Require(ReferenceEquals(homonymStatements[i].Expr.Value, unmarked[i]), "an unmarked Object-slot spelling keeps its selected member");
+        Require(homonymStatements[3].Expr.Value is BirObjectMethod { Method.Value: "ToString" },
+            "a selected Any slot binds to Object even when an ordinary same-spelled member exists");
         Console.WriteLine("[typed reference Object slots] self-test OK (exact module hierarchy, selected metadata, native arrays, super and evaluation order)");
 
         static void Require(bool condition, string site)

@@ -20,7 +20,7 @@ static partial class ObjectSlotRename
         };
         foreach (var (source, physical) in new[] { ("toString", "ToString"), ("hashCode", "GetHashCode"),
                      ("equals", "Equals"), ("ToString", "ToString"), ("GetHashCode", "GetHashCode"),
-                     ("Equals", "Equals"), ("unrelated", "unrelated") })
+                     ("Equals", "Equals") })
         {
             var unmarked = Call(source, anySlot: false);
             Apply(unmarked);
@@ -59,6 +59,24 @@ static partial class ObjectSlotRename
             else if (objectCall is not BirObjectMethod direct || direct.Method.OrDefault() != physical)
                 throw new InvalidOperationException("Object method did not retain its canonical direct slot");
             Idempotent(objectCall);
+        }
+        // Only the selected-member fact classifies a call or declaration as an Any slot. An unmarked
+        // homonym keeps its own member; a fact naming a non-Any member is broken linkage.
+        foreach (var homonym in new[] { "GetHashCode", "Equals", "ToString", "unrelated" })
+        {
+            var ordinary = Call(homonym, anySlot: false);
+            var declaration = new BirFunctionDeclaration { Name = homonym, ObjectOverride = false };
+            Apply(ordinary); Apply(declaration);
+            if (ordinary.Method.OrDefault() != homonym || ordinary.AnySlot.OrDefault() || declaration.Name.OrDefault() != homonym)
+                throw new InvalidOperationException("An unmarked homonym was classified as an Any slot");
+        }
+        foreach (var broken in new BirGraphValue[] {
+                     Call("unrelated"), new BirFunctionDeclaration { Name = "unrelated", ObjectOverride = true },
+                     new BirObjectMethod { Method = "unrelated", Recv = new BirLocal { Name = "receiver" } } })
+        {
+            var rejected = false;
+            try { Apply(broken); } catch (InvalidOperationException) { rejected = true; }
+            if (!rejected) throw new InvalidOperationException("A non-Any member carrying the Any-slot fact was accepted");
         }
         foreach (var superCall in new[] { false, true })
         foreach (var virtualCall in new[] { default(OptionalField<bool>), OptionalField<bool>.Null, true, false })

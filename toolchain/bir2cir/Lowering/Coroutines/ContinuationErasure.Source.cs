@@ -4,12 +4,17 @@ using DotKt.Cir;
 
 static partial class ContinuationErasure
 {
-    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
-        => Apply(root, refs.Vocabulary.PhysicalTypeNames);
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+        => Apply(root, refs.Vocabulary.PhysicalTypeNames, selectsStdlib);
 
-    static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, string> physicalTypeNames)
+    static RangeConstructionLowering.SelectsStdlibDeclaration _selectsStdlib;
+
+    static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, string> physicalTypeNames,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
     {
         SetTypeNames(physicalTypeNames);
+        _selectsStdlib = selectsStdlib;
         RecordSourceDeclarationSurfaces(root);
         WalkSource(root, false, null);
     }
@@ -128,27 +133,34 @@ static partial class ContinuationErasure
 
     static void EraseSourceResultProtocol(BirGraphValue node, bool inResumeWith)
     {
-        void RewriteReceiver(string method, OptionalField<TypeNode[]> arguments, IBirExpression[] values,
+        void RewriteReceiver(string selected, OptionalField<TypeNode[]> arguments, IBirExpression[] values,
             OptionalField<TypeNode> result, OptionalField<TypeNode> stamp,
             Action<TypeNode[]> setArguments, Action<TypeNode> setResult, Action<TypeNode> setStamp)
         {
-            var plan = PlanResultReceiver(inResumeWith, true, arguments.OrEmpty().Length,
-                values.FirstOrDefault() is BirLocal { Name.HasValue: true } local && local.Name.Value == "result",
-                method, result.OrDefault(), stamp.HasValue);
-            if (plan.Arguments) setArguments(ErasedSourceArguments(arguments.Value.Length));
-            if (plan.Return) setResult(new TypeNode.Fqn("kotlin.Any"));
-            if (plan.Stamp) setStamp(new TypeNode.Fqn("kotlin.Any"));
+            if (!inResumeWith || values.FirstOrDefault() is not BirLocal { Name.Value: "result" }
+                || ResultReceiverArgument(selected, _selectsStdlib) is not { } protocol
+                || arguments.OrEmpty().Length <= protocol.Slot) return;
+            var rewritten = arguments.Value.ToArray();
+            rewritten[protocol.Slot] = new TypeNode.Fqn("kotlin.Any");
+            setArguments(rewritten);
+            // T-returning Unit/void hints must become object; otherwise an
+            // expression statement leaves the value pushed by the erased call.
+            if (protocol.ReturnsReceiverArgument && result.OrDefault() is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" })
+            {
+                setResult(new TypeNode.Fqn("kotlin.Any"));
+                if (stamp.HasValue) setStamp(new TypeNode.Fqn("kotlin.Any"));
+            }
         }
         switch (node)
         {
             case BirCallStatic call:
-                RewriteReceiver(call.Method.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
+                RewriteReceiver(call.DeclarationId.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
                     types => call.TypeArgs = types, type => call.Ret = type, type => call.Sty = type);
                 if (IsResultFactory((call.Owner.OrDefault() as TypeNode.Fqn)?.Name, call.Method.OrDefault(), call.TypeArgs.HasValue))
                     call.TypeArgs = ErasedSourceArguments(call.TypeArgs.Value.Length);
                 break;
             case BirCallInstance call:
-                RewriteReceiver(call.Method.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
+                RewriteReceiver(call.DeclarationId.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
                     types => call.TypeArgs = types, type => call.Ret = type, type => call.Sty = type);
                 break;
         }

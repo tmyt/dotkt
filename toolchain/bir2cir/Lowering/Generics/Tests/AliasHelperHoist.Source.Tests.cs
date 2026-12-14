@@ -173,10 +173,19 @@ static partial class AliasHelperHoist
         relocated.CreateType();
         var path = Path.Combine(directory.Path, assemblyName + ".dll");
         assembly.Save(path);
-        using var refs = ReferenceMetadataIndex.Build([core.Location, path]);
+        const string otherAssembly = "OrdinaryAliasNamesake";
+        var namesake = new PersistedAssemblyBuilder(new AssemblyName(otherAssembly), core);
+        namesake.DefineDynamicModule(otherAssembly).DefineType(ownerName, TypeAttributes.Public).CreateType();
+        var namesakePath = Path.Combine(directory.Path, otherAssembly + ".dll");
+        namesake.Save(namesakePath);
+        using var refs = ReferenceMetadataIndex.Build([core.Location, path, namesakePath]);
+        var selected = new TypeNode.Fqn(ownerName) { KotlinAssembly = assemblyName };
+        var decoy = new TypeNode.Fqn(ownerName) { Assembly = otherAssembly };
+        if (!refs.IsRule3Declaration(sourceId, selected) || refs.IsRule3Declaration(sourceId, decoy))
+            throw new InvalidOperationException("Rule-3 role did not stay on the selected owner TypeDef");
         var integer = new TypeNode.Fqn("kotlin.Int");
         var nullableText = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
-        var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(ownerName) { KotlinAssembly = assemblyName }, "Read", sourceId,
+        var plan = MemberCallSubstitution.PlanRule3Helper(refs, selected, "Read", sourceId,
             true, true, 1, [nullableText], [], integer, integer, null,
             new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
         if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not {

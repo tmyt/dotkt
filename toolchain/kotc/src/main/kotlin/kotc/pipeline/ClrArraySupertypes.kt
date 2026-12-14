@@ -11,7 +11,6 @@ import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.fullyExpandedClass
-import org.jetbrains.kotlin.fir.declarations.builder.FirRegularClassBuilder
 import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
@@ -52,24 +51,24 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.StandardClassIds
 
-private val nativeArrayBase = ClassId.topLevel(FqName("System.Array"))
+internal val nativeArrayBase = ClassId.topLevel(FqName("System.Array"))
 
 /** Frontend stdlib array classifiers expose one common base, including unsigned and open generic arrays.
  * Install the source assignability edge before FIR overload resolution; do not rewrite a selected
  * parameter, insert an argument conversion, or change any array storage/emission rule.
  * Physical array representation remains owned by bir2cir's BirTypeLowering. */
-internal fun FirRegularClassBuilder.addClrArrayBase(classId: ClassId) {
-    if (!isClrArray(classId)) return
-    superTypeRefs.removeAll { (it.coneType as? ConeClassLikeType)?.lookupTag?.classId == StandardClassIds.Any }
-    superTypeRefs += nativeArrayBaseRef()
+internal fun FirRegularClass.addClrArrayBase(coreBase: ClassId) {
+    replaceSuperTypeRefs(superTypeRefs.filterNot {
+        (it.coneType as? ConeClassLikeType)?.lookupTag?.classId == StandardClassIds.Any
+    } + nativeArrayBaseRef(coreBase))
 }
 
-private fun isClrArray(classId: ClassId) = classId == StandardClassIds.Array ||
+internal fun isClrArray(classId: ClassId) = classId == StandardClassIds.Array ||
     classId in StandardClassIds.elementTypeByPrimitiveArrayType ||
     classId in StandardClassIds.elementTypeByUnsignedArrayType
 
-private fun nativeArrayBaseRef() = buildResolvedTypeRef {
-    coneType = nativeArrayBase.constructClassLikeType(emptyArray(), false)
+private fun nativeArrayBaseRef(coreBase: ClassId) = buildResolvedTypeRef {
+    coneType = coreBase.constructClassLikeType(emptyArray(), false)
 }
 
 /** Source array declarations keep their Kotlin inheritance. The native base is an expression
@@ -126,7 +125,8 @@ internal fun FirSession.normalizeClrArrayReceivers(files: List<FirFile>, normali
 internal fun <T> FirSession.withSourceArrayBases(arrays: List<FirRegularClass>,
     action: (Map<FirRegularClass, List<FirTypeRef>>) -> T): T {
     val original = arrays.associateWith { it.superTypeRefs.toList() }
-    return withArrayBaseOverrides(original.mapValues { (_, bases) -> bases + nativeArrayBaseRef() }) { action(original) }
+    val coreBase = coreClassifierId(nativeArrayBase) ?: return action(original)
+    return withArrayBaseOverrides(original.mapValues { (_, bases) -> bases + nativeArrayBaseRef(coreBase) }) { action(original) }
 }
 
 internal fun <T> FirSession.withArrayBaseOverrides(bases: Map<FirRegularClass, List<FirTypeRef>>, action: () -> T): T {
@@ -144,10 +144,11 @@ internal fun <T> FirSession.withArrayBaseOverrides(bases: Map<FirRegularClass, L
 /** Keep the selected native owner explicit after the lookup-only relation is removed. */
 @OptIn(org.jetbrains.kotlin.fir.types.ResolvedQualifierTypeAccess::class)
 private fun FirSession.normalizeArrayNativeReceivers(files: List<FirFile>) {
-    val native = (symbolProvider.getClassLikeSymbolByClassId(nativeArrayBase) as FirRegularClassSymbol).fir
+    val coreBase = coreClassifierId(nativeArrayBase) ?: return
+    val native = (symbolProvider.getClassLikeSymbolByClassId(coreBase) as FirRegularClassSymbol).fir
     val owners = lookupSuperTypes(native, lookupInterfaces = true, deep = true,
         useSiteSession = this, substituteTypes = false).mapTo(mutableSetOf()) { it.lookupTag.classId }
-    owners += nativeArrayBase
+    owners += coreBase
     fun sourceArray(type: ConeKotlinType, seen: MutableSet<Any>): Boolean = when (val rigid = type.lowerBoundIfFlexible()) {
         is ConeClassLikeType -> isClrArray(rigid.lookupTag.classId)
         is ConeTypeParameterType -> (rigid.lookupTag.toSymbol(this) as FirTypeParameterSymbol).let {
@@ -191,7 +192,7 @@ private fun FirSession.normalizeArrayNativeReceivers(files: List<FirFile>) {
             }
             val receiver = access.dispatchReceiver ?: return
             if (!sourceArray(receiver.resolvedType, mutableSetOf())) return
-            val target = nativeArrayBase.constructClassLikeType(emptyArray(), false)
+            val target = coreBase.constructClassLikeType(emptyArray(), false)
             val converted = buildTypeOperatorCall {
                 coneTypeOrNull = target
                 operation = FirOperation.AS

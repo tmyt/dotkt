@@ -291,6 +291,12 @@ class LanguageCoreTests {
         assertEquals(6, rangeMembershipC)             // 6
         val r = 3..8                     // variable-held range: NOT the inline-construction fast path
         assertTrue(5 in r)               // real IntRange.contains binding: True
+        var endpoints = ""
+        fun low(): Int { endpoints += "l"; return 1 }
+        fun high(): Long { endpoints += "h"; return Long.MIN_VALUE }
+        val empty = low()..<high()
+        assertEquals("lh", endpoints)
+        assertTrue(empty === LongRange.EMPTY)
         // Every operand is re-readable, so nothing needs binding — the emitted shape is the bare comparison pair
         // (that part is the lowering's own contract; what a runtime assertion can pin is the value).
         assertTrue(5 in 1..10)           // True

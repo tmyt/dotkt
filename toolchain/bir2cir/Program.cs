@@ -480,7 +480,7 @@ sealed class Pipeline
             captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
                 FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
-                selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
+                selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
@@ -587,7 +587,7 @@ sealed class Pipeline
         // actual post-inline graph before closure ingredients become TypeDefs.
         foreach (var source in captured)
         {
-            if (!referenceBuild) KClassMemberBinding.Apply(source, refs);
+            if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs);
             valueRepresentations.BindOperations(source);
         }
         ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
@@ -612,19 +612,23 @@ sealed class Pipeline
         // Classify source loops, realize range access, then consume membership
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
-        bool SelectsStdlibMember(string id, string owner) => SelectedStdlibDeclaration(id)?.Owner == owner;
-        bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
+        // The selected stdlib declaration decides a role. Reference metadata names a generic owner by its
+        // CLR metadata name while the stdlib's own source index uses the Kotlin name; both denote one TypeDef.
+        bool SelectsStdlibDeclaration(string id, string owner, string name, int parameters, bool isStatic) =>
+            SelectedStdlibDeclaration(id) is { } selected
+            && ReferenceMetadataIndex.BareOwnerFqn(selected.Owner) == owner && selected.Name == name
+            && selected.ParameterCount == parameters && selected.Static == isStatic;
         bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
             : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
         var localProgression = new Lazy<LocalRangeAccessors>(() => RangeForLowering.SelectLocalAccessors(captured));
         var rangeConstructors = RangeConstructionLowering.SelectConstructors(captured, refs, local: !appBuild);
         foreach (var source in captured)
         {
-            ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
+            ForInLowering.Apply(source, !appBuild, SelectsStdlibDeclaration, refs.TrySelectStdlibType);
             RangeForLowering.Apply(source, role => refs.CompilerRuntimeInstanceSlot(ForInLowering.IntProgressionFqn, role, 0, getter: true),
                 appBuild ? null : () => localProgression.Value);
-            RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
-            RangeConstructionLowering.Apply(source, rangeConstructors);
+            RangeMembershipLowering.Apply(source, SelectsStdlibDeclaration, SelectsStdlibType);
+            RangeConstructionLowering.Apply(source, rangeConstructors, SelectsStdlibDeclaration);
         }
         var enumRuntimeLookup = false;
         foreach (var source in captured)
@@ -635,7 +639,8 @@ sealed class Pipeline
             // already denotes a cached list and must not become an array value.
             EnumIntrinsicLowering.Apply(source, richEnums, SelectedStdlibDeclaration, refs,
                 representationMethodFrames);
-            enumRuntimeLookup |= EnumValueLowering.Apply(source, refs, richEnumFields, basicEnums, explicitEnums, parseEnums);
+            enumRuntimeLookup |= EnumValueLowering.Apply(source, refs, richEnumFields, basicEnums, explicitEnums, parseEnums,
+                SelectsStdlibDeclaration);
         }
         var enums = new EnumPreparation(richEnums.Keys.ToHashSet(StringComparer.Ordinal), basicEnums, enumRuntimeLookup);
         // Enum values now state their array type. Derive array elements and
@@ -645,7 +650,7 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, numericText,
-                collectionInputs.Helpers.SelectsKotlinConsolePrint);
+                collectionInputs.Helpers.SelectsKotlinConsolePrint, SelectsStdlibDeclaration);
             CharCodeInvokeLowering.Apply(source);
         }
         // Projected FieldDefs are already selected in both builds. Bind them
@@ -680,7 +685,7 @@ sealed class Pipeline
             {
                 // Resolve inherited enum/Object dispatch before alias substitution,
                 // then consume the remaining semantic equality and super intent.
-                EnumMemberBinding.Apply(source, basicEnums);
+                EnumMemberBinding.Apply(source, basicEnums, SelectsStdlibDeclaration);
                 AnySlotRebind.Apply(source, localReferenceTypes, refs);
                 KotlinEqualityLowering.Apply(source);
             }
@@ -784,7 +789,8 @@ sealed class Pipeline
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
+                    SelectsStdlibDeclaration);
             charSeqReturnViews[index] = charSeqReturns;
         }
 
@@ -993,9 +999,31 @@ sealed class Pipeline
         // A bridge is a new declaration. Rehoming a lifted method below is an
         // owning-edge MOVE of the same declaration, never a birth/retirement.
         if (!referenceBuild)
+        {
+            var erasedComparable = ClrMemberResolution.ConfiguredCoreType(refs, "System.IComparable");
+            var genericCompareTo = refs.CoreType("System.IComparable`1")?.GetMethod("CompareTo")
+                ?? throw new InvalidOperationException("The target framework has no 'System.IComparable`1.CompareTo' declaration");
+            bool IsKotlinComparable(TypeNode.Fqn face) =>
+                ReferenceMetadataIndex.BareOwnerFqn(face.Name) == "kotlin.Comparable" && SelectsStdlibType(face);
+            bool IsComparable(TypeNode.Fqn face) =>
+                (face.Args?.Length ?? 0) switch {
+                    0 => refs.ScopeDenotes(face, erasedComparable),
+                    1 => IsKotlinComparable(face) || refs.ScopeDenotes(face, genericCompareTo.DeclaringType),
+                    _ => false,
+                };
+            bool IsComparisonEdge(BirOverride edge) => edge.Kind.OrDefault() == "method"
+                && edge.Owner.OrDefault() is TypeNode.Fqn face && IsComparable(face);
             ComparableBridgeSynthesis.ApplyAll(captured,
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
-                (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }), refs);
+                IsComparable, IsKotlinComparable,
+                edge => IsComparisonEdge(edge)
+                    && SelectsStdlibDeclaration(edge.DeclarationId.OrDefault(), "kotlin.Comparable", "compareTo", 1, false),
+                () => ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn("System.IComparable"), "CompareTo",
+                    [new TypeNode.Fqn("System.Object")], new TypeNode.Fqn("System.Int32")),
+                (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }), refs,
+                edge => IsComparisonEdge(edge) && edge.NativeMethodKey.OrDefault() is { } key
+                    && refs.MatchesNativeMethod(genericCompareTo, key));
+        }
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, (source, moves) => {
             suspendTransitions.MoveMethods(source, moves);
@@ -1100,7 +1128,7 @@ sealed class Pipeline
             var source = captured[sourcePosition];
             // The coroutine ABI is monomorphic except for exact lexical and
             // enclosing receiver frames. Consume outer facts only after erasure.
-            ContinuationErasure.Apply(source, refs);
+            ContinuationErasure.Apply(source, refs, SelectsStdlibDeclaration);
             ContinuationErasure.ConsumeExactOuterSource(source);
             GenericDowncastRealignment.Apply(source, genericDowncastHierarchy);
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);

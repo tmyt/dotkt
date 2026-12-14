@@ -188,7 +188,7 @@ static partial class KotlinOverrideSlotBridge
                     descriptorMember = declarationMember;
                     slotParams = physicalParams;
                     slotRet = physicalRet;
-                    slotReturnsValue = physicalRet is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null };
+                    slotReturnsValue = !SignatureValueTypes.IsVoid(physicalRet);
                 }
                 if (propertyName != null && !refBuild && refs != null
                     && superOwner.Source.Attrs.OrDefault()?.Any(attribute => attribute.Attr.OrDefault()
@@ -778,7 +778,7 @@ static partial class KotlinOverrideSlotBridge
                         slotParams = physicalParams;
                         slotRet = physicalRet;
                         signatureParameters = null;
-                        slotReturnsValue = physicalRet is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null };
+                        slotReturnsValue = !SignatureValueTypes.IsVoid(physicalRet);
                     }
                 }
                 // Property overrides carry their Kotlin identity in the override marker. An ordinary declaration may

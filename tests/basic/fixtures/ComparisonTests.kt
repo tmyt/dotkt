@@ -97,6 +97,20 @@ class ComparisonTests {
     }
 
     @TestAttribute
+    fun mixedWidthBuiltinsCompareInTheSelectedDomain() {
+        fun doubleAgainstInt(left: Double, right: Int): Int = left.compareTo(right)
+        fun longAgainstFloat(left: Long, right: Float): Int = left.compareTo(right)
+        fun intAgainstLong(left: Int, right: Long): Int = left.compareTo(right)
+        assertTrue(doubleAgainstInt(1.5, 2) < 0)
+        assertTrue(doubleAgainstInt(-0.0, 0) < 0)
+        assertTrue(doubleAgainstInt(Double.NaN, 2) > 0)
+        assertTrue(longAgainstFloat(4L, 4.5f) < 0)
+        assertTrue(intAgainstLong(9, 4_294_967_296L) < 0)
+        val typed: Comparable<Int> = 4
+        assertTrue(typed.compareTo(3) > 0)
+    }
+
+    @TestAttribute
     fun ordinal() {
         assertEquals(31, "a".compareTo("B"))      // 31  ('a'=97 - 'B'=66)
         assertEquals(-31, "B".compareTo("a"))     // -31

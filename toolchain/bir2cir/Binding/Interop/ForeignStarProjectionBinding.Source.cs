@@ -435,7 +435,7 @@ static partial class ForeignStarProjectionBinding
         // The reference twin declares Kotlin reflection aliases; the shipped
         // helper uses their BCL counterparts. Keep the source expression type
         // independent of those two declaration signatures.
-        var returnsVoid = result is TypeNode.Fqn { Name: "kotlin.Unit" or "System.Void" or "void" };
+        var returnsVoid = (SignatureValueTypes.IsVoid(result) || result is TypeNode.Fqn { Name: "kotlin.Unit" });
         var bodyResult = returnsVoid ? new TypeNode.Fqn("void") : result;
         var sourceSignature = signature.Select(BirGraphValue.CopyType).ToArray();
         return LocalRuntimeStaticCalls.KotlinCall(RuntimeOwner, method,

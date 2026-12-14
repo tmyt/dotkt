@@ -107,5 +107,5 @@ sealed partial class PhysicalDelegateDeclarations
         return declaration;
     }
 
-    static bool IsVoid(TypeNode type) => type is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
+    static bool IsVoid(TypeNode type) => SignatureValueTypes.IsVoid(type);
 }

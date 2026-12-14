@@ -42,13 +42,15 @@ static partial class MemberCallSubstitution
         // The generated declaration ID addresses a live local helper only. An external helper has
         // an exact physical operand below, not a second frontend declaration to be bound later.
         var identity = local ? AliasHelperHoist.DeclarationIdentity(sourceIdentity) : null;
+        MethodInfo sourceDefinition = null;
         TypeNode[] calleeParameters = null;
         TypeNode calleeReturn = null;
         if (sourceIdentity != null && !local)
         {
             // Reference metadata owns the exact semantic declaration. Project
             // its helper descriptor using the same class-to-method frame transfer.
-            var selected = refs.AliasHelperSourceSignature(sourceIdentity, ownerName);
+            var selected = refs.SelectAliasHelperSource(owner, sourceIdentity);
+            sourceDefinition = selected.Definition;
             member = selected.Name;
             var linkage = new List<TypeNode>();
             if (hasInstance) linkage.Add(signature[0]);
@@ -69,9 +71,9 @@ static partial class MemberCallSubstitution
         var needsRuntimeTarget = projected && !opaqueReceiver;
         MemberRefNode reference = null;
         MethodInfo physicalHelper = null;
-        if (sourceIdentity != null && !local)
+        if (sourceDefinition != null)
         {
-            physicalHelper = refs.SelectedPhysicalAliasHelper(sourceIdentity);
+            physicalHelper = refs.SelectedPhysicalAliasHelper(sourceDefinition, sourceIdentity);
             reference = ClrMemberReferences.MemberRefOf(refs, null, physicalHelper, MemberRefNode.Kinds.Method,
                 physicalHelper.DeclaringType, null);
             helper = ((TypeNode.Fqn)reference.DeclaringType) with { Assembly = reference.Assembly };

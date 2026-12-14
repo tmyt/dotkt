@@ -322,6 +322,22 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     private ResolvedTypeDefinition? CoreDefinition(MetadataReader reader, string name) => ResolveScopedDefinition(
         _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this), name);
 
+    // The name denotes a role only on the actual core TypeDef. In particular,
+    // a TypeRef already naming a different assembly must remain nominal.
+    internal bool IsCoreType(MetadataReader reader, EntityHandle handle, string name)
+    {
+        if (handle.IsNil || (handle.Kind is HandleKind.TypeDefinition or HandleKind.TypeReference
+                && NativeSignatureReader.NominalLeaf(reader, handle).Name != name)
+            || !TryResolveDefinition(reader, handle, out var selected, exactAssemblyIdentity: true)
+            || NativeSignatureReader.NominalLeaf(selected.Reader, selected.Handle).Name != name
+            || CoreDefinition(reader, name) is not { } core)
+            return false;
+        return selected.Handle == core.Handle
+            && AssemblyName(selected.Reader) == AssemblyName(core.Reader)
+            && selected.Reader.GetGuid(selected.Reader.GetModuleDefinition().Mvid)
+                == core.Reader.GetGuid(core.Reader.GetModuleDefinition().Mvid);
+    }
+
     // ECMA-335 signature atoms without a TypeRef belong to the defining core library.
     internal ResolvedTypeDefinition ResolveCoreSignatureType(MetadataReader reader, string name) =>
         CoreDefinition(reader, name) ?? throw new InvalidDataException(
@@ -356,6 +372,12 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         var row = definition.Reader.GetTypeDefinition(definition.Handle);
         return row.BaseType.IsNil && (row.Attributes & TypeAttributes.Interface) == 0;
     }
+
+    internal bool DefinesCoreLibrary(MetadataReader reader) => reader.IsAssembly
+        && ResolveScopedDefinition(AssemblyName(reader), "System.Object") is { } root
+        && AssemblyName(root.Reader) == AssemblyName(reader)
+        && root.Reader.GetGuid(root.Reader.GetModuleDefinition().Mvid) == reader.GetGuid(reader.GetModuleDefinition().Mvid)
+        && IsHierarchyRoot(root);
 
     private static string? ReaderName(MetadataReader reader) =>
         reader.IsAssembly ? reader.GetString(reader.GetAssemblyDefinition().Name) : null;

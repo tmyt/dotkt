@@ -9,7 +9,7 @@ static partial class TypedPhysicalValueCoercion
 {
     static readonly TypeNode Void = new TypeNode.Fqn("void");
     static readonly TypeNode Object = new TypeNode.Fqn("System.Object");
-    static bool IsVoid(TypeNode type) => type is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
+    static bool IsVoid(TypeNode type) => SignatureValueTypes.IsVoid(type);
     static BirGraphValue Graph(IBirExpression expression) => expression as BirGraphValue;
     static IBirExpression Expression(BirGraphValue value) => (IBirExpression)value;
     static OptionalField<IBirExpression> Field(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);

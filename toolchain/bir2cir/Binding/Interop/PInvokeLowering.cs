@@ -223,7 +223,7 @@ static partial class PInvokeLowering
         if (returnType is TypeNode.Fqn { Name: "System.String", Args: null })
             ValidateStringMarshalling(method, $"'{name}' string return", method.RetAttrs.OrEmpty(), refs,
                 hasStringEncoding, output: true);
-        else if (returnType is not TypeNode.Fqn { Name: "System.Void" or "void" or "kotlin.Unit" } &&
+        else if (!(SignatureValueTypes.IsVoid(returnType) || returnType is TypeNode.Fqn { Name: "kotlin.Unit" }) &&
             !SupportedScalar(returnType, refs, localEnums))
             throw Error(method,
                 $"'{name}' does not support return type '{FieldLegality.Render(returnType)}'. " +

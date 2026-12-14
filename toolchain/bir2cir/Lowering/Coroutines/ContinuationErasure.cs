@@ -15,6 +15,7 @@ static partial class ContinuationErasure
 {
     const string Cont = "kotlin.coroutines.Continuation";
     const string ResultFqn = "kotlin.Result";
+    const string ResultFacade = "kotlin.ResultKt";
     static IReadOnlySet<string> _continuationTypeNames = new HashSet<string>(StringComparer.Ordinal) { Cont };
     static IReadOnlySet<string> _resultTypeNames = new HashSet<string>(StringComparer.Ordinal) { ResultFqn };
     static IReadOnlyDictionary<string, string> _physicalTypeNames = new Dictionary<string, string>();
@@ -41,21 +42,24 @@ static partial class ContinuationErasure
         _resultTypeNames = resultNames;
     }
 
-    readonly record struct ResultReceiverPlan(bool Arguments, bool Return, bool Stamp);
-    static ResultReceiverPlan PlanResultReceiver(bool inResumeWith, bool ordinaryCall, int arity,
-        bool resultReceiver, string method, TypeNode result, bool stamp)
+    // This slot belongs to the selected Result<T> receiver, not to every
+    // generic call receiving a Result. In <R, T : R> accessors R remains the
+    // selected return type even though the receiver's T is erased.
+    static (int Slot, bool ReturnsReceiverArgument)? ResultReceiverArgument(string id,
+        RangeConstructionLowering.SelectsStdlibDeclaration selects)
     {
-        // Result<T>'s erased receiver fixes its generic application at object.
-        // T-returning Unit/void hints must also become object (and update an
-        // existing stamp), or an exprStmt leaves that pushed value unpopped.
-        // exceptionOrNull is not T-returning and retains its Throwable result.
-        var arguments = inResumeWith && ordinaryCall && arity > 0 && resultReceiver;
-        var promote = arguments && method is "getOrThrow" or "getOrNull" or "getOrDefault" or "getOrElse"
-            && result is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" };
-        return new(arguments, promote, promote && stamp);
+        if (id == null) return null;
+        if (selects(id, ResultFqn, "getOrNull", 0, false) || selects(id, ResultFacade, "getOrThrow", 1, true))
+            return (0, true);
+        if (selects(id, ResultFqn, "exceptionOrNull", 0, false)) return (0, false);
+        if (selects(id, ResultFacade, "getOrElse", 2, true) || selects(id, ResultFacade, "getOrDefault", 2, true))
+            return (1, false);
+        return null;
     }
     static bool IsResultFactory(string owner, string method, bool arguments)
         => owner == ResultFqn && method is "success" or "failure" && arguments;
+    // A fixture with no stdlib declaration in scope.
+    static readonly RangeConstructionLowering.SelectsStdlibDeclaration NoStdlibDeclaration = (_, _, _, _, _) => false;
     static bool IsLexicalTypeKind(string kind) => kind is "class" or "interface" or "struct" or "enum" or "delegate";
 
     static BirGraphValue CaptureSupertypes(BirGraphValue node)
@@ -121,7 +125,7 @@ static partial class ContinuationErasure
             var facts = captured.KotlinSupertypesPre.Value;
             var snapshot = SourceTypeFacts.ToDom(facts).GetValue<string>();
             var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { captured } };
-            Apply(file, names);
+            Apply(file, names, NoStdlibDeclaration);
             EqualSourceType(captured.Interfaces.Value[0], expected, typeName + " implemented interface");
             EqualSourceType(method.Overrides.Value[0].Owner.Value, original, typeName + " semantic override owner");
             EqualSourceType(staticCall.Owner.Value, new TypeNode.Fqn(Cont), typeName + " static declaration container");

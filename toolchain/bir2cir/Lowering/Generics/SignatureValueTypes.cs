@@ -5,6 +5,12 @@ using DotKt.Bir;
 // Preserve the original signature for linkage; use this projection only in value-flow analysis.
 static class SignatureValueTypes
 {
+    // The ECMA void signature atom has no declaring assembly. A scoped
+    // nominal declaration with the same spelling still carries a value.
+    internal static bool IsVoid(TypeNode type) => type is TypeNode.Fqn {
+        Name: "void" or "System.Void", Args: null, DeclarationAssembly: null, ProducerRelative: not true,
+    };
+
     internal static TypeNode Of(TypeNode type) => type switch
     {
         TypeNode.Mod modifier => Of(modifier.Of),

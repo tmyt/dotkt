@@ -46,8 +46,8 @@ static partial class ClrMemberResolution
         {
             if (a is not TypeNode.Ptr pointer) return false;
             var pointee = p.GetElementType();
-            if (pointee?.FullName == "System.Void"
-                && pointer.Of is TypeNode.Fqn { Name: "void" or "System.Void", Args: null })
+            if (bindingReferences.IsCoreTypeDefinition(pointee, "System.Void")
+                && SignatureValueTypes.IsVoid(pointer.Of))
                 return true;
             return pointee != null && OverrideParamMatch(bindingReferences, pointer.Of, pointee);
         }

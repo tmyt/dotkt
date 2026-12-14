@@ -178,7 +178,7 @@ static class ClrDeclarationMatching
         if (appl.Count == 0) throw NoMatch(desc, cands);
         // Tier 3 — most-specific: fewest `object` params, strict-min-unique (parity with C#'s "better function member"
         // falling out of specificity: a non-`object` param beats `object`). A tie is a HARD malformed error, never a pick.
-        var ranked = appl.Select(c => (c, obj: paramsOf(c).Count(p => IsObjectMlc(p.ParameterType)))).ToList();
+        var ranked = appl.Select(c => (c, obj: paramsOf(c).Count(p => IsObjectMlc(references, p.ParameterType)))).ToList();
         var min = ranked.Min(x => x.obj);
         var best = ranked.Where(x => x.obj == min).Select(x => x.c).ToList();
         if (best.Count == 1) return best[0];
@@ -301,8 +301,8 @@ static class ClrDeclarationMatching
             };
             if (pointee == null) return MatchKind.No;
             var physicalPointee = p.GetElementType();
-            if (physicalPointee.FullName == "System.Void"
-                && pointee is TypeNode.Fqn { Name: "kotlin.Unit" or "void" or "System.Void", Args: null })
+            if (references.IsCoreTypeDefinition(physicalPointee, "System.Void")
+                && (SignatureValueTypes.IsVoid(pointee) || pointee is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" }))
                 return MatchKind.Exact;
             return Applies(references, pointee, physicalPointee, ownerArgs);
         }
@@ -316,7 +316,7 @@ static class ClrDeclarationMatching
                 // The DECLARED arg is the erased top type `object` (kotlin.Any) — the runtime value is really a subtype,
                 // so a REFERENCE param accepts it via an implicit downcast (emitted as a castclass). Mirrors the old
                 // object-arg acceptance (`fun createArray(cls: Any, ...)` binding to `Array.CreateInstance(Type,...)`).
-                if (IsObjectMlc(aT) && !p.IsValueType) return MatchKind.Assignable;
+                if (IsObjectMlc(references, aT) && !p.IsValueType) return MatchKind.Assignable;
                 // Kotlin's primitive DUAL-REPRESENTATION: a signed integer and its SAME-WIDTH unsigned twin share the
                 // bit pattern (Long==ULong, Int==UInt, …), so a @ClrIntrinsic bit-op binds `Long.countLeadingZeroBits()`
                 // to `BitOperations.LeadingZeroCount(UInt64)` — the arg reinterprets. Same-width only (never Int64->UInt32).
@@ -348,7 +348,7 @@ static class ClrDeclarationMatching
                 var sysArr = SystemArrayMlc(references);
                 if (sysArr != null) { try { if (p.IsAssignableFrom(sysArr)) return MatchKind.Assignable; } catch { } }
             }
-            return IsObjectMlc(p) ? MatchKind.Assignable : MatchKind.No;
+            return IsObjectMlc(references, p) ? MatchKind.Assignable : MatchKind.No;
         }
         // p is OPEN (a generic parameter or a constructed generic mentioning one).
         if (p.IsGenericParameter)
@@ -555,8 +555,9 @@ static class ClrDeclarationMatching
         var wa = W(a); return wa != null && wa == W(b);
     }
     internal static Type SafeDef(Type t) { try { return t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t; } catch { return t; } }
-    static bool IsObjectMlc(Type t) { try { return t.FullName == "System.Object"; } catch { return false; } }
-    internal static bool IsVoidNode(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
+    static bool IsObjectMlc(ReferenceMetadataIndex references, Type t) =>
+        references.IsCoreTypeDefinition(t, "System.Object");
+    internal static bool IsVoidNode(TypeNode t) => SignatureValueTypes.IsVoid(t);
 
     // A function-type arg binds an `object` param OR a delegate param (BCL Func/Action or a stdlib delegate, possibly
     // OPEN — `Func<T>`). Match arity + void-ness, and each param/return STRUCTURALLY — but ONLY reject on a genuine
@@ -565,7 +566,7 @@ static class ClrDeclarationMatching
     // WILDCARD (the delegate mapping bridges the Kotlin↔BCL types). A lambda->delegate is a CONVERSION -> Assignable.
     static MatchKind MatchFnToDelegate(ReferenceMetadataIndex references, TypeNode.Fn fn, Type p, TypeNode[] ownerArgs)
     {
-        if (IsObjectMlc(p)) return MatchKind.Assignable;
+        if (IsObjectMlc(references, p)) return MatchKind.Assignable;
         if (!IsDelegateType(p)) return MatchKind.No;
         var targetFamily = CanonicalDelegateFamily(references, p);
         if (targetFamily != null && fn.Clr != targetFamily) return MatchKind.No;
@@ -574,7 +575,7 @@ static class ClrDeclarationMatching
         var ips = invoke.GetParameters();
         var dp = fn.DelegateParams;
         if (ips.Length != dp.Length) return MatchKind.No;
-        bool retVoid; try { retVoid = invoke.ReturnType.FullName == "System.Void"; } catch { retVoid = false; }
+        bool retVoid; try { retVoid = references.IsCoreTypeDefinition(invoke.ReturnType, "System.Void"); } catch { retVoid = false; }
         if (retVoid != IsVoidNode(fn.Ret)) return MatchKind.No;
         for (int i = 0; i < dp.Length; i++) if (Incompatible(references, dp[i], ips[i].ParameterType, ownerArgs)) return MatchKind.No;
         if (!retVoid && Incompatible(references, fn.Ret, invoke.ReturnType, ownerArgs)) return MatchKind.No;
@@ -609,6 +610,8 @@ static class ClrDeclarationMatching
         if (IsDelegateType(t) && CanonicalDelegateFamily(references, t) is { } family)
             return DelegateFn(references, t, family);
         TypeNode.Fqn Named(Type definition, TypeNode[] args = null) => scoped
+            || (ExactReferenceTypeName.IsPrimitiveName(definition.FullName)
+                && !references.IsCoreSignaturePrimitive(definition))
             ? new TypeNode.Fqn(PhysicalTypeName(definition), args) {
                 Assembly = LinkScope(references, definition),
             }
@@ -652,7 +655,8 @@ static class ClrDeclarationMatching
         var invoke = t.GetMethod("Invoke");
         if (invoke == null) return new TypeNode.Fqn(StripArity(Dotted(t.FullName ?? t.Name)));   // defensive: not a real delegate
         var ps = invoke.GetParameters().Select(p => MemberSigOf(references, p.ParameterType)).ToArray();
-        var ret = invoke.ReturnType.FullName == "System.Void" ? new TypeNode.Fqn("void") : MemberSigOf(references, invoke.ReturnType);
+        var ret = references.IsCoreTypeDefinition(invoke.ReturnType, "System.Void")
+            ? MemberRefNode.Void : MemberSigOf(references, invoke.ReturnType);
         return new TypeNode.Fn(false, ret, ps, null, family);
     }
 

@@ -76,7 +76,7 @@ static partial class PhysicalValueCoercion
     internal static bool NativeLocalEligible(bool genericParametersOnly, bool parameter, TypeNode referent)
         => !genericParametersOnly || parameter && SignatureValueTypes.Of(referent) is TypeNode.Tv;
 
-    static bool IsVoid(TypeNode type) => type is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
+    static bool IsVoid(TypeNode type) => SignatureValueTypes.IsVoid(type);
 
     internal static int NumericRank(TypeNode type) => type is TypeNode.Fqn { Args: null } named ? named.Name switch
     {

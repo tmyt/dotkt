@@ -519,7 +519,7 @@ static partial class BirTypeLowering
         bool returnPosition, bool leftReturnsValue = false, bool compareSlotOwners = false)
     {
         TypeNode LowerSlot(TypeNode type, bool returnsValue = false) => returnPosition && !returnsValue
-            && type is TypeNode.Fqn { Name: "kotlin.Unit" or "void" or "System.Void", Args: null }
+            && (SignatureValueTypes.IsVoid(type) || type is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" })
                 ? VoidType
                 : LowerPhysicalType(type, context, typeArg: false);
         var a = LowerSlot(left, leftReturnsValue);
@@ -703,7 +703,7 @@ static partial class BirTypeLowering
                 + $"{CanonicalDelegateMinArity}..{CanonicalDelegateMaxArity}; the family cannot go further because each arity "
                 + "is a distinct pre-baked type in the stdlib and Kotlin's function types are unbounded. A receiver "
                 + "counts toward the arity. Group the parameters into a class, or pass them as a collection.");
-        bool returnsVoid = ret is TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
+        bool returnsVoid = SignatureValueTypes.IsVoid(ret);
         string clr = family ?? (returnsVoid
             ? arity <= MaxBclDelegateArity ? "System.Action" : "DotKt.Runtime.CompilerServices.KAction"
             : arity <= MaxBclDelegateArity ? "System.Func" : "DotKt.Runtime.CompilerServices.KFunc");
@@ -720,7 +720,7 @@ static partial class BirTypeLowering
     {
         var args = new List<TypeNode>(fn.DelegateParams);
         var ret = DelegateReturnSlot(fn);
-        if (ret is not TypeNode.Fqn { Args: null, Name: "void" or "System.Void" }) args.Add(ret);
+        if (!SignatureValueTypes.IsVoid(ret)) args.Add(ret);
         return args.ToArray();
     }
 

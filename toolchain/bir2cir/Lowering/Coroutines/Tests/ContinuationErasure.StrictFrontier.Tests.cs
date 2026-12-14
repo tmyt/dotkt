@@ -92,7 +92,7 @@ static partial class ContinuationErasure
             && eligibility is TypeNode.Fqn { Args: [TypeNode.Star] },
             "actual byref selection did not establish native storage and original source eligibility");
 
-        Apply(file, references);
+        Apply(file, references, NoStdlibDeclaration);
         ConsumeExactOuterSource(file);
         Need(ReferenceEquals(owner.Fields.Value, fields) && ReferenceEquals(owner.Methods.Value, ownerMethods)
             && ReferenceEquals(signature.Params.Value, parameters) && ReferenceEquals(parameters[0], parameter)

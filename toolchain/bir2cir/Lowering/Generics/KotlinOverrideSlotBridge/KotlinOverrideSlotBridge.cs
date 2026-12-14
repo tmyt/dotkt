@@ -218,7 +218,7 @@ static partial class KotlinOverrideSlotBridge
             returnPosition: returnPosition);
 
     static bool IsVoid(TypeNode type) =>
-        type is TypeNode.Fqn { Name: "kotlin.Unit" or "void" or "System.Void", Args: null };
+        (SignatureValueTypes.IsVoid(type) || type is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" });
 
     static bool IsUnit(TypeNode type) => type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null };
 
