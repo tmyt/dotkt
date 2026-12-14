@@ -27,3 +27,4 @@ jq -es '[.[] | .. | objects | .memberRef? | select(.declaringType.name? == "kotl
     "$OUT/obj/app/Release/net10.0/cir/SelectedMapIterator.cir.json" \
     "$OUT/obj/app/Release/net10.0/cir/OrdinaryMapIterator.cir.json" >/dev/null
 dotnet "$OUT/app/Consumer.dll"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/a/ProducerA.dll" "$OUT/app/Consumer.dll"
