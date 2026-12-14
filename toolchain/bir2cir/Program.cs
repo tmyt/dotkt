@@ -484,7 +484,7 @@ sealed class Pipeline
             // the body frozen for local splicing and DLL consumers.
             captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
                 FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind,
+            captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Bind, refs,
                 selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
@@ -656,7 +656,7 @@ sealed class Pipeline
         var numericText = new NumericTextOperands(collectionInputs.Helpers);
         foreach (var source in captured)
         {
-            FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, numericText,
+            FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, refs, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint, SelectsStdlibDeclaration);
             CharCodeInvokeLowering.Apply(source);
         }

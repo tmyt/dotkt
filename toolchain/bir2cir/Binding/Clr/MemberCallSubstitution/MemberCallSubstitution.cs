@@ -333,7 +333,7 @@ static partial class MemberCallSubstitution
 
     internal static void StaticCollectionPreferenceSelfTest()
     {
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var variable = new TypeNode.Tv("method", 1);
         var companionFrame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, new[] { 0 });
         var sourceArgument = new TypeNode.Tv("method", 3);
@@ -362,7 +362,8 @@ static partial class MemberCallSubstitution
             throw new InvalidOperationException("Static collection helper lost its explicit non-generic vector or bare-view role");
         if (Preference(new TypeNode.Star()) != null
             || Preference(variable) is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 1 }] }
-            || Preference(ObjType) is not TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlySet`1", Args.Length: 1 }
+            || Preference(ObjType) is not TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlySet`1", Args.Length: 1 } selectedSet
+            || refs.FindSelectedType(selectedSet)?.FullName != typeof(IReadOnlySet<>).FullName
             || Preference(new TypeNode.Projection("out", ObjType)) != null)
             throw new InvalidOperationException("Static collection preference lost exact/star or caller-frame ownership");
         foreach (var element in new TypeNode[] {

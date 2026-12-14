@@ -174,7 +174,7 @@ static partial class CollectionHelperBinding
             operands.Add(plan.EnumeratorOwner == null ? receiver : new BirNativeInstance {
                 Type = plan.EnumeratorOwner, Method = "GetEnumerator", Recv = OptionalField<IBirExpression>.Of(receiver),
                 ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-                Ret = new TypeNode.Fqn("System.Collections.Generic.IEnumerator`1", new[] { plan.Element })
+                Ret = references.PlatformTypeNode("System.Collections.Generic.IEnumerator`1", [plan.Element])
             });
         }
         if (plan.NativePreference != null)

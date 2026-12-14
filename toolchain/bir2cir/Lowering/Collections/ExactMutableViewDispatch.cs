@@ -20,7 +20,7 @@ static partial class ExactMutableViewDispatch
         if (family < 0 || owner.Args == null || AliasVarianceRepresentation.HasSourceVariance(owner, refs)) return false;
         var args = refs.OwnerRepresentationFrame(owner)?.OrdinaryArguments(owner.Args) ?? owner.Args;
         if (args.Length != 1 || HasProjection(args[0])) return false;
-        view = new TypeNode.Fqn(family switch {
+        view = refs.PlatformTypeNode(family switch {
             4 => "System.Collections.Generic.ISet`1",
             5 => "System.Collections.Generic.ICollection`1",
             _ => "System.Collections.Generic.IList`1",
@@ -66,6 +66,11 @@ static partial class ExactMutableViewDispatch
         if (!TypeNodeDataEquality.Equal(CloseDeclaring(selected, [element]),
             selected with { Args = [nested with { Args = [TypeNode.Array.General(element, 2)] }] }))
             throw new InvalidOperationException("Exact mutable dispatch lost a selected owner or its nested argument shape");
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var list = new TypeNode.Fqn("kotlin.collections.MutableList", [new TypeNode.Fqn("System.Int32")]);
+        if (!TrySourceView(list, refs, type => type, out var directView, out var family) || family != 6
+            || refs.FindSelectedType(directView)?.FullName != typeof(IList<>).FullName)
+            throw new InvalidOperationException("Exact mutable dispatch lost the selected framework view during argument projection");
         var closedResult = new TypeNode.Fqn("NestedValue", new TypeNode[] {
             new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 1),
         });

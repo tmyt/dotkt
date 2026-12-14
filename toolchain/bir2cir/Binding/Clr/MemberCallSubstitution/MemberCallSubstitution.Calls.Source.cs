@@ -315,7 +315,7 @@ static partial class MemberCallSubstitution
             var plan = SelectMissingCollectionIterator(node.Method.OrDefault(), companionArguments.Length,
                 ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Vocabulary.Aliases, out var enumeratorOwner),
                 node.HasIdentity(out _, out _), node.TypeArgs.OrEmpty().Length, node.Sty.OrDefault() ?? node.Ret.OrDefault(), enumeratorOwner);
-            if (plan != null) return CollectionHelperBinding.RenderCollectionOperation(plan, node.Instance, null, CollectionOperationPhase.Physical);
+            if (plan != null) return CollectionHelperBinding.RenderCollectionOperation(plan, node.Instance, refs, CollectionOperationPhase.Physical);
         }
         if (instance && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
         {

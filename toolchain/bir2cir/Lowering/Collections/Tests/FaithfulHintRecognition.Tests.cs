@@ -6,6 +6,7 @@ static partial class FaithfulHintRecognition
 {
     internal static void TypedSelfTest()
     {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var variable = new TypeNode.Tv("method", 0);
         var text = new TypeNode.Fqn("kotlin.String");
         var any = new TypeNode.Fqn("kotlin.Any");
@@ -48,7 +49,7 @@ static partial class FaithfulHintRecognition
         var printCollectionInput = collectionPrint.Args.Value[0];
         var compareInput = (BirCallInstance)((BirExpressionStatement)source.Body.Value[4]).Expr.Value;
         BirCallStatic Bind(BirCallStatic call) => call with { DeclarationId = "helper:" + call.Method.Value };
-        var actual = (BirFunctionDeclaration)Apply(source, Bind,
+        var actual = (BirFunctionDeclaration)Apply(source, Bind, refs,
             selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print");
         if (!ReferenceEquals(actual, source) || !ReferenceEquals(actual.Body.Value[0], originalVariable))
             throw new InvalidOperationException("Owning recognition replaced a continuing declaration or local");
@@ -80,12 +81,13 @@ static partial class FaithfulHintRecognition
             || !ReferenceEquals(starHelper.Args.Value[0], starInput)
             || !ReferenceEquals(printedCollection.Args.Value[0], printCollectionInput)
             || printedCollection.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
-                Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] } }
+                Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] } view }
+            || refs.FindSelectedType(view)?.FullName != typeof(IReadOnlyCollection<>).FullName
             || !ReferenceEquals(compareHelper.Args.Value[0], compareInput.Recv.Value)
             || !ReferenceEquals(compareHelper.Args.Value[1], compareInput.Args.Value[0]))
             throw new InvalidOperationException("Owning recognition changed operand ownership or rendering");
         var operand = new BirCallStatic { Method = "sideEffect", Args = Array.Empty<IBirExpression>() };
-        var mapRender = FaithfulHints.ValueDescription((IBirExpression)operand, FaithfulHints.CollKind.Map, map, Bind);
+        var mapRender = FaithfulHints.ValueDescription((IBirExpression)operand, FaithfulHints.CollKind.Map, map, Bind, refs);
         if (!ReferenceEquals(mapRender.Args.Value[0], operand) || mapRender.Args.Value.Length != 3
             || mapRender.Args.Value[1] is not BirCallStatic { Method.Value: "clrMapViewPreference" })
             throw new InvalidOperationException("Owning map rendering duplicated its operand or omitted the selected source view");
@@ -118,7 +120,7 @@ static partial class FaithfulHintRecognition
             Stmts = new IBirStatement[] { new BirVariable { Name = "later", Type = new TypeNode.Nullable(text) } },
             Result = new BirConcat { Parts = new IBirExpression[] { boxedNullable } },
         };
-        var renderedRegion = (BirValueBlock)Apply(resultRegion, Bind);
+        var renderedRegion = (BirValueBlock)Apply(resultRegion, Bind, refs);
         if (renderedRegion.Result.Value is not BirConcat { Parts.HasValue: true } resultConcat
             || resultConcat.Parts.Value.Single() is not BirCallStatic { Method.Value: "kotlinValueDescription", Args.HasValue: true } renderer
             || !ReferenceEquals(renderer.Args.Value[0], boxedNullable))
@@ -126,23 +128,23 @@ static partial class FaithfulHintRecognition
         var payloadOperand = new BirLocal { Name = "payloadObject", Sty = any };
         var payloadPrint = new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] { payloadOperand } };
         var payload = new BirInlinePayload { Body = new IBirStatement[] { Statement(payloadPrint) } };
-        if (!ReferenceEquals(Apply(payload, Bind, selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print"), payload)
+        if (!ReferenceEquals(Apply(payload, Bind, refs, selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print"), payload)
             || !ReferenceEquals(payloadPrint.Args.Value[0], payloadOperand))
             throw new InvalidOperationException("Source recognition entered an opaque executable carrier");
         var late = (BirCallStatic)Apply(new BirCallInstance {
             OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
-        }, Bind);
+        }, Bind, refs);
         // The selected overload, not the receiver, picks the domain: Float.compareTo(Double) compares as Double
         // with the receiver widened, and Int.compareTo(Float) compares as Float.
         var widened = (BirCallStatic)Apply(new BirCallInstance {
             OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
-        }, Bind);
+        }, Bind, refs);
         var integral = (BirCallStatic)Apply(new BirCallInstance {
             OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
-        }, Bind);
+        }, Bind, refs);
         var exactInteger = new BirCallInstance {
             OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
@@ -158,8 +160,8 @@ static partial class FaithfulHintRecognition
             || widened.Args.Value[1] is not BirLocal
             || integral.Method.OrDefault() != "clrFloatCompare"
             || integral.Args.Value[0] is not BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Float" } }
-            || !ReferenceEquals(Apply(exactInteger, Bind), exactInteger)
-            || !ReferenceEquals(Apply(sameSpelling, Bind), sameSpelling))
+            || !ReferenceEquals(Apply(exactInteger, Bind, refs), exactInteger)
+            || !ReferenceEquals(Apply(sameSpelling, Bind, refs), sameSpelling))
             throw new InvalidOperationException("A primitive comparison took its domain from the receiver instead of the selected overload");
         if (late.DeclarationId.IsPresent || late.Method.OrDefault() != "clrFloatCompare" || late.TypeArgs.IsPresent)
             throw new InvalidOperationException("Late recognition eagerly bound a helper outside the source binding scope");
