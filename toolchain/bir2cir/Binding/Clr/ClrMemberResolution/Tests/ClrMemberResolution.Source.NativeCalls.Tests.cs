@@ -344,5 +344,13 @@ static partial class ClrMemberResolution
         lowered.Visit(node => { if (node is BirConstructedMethodInfo method) members.Add(method.MemberRef.Value.Name); });
         if (members is not ["get_Major"])
             throw new InvalidOperationException("Quoted getter was rebound using its presentation name");
+        var expression = refs.PlatformTypeNode("System.Linq.Expressions.Expression");
+        var parameter = refs.PlatformTypeNode("System.Linq.Expressions.ParameterExpression");
+        if (lowered.Stmts.Value.Single() is not BirVariable local || local.Type.Value != parameter
+            || local.Init.Value is not BirNativeStatic factory || factory.Type.Value != expression
+            || factory.Ret.Value != parameter
+            || lowered.Result.Value is not BirGenericStatic lambda || lambda.Type.Value != expression
+            || lambda.Args.Value[^1] is not BirNewArray parameters || parameters.Elem.Value != parameter)
+            throw new InvalidOperationException("Quoted expression factory operands lost their selected framework scope");
     }
 }

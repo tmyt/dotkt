@@ -36,10 +36,6 @@ static partial class ClrMemberResolution
 
     sealed class ExpressionQuoteBinder
     {
-        static readonly TypeNode.Fqn Expression = new("System.Linq.Expressions.Expression");
-        static readonly TypeNode.Fqn ParameterExpression = new("System.Linq.Expressions.ParameterExpression");
-        static readonly TypeNode.Fqn MemberExpression = new("System.Linq.Expressions.MemberExpression");
-        static readonly TypeNode.Fqn RuntimeType = new("System.Type");
         static readonly TypeNode.Fqn Object = new("System.Object");
         static readonly TypeNode.Fqn Text = new("System.String");
         static readonly TypeNode.Fqn Boolean = new("System.Boolean");
@@ -55,6 +51,10 @@ static partial class ClrMemberResolution
         };
 
         readonly ReferenceMetadataIndex refs;
+        readonly TypeNode.Fqn Expression;
+        readonly TypeNode.Fqn ParameterExpression;
+        readonly TypeNode.Fqn MemberExpression;
+        readonly TypeNode.Fqn RuntimeType;
         readonly IReadOnlySet<string> localTypes;
         readonly IReadOnlyDictionary<string, IBirTypeDeclaration> declarations;
         readonly IReadOnlyDictionary<FieldDefinitionIdentity, BirFieldDeclaration> fieldDefinitions;
@@ -67,6 +67,10 @@ static partial class ClrMemberResolution
             this.refs = refs;
             this.localTypes = localTypes;
             this.localNames = localNames;
+            Expression = refs.PlatformTypeNode("System.Linq.Expressions.Expression");
+            ParameterExpression = refs.PlatformTypeNode("System.Linq.Expressions.ParameterExpression");
+            MemberExpression = refs.PlatformTypeNode("System.Linq.Expressions.MemberExpression");
+            RuntimeType = refs.PlatformTypeNode("System.Type");
             declarations = roots.SelectMany(root => root.Types.OrEmpty())
                 .ToDictionary(type => type.Name.OrDefault(), StringComparer.Ordinal);
             fieldDefinitions = roots.SelectMany(root =>
@@ -82,7 +86,7 @@ static partial class ClrMemberResolution
             var result = RequireType(quote.Result.OrDefault(), span);
             var delegateType = BirTypeLowering.SelectedDelegateCarrier(result, [input], refs);
             var lambdaRef = Fixed(Expression, "Lambda",
-                new TypeNode.Fqn("System.Linq.Expressions.Expression", [new TypeNode.Tv("method", 0)]),
+                refs.PlatformTypeNode("System.Linq.Expressions.Expression`1", [new TypeNode.Tv("method", 0)]),
                 [Expression, new TypeNode.Array(ParameterExpression)], arity: 1);
             var lambdaType = TypedExecutableFrames.SubstituteType(lambdaRef.ReturnType, [delegateType], 1, null, false);
             if (!SameType(Physical(quote.Type.OrDefault()), lambdaType))
@@ -187,7 +191,7 @@ static partial class ClrMemberResolution
                         || !(logical ? SameType(left.Type, Boolean) : Numeric.Contains(left.Type))
                         || !SameType(type, arithmetic ? left.Type : Boolean))
                         throw Error(site, "operator operands do not have a supported exact CLR type");
-                    value = Factory(factory, new TypeNode.Fqn("System.Linq.Expressions.BinaryExpression"),
+                    value = Factory(factory, refs.PlatformTypeNode("System.Linq.Expressions.BinaryExpression"),
                         [Expression, Expression], left.Value, right.Value);
                 }
                 else
@@ -245,7 +249,7 @@ static partial class ClrMemberResolution
                     var token = RuntimeMethodDefinitions.SelectConstructedExternal(reference, methodArguments, selected, refs);
                     var access = property
                         ? Factory("Property", MemberExpression, [Expression, token.Ret.Value], receiver, token)
-                        : Factory("Call", new TypeNode.Fqn("System.Linq.Expressions.MethodCallExpression"),
+                        : Factory("Call", refs.PlatformTypeNode("System.Linq.Expressions.MethodCallExpression"),
                             [Expression, token.Ret.Value, new TypeNode.Array(Expression)], receiver, token, Array(Expression, args));
                     value = Convert(access, actualType, type, site);
                 }
@@ -254,7 +258,7 @@ static partial class ClrMemberResolution
 
             var body = Node(quote.Tree.Value);
             var lambda = new BirGenericStatic {
-                Type = lambdaRef.DeclaringType, Method = "Lambda", MemberRef = BirMemberReference.FromPhysical(lambdaRef),
+                Type = refs.SelectedOwner(lambdaRef), Method = "Lambda", MemberRef = BirMemberReference.FromPhysical(lambdaRef),
                 TypeArgs = new[] { delegateType }, Ret = lambdaType, ResolvedMemberReturn = lambdaRef.ReturnType,
                 Args = new[] { Convert(body.Value, body.Type, result, span), Array(ParameterExpression, [parameter with { }]) },
             };
@@ -354,19 +358,19 @@ static partial class ClrMemberResolution
             if (SameType(from, to)) return expression;
             if (!CanUpcast(from, to))
                 throw Error(span, "quoted conversions require an ordinary CLR reference upcast");
-            return Factory("Convert", new TypeNode.Fqn("System.Linq.Expressions.UnaryExpression"),
+            return Factory("Convert", refs.PlatformTypeNode("System.Linq.Expressions.UnaryExpression"),
                 [Expression, RuntimeType], expression, Class(to));
         }
 
         BirNativeStatic Constant(TypeNode type, IBirExpression value) => Factory("Constant",
-            new TypeNode.Fqn("System.Linq.Expressions.ConstantExpression"), [Object, RuntimeType],
+            refs.PlatformTypeNode("System.Linq.Expressions.ConstantExpression"), [Object, RuntimeType],
             IsReference(type) ? value : new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(value) }, Class(type));
 
         BirNativeStatic Factory(string name, TypeNode result, TypeNode[] signature, params IBirExpression[] operands)
         {
             var reference = Fixed(Expression, name, result, signature);
             return new BirNativeStatic {
-                Type = Expression, Method = name, Args = operands, Ret = result,
+                Type = refs.SelectedOwner(reference), Method = name, Args = operands, Ret = reference.ReturnType,
                 MemberRef = BirMemberReference.FromPhysical(reference), ResolvedMemberReturn = reference.ReturnType,
             };
         }
