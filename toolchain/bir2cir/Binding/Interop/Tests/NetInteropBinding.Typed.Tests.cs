@@ -133,7 +133,9 @@ static partial class NetInteropBinding
             || !ReferenceEquals(indexed.Recv.Value, indexReceiver) || !ReferenceEquals(indexed.Args.Value.Single(), index)
             || indexed.ArgTypes.Value.Single() != integer || indexed.ResolvedMemberParams.Value.Single() != integer
             || At(3) is not BirPropertyGet { Name.Value: "Length", Super.Value: false } property
-            || property.Type.OrDefault() != wrappedBuilder || !ReferenceEquals(property.Recv.Value, memberReceiver)
+            || property.Type.OrDefault() != builder || !ReferenceEquals(property.Recv.Value, memberReceiver)
+            || property.MemberRef.OrDefault() is not { Name.Value: "get_Length", Assembly.HasValue: true,
+                DeclaringType.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } }
             || !property._foreignDeclarationSignature.HasValue || property._foreignDeclarationSignature.Value.Types.Count != 0
             || indexed.NativeMethodKey.Value != charsKey
             || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0, NativeMethodKey.HasValue: true } reference

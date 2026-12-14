@@ -6,33 +6,22 @@ static partial class ValueSlotNullableWrite
 {
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
         => SourceGraphRewrite.Rewrite(root, (node, scope) => {
-            if (node is BirPropertySet { Value.HasValue: true } write)
+            if (node is BirPropertySet { Value.HasValue: true } write
+                && (write.MemberRef.OrDefault() ?? write.SelectedStorage.OrDefault()) is { } setter)
             {
-                var owner = UnwrapOwnerFqn(write.Type.OrDefault());
-                if (owner == null || !write.Name.HasValue) return node;
-                var reflected = refs.ResolveNetType(owner);
-                if (reflected == null) return node;
                 var source = BirGraphStaticType.Surface(write.Value.Value, scope);
-                var slot = ClrMemberResolution.PropertySlotType(reflected, write.Name.Value, write: true,
-                    isStatic: write.Static.OrDefault());
-                if (IsNullSource(write.Value.Value, source) && IsBareValueSlot(slot, owner.Args, isValue))
+                var target = ConcreteValueSlot(setter, write: true, refs, isValue);
+                if (IsNullSource(write.Value.Value, source) && target is TypeNode.Fqn)
                     throw new InvalidOperationException(
-                        $"bir2cir: cannot assign `null` to the value-type platform slot `{owner.Name}.{write.Name.Value}` — a CLR "
+                        $"bir2cir: cannot assign `null` to the value-type platform slot `{((TypeNode.Fqn)setter.DeclaringType.Value).Name}.{setter.Name.Value}` — a CLR "
                         + "value type has no null representation. Use an explicit Kotlin `Int?`-typed property for nullable value storage.");
-                var target = ConcreteValueSlot(slot, owner.Args, source, isValue);
-                if (target != null && NullableTvErasureCallRealign.CoerceForFixedSlot(write.Value.Value, source, target, isValue, refs) is { } coerced)
+                if (target != null && NullableTvErasureCallRealign.CoerceForOwnedFixedSlot(write.Value.Value, source, target, isValue, refs) is { } coerced)
                     write.Value = OptionalField<IBirExpression>.Of(coerced);
             }
-            else if (node is BirPropertyGet read)
+            else if (node is BirPropertyGet read
+                && (read.MemberRef.OrDefault() ?? read.SelectedStorage.OrDefault()) is { } getter)
             {
-                var owner = UnwrapOwnerFqn(read.Type.OrDefault());
-                if (owner == null || !read.Name.HasValue) return node;
-                var reflected = refs.ResolveNetType(owner);
-                if (reflected == null) return node;
-                var surface = BirGraphStaticType.Surface((IBirExpression)read, scope);
-                var slot = ClrMemberResolution.PropertySlotType(reflected, read.Name.Value, write: false,
-                    isStatic: read.Static.OrDefault());
-                var target = ConcreteValueSlot(slot, owner.Args, surface, isValue);
+                var target = ConcreteValueSlot(getter, write: false, refs, isValue);
                 if (target == null) return node;
                 read.Ret = target;
                 if (read.Sty.HasValue) read.Sty = target;

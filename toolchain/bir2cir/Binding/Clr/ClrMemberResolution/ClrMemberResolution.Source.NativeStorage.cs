@@ -250,8 +250,7 @@ static partial class ClrMemberResolution
         {
             if (value != null)
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value,
-                    NativeStorageWrittenSlot(selected.Kind.Value, selected.ReturnType.Value,
-                        selected.ParameterTypes.OrEmpty(), selected.DeclaringType.Value));
+                    SelectedStorageValueType(selected, write: true));
             return;
         }
 
