@@ -416,7 +416,7 @@ sealed partial class Emitter
     }
 
     Type EmitClrCall(CirNativeStatic e, bool deref = true) =>
-        EmitClrCall(e.Type, e.Method,
+        EmitClrCall(null, e.Method,
             e.MemberRef.OrDefault(),
             e.TypeArgs, e.Args, e.Ret, null, null, instance: false, deref: deref);
 
@@ -428,8 +428,9 @@ sealed partial class Emitter
     Type EmitClrCall(TypeNode owner, string name, MemberRefNode target, OptionalField<TypeNode[]> typeArguments,
         ICirExpression[] args, OptionalField<TypeNode> ret, ICirExpression receiver, string dispatch, bool instance, bool deref)
     {
-        // `ClrRef` (not `ResolveType`) so a method on a constructed generic .NET type (`Collection<int>`) resolves.
-        var type = ClrRef(owner);
+        // Only an instance call has a separate type operand: the receiver.
+        // A static call has no receiver and the MemberRef already contains its owner.
+        var type = instance ? ClrRef(owner) : null;
         // bir2cir already resolved the overload and carried the complete memberRef; ilemit only links that identity.
         var mi = LinkClrMethod(type, name, target, instance);
         // A generic BCL method (`System.Array.Fill<T>(T[],T,int,int)`) is named by its open DEFINITION and
