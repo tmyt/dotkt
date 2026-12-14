@@ -23,5 +23,17 @@ fun selectedCollection(): Any {
     val mutable: MutableList<Int> = ScopedMutableList()
     mutable.add(0, 42)
     check(mutable.size == 2 && mutable[0] == 42 && mutable[1] == 21)
+    val iterator = mutable.iterator()
+    check(iterator.next() == 42)
+    iterator.remove()
+    check(mutable.single() == 21)
+
+    val map = mutableMapOf("selected" to "framework")
+    for (entry in map) {
+        check(entry.key == "selected" && entry.setValue("updated") == "framework")
+    }
+    val source = ScopedCollection(listOf("selected", map.getValue("selected")))
+    val values = source.iterator()
+    check(values.next() == "selected" && values.next() == "updated" && !values.hasNext())
     return ScopedCollection(listOf("selected", "framework"))
 }
