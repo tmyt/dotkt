@@ -1,3 +1,4 @@
+import ExternalAwaitable.InheritedMemberOperation
 import ExternalAwaitable.MemberOperation
 import ExternalAwaitable.Operation
 import ExternalAwaitable.OptionalOperation
@@ -31,7 +32,22 @@ private fun <T> completeExternalAwait(complete: () -> Unit, block: suspend () ->
     return outcome!!.getOrThrow()
 }
 
+private interface DirectMemberAwait<T> { suspend fun await(): T }
+private interface ConfiguredMemberAwait<T> { suspend fun await(captureContext: Boolean): T }
+private class InheritedAwait : InheritedMemberOperation<String>(), DirectMemberAwait<String>, ConfiguredMemberAwait<String>
+
 class ExternalAwaitTests {
+    @TestAttribute
+    fun inheritedAwaitProjectionImplementsBothKotlinInterfaceSlots() {
+        val pending = InheritedAwait()
+        assertEquals("direct", completeExternalAwait({ pending.CompleteDirect("direct") }) {
+            (pending as DirectMemberAwait<String>).await()
+        })
+        assertEquals("configured", completeExternalAwait({ pending.CompleteConfigured("configured") }) {
+            (pending as ConfiguredMemberAwait<String>).await(false)
+        })
+    }
+
     @TestAttribute
     fun externalGenericNullableResultsRemainNullableOnBothPaths() {
         val immediate: String? = blockOn { OptionalOperation<String>(true).await() }

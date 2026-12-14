@@ -274,6 +274,7 @@ private data class InheritedImplementationSelection(
 	val nativeMethodKey: String?,
 	val isIteratorProtocol: Boolean,
 	val nativeEvent: kotc.bir.BirNativeEventBinding? = null,
+	val awaitProjection: SourceCallSuspension? = null,
 )
 
 /** The resolved fake-override target may be a substituted IR copy whose callable and parent no longer carry imported
@@ -314,6 +315,16 @@ private fun BirEmitter.inheritedImplementationSelection(
 			?: projected ?: imported ?: name?.let { TypeNode.Fqn(it) }
 			?: candidateOwner.fqNameWhenAvailable?.asString()?.let { TypeNode.Fqn(it) })
 			?.copy(args = null, classifier = null)
+	}
+	// The selected class view can be an await projection, not a method body.
+	// Its protocol is already on that exact IR target; no ancestor search can
+	// replace it with a MethodDef or choose the other await overload.
+	val awaitProjection = sourceCallSuspension(target)
+	if (targetOwner.kind != ClassKind.INTERFACE && awaitProjection.awaitProtocol != null) {
+		val owner = checkNotNull(head(target, targetOwner)?.takeIf { it.assembly != null }) {
+			"Selected inherited await projection has no native owner"
+		}
+		return InheritedImplementationSelection(owner, null, null, false, awaitProjection = awaitProjection)
 	}
 	val selections = linkedSetOf<InheritedImplementationSelection>()
 	fun record(candidate: IrSimpleFunction, owner: IrClass) {
@@ -402,7 +413,8 @@ private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInherit
 	}
 	return BirInheritedImplementation(selected.owner, member, kind, target.typeParameters.size,
 		typeParams = typeParameterDeclarations(target.typeParameters), sig = overloadSignature(target),
-		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey, nativeEvent = selected.nativeEvent)
+		declarationId = selected.declarationId, nativeMethodKey = selected.nativeMethodKey, nativeEvent = selected.nativeEvent,
+		awaitProtocol = selected.awaitProjection?.awaitProtocol, awaitResult = selected.awaitProjection?.awaitResult)
 }
 
 /** A native field or event-only view is a Kotlin property, not an ordinary getter or setter declaration. */

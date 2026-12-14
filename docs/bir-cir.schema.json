@@ -741,6 +741,8 @@
         "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "kind": { "type": "string" }, "arity": { "type": "integer" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "declarationId": { "type": "string" }, "nativeMethodKey": { "type": "string" },
+        "awaitProtocol": { "type": "string", "description": "The opaque protocol of the selected inherited await projection; the projection is not a MethodDef." },
+        "awaitResult": { "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
         "nativeEvent": { "$ref": "#/$defs/birNativeEventBinding", "x-dotkt-frame-role": "ReferencedDeclaration", "description": "The selected implementation is an accessor of an imported event's Kotlin view; the event's accessors name it." }
       },
       "required": ["owner", "member", "kind", "arity", "typeParams"], "additionalProperties": false
