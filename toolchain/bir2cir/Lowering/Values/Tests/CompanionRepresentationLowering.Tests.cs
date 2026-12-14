@@ -66,7 +66,51 @@ static class CompanionRepresentationLoweringTests
         SplicedUses(local);
         ExternalUses();
         NestedPlacementOrder();
+        ScopedAliasOwners();
         Console.WriteLine("[companion representation] self-test OK (uses, selected owners, independent nodes, placement order)");
+    }
+
+    static void ScopedAliasOwners()
+    {
+        var runtimeType = typeof(System.Text.RegularExpressions.Regex);
+        var provider = runtimeType.Assembly.GetName().Name;
+        BirClassDefinition Alias(string name) => new() {
+            Name = name, Kind = "class", Vis = "public",
+            Attrs = new[] { new BirAttribute {
+                Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                Args = new IBirAttributeValue[] {
+                    new BirConstant { Value = new BirLiteral.TextLiteral(runtimeType.FullName) },
+                    new BirConstant { Value = new BirLiteral.TextLiteral(provider) },
+                },
+            } },
+        };
+        foreach (var duplicate in new[] { false, true })
+        {
+            var owner = Alias("Probe.Alias");
+            var companion = new BirClassDefinition {
+                Kind = "class", Name = "Probe.Alias.<companion:Named>",
+                Ctors = new[] { PrimaryConstructor("alias-primary") },
+                KotlinCompanion = new BirKotlinCompanion { Owner = owner.Name.Value, Name = "Named", Visibility = "public" },
+            };
+            IBirTypeDeclaration[] declarations = duplicate ? [owner, companion, Alias("Probe.AliasTwin")] : [owner, companion];
+            var root = new BirFileDeclaration { Types = declarations };
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, runtimeType.Assembly.Location])
+                .WithFixtureLocalAliases(declarations);
+            CompanionRepresentationLowering.Apply([root], refs);
+            if (duplicate)
+            {
+                if (root.AssemblyAttrs.OrEmpty().Length != 0)
+                    throw new InvalidOperationException("Two Kotlin aliases of the same CLR TypeDef must not publish one companion");
+            }
+            else if (root.AssemblyAttrs.OrEmpty() is not [var attribute]
+                || attribute.Attr.Value != new TypeNode.Fqn(RoundtripMetadata.RuntimeAliasedCompanionAttribute)
+                || attribute.Args.Value is not [BirClassReference native, BirClassReference local]
+                || TypedCirProjection.ProjectAttributeArgument(native) is not AttributeArgument.TypeValue { Type: var nativeType }
+                || nativeType != new TypeNode.Fqn(runtimeType.FullName) { Assembly = provider }
+                || TypedCirProjection.ProjectAttributeArgument(local) is not AttributeArgument.TypeValue { Type: var localType }
+                || localType != new TypeNode.Fqn("Probe.Alias.$Named"))
+                throw new InvalidOperationException("Aliased companion metadata did not keep its selected native TypeDef and local carrier");
+        }
     }
 
     static BirConstructor PrimaryConstructor(string id) => new() {
