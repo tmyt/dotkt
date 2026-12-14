@@ -22,7 +22,8 @@ static partial class KotlinMapStorageSynthesis
     static readonly TypeNode Int = new TypeNode.Fqn("System.Int32");
     static readonly TypeNode Void = new TypeNode.Fqn("void");
     static TypeNode.Fqn F(string name, params TypeNode[] args) => new(name, args.Length == 0 ? null : args);
-    static TypeNode Pair => F("System.Collections.Generic.KeyValuePair", K, V);
+    static TypeNode.Fqn Platform(ReferenceMetadataIndex refs, string name, params TypeNode[] args) =>
+        args.Length == 0 ? refs.PlatformTypeNode(name) : refs.PlatformTypeNode(name + "`" + args.Length, args);
 
     static IEnumerable<TypeNode.Fqn> StorageFaces(TypeNode.Fqn[] reached)
     {

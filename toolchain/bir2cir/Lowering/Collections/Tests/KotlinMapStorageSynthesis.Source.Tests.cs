@@ -49,9 +49,14 @@ static partial class KotlinMapStorageSynthesis
             && method.Body.Value is [BirThrow { Value: { HasValue: true } }]
             && ((BirNew)((BirThrow)method.Body.Value[0]).Value.Value).Type.Value is TypeNode.Fqn { Name: "System.NotSupportedException" }),
             "reference surface lost exact default slots or executable throwing stubs");
-        Check(methods[0].ClrInterfaceImpls.Value[0].Member.Value == "get_Item"
-            && methods[0].ClrInterfaceImpls.Value[0].Owner.Value is TypeNode.Fqn { Name: Dictionary }
-            && methods[^1].ClrInterfaceImpls.Value[0].Owner.Value is TypeNode.Fqn { Name: "System.Collections.ICollection" }
+        var dictionary = refs.PlatformTypeNode(Dictionary + "`2", [K, V]);
+        Check(carrier.Interfaces.Value[0] == dictionary
+            && carrier.Interfaces.Value[1] == refs.PlatformTypeNode("System.Collections.Generic.IReadOnlyDictionary`2", [K, V])
+            && carrier.Interfaces.Value[2] == refs.PlatformTypeNode("System.Collections.IDictionary")
+            && methods[0].ClrInterfaceImpls.Value[0].Member.Value == "get_Item"
+            && methods[0].ClrInterfaceImpls.Value[0].Owner.Value == dictionary
+            && methods[0].Name.Value == "dotkt$map$System$Collections$Generic$IDictionary$get_Item"
+            && methods[^1].ClrInterfaceImpls.Value[0].Owner.Value == refs.PlatformTypeNode("System.Collections.ICollection")
             && methods[^1].ClrInterfaceImpls.Value[0].Member.Value == "CopyTo", "slot order or exact generic/raw owner changed");
         foreach (var method in methods)
         {
@@ -61,7 +66,7 @@ static partial class KotlinMapStorageSynthesis
                 "descriptor does not carry the exact physical method signature");
         }
         var copy = methods.Single(method => method.ClrInterfaceImpls.Value[0].Member.Value == "CopyTo"
-            && method.ClrInterfaceImpls.Value[0].Owner.Value is TypeNode.Fqn { Name: Collection });
+            && method.ClrInterfaceImpls.Value[0].Owner.Value is TypeNode.Fqn { Name: Collection + "`1" });
         var parameterPair = (TypeNode.Fqn)((TypeNode.Array)copy.Params.Value[0].Type.Value).Elem;
         var descriptorPair = (TypeNode.Fqn)((TypeNode.Array)copy.ClrInterfaceImpls.Value[0].Params.Value[0]).Elem;
         Check(!ReferenceEquals(parameterPair.Args, descriptorPair.Args), "descriptor shares a mutable parameter type vector");
