@@ -223,9 +223,9 @@ static partial class CapturedGenericInvocation
         var create = new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(member), Method = member.Name, MemberRef = member,
             Ret = member.ReturnType, ResolvedMemberReturn = member.ReturnType,
             Args = new IBirExpression[] { ClassRef(new TypeNode.Fqn(adapterName)), ClassRef(owner), definition,
-                NewArray(Type, closureArguments.Select(t => (IBirExpression)ClassRef(t))), NewArray(Int, facets.Select(f => (IBirExpression)Number(f.Slot))),
-                NewArray(Type, facets.Select(f => (IBirExpression)ClassRef(f.Bound))),
-                NewArray(Object, witnesses), NewArray(Type, invariantTypes), CaptureOwners(captures), CaptureCoordinates(captures),
+                TypeTokens(refs, closureArguments.Select(ClassRef)), NewArray(Int, facets.Select(f => (IBirExpression)Number(f.Slot))),
+                TypeTokens(refs, facets.Select(f => ClassRef(f.Bound))),
+                NewArray(Object, witnesses), TypeTokens(refs, invariantTypes), CaptureOwners(refs, captures), CaptureCoordinates(captures),
                 scalarNulls == null ? Null() : NewArray(Int, scalarNulls.Select(i => (IBirExpression)Number(i))) } };
         var closedResult = consumed ? result : SupertypeGraph.SubstOwnerTvs(contractResult, contractArgs.ToArray());
         var invoke = new BirCallInstance { OwnerType = callerContract, Method = "Invoke", Virtual = true, Recv = Cast(callerContract, create),

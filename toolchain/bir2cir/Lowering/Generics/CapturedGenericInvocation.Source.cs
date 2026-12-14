@@ -684,8 +684,8 @@ static partial class CapturedGenericInvocation
                 .Concat(Enumerable.Range(0, methodFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index))).ToArray();
             var runtimeMethod = returnsVoid && receiverPlan == null ? "starProjectionInvokeCapturedHelperUnit" : "starProjectionInvokeCapturedHelper";
             var runtimeArguments = new IBirExpression[] { RuntimeMethodDefinitions.SelectLocal(invokeMethod, refs),
-                NewArray(Type, fallback.Select(type => (IBirExpression)ClassRef(type))),
-                CaptureOwners(rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values) };
+                TypeTokens(refs, fallback.Select(ClassRef)),
+                CaptureOwners(refs, rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values) };
             var runtimeCall = RuntimeCall(runtimeMethod, runtimeArguments, returnsVoid && receiverPlan == null, refs);
             ForeignStarProjectionBinding.RequireRuntimeFallback();
             var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, runtimeArguments.Length - 1);
@@ -697,7 +697,7 @@ static partial class CapturedGenericInvocation
             var result = unit ? new TypeNode.Fqn("void") : Object;
             if (refs.OwnsStdlibRuntimeDeclaration(RuntimeOwner))
                 return LocalRuntimeStaticCalls.Call(RuntimeOwner, name, result,
-                    RuntimeSignature(BirNodeType.Of((BirGraphNode)arguments[0])), false, arguments);
+                    RuntimeSignature(refs, BirNodeType.Of((BirGraphNode)arguments[0])), false, arguments);
             // Select through the trusted reference twin's alias vocabulary;
             // the runtime twin's physical storage is not a new overload policy.
             var runtimeType = RuntimeTypeAlias(refs);
